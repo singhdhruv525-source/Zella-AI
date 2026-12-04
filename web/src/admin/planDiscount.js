@@ -7,7 +7,8 @@
 import { moneyText } from "../lib/money.js";
 import { viewerZone } from "../lib/time.js";
 
-export const DISCOUNT_NOTE = "The discount applies to the plan fee only, never the setup fee, usage, packs or add ons.";
+// owner decision, 4 Dec 2026: every discount needs the Zella Voice owner's or the partner's approval
+export const DISCOUNT_NOTE = "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs the Zella Voice owner's or the partner's approval.";
 const BAD = "Enter a percent from 0 to 100.";
 
 // "12.5" -> 1250 basis points, read as text so no floating point; "" is no discount
@@ -66,6 +67,7 @@ export function discountLines(p) {
 
 // plan_discount_save's result in words: only "saved" says saved (UX-2)
 export function discountSaveText(answer) {
+  if (answer?.approval?.status === "pending") return "Waiting for approval. The discount applies once the Zella Voice owner or the partner approves it.";
   return { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
 }
 

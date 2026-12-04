@@ -1,0 +1,460 @@
+// The Plan and pricing step's rules for the screen (owner-approved design v2; owner decisions of 4 Dec 2026). Every
+// price, limit and right comes from the server's read (zella_admin_plan_get); these only adapt it, put it into words
+// and add up what the owner pays, in integer cents (DB-11, BIL-7). The server decides and enforces (NN-6): a label or
+// a disabled button here is a courtesy, never the rule. Pure, no I/O: web/tests/planStep.test.mjs.
+
+import { moneyText, decimalText } from "../lib/money.js";
+import { addDays, formatCalendarDate, formatInstant, viewerZone } from "../lib/time.js";
+import { TIERS, tierLabel } from "../lib/tiers.js";
+import { bpText } from "../admin/planDiscount.js";
+
+export const READY = Object.freeze(TIERS.map(([k]) => k).filter((k) => k !== "custom"));
+export const PLAN_KEYS = Object.freeze(TIERS.map(([k]) => k));
+// the users column's own maximum: the price list's "no limit on users" (sql/zella_plan_catalog_lock.sql)
+export const UNLIMITED_SEATS = 1000;
+// the warning a Custom price below the minimum carries; its written reason is this acknowledgement (5 to 500 characters)
+export const BELOW_MINIMUM = "custom_below_minimum";
+
+const isInt = (v) => Number.isSafeInteger(v);
+const count = (v) => Number(v).toLocaleString("en-US");
+const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many}`;
+
+// ---------- the server's read, adapted once ----------
+
+function readTier(t) {
+  const ok = (o) => o && typeof o === "object" && isInt(o.price_cents) && isInt(o.setup_fee_cents);
+  return t && ok(t.monthly) && ok(t.yearly) ? { monthly: t.monthly, yearly: t.yearly } : null;
+}
+
+// options.plans is a list ({ tier, name, monthly, yearly }), each interval priced by the server's own evaluator: what is
+// shown is exactly what is saved. No current price list answers an empty list.
+function readOptions(o) {
+  if (!o || typeof o !== "object" || !Array.isArray(o.plans)) return null;
+  const byTier = Object.fromEntries(o.plans.filter((p) => p && typeof p.tier === "string").map((p) => [p.tier, p]));
+  const plans = {};
+  for (const k of READY) {
+    const t = readTier(byTier[k]);
+    if (!t) return null;   // a price list missing a price didn't load: never a $0 plan
+    plans[k] = t;
+  }
+  const c = o.custom && typeof o.custom === "object" ? o.custom : {};
+  return {
+    catalogVersion: o.catalog_version ?? null,
+    currency: typeof o.currency === "string" ? o.currency : "USD",
+    plans,
+    custom: { needsApproval: c.needs_approval !== false, from: c.from ?? null, defaults: c.defaults ?? null, eligibility: c.eligibility ?? null },
+  };
+}
+
+// zella_admin_plan_get, as the screen reads it. A read without the new fields fails closed (SEC-9): read only, with
+// the reason "unverified", never editable by guess.
+export function readPlanInfo(raw) {
+  if (!raw || raw.denied) return { denied: true };
+  let reason;
+  if ("read_only_reason" in raw && raw.read_only_reason !== undefined) reason = raw.read_only_reason ?? null;
+  else if (raw.stripe_managed === true) reason = "stripe_managed";
+  else if (!raw.can_edit) reason = "no_permission";
+  else if (raw.stripe_managed === false) reason = null;
+  else reason = "unverified";
+  if (reason === null && !raw.can_edit) reason = "no_permission";
+  return {
+    denied: false,
+    canEdit: Boolean(raw.can_edit),
+    costsVisible: raw.costs_visible === true,
+    // only the Zella Voice owner or the partner may turn a trial on (owner decision, 4 Dec 2026); the server says who
+    canTrial: raw.can_set_trial === true,
+    readOnlyReason: reason,
+    settings: raw.settings ?? {},
+    plan: raw.plan ?? null,
+    pending: raw.pending_request ?? null,
+    customRequest: raw.custom_request ?? null,
+    versions: Array.isArray(raw.versions) ? raw.versions : [],
+    options: readOptions(raw.options),
+  };
+}
+
+// the saved plan was priced from an older list than the one on screen
+export const priceListChanged = (info) => Boolean(info?.plan?.catalog_version && info?.options?.catalogVersion && info.plan.catalog_version !== info.options.catalogVersion);
+
+// ---------- ready plan cards ----------
+
+const wholeMoney = (cents, cur) => moneyText(cents, cur).replace(/\.0+$/, "");
+const per = (interval) => (interval === "yearly" ? "a year" : "a month");
+
+// [["b"|"t", text], ...] per limit line: bold numbers, plain words. A limit the price list doesn't set is left out.
+export function limitLines(o) {
+  const lines = [];
+  if (isInt(o.minutes)) lines.push([["b", count(o.minutes)], ["t", " AI minutes a month"]]);
+  const msg = [];
+  if (isInt(o.texts)) msg.push([["b", count(o.texts)], ["t", " texts"]]);
+  if (isInt(o.emails)) msg.push([["b", count(o.emails)], ["t", " emails"]]);
+  if (msg.length) lines.push(msg.length === 2 ? [...msg[0], ["t", ", "], ...msg[1]] : msg[0]);
+  if (isInt(o.team_seats)) lines.push(o.team_seats >= UNLIMITED_SEATS ? [["b", "No limit"], ["t", " on users"]] : [["b", count(o.team_seats)], ["t", o.team_seats === 1 ? " user" : " users"]]);
+  const place = [];
+  if (isInt(o.locations)) place.push([["b", count(o.locations)], ["t", o.locations === 1 ? " location" : " locations"]]);
+  if (isInt(o.phone_numbers)) place.push([["b", count(o.phone_numbers)], ["t", o.phone_numbers === 1 ? " number" : " numbers"]]);
+  if (place.length) lines.push(place.length === 2 ? [...place[0], ["t", ", "], ...place[1]] : place[0]);
+  if (isInt(o.crm_contacts)) lines.push([["b", count(o.crm_contacts)], ["t", " CRM contacts"]]);
+  return lines;
+}
+
+export function cardView(options, tier, interval) {
+  const o = options?.plans?.[tier]?.[interval];
+  if (!o) return null;
+  const cur = options.currency;
+  return { price: wholeMoney(o.price_cents, cur), per: per(interval), setup: `${wholeMoney(o.setup_fee_cents, cur)} setup fee, once`, limits: limitLines(o) };
+}
+
+// "For 10 or more users and 4 or more locations, or 3,000 or more minutes a month."
+export function minimumText(e) {
+  if (!e || !isInt(e.min_users) || !isInt(e.min_locations) || !isInt(e.min_minutes)) return "";
+  return `For ${count(e.min_users)} or more users and ${count(e.min_locations)} or more locations, or ${count(e.min_minutes)} or more minutes a month.`;
+}
+
+// ---------- compare plans ----------
+
+const cents = (cur) => (v) => moneyText(v, cur);
+const FLAG = { true: "Included", false: "Not included", off_until_legal_review: "Off until legal review" };
+const COMPARE = [
+  ["Calls at the same time", "concurrent_calls", (v) => count(v)],
+  ["Longest call", "max_call_minutes", (v) => plural(v, "minute", "minutes")],
+  ["Automation runs a month", "automation_runs", (v) => count(v)],
+  ["Custom fields", "custom_fields", (v) => count(v)],
+  ["Extra minute rate", "overage_cents_per_minute", "money"],
+  ["Default spending limit", "spend_limit_cents", "money"],
+  ["Call recordings", "call_recordings", "flag"],
+  ["AI callback", "ai_callback", "flag"],
+];
+
+// The limits that aren't on the cards, from the server's values for the billing shown. A cell the price list doesn't
+// set is "" (shown blank, read out as "Not in the price list"), never 0; a row blank in every column is left out.
+export function compareRows(options, interval = "monthly") {
+  const cols = PLAN_KEYS.map(tierLabel);
+  const values = PLAN_KEYS.map((k) => (k === "custom" ? options?.custom?.defaults ?? {} : options?.plans?.[k]?.[interval] ?? {}));
+  const money = cents(options?.currency ?? "USD");
+  const rows = COMPARE.map(([label, key, show]) => ({
+    label,
+    cells: values.map((o) => {
+      const v = o?.[key] ?? o?.limits?.[key];
+      if (show === "flag") return Object.hasOwn(FLAG, String(v)) ? FLAG[String(v)] : "";
+      if (!isInt(v)) return "";
+      return show === "money" ? money(v) : show(v);
+    }),
+  })).filter((r) => r.cells.some((c) => c !== ""));
+  return { cols, rows };
+}
+
+// ---------- options ----------
+
+export function trialView({ canTrial, readOnly, settings }) {
+  const s = settings ?? {};
+  const facts = [s.trial_days, s.trial_minutes, s.trial_texts, s.trial_emails].every(isInt)
+    ? ` ${plural(s.trial_days, "day", "days")} with ${count(s.trial_minutes)} AI minutes, ${count(s.trial_texts)} texts and ${count(s.trial_emails)} emails.` : "";
+  return {
+    text: `Turn it on only when the customer asks for one.${facts} The owner enters a card on the setup link. Nothing is charged during the trial. If they don't cancel, the setup fee and the first plan payment are charged when it ends.`,
+    locked: !readOnly && !canTrial ? "Only the Zella Voice owner or the partner can give a free trial." : "",
+  };
+}
+
+export function languagesText(list) {
+  const has = (c) => Array.isArray(list) && list.includes(c);
+  return has("en") && has("es") ? "English and Spanish" : has("es") ? "Spanish" : has("en") ? "English" : "";
+}
+
+// The server's discount for the summary (business_plan_pricing): its own amount only when it is for exactly the plan
+// on screen; otherwise its percent and "worked out once saved". Every discount needs the owner's or partner's approval.
+export function discountForSummary(pricing, tier, interval) {
+  const bp = pricing?.discount?.percent_bp;
+  if (!isInt(bp) || bp <= 0) return null;
+  const same = pricing?.plan?.tier === tier && pricing?.plan?.billing_interval === interval && isInt(pricing?.plan_fee?.discount_minor);
+  return same ? { bp, minor: pricing.plan_fee.discount_minor, matches: true } : { bp, matches: false };
+}
+
+// ---------- the summary: what the owner pays ----------
+
+const NOTHING = {
+  none: { title: "Choose a plan.", text: "What the owner pays shows here once a plan is chosen." },
+  draft: { title: "Not sent yet.", text: "Nothing is due yet. Amounts show here once the Custom plan is approved." },
+  waiting: { title: "Waiting for approval.", text: "Nothing is due yet. Amounts show here once the Custom plan is approved." },
+  declined: { title: "Declined. Nothing is due.", text: "Change the terms and send them again." },
+};
+
+// state: { options, tier, interval, trial, trialDays, today ("YYYY-MM-DD" in the viewer's zone), languages, discount,
+// customStatus, customValues (an approved Custom plan's saved terms) }
+export function summaryView(st) {
+  const interval = st.interval === "yearly" ? "yearly" : "monthly";
+  const custom = st.tier === "custom";
+  const cur = st.options?.currency ?? "USD";
+  const base = { title: st.tier ? `${tierLabel(st.tier)}, billed ${interval}` : "", currency: cur, amounts: null, rows: [], total: null, nothing: null, nothingKey: "" };
+  const none = (key, extra = {}) => ({ ...base, ...extra, nothing: NOTHING[key], nothingKey: key });
+  if (!st.tier) return none("none");
+  if (custom && st.customStatus !== "approved") return none(NOTHING[st.customStatus] ? st.customStatus : "draft", { title: `Custom plan, billed ${interval}` });
+  const o = custom ? st.customValues : st.options?.plans?.[st.tier]?.[interval];
+  if (!o || !isInt(o.price_cents) || !isInt(o.setup_fee_cents)) return none("none");
+  const $ = (c) => moneyText(c, cur);
+  const d = st.discount && !custom ? st.discount : null;
+  const off = d?.matches ? d.minor : 0;
+  const amounts = { planFee: o.price_cents, discount: off, after: o.price_cents - off, setup: o.setup_fee_cents };
+  amounts.first = amounts.setup + amounts.after;
+  const unit = per(interval);
+  const rows = [{ label: "Plan fee", value: `${$(amounts.planFee)} ${unit}` }];
+  if (interval === "yearly") rows.push({ label: "Billed once a year", value: "", sub: true });
+  if (d) rows.push(d.matches ? { label: `Discount ${bpText(d.bp)}`, value: `−${$(off)}`, minus: true }
+    : { label: `Discount ${bpText(d.bp)}`, value: "Worked out once the plan is saved", sub: true });
+  rows.push({ label: "Setup fee, once", value: $(amounts.setup) });
+  // no refund line: "Refundable within 48 hours" is still waiting for the owner and counsel (design note, pending 4)
+  const langs = languagesText(st.languages);
+  if (langs) rows.push({ label: langs, value: "Included" });
+  const first = interval === "yearly" ? "first year" : "first month";
+  const then = `Then ${$(amounts.after)} ${unit}.`;
+  let total;
+  if (st.trial) {
+    const end = isInt(st.trialDays) && st.today ? formatCalendarDate(addDays(st.today, st.trialDays), "date") : "";
+    total = { label: "Due today", amount: $(0), lines: [`Charged ${end ? `on ${end}, ` : ""}when the trial ends: ${$(amounts.first)}`, `That is the setup fee plus the ${first}. ${then}`] };
+  } else {
+    total = { label: "Due when the owner finishes setup", amount: $(amounts.first), lines: [`The setup fee plus the ${first}. ${then}`] };
+  }
+  total.tax = "Plus sales tax where it applies.";
+  return { ...base, amounts, rows, total };
+}
+
+const BAR_WORD = { none: "Choose a plan", draft: "Not sent yet", waiting: "Waiting for approval", declined: "Declined" };
+export function phoneBarView(s, { tier, interval, trial } = {}) {
+  if (!tier) return { what: "Plan", amount: BAR_WORD.none };
+  if (!s.amounts) return { what: tier === "custom" ? "Custom plan" : tierLabel(tier), amount: BAR_WORD[s.nothingKey] ?? BAR_WORD.none };
+  const $ = (c) => moneyText(c, s.currency);
+  return { what: `${tierLabel(tier)}, ${interval === "yearly" ? "yearly" : "monthly"}${trial ? ", trial on" : ""}`,
+    amount: trial ? `${$(0)} today` : `${$(s.amounts.after)} ${per(interval)}` };
+}
+
+// ---------- the profit check (the owner and the partner only) ----------
+
+export function marginView(check, { current, checking = false, target = null } = {}) {
+  if (!current || checking || !check) return { word: "Checking…", tone: "", note: "Asking the server about these choices." };
+  if (check.failed) return { word: "Unavailable", tone: "", note: "The server didn't answer." };
+  if (!check.ok) return { word: "Incomplete", tone: "", note: "Fill in the price and allowances to see the margin." };
+  const m = check.estimate?.margin_percent;
+  if (m === null || m === undefined) return { word: "No revenue", tone: "", note: "The plan has no price, so there is no margin." };
+  if (!check.estimate.costs_complete) return { word: "Incomplete estimate", tone: "caution", pct: m, note: "Some unit costs aren't set, so the margin isn't complete." };
+  if (m < 0) return { word: "Loses money", tone: "bad", pct: m };
+  if (isInt(target) && m < target) return { word: "Below target", tone: "caution", pct: m, target };
+  return { word: "Healthy", tone: "good", pct: m, target: isInt(target) ? target : null };
+}
+
+// ---------- the Custom form ----------
+
+const EMPTY_CUSTOM = { price: "", setup: "", rate: "", minutes: "", texts: "", emails: "", users: "", noLimit: false, locations: "", numbers: "", below: "" };
+const intText = (v) => (isInt(v) ? String(v) : "");
+const centsText = (v) => (isInt(v) ? decimalText(v, "USD") : "");
+
+// a saved or waiting request's values (or the price list's Custom defaults) as the form's text; below: the request's
+// written reason for being below the minimum
+export function customFormFrom(values, defaults, below = "") {
+  const v = values ?? defaults ?? {};
+  const seats = isInt(v.team_seats) ? v.team_seats : null;
+  return { ...EMPTY_CUSTOM,
+    price: values ? centsText(v.price_cents) : "", setup: values ? centsText(v.setup_fee_cents) : "", rate: centsText(v.overage_cents_per_minute),
+    minutes: intText(v.minutes), texts: intText(v.texts), emails: intText(v.emails),
+    users: seats !== null && seats < UNLIMITED_SEATS ? String(seats) : "", noLimit: seats !== null && seats >= UNLIMITED_SEATS,
+    locations: intText(v.locations), numbers: intText(v.phone_numbers), below: typeof below === "string" ? below : "" };
+}
+
+// "2,900.50" -> 290050, read as text so no floating point rounding; NaN when it isn't an amount
+export function dollarsToCents(v) {
+  const t = String(v ?? "").trim().replace(/,/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return NaN;
+  const [w, f = ""] = t.split(".");
+  return Number(w) * 100 + Number((f + "00").slice(0, 2));
+}
+const wholeNumber = (v) => { const t = String(v ?? "").trim().replace(/,/g, ""); return /^\d+$/.test(t) ? Number(t) : NaN; };
+
+const MONEY_FIELDS = { price: "price_cents", setup: "setup_fee_cents", rate: "overage_cents_per_minute" };
+const COUNT_FIELDS = { minutes: "minutes", texts: "texts", emails: "emails", users: "team_seats", locations: "locations", numbers: "phone_numbers" };
+
+// the fields that can't be read as numbers (the server checks everything else)
+export function customFormErrors(f) {
+  const bad = [];
+  for (const k of Object.keys(MONEY_FIELDS)) if (!(k === "rate" && String(f.rate ?? "").trim() === "") && Number.isNaN(dollarsToCents(f[k]))) bad.push(k);
+  for (const k of Object.keys(COUNT_FIELDS)) if (!(k === "users" && f.noLimit) && Number.isNaN(wholeNumber(f[k]))) bad.push(k);
+  return bad;
+}
+
+export function customValuesOf(f) {
+  const v = {};
+  for (const [k, key] of Object.entries(MONEY_FIELDS)) v[key] = dollarsToCents(f[k]);
+  // an empty extra minute rate: not offered (null), never 0
+  if (String(f.rate ?? "").trim() === "") v.overage_cents_per_minute = null;
+  for (const [k, key] of Object.entries(COUNT_FIELDS)) v[key] = k === "users" && f.noLimit ? UNLIMITED_SEATS : wholeNumber(f[k]);
+  return v;
+}
+
+export function customSavePayload(f, { interval, languages, trial }) {
+  return { tier: "custom", billing_interval: interval, ...customValuesOf(f), languages: [...languages].sort(), trial_enabled: Boolean(trial) };
+}
+
+// p_acknowledgements: each warning's written reason, the below minimum reason when below it, and the waiting request
+// this one replaces when the admin confirmed it (never a silent withdraw)
+export function saveAcknowledgements({ below = false, reason = "", warnings = {}, replaceId = null } = {}) {
+  const out = {};
+  if (below && String(reason).trim()) out[BELOW_MINIMUM] = String(reason).trim();
+  for (const [k, v] of Object.entries(warnings ?? {})) if (k !== BELOW_MINIMUM && String(v ?? "").trim()) out[k] = String(v).trim();
+  if (replaceId) out.replace_pending_request = replaceId;
+  return out;
+}
+
+// whether these Custom terms are below the minimum: the server's warning when its answer is for exactly these values,
+// otherwise the price list's rule, so the reason field shows while the server is asked
+export function belowMinimum({ check, current, eligibility, values }) {
+  if (current && check && check.ok !== undefined && !check.failed) return (check.warnings ?? []).some((w) => w.code === BELOW_MINIMUM);
+  return Boolean(eligibilityView(eligibility, values)?.below);
+}
+
+// plan_discount_save's answer in words: every discount above 0% waits for the owner's or the partner's approval, and
+// is never called saved while it waits (UX-2)
+export function discountSaveWords(answer) {
+  if (answer?.approval?.status === "pending") return { waiting: true, text: "Waiting for approval. The discount applies once the Zella Voice owner or the partner approves it." };
+  const text = { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
+  return { waiting: false, text };
+}
+
+// Core, Nova and Apex send only the admin's choices; the server fills in every price and limit from the price list.
+export function readySavePayload({ tier, interval, languages, trial }) {
+  return { tier, billing_interval: interval, languages: [...languages].sort(), trial_enabled: Boolean(trial) };
+}
+
+// "Below the Custom minimum. Custom is for ... These terms have 8 users, 3 locations and 2,500 minutes."
+export function eligibilityView(e, v) {
+  const min = minimumText(e);
+  if (!min || !v || ![v.team_seats, v.locations, v.minutes].every(isInt)) return null;
+  const big = (v.team_seats >= e.min_users && v.locations >= e.min_locations) || v.minutes >= e.min_minutes;
+  if (big) return { below: false, text: "" };
+  const users = v.team_seats >= UNLIMITED_SEATS ? "no limit on users" : plural(v.team_seats, "user", "users");
+  return { below: true, text: `Below the Custom minimum. Custom is ${min.charAt(0).toLowerCase()}${min.slice(1)} These terms have ${users}, ${plural(v.locations, "location", "locations")} and ${plural(v.minutes, "minute", "minutes")}.` };
+}
+
+// ---------- Custom status ----------
+
+const when = (iso) => (iso ? formatInstant(iso, viewerZone()) : "");
+// when a request was sent, in the viewer's zone ("Dec 4, 2026 at 10:42 AM"); "" when unknown
+export const sentWhen = when;
+
+export function customStatusView({ customRequest, pending }) {
+  const r = customRequest ?? (pending?.id ? { ...pending, status: "pending" } : null);
+  if (!r) return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until the Zella Voice owner or the partner approves these terms." };
+  if (r.status === "pending") {
+    const sent = when(r.requested_at);
+    return { status: "waiting", title: "Waiting for approval", requestedAt: r.requested_at,
+      text: `${sent ? `You sent it on ${sent}. ` : ""}The Zella Voice owner or the partner approves it. You can't approve your own request. Setup can't finish until it is approved.` };
+  }
+  if (r.status === "approved") {
+    const at = when(r.decided_at);
+    return { status: "approved", title: "Approved", text: `Approved${at ? ` on ${at}` : ""}. These terms are now this business's plan.` };
+  }
+  if (r.status === "declined") {
+    const at = when(r.decided_at);
+    const note = typeof r.note === "string" && r.note.trim() ? ` Their reason: "${r.note.trim()}"` : "";
+    return { status: "declined", title: "Declined", text: `Declined${at ? ` on ${at}` : ""}.${note}`, next: "Change the terms below and send them again. Nothing was charged." };
+  }
+  // withdrawn or anything else: a new request can be sent
+  return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until the Zella Voice owner or the partner approves these terms." };
+}
+
+// ---------- the one primary action ----------
+
+export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add ons" }) {
+  const save = { label: "Save plan and continue", phone: "Save and continue" };
+  const next = `Continue to ${String(nextLabel).toLowerCase()}`;
+  if (phase === "loading") return { ...save, disabled: true, why: "Waiting for the price list." };
+  if (phase === "error") return { ...save, disabled: true, why: "Prices didn't load. Try again above." };
+  if (readOnly) return { label: next, phone: next, disabled: false, why: "" };
+  if (!tier) return { ...save, disabled: true, why: "Choose a plan first." };
+  if (tier === "custom") {
+    if (customStatus === "waiting" && !editing) return { label: next, phone: next, disabled: false, why: "You can carry on. Setup can finish once the Custom plan is approved." };
+    if (customStatus === "approved" && !editing) return { label: next, phone: next, disabled: false, why: "" };
+    return { label: "Send for approval", phone: "Send for approval", disabled: false, why: "" };
+  }
+  if (!dirty && hasPlan) return { label: next, phone: next, disabled: false, why: "" };
+  return { ...save, disabled: false, why: "" };
+}
+
+// ---------- refusals and results ----------
+
+const FIELD_TEXT = { tier: "plan", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "AI minutes", texts: "texts",
+  emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "free trial",
+  overage_cents_per_minute: "extra minute rate" };
+export const WARNING_TEXT = {
+  loss: "This plan loses money.",
+  below_target_margin: "The estimated margin is below the target.",
+  minutes_high: "These minutes are higher than the usual limit.",
+  price_zero: "The price is $0.",
+  overage_below_cost: "The extra minute rate is below the cost of a minute.",
+  costs_not_configured: "Some unit costs aren't set, so the margin can't be worked out fully.",
+  custom_below_minimum: "These terms are below the Custom minimum.",
+};
+const LOST = "We couldn't confirm the save. Reload to see what was saved.";
+const list = (details) => {
+  try { const v = JSON.parse(details); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+};
+const words = (keys) => keys.map((k) => FIELD_TEXT[k] ?? k.replace(/_/g, " ")).join(", ");
+
+// A refusal from zella_admin_plan_save, in plain words with what to do next (UX-10). kind: "refused" (shown under the
+// action), "mfa" (step up prompt), "replace" (confirm replacing the waiting request), "pricechanged" (reload the price
+// list), "warning" (a reason is needed), "reason" (the below minimum reason) or "lost" (no answer: maybe saved).
+export function refusalView(error, status) {
+  const msg = String(error?.message ?? "");
+  const code = (/\b([A-Z][A-Z_]{3,})\b/.exec(msg) ?? [])[1] ?? "";
+  const details = error?.details ?? "";
+  const r = (text, kind = "refused", extra = {}) => ({ kind, code, text, ...extra });
+  switch (code) {
+    case "NOT_ALLOWED": return r("Changing a plan needs billing permission. Nothing was saved.");
+    case "PRICE_LOCKED": return r("Core, Nova and Apex prices come from the price list and can't be changed here. Nothing was saved. Reload to see the current prices.");
+    case "INVALID_PLAN": {
+      const bad = list(details);
+      if (bad.includes("catalog") || bad.includes("catalog_version")) return r("The price list changed. Nothing was saved. Review the new prices, then save again.", "pricechanged");
+      return r(bad.length ? `Check the ${words(bad)}. Nothing was saved.` : "Some values aren't valid. Nothing was saved. Check the plan, then save again.");
+    }
+    case "BELOW_FROM_PRICE": return r("The price is below the Custom starting price. Nothing was saved. Raise the amounts to at least the ones shown under each field.");
+    case "WARNING_NOT_ACKNOWLEDGED": return r(`${WARNING_TEXT[details] ?? "This plan has a warning."} Give a reason to save it. Nothing was saved yet.`, "warning", { code: String(details) });
+    case "PENDING_REQUEST_EXISTS": return r("Another Custom request is waiting for approval. Nothing was saved. Choose whether this one replaces it.", "replace", { requestId: String(details) });
+    case "STRIPE_PLAN_MANAGED": return r("This business now pays through Stripe. Nothing was saved. Change its plan from the business's Billing tab.");
+    case "IDEMPOTENCY_CONFLICT": return r("This form changed after it was sent. Nothing was saved. Reload, then save again.");
+    case "TIER_RETIRED": return r("That plan is no longer offered. Nothing was saved. Choose Core, Nova, Apex or Custom.");
+    case "MFA_REQUIRED": return r("Saving a plan needs a second sign in check. Nothing has been saved yet.", "mfa");
+    case "BAD_IDEMPOTENCY_KEY": return r("The save couldn't be matched to this form. Nothing was saved. Reload, then save again.");
+    case "TRIAL_OWNER_ONLY": return r("Only the Zella Voice owner or the partner can give a free trial. Nothing was saved. Turn the free trial off, or ask one of them to save it.");
+    case "NOT_FOUND": return r("This business or its price list wasn't found. Nothing was saved. Reload, then try again.");
+    case "BAD_BILLING_RULES": return r("The platform's billing rules aren't set correctly, so plans can't be saved yet. Nothing was saved. Tell the Zella Voice owner.");
+    case "CUSTOM_REASON_REQUIRED": return r("These terms are below the Custom minimum, so a reason is needed. Nothing was saved. Fill in Why Custom below the minimum.", "reason");
+    default: break;
+  }
+  // a refusal (a database code or a 4xx) said no; anything else is a lost answer
+  const refused = /^[0-9A-Z]{5}$/.test(String(error?.code ?? "")) || (isInt(status) && status >= 400 && status < 500);
+  if (error && refused) return r("The server refused this plan. Nothing was saved. Reload, then try again.");
+  return r(LOST, "lost");
+}
+
+// zella_admin_plan_save's answer. state "saved" only when a plan version is in force; a Custom price is a request
+// ("pending") until the owner or the partner approves it; anything else is unconfirmed, never called saved (UX-2).
+export function saveResultView(data) {
+  const v = isInt(data?.version) ? data.version : null;
+  const pending = { state: "pending", text: "Sent for approval. Nothing takes effect until the Zella Voice owner or the partner approves it." };
+  if (data?.result === "pending_approval") return data.withdrawn_request_id ? { ...pending, text: `${pending.text} It replaces the request that was waiting.` } : pending;
+  if (data?.result === "duplicate" && data.request_id) {
+    if (data.status === "approved") return { state: "saved", text: "This Custom plan was already approved." };
+    if (data.status === "pending") return pending;
+    return { state: "unknown", text: LOST };
+  }
+  if (data?.result === "duplicate" && v !== null) return { state: "saved", text: `Version ${v} was already saved.` };
+  if (data?.result === "saved" && v !== null) return { state: "saved", text: `Plan saved as version ${v}.` };
+  return { state: "unknown", text: LOST };
+}
+
+// the Custom form's hints from the price list's from prices: "At least $2,499 a month", "At least $1,999"
+export function customHints(custom, interval, currency = "USD") {
+  const f = custom?.from ?? {};
+  const price = interval === "yearly" ? f.yearly_price_cents : f.monthly_price_cents;
+  return { price: isInt(price) ? `At least ${wholeMoney(price, currency)} ${per(interval)}` : "", setup: isInt(f.setup_fee_cents) ? `At least ${wholeMoney(f.setup_fee_cents, currency)}` : "" };
+}
+
+// "Price list v11" (small admin text); "" when the server didn't name one
+export const priceListLabel = (v) => (v === null || v === undefined || v === "" ? "" : `Price list ${/^\d+$/.test(String(v)) ? `v${v}` : v}`);

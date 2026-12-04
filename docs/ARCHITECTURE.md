@@ -1979,6 +1979,28 @@ integer minor units with currency, through the edge actions `plans_page` and `of
 Every value is typed by hand, so the plan page protects against mistakes and loss-making deals. All checks run in the
 database (`NN-6`); the page only displays their results.
 
+**The plan step screen (owner-approved design v2 and owner decisions of 4 Dec 2026; `web/src/PlanStep.jsx`, `web/src/plan/`).**
+This supersedes the hand typed form and the separate review screen for Core, Nova and Apex. The step reads one answer,
+`zella_admin_plan_get` (`options`, `read_only_reason`, `can_set_trial`, `custom_request`, `sql/zella_plan_step_guard.sql`).
+- **Core, Nova and Apex** are radio cards filled from `options`. There are no price inputs. The save sends only `tier`,
+  `billing_interval`, `languages` and `trial_enabled`; the server fills in every price.
+- **Custom** is a form below the cards, sent as a request the owner or the partner approves.
+  - Below the minimum, it needs a written reason (acknowledgement `custom_below_minimum`).
+  - A request already waiting is replaced only after an alert dialog (`replace_pending_request`).
+- **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
+  month or year).
+  - With a trial: due today $0.00, then what is charged when the trial ends.
+  - "Plus sales tax where it applies" sits under every total.
+  - The profit check shows only when `costs_visible` is true.
+- **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
+- **Discounts:** every discount waits for approval, and the card says so.
+- **Read only:** each `read_only_reason` has its own banner.
+- **Refusals:** every refusal is in words. `MFA_REQUIRED` opens a step up check and resends the same request with the
+  same key. A lost answer says "We couldn't confirm the save. Reload to see what was saved."
+- **Under 640px:** the cards become a scroll snap track and the action moves to a pinned bottom bar.
+- **Checks:** pure rules in `web/tests/planStep.test.mjs`; browser check `tests/browser/plan-step.cjs` (every state,
+  1280 and 390).
+
 ```mermaid
 flowchart LR
   in[Team enters price, setup fee,<br/>caps, languages, trial] --> m[Margin check<br/>estimated cost vs price]

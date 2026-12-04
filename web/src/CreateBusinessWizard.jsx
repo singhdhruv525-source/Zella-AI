@@ -23,7 +23,7 @@ import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
-import { Badge, Section, Toggle } from "./wizard/fields";
+import { Badge } from "./wizard/fields";
 import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
 import AddonsStep from "./wizard/AddonsStep";
 import LocationsStep from "./wizard/LocationsStep";
@@ -322,7 +322,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
-    if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Review changes to save them, or discard them.";
+    if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Save plan and continue to save them, or discard them.";
     if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
@@ -743,9 +743,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </>
             )}
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
-            {STEPS[step].key === "plan" && (planError
-              ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
-              : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+            {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}
+            {STEPS[step].key === "plan" && (
+              <PlanStep businessId={businessId} businessName={setup.business?.name} info={planInfo} loadError={planError} onReload={reloadPlan} onSaved={reloadPlan}
+                onDirty={setPlanDirty} onContinue={(saved) => (saved ? goTo(Math.min(step + 1, STEPS.length - 1)) : request(step + 1))} nextLabel={STEPS[step + 1]?.label ?? "Review"} />
+            )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
@@ -785,7 +787,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                   >
                     {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
                   </button>
-                ) : (
+                ) : STEPS[step].key === "plan" ? null : (
                   <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>

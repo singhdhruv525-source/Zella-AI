@@ -1,0 +1,314 @@
+// The Plan and pricing step (owner-approved design v2, owner decisions of 4 Dec 2026) in a real browser: every state,
+// at 1280 and at 390 (phone, deviceScaleFactor 2), with screenshots. The real component and its real calls run in a
+// test only page (tests/browser/plan-step/), served by Vite from the web app's own packages. No database, no backend:
+// this script answers every call to the stand in address (zlocal.supabase.co) with the shapes of
+// sql/zella_plan_step_guard.sql, and refuses every other request (503), except Google Fonts (read only) so icons draw.
+// Nothing is sent: no email, no text, no call, no payment.
+//
+// Checks: no page errors; at 390 no sideways page scroll and every target at least 44px; what each save sends (Core,
+// Nova and Apex only their four choices); refusals and lost answers in words; the step up check finishes the save.
+//
+// Run from the repository root (web/node_modules installed):  node tests/browser/plan-step.cjs [outDir]
+const { chromium } = require("playwright");
+const path = require("path");
+const fs = require("fs");
+const ROOT = path.join(__dirname, "plan-step");
+const WEB = path.join(__dirname, "..", "..", "web");
+const PORT = Number(process.env.PORT ?? 5298);
+const OUT = process.argv[2] || process.env.OUT || path.join(__dirname, "out", "plan-step");
+fs.mkdirSync(OUT, { recursive: true });
+
+let fails = 0, passes = 0;
+const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (ok) passes++; else fails++; };
+
+async function serve() {
+  const { createServer } = await import(path.join(WEB, "node_modules", "vite", "dist", "node", "index.js"));
+  const react = (await import(path.join(WEB, "node_modules", "@vitejs", "plugin-react", "dist", "index.js"))).default;
+  process.env.VITE_SUPABASE_URL = "https://zlocal.supabase.co";
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_local_test_only";
+  const server = await createServer({
+    root: ROOT, configFile: false, logLevel: "error", plugins: [react()],
+    server: { port: PORT, strictPort: true, host: "127.0.0.1", fs: { allow: [ROOT, WEB] } },
+    resolve: { alias: { react: path.join(WEB, "node_modules", "react"), "react-dom": path.join(WEB, "node_modules", "react-dom"),
+      "@supabase/supabase-js": path.join(WEB, "node_modules", "@supabase", "supabase-js") } },
+  });
+  await server.listen();
+  return server;
+}
+
+// ---------- the server's answers (shapes of zella_admin_plan_get after sql/zella_plan_step_guard.sql) ----------
+const tierOf = (tier, m, y, setup, lim) => ({ tier, name: tier[0].toUpperCase() + tier.slice(1),
+  monthly: { price_cents: m, setup_fee_cents: setup, ...lim }, yearly: { price_cents: y, setup_fee_cents: setup, ...lim } });
+const OPTIONS = {
+  catalog_version: "v11", currency: "USD",
+  plans: [
+    tierOf("core", 23900, 239000, 19900, { minutes: 200, texts: 400, emails: 1000, team_seats: 2, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40 }),
+    tierOf("nova", 49900, 499000, 34900, { minutes: 600, texts: 800, emails: 2500, team_seats: 5, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40 }),
+    tierOf("apex", 109900, 1099000, 79900, { minutes: 1750, texts: 1750, emails: 5000, team_seats: 1000, phone_numbers: 3, locations: 3, overage_cents_per_minute: 40 }),
+  ],
+  custom: { needs_approval: true, from: { monthly_price_cents: 249900, yearly_price_cents: 2499000, setup_fee_cents: 199900 },
+    defaults: { minutes: 3000, texts: 2000, emails: 8000, team_seats: 1000, phone_numbers: 4, locations: 4 },
+    eligibility: { min_users: 10, min_locations: 4, min_minutes: 3000, rule: "(min_users and min_locations) or min_minutes" } },
+};
+const SETTINGS = { trial_days: 5, trial_minutes: 20, trial_texts: 5, trial_emails: 5, target_margin_percent: 60 };
+const BASE = { can_edit: true, costs_visible: true, can_approve: true, can_set_trial: true, stripe_managed: false, read_only_reason: null,
+  settings: SETTINGS, plan: null, versions: [], pending_request: null, custom_request: null, options: OPTIONS };
+const novaPlan = (v, extra = {}) => ({ version: v, tier: "nova", billing_interval: "monthly", price_cents: 49900, setup_fee_cents: 34900, minutes: 600, texts: 800, emails: 2500,
+  team_seats: 5, phone_numbers: 1, locations: 1, languages: ["en"], trial_enabled: false, overage_cents_per_minute: 40, catalog_version: "v11", saved_at: "2026-12-03T21:10:00Z", ...extra });
+const versions = (n) => Array.from({ length: n }, (_, i) => ({ id: `v${n - i}`, version: n - i, tier: "nova", price_cents: 49900, billing_interval: "monthly", catalog_version: "v11", saved_at: "2026-12-03T21:10:00Z" }));
+const CUSTOM_VALUES = { tier: "custom", billing_interval: "monthly", price_cents: 290000, setup_fee_cents: 199900, overage_cents_per_minute: 30, minutes: 2500, texts: 2000, emails: 8000,
+  team_seats: 8, phone_numbers: 3, locations: 3, languages: ["en"], trial_enabled: false };
+const REQ = { id: "11111111-1111-1111-1111-111111111111", status: "pending", requested_at: "2026-12-04T15:42:00Z", decided_at: null, note: null, values: CUSTOM_VALUES,
+  below_minimum_reason: "The fourth site opens in March and brings them to 4 locations and about 12 users." };
+const PENDING = { id: REQ.id, requested_at: REQ.requested_at, requested_by: { id: "u1", email: "admin@example.com" }, values: CUSTOM_VALUES };
+
+const S = {
+  ready: { info: BASE },
+  yearly: { info: BASE },
+  custom: { info: BASE },
+  waiting: { info: { ...BASE, custom_request: REQ, pending_request: PENDING } },
+  replace: { info: { ...BASE, custom_request: REQ, pending_request: PENDING } },
+  approved: { info: { ...BASE, plan: { ...novaPlan(1), ...CUSTOM_VALUES, version: 1, catalog_version: "v11" }, versions: [{ ...versions(1)[0], tier: "custom", price_cents: 290000 }],
+    custom_request: { ...REQ, status: "approved", decided_at: "2026-12-04T19:15:00Z" } } },
+  declined: { info: { ...BASE, custom_request: { ...REQ, status: "declined", decided_at: "2026-12-04T20:05:00Z", note: "For four sites the price should be at least $3,400 a month." } } },
+  loading: { info: BASE, hold: true },
+  error: { info: BASE, getFails: true },
+  readonly: { info: { ...BASE, can_edit: false, can_set_trial: false, read_only_reason: "no_permission", plan: novaPlan(2), versions: versions(2) } },
+  stripe: { info: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: novaPlan(3), versions: versions(3) } },
+  noprofit: { info: { ...BASE, costs_visible: false, can_approve: false, can_set_trial: false } },
+  pricechanged: { info: { ...BASE, plan: novaPlan(2, { catalog_version: "v10" }), versions: versions(2) } },
+  compare: { info: BASE },
+  addons: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) } },
+  mfa: { info: BASE, save: ["MFA_REQUIRED", "saved"] },
+  lost: { info: BASE, save: ["lost"] },
+  trialrefused: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, save: ["TRIAL_OWNER_ONLY"] },
+  saved: { info: BASE, save: ["saved"] },
+};
+
+function evaluate(values) {
+  const custom = values.tier === "custom";
+  const below = custom && !((values.team_seats >= 10 && values.locations >= 4) || values.minutes >= 3000);
+  const warnings = below ? [{ code: "custom_below_minimum", level: "caution", minimum: { min_users: 10, min_locations: 4, min_minutes: 3000 } }] : [];
+  // example margins for the screenshots; the real number is the server's (zella_plan_evaluate)
+  return { ok: true, values, warnings, estimate: { margin_percent: custom ? 41 : 68, costs_complete: true, monthly_cost_cents: 15000, monthly_revenue_cents: 49900 } };
+}
+
+const PRICING_NONE = { available: true, business_id: "b", currency: "USD", rounding: "half_up_cents", plan: null, plan_fee: null, setup_fee: null, discount: null };
+const PRICING_NOVA = { ...PRICING_NONE, plan: { id: "p", version: 2, tier: "nova", billing_interval: "monthly" },
+  plan_fee: { list_minor: 49900, discount_minor: 0, amount_minor: 49900, currency: "USD", interval: "monthly" }, setup_fee: { amount_minor: 34900, currency: "USD" } };
+
+const exp = Math.floor(Date.now() / 1000) + 3600;
+const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const jwt = (aal) => `${enc({ alg: "HS256", typ: "JWT" })}.${enc({ sub: "30000000-0000-0000-0000-000000000001", aal, amr: [{ method: "password", timestamp: exp - 3600 }], exp, role: "authenticated", session_id: "s1" })}.sig`;
+const USER = { id: "30000000-0000-0000-0000-000000000001", email: "admin@example.com", aud: "authenticated", role: "authenticated",
+  factors: [{ id: "f1", factor_type: "totp", status: "verified", friendly_name: "Phone", created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" }] };
+const session = (aal) => ({ access_token: jwt(aal), refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: exp, user: USER });
+
+async function open(browser, name, phone) {
+  const sc = S[name];
+  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((s) => { localStorage.setItem("sb-zlocal-auth-token", JSON.stringify(s)); }, session("aal1"));
+  const log = { saves: [], evaluates: 0 };
+  const saves = [...(sc.save ?? [])];
+  await ctx.route((url) => ["http:", "https:"].includes(url.protocol), async (route) => {
+    const url = new URL(route.request().url());
+    if (["localhost", "127.0.0.1"].includes(url.hostname)) return route.continue();
+    if (["fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname)) return route.continue().catch(() => route.abort());
+    if (url.hostname !== "zlocal.supabase.co") return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+    const body = route.request().postData() ? JSON.parse(route.request().postData()) : {};
+    const json = (b, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+    const refuse = (message, details = null) => json({ code: "P0001", message, details, hint: null }, 400);
+    if (url.pathname.startsWith("/auth/v1/")) {
+      if (url.pathname.endsWith("/user")) return json(USER);
+      if (url.pathname.endsWith("/challenge")) return json({ id: "ch1", type: "totp", expires_at: exp });
+      if (url.pathname.endsWith("/verify")) return body.code === "123456" ? json(session("aal2")) : json({ code: "mfa_verification_failed", msg: "Invalid TOTP code entered" }, 422);
+      if (url.pathname.endsWith("/factors") || url.pathname.includes("/factors")) return json(USER.factors);
+      return json({});
+    }
+    if (url.pathname === "/rest/v1/rpc/zella_admin_plan_get") {
+      if (sc.hold) return;   // never answered: the loading state
+      if (sc.getFails) return json({ message: "upstream failed" }, 503);
+      return json(sc.info);
+    }
+    if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values)); }
+    if (url.pathname === "/rest/v1/rpc/zella_admin_plan_save") {
+      log.saves.push(body);
+      const next = saves.shift() ?? "saved";
+      if (next === "lost") return route.abort("failed");
+      if (next === "saved") return json(body.p_values.tier === "custom" ? { result: "pending_approval", request_id: "r2", status: "pending" } : { result: "saved", plan_id: "p9", version: 1, catalog_version: "v11" });
+      return refuse(next);
+    }
+    if (url.pathname === "/functions/v1/owner-provision-business") {
+      if (body.action === "business_plan_pricing") return json(sc.info.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
+      if (body.action === "plan_discount_save") return json({ result: "saved", discount_id: "d1", percent_bp: body.discountBp, approval: { id: "a1", status: "pending" }, prices: PRICING_NOVA });
+      return json({ error: "unknown action" }, 400);
+    }
+    return json({ message: "not answered by this check" }, 503);
+  });
+  const page = await ctx.newPage();
+  const errors = []; page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_FAILED|net::/.test(m.text())) errors.push(m.text()); });
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  if (!sc.hold) await page.locator(".ps").first().waitFor();
+  await page.waitForTimeout(400);
+  return { ctx, page, errors, log };
+}
+
+// the steps that bring each state on screen
+async function act(page, name, phone) {
+  const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
+  const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit"].includes(name)) await pickTier("Nova");
+  if (name === "yearly") {
+    await page.getByRole("radio", { name: /Yearly/ }).click();
+    await page.getByRole("switch").click();
+    await page.getByRole("checkbox", { name: "Spanish" }).click();
+  }
+  if (name === "compare") await page.getByRole("button", { name: /Compare plans/ }).click();
+  if (name === "addons") await pickTier("Core");
+  if (name === "trialrefused") await page.getByRole("switch").click();
+  if (name === "custom") {
+    await pickTier("Custom");
+    const fill = async (label, v) => { await page.getByLabel(label, { exact: true }).fill(v); };
+    await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Extra minute rate", "0.30");
+    await fill("AI minutes", "2500");
+    await page.getByLabel("No limit (up to 1,000)").uncheck();
+    await fill("Users", "8"); await fill("Locations", "3"); await fill("Phone numbers", "3");
+    await page.waitForTimeout(700);
+    await page.getByLabel(/Why Custom below the minimum/).fill("The fourth site opens in March and brings them to 4 locations and about 12 users.");
+  }
+  if (name === "replace") {
+    await page.getByRole("button", { name: "Change the request" }).click();
+    await page.getByLabel("AI minutes", { exact: true }).fill("2600");
+  }
+  if (["mfa", "lost", "saved", "trialrefused"].includes(name) || name === "replace") {
+    await page.waitForTimeout(450);
+    const label = name === "replace" ? (phone ? "Send for approval" : "Send for approval") : phone ? "Save and continue" : "Save plan and continue";
+    await page.locator(phone ? ".ps-bar .ps-btn.pri" : ".ps-summary .ps-btn.pri").filter({ hasText: label }).click();
+    await page.waitForTimeout(600);
+  }
+  await page.waitForTimeout(500);
+}
+
+// screenshots start from the top, so sticky parts show where they rest
+async function shoot(page, file, fullPage) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: file, fullPage });
+}
+
+async function layoutChecks(page, label) {
+  const r = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const sideways = doc.scrollWidth - doc.clientWidth;
+    const sel = "button, a[href], [role=radio], [role=switch], [role=checkbox], input:not([type=checkbox]), textarea, summary, label.ps-check";
+    const small = [];
+    for (const el of document.querySelectorAll(sel)) {
+      const b = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      if (b.width === 0 || b.height === 0 || st.visibility === "hidden" || st.display === "none") continue;
+      if (el.closest(".ps-affix") && el.tagName === "INPUT") { const box = el.closest(".ps-affix").getBoundingClientRect(); if (box.height >= 44) continue; }
+      if (b.height < 44 - 0.5) small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.height)}px`);
+    }
+    return { sideways, small };
+  });
+  check(`${label}: no sideways page scroll`, r.sideways <= 0, `scrollWidth - clientWidth = ${r.sideways}`);
+  check(`${label}: every target at least 44px`, r.small.length === 0, r.small.join("; "));
+}
+
+(async () => {
+  const server = await serve();
+  const browser = await chromium.launch();
+  try {
+    for (const name of Object.keys(S)) {
+      for (const phone of [false, true]) {
+        const label = `${name} ${phone ? "390" : "1280"}`;
+        const { ctx, page, errors, log } = await open(browser, name, phone);
+        await act(page, name, phone);
+        const text = await page.locator("body").innerText();
+
+        // state specific checks (desktop and phone alike)
+        if (name === "ready") {
+          check(`${label}: Nova from the price list, $848.00 due when the owner finishes setup`, /\$499/.test(text) && /\$848\.00/.test(text) && /Due when the owner finishes setup/.test(text));
+          check(`${label}: tax line under the total`, /Plus sales tax where it applies\./.test(text));
+          check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
+        }
+        if (name === "yearly") {
+          check(`${label}: trial lines`, /Due today/.test(text) && /\$0\.00/.test(text) && /when the trial ends: \$5,339\.00/.test(text) && /first year/.test(text));
+          check(`${label}: both languages included`, /English and Spanish\s+Included/.test(text));
+        }
+        if (name === "custom") {
+          check(`${label}: Custom card shows no price`, !/\$\d/.test(await page.locator(".ps-plans [role=radio]", { hasText: "Custom" }).innerText()));
+          check(`${label}: below the minimum, a reason is required`, /Below the Custom minimum\. Custom is for 10 or more users and 4 or more locations, or 3,000 or more minutes a month\. These terms have 8 users, 3 locations and 2,500 minutes\./.test(text) && /\(required\)/.test(text));
+          check(`${label}: nothing due before approval`, /Not sent yet\./.test(text) && /Nothing is due yet/.test(text));
+          check(`${label}: Send for approval`, /Send for approval/.test(text));
+        }
+        if (name === "waiting") check(`${label}: waiting band, Change the request and Continue`, /Waiting for approval/.test(text) && /You can.t approve your own request/.test(text) && /Continue to add ons/.test(text) && /Change the request/.test(text));
+        if (name === "approved") check(`${label}: approved terms and amounts`, /Approved on/.test(text) && /\$4,899\.00/.test(text));
+        if (name === "declined") check(`${label}: declined with the approver's reason`, /Declined on/.test(text) && /Their reason: "For four sites/.test(text) && /Nothing was charged/.test(text));
+        if (name === "replace") {
+          check(`${label}: replace asks first`, await page.getByRole("alertdialog").isVisible());
+          check(`${label}: nothing sent before the answer`, log.saves.length === 0, `${log.saves.length} saves`);
+          await page.getByRole("button", { name: "Replace and send" }).click();
+          await page.waitForTimeout(600);
+          const ack = log.saves[0]?.p_acknowledgements ?? {};
+          check(`${label}: replace sends that request's id and the below minimum reason`, ack.replace_pending_request === REQ.id && /fourth site/.test(ack.custom_below_minimum ?? ""), JSON.stringify(ack));
+          // reopen the dialog for the screenshot
+          await page.close(); await ctx.close();
+          const again = await open(browser, name, phone);
+          await act(again.page, name, phone);
+          await again.page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), fullPage: true });
+          if (phone) await again.page.screenshot({ path: path.join(OUT, `${name}-phone-viewport.png`) });
+          await again.ctx.close();
+          continue;
+        }
+        if (name === "loading") check(`${label}: loading words and the action waits`, /Loading the price list…/.test(text) && /Waiting for the price list\./.test(text));
+        if (name === "error") {
+          check(`${label}: error with Try again`, /The price list didn't load\./.test(text) && (await page.getByRole("button", { name: "Try again" }).count()) === 1);
+          check(`${label}: never shown as $0 or nothing`, !/\$0\.00/.test(text));
+        }
+        if (name === "readonly") check(`${label}: read only for no permission`, /You can view this plan but not change it\./.test(text) && /needs billing permission/.test(text) && /Continue to add ons/.test(text));
+        if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
+        if (name === "noprofit") {
+          check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
+          check(`${label}: trial read only with the reason`, /Only the Zella Voice owner or the partner can give a free trial\./.test(text) && (await page.getByRole("switch").getAttribute("aria-disabled")) === "true");
+        }
+        if (name === "pricechanged") check(`${label}: price list changed banner`, /The price list changed\./.test(text));
+        if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Extra minute rate/.test(text) && !/>0</.test(await page.locator(".ps-tbl").innerHTML()));
+        if (name === "addons") check(`${label}: add ons notice on a tier change`, /Changing from Nova to Core can change the add ons/.test(text));
+        if (name === "mfa") {
+          check(`${label}: step up prompt`, /Confirm it's you/.test(text));
+          await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), fullPage: !phone });
+          if (phone) await page.screenshot({ path: path.join(OUT, `${name}-phone-viewport.png`) });
+          await page.getByLabel("Six digit code").fill("123456");
+          await page.getByRole("button", { name: "Confirm and save" }).click();
+          await page.waitForTimeout(900);
+          const keys = log.saves.map((s) => s.p_idempotency_key);
+          check(`${label}: after the code, the same save is sent again with the same key`, log.saves.length === 2 && keys[0] === keys[1], `${log.saves.length} saves`);
+          check(`${label}: saved and continued`, (await page.evaluate(() => document.body.dataset.continued)) === "saved");
+          await ctx.close();
+          continue;
+        }
+        if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
+        if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only the Zella Voice owner or the partner can give a free trial\. Nothing was saved\./.test(text));
+        if (name === "saved") {
+          const sent = log.saves[0]?.p_values ?? {};
+          check(`${label}: Nova sends only tier, billing, languages and trial`, JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["billing_interval", "languages", "tier", "trial_enabled"]), JSON.stringify(sent));
+          check(`${label}: saved, then continued`, (await page.evaluate(() => document.body.dataset.continued)) === "saved");
+        }
+        if (phone && name !== "loading") await layoutChecks(page, label);
+        if (phone && name === "loading") await layoutChecks(page, label);
+        check(`${label}: no page errors`, errors.length === 0, errors.join("; "));
+
+        await shoot(page, path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), true);
+        if (phone) await shoot(page, path.join(OUT, `${name}-phone-viewport.png`), false);
+        await ctx.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+  console.log(`\n${passes} passed, ${fails} failed. Screenshots: ${OUT}`);
+  process.exit(fails ? 1 : 0);
+})();
