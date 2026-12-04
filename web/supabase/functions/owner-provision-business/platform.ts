@@ -251,7 +251,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { preset, sharedWith, fallback: preset ? null : (presets ?? []).find((p) => p.key === "other") ?? null };
   };
 
-  const cleanTypes = (input: unknown) => {
+  const cleanTypes = (input: unknown, sourceTypes: Json[]) => {
     if (!Array.isArray(input)) throw new InputError("Record types are missing");
     if (input.length > 12) throw new InputError("An industry can have at most 12 record types");
     const seen = new Set<string>();
@@ -267,6 +267,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       const icon = text(t.icon, 40) || "folder";
       if (!ICON_RE.test(icon)) throw new InputError(`${plural}: the icon must be a Material Symbols name, like table_restaurant`);
 
+      const sourceType = sourceTypes.find((type) => type.key === key);
+      const sourceFields: Json[] = Array.isArray(sourceType?.fields) ? sourceType.fields : [];
       const fieldKeys = new Set<string>();
       const fieldsIn = Array.isArray(t.fields) ? t.fields : [];
       if (fieldsIn.length > 30) throw new InputError(`${plural}: at most 30 fields`);
@@ -288,6 +290,15 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         }
         if (bool(f.required, false)) field.required = true;
         if (bool(f.unique, false)) field.unique = true;
+        if ("sensitive" in f && typeof f.sensitive !== "boolean") {
+          throw new InputError(`${plural} > ${label}: sensitivity must be true or false`);
+        }
+        // Older editors omit sensitivity. A field keeps its protection across label and type edits.
+        const wasSensitive = sourceFields.some((source) => source.key === fkey && source.sensitive === true);
+        if (wasSensitive && f.sensitive === false) {
+          throw new InputError(`${plural} > ${label}: a private field must stay private`, 409);
+        }
+        if (wasSensitive || f.sensitive === true) field.sensitive = true;
         return field;
       });
 
@@ -331,14 +342,19 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   const industryRecordsSave = async () => {
     const industry = await industryOf(requireId(fields.industryId, "industry"));
-    const types = cleanTypes(fields.types);
-    const { preset } = await presetFor(industry);
-    const now = new Date().toISOString();
+    const { preset, fallback } = await presetFor(industry);
+    const source = obj((preset ?? fallback)?.config).types;
+    const before: Json[] = Array.isArray(source) ? source : [];
+    const types = cleanTypes(fields.types, before);
+    const now = new Date(Math.max(Date.now(), preset ? Date.parse(preset.updated_at) + 1 : 0)).toISOString();
     if (preset) {
-      const before = obj(preset.config).types ?? [];
-      const { error } = await admin.from("industry_crm_presets").update({ config: { ...obj(preset.config), types }, updated_at: now }).eq("key", preset.key);
+      // A concurrent editor save may have added a private flag after we read the preset.
+      const { data, error } = await admin.from("industry_crm_presets")
+        .update({ config: { ...obj(preset.config), types }, updated_at: now })
+        .eq("key", preset.key).eq("updated_at", preset.updated_at).select("key");
       if (error) throw error;
-      return { industryId: industry.id, presetKey: preset.key, created: false, before: (before as Json[]).map((t) => t.key), after: types.map((t) => t.key) };
+      if (!data?.length) throw new InputError("The record types changed while you were saving. Reload the page and try again.", 409);
+      return { industryId: industry.id, presetKey: preset.key, created: false, before: before.map((t) => t.key), after: types.map((t) => t.key) };
     }
     // This industry used the general set; it now gets its own, matched on its name like every other preset.
     const base = (industry.slug || normalise(industry.name)).replace(/-/g, "_").replace(/[^a-z0-9_]/g, "") || "industry";

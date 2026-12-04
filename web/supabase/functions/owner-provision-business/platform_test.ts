@@ -8,6 +8,74 @@ const kit: PlatformKit = {
   obj: (v) => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {},
   requireId: () => "business", InputError,
 };
+
+function presetSave(sensitive: Record<string, unknown>, fallback = false, concurrent = false) {
+  const status = { key: "open", label: "Open" };
+  const field = { key: "access", label: "Access instructions", type: "text" };
+  const type = { key: "properties", singular: "Property", plural: "Properties", statuses: [status] };
+  const otherType = { ...type, key: "jobs", fields: [field] };
+  const preset = {
+    key: fallback ? "other" : "property",
+    match: fallback ? [] : ["property"],
+    config: { types: [{ ...type, fields: [{ ...field, sensitive: true }] }, otherType] },
+    updated_at: "2026-12-01T12:00:00.001Z",
+  };
+  const industry = { id: "industry", name: "Property", slug: "property" };
+  const writes: unknown[] = [];
+  const filters: unknown[][] = [];
+  const admin = { from: (table: string) => table === "industries" ? {
+    select: () => ({
+      data: [industry],
+      eq: () => ({ maybeSingle: async () => ({ data: industry }) }),
+    }),
+  } : {
+    select: () => ({ order: async () => ({ data: [preset] }), like: async () => ({ data: [] }) }),
+    insert: async ({ config }: typeof preset) => { writes.push(config.types); return {}; },
+    update: ({ config }: typeof preset) => {
+      const query = {
+        eq: (...args: unknown[]) => { filters.push(args); return query; },
+        select: async () => {
+          if (!concurrent) writes.push(config.types);
+          return { data: concurrent ? [] : [{ key: preset.key }] };
+        },
+      };
+      return query;
+    },
+  } } as unknown as SupabaseClient;
+  const edited = { ...field, label: "Entry code", type: "longtext" };
+  // Reorder types and reuse the same field key in a separate type to check the scope of the match.
+  const input = { types: [otherType, { ...type, fields: [{ key: "notes", label: "Notes", type: "text", sensitive: true }, { ...edited, ...sensitive }] }] };
+  const run = platformHandlers(admin, input, kit).handlers.industry_records_save;
+  return { run, writes, filters, preset, edited };
+}
+
+Deno.test("preset edits retain private fields by type and field key for legacy and current callers", async () => {
+  for (const fallback of [false, true]) {
+    for (const sensitive of [{}, { sensitive: true }]) {
+      const { run, writes, filters, preset, edited } = presetSave(sensitive, fallback);
+      await run();
+      assertEquals(writes.length, 1);
+      const types = writes[0] as { fields: Record<string, unknown>[] }[];
+      assertEquals(types[0].fields, [{ key: "access", label: "Access instructions", type: "text" }]);
+      assertEquals(types[1].fields, [{ key: "notes", label: "Notes", type: "text", sensitive: true }, { ...edited, sensitive: true }]);
+      assertEquals(filters, fallback ? [] : [["key", preset.key], ["updated_at", preset.updated_at]]);
+    }
+  }
+});
+
+Deno.test("preset saves refuse downgrades, invalid flags and concurrent updates without writing", async () => {
+  for (const [sensitive, status, message] of [[false, 409, "must stay private"], ["true", 400, "must be true or false"], [null, 400, "must be true or false"]] as const) {
+    const { run, writes } = presetSave({ sensitive });
+    const error = await assertRejects(run, InputError, message);
+    assertEquals(error.status, status);
+    assertEquals(writes, []);
+  }
+  const { run, writes } = presetSave({}, false, true);
+  const error = await assertRejects(run, InputError, "changed while you were saving");
+  assertEquals(error.status, 409);
+  assertEquals(writes, []);
+});
+
 Deno.test("live switches: off works with boolean values; on is never one person's write here (R2)", async () => {
   for (const field of ["live", "ai_live"]) {
     const key = field === "live" ? "spam_workflow_live" : "spam_ai_live";

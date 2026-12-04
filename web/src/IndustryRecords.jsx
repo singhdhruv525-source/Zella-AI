@@ -29,6 +29,7 @@ function forSave(types) {
     key: t.key || keyFrom(t.plural || t.singular), singular: t.singular, plural: t.plural, icon: t.icon, title_label: t.title_label,
     link_person: t.link_person, notice: t.notice,
     fields: t.fields.map((f) => ({ key: f.key || keyFrom(f.label), label: f.label, type: f.type, required: Boolean(f.required), unique: Boolean(f.unique),
+      ...(typeof f.sensitive === "boolean" ? { sensitive: f.sensitive } : {}),
       ...(f.type === "select" ? { options: f.optionsText.split(",").map((o) => o.trim()).filter(Boolean) } : {}) })),
     statuses: t.statuses.map((s) => ({ key: s.key || keyFrom(s.label), label: s.label, tone: s.tone })),
     closed_statuses: t.closed_statuses, columns: t.columns,
