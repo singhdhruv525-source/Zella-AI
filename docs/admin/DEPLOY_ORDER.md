@@ -257,3 +257,11 @@ turned on only by the owner, one business first. Each step needs the owner's app
 5. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
    either order's version; the mailbox file accepts only production's, so if this file goes first, the mailbox file's
    guard needs this file's version (`7e97f7aa…`) and its provider list needs `google_profile` before it is applied.
+6. n8n Review Replies (PR 3), after steps 2 and 4: regenerate from source (`node n8n/src/build.mjs`), then the owner
+   updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Google profile
+   client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
+   old shared Google OAuth2 credential. It keeps no execution data (a token passes through). Unpublished until the
+   owner turns on `reviews_live`.
+7. `sql/zella_review_post_result_brand.sql` (any time; independent of the steps above): the alert after 5 failed reply
+   posts says "Zella Voice" in full. Guarded on production's `zella_review_post_result` (`1d925f2b…`); rollback
+   `sql/rollback/zella_review_post_result_brand_rollback.sql`; tests `tests/review_post_result_brand/run.sh`.
