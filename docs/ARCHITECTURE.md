@@ -681,7 +681,7 @@ flowchart LR
 | `work_items` | queue, business_id, due_at, status, attempts, claim, last_error, idempotency_key | REQ-AUT-02 |
 | `usage_ledger` | business_id, source event, quantity, unit, kind (usage, adjustment), period | append-only |
 | `plans`, `subscriptions`, `entitlements` | limits per plan (owner-defined) | REQ-BIL-* |
-| `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name |
+| `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name Members of a business read its rows except plan saves (`billing.plan_saved`, which hold prices and, on older rows, Zella Voice's costs): restrictive policy `zella_audit_hide_plan_saves` (`sql/zella_plan_audit_member_reads.sql`, built, not applied; TEN-9, D-72); owners read their plan through Billing |
 
 ---
 

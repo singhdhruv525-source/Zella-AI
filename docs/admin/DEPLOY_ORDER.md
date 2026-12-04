@@ -214,3 +214,13 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## Plan save audit rows (pull request replacing #211)
+
+`sql/zella_plan_audit_member_reads.sql` is built, not applied. It adds one row security policy and changes no data.
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Apply `sql/zella_plan_audit_member_reads.sql`. No edge function or web change goes with it. Verify:
+   `select pg_get_expr(polqual, polrelid), polpermissive from pg_policy where polrelid = 'public.audit_logs'::regclass and polname = 'zella_audit_hide_plan_saves';`
+   returns `(action <> 'billing.plan_saved'::text) | f`.
+2. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (refuses if
+   the policy changed since; reopens the exposure).
