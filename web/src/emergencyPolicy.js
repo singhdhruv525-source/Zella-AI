@@ -21,3 +21,11 @@ export function emergencyFact(rules, policy) {
   if (policy === "unknown") return "Couldn't be checked right now. Try again later.";
   return "Checking…";
 }
+
+// The sentence about emergencies in the hand over section: it points at the switch only while the switch is shown,
+// and says nothing while the server is being asked or couldn't be (UX-1).
+export function handoverEmergencyNote(policy) {
+  if (policy === "setting") return "Emergencies follow the setting above.";
+  if (policy === "always") return "Emergencies are always passed on as urgent.";
+  return "";
+}

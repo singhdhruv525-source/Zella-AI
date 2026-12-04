@@ -6,6 +6,7 @@ import { Empty, Notice, friendly, orThrow, useLoad } from "./BusinessShared";
 import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
+import { handoverEmergencyNote } from "./emergencyPolicy.js";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -144,7 +145,7 @@ function Editor({ agent, base, onSaved }) {
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
               <legend>Pass a call to a person only when</legend>
-              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead. {emergencyPolicy === "always" ? "Emergencies are always passed on as urgent." : "Emergencies follow the setting above."}</p>
+              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead.{handoverEmergencyNote(emergencyPolicy) && ` ${handoverEmergencyNote(emergencyPolicy)}`}</p>
               {HANDOVER.map(([k, label]) => (
                 <label key={k} className="ba-check"><input type="checkbox" checked={form.triggers.includes(k)}
                   onChange={(e) => setForm({ ...form, triggers: e.target.checked ? [...form.triggers, k] : form.triggers.filter((t) => t !== k) })} /><span>{label}</span></label>
