@@ -505,6 +505,10 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Emergency alerts and team texts (owner, 4 Dec 2026):** an emergency reaches the business by email from Zella Voice
+  and the in-app pop-up, never by text. All other urgent alerts keep today's texts to team members who turned text
+  alerts on, from the Zella Voice platform number. While texting is off, each such alert is recorded as a dry run with
+  its reason, never left to expire (`sql/zella_staff_sms_dry_run.sql`, built, not applied).
 - **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads

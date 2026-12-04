@@ -95,6 +95,14 @@ text (`zella_admin_set_texting_registration`): from step 2 on, a business withou
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
 
+## Team text alerts (owner decisions, 4 Dec 2026; branch `claude/staff-sms-dry-run`)
+
+One migration, its own approval (`NN-4`): `sql/zella_staff_sms_dry_run.sql`. It needs nothing else and changes no
+other step. Once applied, while `sms_live` is off each urgent alert that would be texted to the team is recorded as a
+dry run with its reason instead of waiting to expire, and an emergency is never texted (email and the in-app pop-up
+only). Never re-run `sql/zella_notify_via.sql` or `sql/zella_staff_sms.sql` afterwards: they have no version guard and
+would put the old functions back. Rollback: `sql/rollback/zella_staff_sms_dry_run_rollback.sql`.
+
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
 Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof
