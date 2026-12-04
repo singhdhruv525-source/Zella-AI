@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SheetGrip } from "./navigation/SheetGrip";
 import { Icon } from "./BusinessUI";
-import { useDialogFocus } from "./useDialogFocus";
-import { createPortal } from "react-dom";
+import { CloseButton, FootNote, Popup, Saving } from "./ui/Popup";
+import { Alert, Field, What } from "./ui/PopupParts";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import "./PlansPage.css";
@@ -14,10 +13,12 @@ import { formatWallTime } from "./lib/format";
 import { humanize } from "./copy/labels";
 import { statValueClass } from "./admin/adminOps";
 import { isUnknownAction } from "./businessList.js";
-import { useMedia } from "./admin/spaces/media.js";
+import { AreaTop } from "./admin/PlansHome";
+import { NewOffer, OfferCards, OfferTop, PaymentsNote } from "./admin/OffersDesk";
+import { copyStart, offerFromDetail, offerValue, stateAction } from "./admin/offersDesk.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
-import { OFFER_CHIPS, appliedText, blankOffer, offerViews, offerReady, offerCountsFrom, paymentsNote, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
+import { blankOffer, offerReady, offerCountsFrom, offerViews, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -134,21 +135,14 @@ function newIdempotencyKey(prefix) {
   return `${prefix}-${rand}`;
 }
 
-function Overlay({ title, onClose, busy, children, footer, wide }) {
-  const dialogRef = useDialogFocus(onClose, busy);
-  return createPortal(
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div ref={dialogRef} tabIndex={-1} className={`owner-modal of-modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <SheetGrip />
-        <div className="owner-modal-header of-modal-head">
-          <h2>{title}</h2>
-          <button type="button" className="owner-modal-close" aria-label="Close" onClick={onClose} disabled={busy}><Icon name="close" size="sm" /></button>
-        </div>
-        <div className="owner-modal-body">{children}</div>
-        {footer && <div className="owner-modal-footer">{footer}</div>}
-      </div>
-    </div>,
-    document.body
+// The offer editor in a pop-up (the pop-up system, owner decision MA3): Escape, Close and Cancel ask first when there
+// are unsaved changes; nothing closes while it saves.
+function Overlay({ title, onClose, busy, dirty = false, children, footer, wide }) {
+  return (
+    <Popup size={wide ? "dialog560" : "dialog"} tint="apex" icon="redeem" title={title} eyebrow={<span>Plans and offers</span>} busy={busy} dirty={dirty}
+      guard={{ title: "Leave without saving?", text: "Your changes to this offer will be lost. Nothing was saved." }} onClose={onClose} footer={footer}>
+      {children}
+    </Popup>
   );
 }
 
@@ -156,17 +150,14 @@ function Overlay({ title, onClose, busy, children, footer, wide }) {
 // The Offers desk (admin redesign page 5): a slim head, chips with exact counts, the offers on the left and the chosen
 // one beside them at 1100 px and wider, or on its own with Back on a phone. Nothing is chosen until the admin chooses.
 // The list reads offers_page once the server has it (branch claude/plans-backend) and zella_offers_list until then.
-const WIDE = "(min-width: 1100px)";
 const TABS = ["Offers", "Automation rules", "Monitoring", "Reports"];
 
 export default function OffersPage({ onOpenBusiness }) {
-  const wide = useMedia(WIDE);
   const [tab, setTab] = useState("Offers");
   const [list, setList] = useState(null);
   const [lookups, setLookups] = useState({ businesses: [], industries: [] });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("open");
   const [editing, setEditing] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [notice, setNotice] = useState("");
@@ -226,7 +217,9 @@ export default function OffersPage({ onOpenBusiness }) {
 
   const all = list?.offers ?? null;
   const counts = list?.totals ? offerCountsFrom(list.totals) : offerCounts(all ?? []);
-  const rows = all ? offerRows(all, filter) : null;
+  const rows = all ? offerRows(all, "all") : null;
+  const codes = (all ?? []).map((o) => o.code).filter(Boolean);
+  const newOffer = editing && !editing.id ? editing : null;
   const state = deskState({ rows, error, loading });
   const caps = list?.capabilities ?? {};
   // on, off or unknown: "off" only when the server said so (UX-1, NN-11)
@@ -236,37 +229,55 @@ export default function OffersPage({ onOpenBusiness }) {
   // BIL-1: creating, approving and changing offers is a Zella Voice owner's; the server refuses anyone else too
   const isOwner = list?.is_owner === true || meAdmin?.role === "zella_owner";
   const canManageBilling = isOwner || Boolean(meAdmin?.permissions?.includes("billing.manage"));
-  // an offer opened by id (Monitoring, a save) shows even when it isn't in the rows loaded: the detail reads it itself
-  const shown = openId ? (rows?.find((r) => r.id === openId) ?? { id: openId }) : null;
-  const rowRefs = useRef(new Map());
-  const focusRow = useRef(null);
-  const noticeRef = useRef(null);
+  // an offer opened by id (Monitoring, a save) that isn't among the offers loaded: read by id, never a placeholder
+  const listed = openId ? (rows?.find((r) => r.id === openId) ?? null) : null;
+  const [byId, setById] = useState(null);   // { id, attempt, row, error }: the answer to the latest read by id
+  const [byIdTry, setByIdTry] = useState(0);
+  // counts up after a change to the open offer: it is read again, the last answer staying on screen meanwhile
+  const [byIdTick, setByIdTick] = useState(0);
+  const isListed = Boolean(listed);
   useEffect(() => {
-    if (focusRow.current && !shown) { const id = focusRow.current; focusRow.current = null; rowRefs.current.get(id)?.focus(); }
+    // zella_offer_detail reads by id on its own, so a failed or loading list doesn't stop it
+    if (!openId || isListed) return undefined;
+    let live = true;
+    const done = (row, err) => live && setById((was) => (
+      // a refresh that failed keeps the offer it had (the error shows only when there is nothing to show)
+      !row && was?.id === openId && was.attempt === byIdTry && was.row ? was : { id: openId, attempt: byIdTry, row, error: row ? "" : err }));
+    rpc("zella_offer_detail", { p_id: openId }).then((d) => done(offerFromDetail(d), "This offer didn't load.")).catch((err) => done(null, friendly(err)));
+    return () => { live = false; };
+  }, [openId, isListed, byIdTry, byIdTick]);
+  // only the answer for this offer and this attempt; anything else is still loading
+  const fromId = !listed && byId?.id === openId && byId.attempt === byIdTry ? byId : null;
+  const shown = listed ?? (fromId?.row ? { id: openId, name: fromId.row.name, offer: fromId.row } : null);
+  const noticeRef = useRef(null);
+  // keyboard focus: the offer's heading when it opens; on Back the card it was opened from, else the Offers heading
+  const detailHead = useRef(null);
+  const offersHead = useRef(null);
+  const focusTo = useRef(null);   // "detail", or the id of the card to return to
+  useEffect(() => {
+    const f = focusTo.current;
+    if (!f) return;
+    if (f === "detail") { if (!detailHead.current || (!shown && !fromId?.error)) return; detailHead.current.focus(); }
+    else {
+      const card = [...document.querySelectorAll("[data-offer-open]")].find((el) => el.getAttribute("data-offer-open") === f);
+      const to = card ?? offersHead.current;
+      if (!to) return;
+      to.focus();
+    }
+    focusTo.current = null;
   });
-  const back = () => { focusRow.current = openId; setOpenId(null); };
-  const pick = (key) => { setFilter(key); setOpenId(null); };
-  const chipKeys = (e) => {
-    const to = chipMove(OFFER_CHIPS.findIndex(([k]) => k === filter), OFFER_CHIPS.length, e.key);
-    if (to === null) return;
-    e.preventDefault();
-    pick(OFFER_CHIPS[to][0]);
-    e.currentTarget.querySelectorAll('[role="radio"]')[to]?.focus();
-  };
+  const openOffer = (id) => { focusTo.current = "detail"; setOpenId(id); window.scrollTo?.(0, 0); };
+  const back = () => { focusTo.current = openId; setOpenId(null); };
+  // a hero action (OfferTop) also refreshes the lower detail, which keeps its own form state; a claim given, canceled
+  // or reversed in the lower detail reloads the hero's claims card; either change reads an offer opened by id again
+  const [detailTick, setDetailTick] = useState(0);
+  const [claimsTick, setClaimsTick] = useState(0);
   const tabKeys = (e) => {
     const to = chipMove(TABS.indexOf(tab), TABS.length, e.key === "ArrowUp" || e.key === "ArrowDown" ? "" : e.key);
     if (to === null) return;
     e.preventDefault();
     setTab(TABS[to]);
     e.currentTarget.querySelectorAll('[role="tab"]')[to]?.focus();
-  };
-  const move = (e) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const ids = (rows ?? []).map((r) => r.id);
-    const at = ids.indexOf(document.activeElement?.dataset?.id);
-    if (at < 0) return;
-    e.preventDefault();
-    rowRefs.current.get(ids[Math.min(ids.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))])?.focus();
   };
   const say = (msg) => { setNotice(msg); requestAnimationFrame(() => noticeRef.current?.focus()); };
 
@@ -281,14 +292,11 @@ export default function OffersPage({ onOpenBusiness }) {
           <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>
             <Icon name="refresh" size="sm" />{loading ? "Loading…" : "Refresh"}
           </button>
-          {tab === "Offers" && isOwner && (
-            <button type="button" className="owner-primary-button" onClick={() => setEditing({})}><Icon name="add" size="sm" />New offer</button>
-          )}
         </div>
       </div>
 
       {/* the one payments line, from the server's switch (zella_offer_capabilities) */}
-      {list && <p className={`pd-payments${payments === "on" ? " is-on" : ""}`} role="note">{paymentsNote(payments)}</p>}
+      {list && tab !== "Offers" && <PaymentsNote state={payments} />}
 
       {list && !isOwner && <p className="op-muted pd-note">Only a Zella Voice owner can create, approve or change offers. You can see them here.</p>}
       {notice && <div className="ic-notice op-gap" role="status" tabIndex={-1} ref={noticeRef}>{notice}</div>}
@@ -301,99 +309,105 @@ export default function OffersPage({ onOpenBusiness }) {
         ))}
       </div>
 
+      {/* a new offer stays mounted while another tab shows, so what was typed is there on return; leaving the page
+          still asks first (addLeaveGuard in NewOffer) */}
+      {newOffer && isOwner && (
+        <div hidden={tab !== "Offers" || Boolean(openId)}>
+          <NewOffer taken={codes} start={newOffer.start} onCancel={() => setEditing(null)}
+            onCreated={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }} />
+        </div>
+      )}
       {tab === "Offers" && (
-        <>
-          <div className="sp-stages pd-chips" role="radiogroup" aria-label="Show offers" onKeyDown={chipKeys}>
-            {OFFER_CHIPS.map(([key, label]) => (
-              <button key={key} type="button" role="radio" aria-checked={filter === key} tabIndex={filter === key ? 0 : -1}
-                className={`sp-stage pd-chip${filter === key ? " is-on" : ""}`} onClick={() => pick(key)}>
-                <span>{label}</span>{all && <b>{(counts[key] ?? 0).toLocaleString("en-US")}</b>}
-              </button>
-            ))}
+        // an offer opened while a new one is being written (from Monitoring, say) shows; the draft stays mounted, hidden,
+        // and is back after Back to all offers
+        newOffer && isOwner && !openId ? null : shown ? (
+          <div className="po-stack">
+            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()} headingRef={detailHead}>
+              <button type="button" className="po-link" onClick={back}>Back to all offers</button>
+            </AreaTop>
+            <OfferTop key={shown.id} row={shown.offer} me={list?.me ?? userId} isOwner={isOwner} canManage={canManageBilling} payments={payments}
+              refresh={claimsTick}
+              onChanged={() => { load(); setDetailTick((n) => n + 1); setByIdTick((n) => n + 1); }}
+              onCopy={(o) => (newOffer ? say("Finish or cancel the new offer you started first. Nothing was changed.") : (setOpenId(null), setEditing({ start: copyStart(o) })))} />
+            <OfferDetail
+              key={`d-${shown.id}`}
+              offerId={shown.id}
+              me={list?.me ?? userId}
+              isOwner={isOwner}
+              canManageBilling={canManageBilling}
+              lookups={lookups}
+              onBack={null}
+              refresh={detailTick}
+              heroAction={stateAction(shown.offer, { isOwner, canManage: canManageBilling })?.action ?? ""}
+              onEdit={(id) => setEditing({ id })}
+              onChanged={() => { load(); setClaimsTick((n) => n + 1); setByIdTick((n) => n + 1); }}
+              onOpenBusiness={onOpenBusiness}
+            />
           </div>
-          {state === "stale" && (
-            <div className="ic-warning op-gap" role="status">
-              <span>The latest refresh failed ({error}). Showing offers from before; they may be out of date.</span>
-              <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
-            </div>
-          )}
-
-          <div className="sp-desk pd-desk" data-wide={wide ? "true" : "false"}>
-            {(wide || !shown) && (
-              <section className="sp-desk-list" aria-label="Offers">
-                {state === "loading" ? <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading offers…</strong></div>
-                  : state === "error" ? (
-                    <div className="owner-empty-state" role="alert">
-                      <strong>Offers didn't load</strong>
-                      <p>{error} Nothing was changed.</p>
-                      <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
-                    </div>
-                  ) : state === "empty" ? (
-                    <div className="owner-empty-state">
-                      <strong>{filter === "all" ? "No offers yet" : "No offers here"}</strong>
-                      <p>{filter === "all" ? "An offer rewards a group of businesses, or applies a negotiated deal to one business." : "Choose another list above."}</p>
-                    </div>
-                  ) : (
-                    <ul className="sp-blist" role="list" onKeyDown={move}>
-                      {rows.map((r) => (
-                        <li key={r.id}>
-                          <button type="button" className="sp-brow pd-row" data-id={r.id} ref={(el) => (el ? rowRefs.current.set(r.id, el) : rowRefs.current.delete(r.id))}
-                            aria-current={r.id === openId ? "true" : undefined} onClick={() => setOpenId(r.id)}>
-                            <span className="sp-brow-text">
-                              <b>{r.name}</b>
-                              <small>{r.summary}{r.code ? `, code ${r.code}` : ""}</small>
-                              <small>{r.claims}{r.problems ? `, ${r.problems} ${r.problems === 1 ? "thing" : "things"} to fix` : ""}</small>
-                            </span>
-                            <Pill tone={r.status.tone}>{r.status.word}</Pill>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                {views && (
-                  <div className="sp-desk-foot">
-                    <span>{offerCountText(all, { total: list.total, from: list.from, waiting: 0 })}</span>
-                    <div className="bl-pager">
-                      <button type="button" className="owner-secondary-button" disabled={loading || views.previous === null} onClick={() => setView(views.previous)}>Previous</button>
-                      <button type="button" className="owner-secondary-button" disabled={loading || views.next === null} onClick={() => setView(views.next)}>Next</button>
-                    </div>
-                  </div>
-                )}
-              </section>
+        ) : openId ? (
+          <div className="po-stack">
+            <AreaTop title="Offer" headingRef={detailHead}>
+              <button type="button" className="po-link" onClick={back}>Back to all offers</button>
+            </AreaTop>
+            {fromId?.error ? (
+              <div className="owner-empty-state" role="alert">
+                <strong>This offer isn't available</strong>
+                <p>{fromId.error} Nothing was changed.</p>
+                <button type="button" className="owner-secondary-button" onClick={() => setByIdTry((n) => n + 1)}>Try again</button>
+              </div>
+            ) : <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading the offer…</strong></div>}
+          </div>
+        ) : (
+          <div className="po-stack">
+            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each." headingRef={offersHead}>
+              {isOwner && (
+                <button type="button" className="owner-primary-button" onClick={() => setEditing({})}><Icon name="add" size="sm" />New offer</button>
+              )}
+            </AreaTop>
+            {list && <PaymentsNote state={payments} />}
+            {state === "stale" && (
+              <div className="ic-warning" role="status">
+                <span>The latest refresh failed ({error}). Showing offers from before; they may be out of date.</span>
+                <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
+              </div>
             )}
-            {shown ? (
-              <OfferDetail
-                key={shown.id}
-                offerId={shown.id}
-                me={list?.me ?? userId}
-                isOwner={isOwner}
-                canManageBilling={canManageBilling}
-                caps={caps}
-                payments={payments}
-                lookups={lookups}
-                onBack={wide ? null : back}
-                onEdit={(id) => setEditing({ id })}
-                onChanged={load}
-                onOpenBusiness={onOpenBusiness}
-              />
-            ) : wide && rows?.length > 0 && (
-              <section className="sp-preview sp-preview-empty" aria-label="Offer"><p className="sp-preview-msg">Choose an offer to see its terms, reach and claims.</p></section>
+            {state === "loading" ? <div className="owner-empty-state" role="status" aria-busy="true"><strong>Loading offers…</strong></div>
+              : state === "error" ? (
+                <div className="owner-empty-state" role="alert">
+                  <strong>Offers didn't load</strong>
+                  <p>{error} Nothing was changed.</p>
+                  <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
+                </div>
+              ) : !all.length ? (
+                <div className="owner-empty-state">
+                  <strong>No offers yet</strong>
+                  <p>An offer is a promotion for many businesses: money off the plan fee, claimed in the dashboard or with a code.</p>
+                </div>
+              ) : <OfferCards offers={all} onOpen={openOffer} />}
+            {views && (
+              <div className="sp-desk-foot">
+                <span>{offerCountText(all, { total: list.total, from: list.from, waiting: 0 })}</span>
+                <div className="bl-pager">
+                  <button type="button" className="owner-secondary-button" disabled={loading || views.previous === null} onClick={() => setView(views.previous)}>Previous</button>
+                  <button type="button" className="owner-secondary-button" disabled={loading || views.next === null} onClick={() => setView(views.next)}>Next</button>
+                </div>
+              </div>
             )}
           </div>
-        </>
+        )
       )}
 
       {tab === "Automation rules" && <RulesTab onChanged={load} />}
-      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); setFilter("all"); setOpenId(id); }} />}
+      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); openOffer(id); }} />}
       {tab === "Reports" && <ReportsTab payments={payments} />}
 
-      {editing && isOwner && (
+      {editing?.id && isOwner && (
         <OfferEditor
-          offerId={editing.id ?? null}
+          offerId={editing.id}
           caps={caps}
           lookups={lookups}
           onClose={() => setEditing(null)}
-          onSaved={async (id, msg) => { setEditing(null); say(msg); await load(); setFilter("all"); setOpenId(id); }}
+          onSaved={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }}
         />
       )}
     </section>
@@ -437,7 +451,6 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
   const dirtyRef = useRef(false);
   useEffect(() => { dirtyRef.current = dirty; });
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
-  const close = () => { if (dirtyRef.current && !window.confirm("You have unsaved changes. Leave them?")) return; onClose(); };
 
   if (!f) {
     return <Overlay title="Edit offer" onClose={onClose}>{error ? <p className="owner-form-error" role="alert">{error} Nothing was changed. Close and open it again.</p> : <p className="op-muted" role="status">Loading…</p>}</Overlay>;
@@ -487,14 +500,15 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
 
   const footer = (
     <>
-      {dirty && !busy && <span className="op-muted pd-unsaved">Unsaved changes</span>}
-      <button type="button" className="owner-secondary-button" onClick={close} disabled={busy}>Cancel</button>
-      <button type="submit" form="offer-form" className="owner-primary-button" disabled={busy || !offerReady(f)}>{busy ? "Saving…" : "Save"}</button>
+      <CloseButton disabled={busy}>Cancel</CloseButton>
+      <span className="zp-sp" />
+      {dirty && !busy && <FootNote>Unsaved changes</FootNote>}
+      <button type="submit" form="offer-form" className="zp-btn" disabled={busy || !offerReady(f)}>{busy ? <Saving /> : "Save"}</button>
     </>
   );
 
   return (
-    <Overlay title={offerId ? "Edit offer" : "New offer"} onClose={close} busy={busy} footer={footer} wide>
+    <Overlay title={offerId ? "Edit offer" : "New offer"} onClose={onClose} busy={busy} dirty={dirty} footer={footer} wide>
       <form id="offer-form" className="of-form" onSubmit={save}>
         {termsLocked && (
           <div className="wiz-note">This offer has been submitted, so only its name, description and internal note can change. Businesses keep the terms they claimed.</div>
@@ -555,7 +569,7 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
               </label>
             )}
           </div>
-          <p className="op-muted of-hint">Standard plan prices never change. The discount is applied by the payment provider once billing is connected.</p>
+          <p className="op-muted of-hint">Off the plan fee only. A claim is recorded; no offer is taken off any charge yet.</p>
         </fieldset>
 
         <fieldset className="of-fieldset" disabled={termsLocked}>
@@ -721,7 +735,7 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = "unknown", lookups, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, refresh = 0, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
   // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
   const mayRun = mayChange || canManageBilling;
@@ -741,24 +755,30 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
   const [confirmApply, setConfirmApply] = useState(false);
   const [claimAsk, setClaimAsk] = useState(null);   // { claim, status }
   const [result, setResult] = useState("");
-  const [applied, setApplied] = useState(false);   // the last action was an apply: its words follow `payments` when shown
 
+  // only the newest read writes: one that started before an action's own refresh and answers after it is dropped
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     try {
       const d = await rpc("zella_offer_detail", { p_id: offerId });
+      if (mine !== reads.current) return;
       setData(d); setReadError("");
-      setAudience(await rpc("zella_offer_audience", { p_id: offerId }));
+      const a = await rpc("zella_offer_audience", { p_id: offerId });
+      if (mine !== reads.current) return;
+      setAudience(a);
     } catch (err) {
+      if (mine !== reads.current) return;
       setReadError(friendly(err));
     }
   }, [offerId]);
-  useEffect(() => { load(); }, [load]);
+  // `refresh` changes after an action in the hero above, so this detail reads the new state too
+  useEffect(() => { load(); }, [load, refresh]);
 
   async function act(action, extraNote) {
     setBusy(true);
     setError("");
     setResult("");
-    setApplied(false);
     try {
       const res = await rpc("zella_offer_transition", { p_id: offerId, p_action: action, p_note: extraNote || null });
       if (res && res.ok === false) {
@@ -768,8 +788,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
       }
       setAsk(null);
       setNote("");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {
@@ -781,19 +801,17 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     setBusy(true);
     setError("");
     setResult("");
-    setApplied(false);
     try {
       const res = await rpc("zella_offer_apply_admin", { p_offer_id: offerId, p_business_id: applyTo, p_note: applyNote, p_idempotency_key: newIdempotencyKey("admin") });
-      // only what the server confirmed; the payments words are worked out from the current state when shown (NN-11)
-      if (res?.ok && res.repeat) setResult("This was already applied. Nothing new was recorded.");
-      else if (res?.ok) setApplied(true);
+      // only what the server confirmed; discounts are only recorded today, whatever the payments state (NN-11)
+      if (res?.ok) setResult(res.repeat ? "This was already given. Nothing new was recorded." : "Given and recorded. No offer is taken off any charge yet.");
       // one_per_year: the database's own words (one discount a year); anything else in its words too
       else setError(`${res?.message ?? "Couldn't apply this offer"}. Nothing was changed.`.replace("..", "."));
       setApplyTo("");
       setApplyNote("");
       setConfirmApply(false);
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, /OWNER_ONLY/.test(String(err?.message)) ? "Only a Zella Voice owner can give a business a discount." : friendly(err)));
     } finally {
@@ -808,10 +826,9 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     try {
       await rpc("zella_offer_set_redemption", { p_id: id, p_status: status, p_note: why.trim() });
       setClaimAsk(null);
-      setApplied(false);
       setResult(status === "cancelled" ? "Claim canceled. Nothing was charged." : "Reversal recorded. No one was refunded by this.");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {
@@ -851,14 +868,16 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
     <section className="sp-preview sp-docpanel pd-panel" role="region" aria-labelledby="pd-offer-title">
       <header className="sp-doc-head">
         {onBack && <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Offers</button>}
-        <h2 id="pd-offer-title" tabIndex={-1} ref={titleRef}>{o.name}</h2>
+        <h2 id="pd-offer-title" tabIndex={-1} ref={titleRef}>{heroAction !== null ? "Terms, claims and history" : o.name}</h2>
       </header>
       <div className="of-detail">
-        <div className="of-detail-top">
-          {statusPill(s)}
-          <span className="of-summary">{o.summary}</span>
-          {o.code && <span className="of-code">Code {o.code}</span>}
-        </div>
+        {heroAction === null && (
+          <div className="of-detail-top">
+            {statusPill(s)}
+            <span className="of-summary">{o.summary}</span>
+            {o.code && <span className="of-code">Code {o.code}</span>}
+          </div>
+        )}
         {o.description && <p>{o.description}</p>}
 
         <dl className="op-facts">
@@ -880,16 +899,18 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
         {s === "pending_approval" && ownSubmission && <p className="op-muted">Waiting for another Zella Voice owner to approve this offer.</p>}
         {readError && <p className="owner-form-error" role="alert">The latest refresh of this offer failed ({readError}). It may be out of date. <button type="button" className="op-link" onClick={load}>Try again</button></p>}
         {error && <div className="owner-form-error" role="alert">{error}</div>}
-        {(applied || result) && <div className="owner-form-success" role="status">{applied ? appliedText(payments) : result}</div>}
+        {result && <div className="owner-form-success" role="status">{result}</div>}
 
         {(mayChange || actions.length > 0) && (
+        <details className="po-fold of-more" open={heroAction === null}>
+        <summary>{heroAction === null ? "Actions" : "More actions"}</summary>
         <div className="ic-actions of-actions">
           {mayChange && (
             <button type="button" className="owner-secondary-button" onClick={() => onEdit(offerId)} disabled={busy || s === "archived"}>
               {s === "draft" ? "Edit" : "Edit wording"}
             </button>
           )}
-          {actions.map((a) => (
+          {actions.filter((a) => a.action !== heroAction).map((a) => (
             <button key={a.action} type="button" disabled={busy}
               className={a.danger ? "owner-secondary-button sp-quiet-danger" : "owner-secondary-button"}
               onClick={() => (a.needsNote || a.danger || a.action === "approve" || a.action === "submit" ? setAsk(a) : act(a.action))}>
@@ -897,6 +918,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
             </button>
           ))}
         </div>
+        </details>
         )}
 
         {ask && mayRun && (
@@ -926,7 +948,7 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
 
         {mayChange && s === "active" && (o.channels ?? []).some((c) => c === "sales" || c === "dashboard") && (
           <div className="wiz-section">
-            <div className="wiz-section-head"><div><h3>Apply to a business</h3><p>For negotiated deals. The business must still qualify.</p></div></div>
+            <div className="wiz-section-head"><div><h3>Give this offer to a business</h3><p>For a business that qualifies but couldn't claim it. For a negotiated price, use the setup discount in the business's setup.</p></div></div>
             {lookups.error && <p className="owner-form-error" role="alert">The list of businesses couldn't be loaded: {lookups.error}</p>}
             <div className="owner-form-grid">
               <label className="owner-field">
@@ -943,16 +965,16 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
             </div>
             {confirmApply ? (
               <div className="bd-confirm" role="group" aria-labelledby="pd-apply-title">
-                <h3 id="pd-apply-title">Apply {o.name} to {lookups.businesses.find((b) => b.id === applyTo)?.name ?? "this business"}?</h3>
-                <p>{o.summary}. The database checks the business still qualifies and records who applied it.{payments === "off" ? " Payments aren't connected, so nothing is charged yet." : ""}</p>
+                <h3 id="pd-apply-title">Give {o.name} to {lookups.businesses.find((b) => b.id === applyTo)?.name ?? "this business"}?</h3>
+                <p>{o.summary}. The database checks the business still qualifies and records who gave it. No offer is taken off any charge yet.</p>
                 <div className="ic-actions">
                   <button type="button" className="owner-secondary-button" onClick={() => setConfirmApply(false)} disabled={busy}>Go back</button>
-                  <button type="button" className="owner-primary-button" disabled={busy || !applyTo} onClick={apply}>{busy ? "Applying…" : "Yes, apply it"}</button>
+                  <button type="button" className="owner-primary-button" disabled={busy || !applyTo} onClick={apply}>{busy ? "Giving…" : "Yes, give the offer"}</button>
                 </div>
               </div>
             ) : (
               <div className="ic-actions">
-                <button type="button" className="owner-secondary-button" disabled={busy || !applyTo} onClick={() => setConfirmApply(true)}>Apply offer</button>
+                <button type="button" className="owner-secondary-button" disabled={busy || !applyTo} onClick={() => setConfirmApply(true)}>Give offer</button>
               </div>
             )}
           </div>
@@ -1011,31 +1033,27 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, caps, payments = 
 function ClaimDialog({ ask, busy, error, onClose, onConfirm }) {
   const [why, setWhy] = useState("");
   const [sure, setSure] = useState(false);
-  const ref = useDialogFocus(onClose, busy);
   const reversal = ask.status === "reversed";
   const title = reversal ? "Record a reversal from Stripe" : "Cancel this claim?";
-  return createPortal(
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bd-confirm owner-modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pd-claim-title">
-        <SheetGrip />
-        <h2 id="pd-claim-title">{title}</h2>
-        <p>{reversal
-          ? `${ask.claim.business}. This records a refund or dispute that already happened at Stripe. It doesn't refund anyone. It isn't tied to a Stripe event, so check Stripe first.`
-          : `${ask.claim.business} no longer gets this offer. Nothing was charged. Give a reason for the audit record.`}</p>
-        <label className="owner-field"><span>Reason</span>
-          <textarea data-autofocus rows={3} maxLength={300} value={why} disabled={sure && busy} onChange={(e) => { setWhy(e.target.value); setSure(false); }} />
-        </label>
-        {sure && <p className="wiz-note" role="status">{reversal ? "Record this reversal? It stays in the audit record." : "Cancel this claim? This can't be undone."}</p>}
-        {error && <p className="owner-form-error" role="alert">{error}</p>}
-        <div className="ic-actions">
-          <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Go back</button>
-          {sure
-            ? <button type="button" className="owner-primary-button" disabled={busy || !why.trim()} onClick={() => onConfirm(why)}>{busy ? "Saving…" : reversal ? "Yes, record reversal" : "Yes, cancel claim"}</button>
-            : <button type="button" className="owner-secondary-button" disabled={!why.trim()} onClick={() => setSure(true)}>{reversal ? "Record reversal" : "Cancel claim"}</button>}
-        </div>
-      </div>
-    </div>,
-    document.body
+  return (
+    <Popup size="dialog" tint={reversal ? "apex" : "danger"} icon={reversal ? "undo" : "cancel"} title={title} eyebrow={<span>{ask.claim.business}</span>} busy={busy}
+      dirty={Boolean(why.trim())} onClose={onClose}
+      footer={<>
+        <CloseButton disabled={busy}>Go back</CloseButton>
+        <span className="zp-sp" />
+        {sure
+          ? <button type="button" className={reversal ? "zp-btn" : "zp-btn danger"} disabled={busy || !why.trim()} onClick={() => onConfirm(why)}>{busy ? <Saving /> : reversal ? "Yes, record reversal" : "Yes, cancel claim"}</button>
+          : <button type="button" className="zp-btn ghost" disabled={!why.trim()} onClick={() => setSure(true)}>{reversal ? "Record reversal" : "Cancel claim"}</button>}
+      </>}>
+      <What danger={!reversal} items={reversal
+        ? [["receipt_long", "This records a refund or dispute that already happened at Stripe"], ["money_off", "It doesn't refund anyone"], ["fact_check", "It isn't tied to a Stripe event, so check Stripe first"]]
+        : [["redeem", `${ask.claim.business} no longer gets this offer`], ["payments", "Nothing was charged"], ["chat", "Give a reason for the audit record"]]} />
+      <Field label="Reason" icon="chat" hint="Kept in the audit record.">
+        <textarea data-autofocus rows={3} maxLength={300} value={why} disabled={sure && busy} onChange={(e) => { setWhy(e.target.value); setSure(false); }} />
+      </Field>
+      {sure && <Alert tone="w" role="status" title={reversal ? "Record this reversal?" : "Cancel this claim?"}>{reversal ? "It stays in the audit record." : "This can't be undone."}</Alert>}
+      {error && <Alert tone="d" title="Not saved">{error}</Alert>}
+    </Popup>
   );
 }
 
@@ -1304,7 +1322,7 @@ export function ReportsTab({ payments = "unknown" }) {
   useEffect(() => { load(); }, [load]);
 
   function exportCsv() {
-    const rows = [["Offer", "Claims", "Paid", "Gross paid", "Discount given"],
+    const rows = [["Offer", "Claims", "Paid", "Gross paid", "Discount recorded, not taken off a charge"],
       ...(data?.by_offer ?? []).map((r) => [r.offer_name, r.claims, r.paid, decimalText(r.gross_paid_cents, reportCurrency), decimalText(r.discount_cents, reportCurrency)])];
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -1336,7 +1354,7 @@ export function ReportsTab({ payments = "unknown" }) {
             {paymentsOn ? (
               <>
                 <Stat label="Gross paid" value={money(t.gross_paid_cents, reportCurrency)} note={t.refunded_cents ? `${money(t.refunded_cents, reportCurrency)} refunded` : "Payments that confirmed a claim"} />
-                <Stat label="Discount given" value={money(t.discount_cents, reportCurrency)} note={t.discount_unknown ? `${t.discount_unknown.toLocaleString("en-US")} paid ${t.discount_unknown === 1 ? "claim" : "claims"} without a known plan price` : "On paid claims"} />
+                <Stat label="Discount recorded" value={money(t.discount_cents, reportCurrency)} note={t.discount_unknown ? `${t.discount_unknown.toLocaleString("en-US")} paid ${t.discount_unknown === 1 ? "claim" : "claims"} without a known plan price` : "On paid claims. Not taken off any charge yet."} />
               </>
             ) : payments === "off" ? <Stat label="Money" value="Payments are off" note="Payments are off, so there's nothing to report yet." />
               : <Stat label="Money" value="Not shown" note="Whether payments are on didn't load, so amounts aren't shown. Refresh the page to check." />}

@@ -265,6 +265,48 @@ RQ=$(req "${U}3" full_service "'$B'" "'Bookings fixed'")
   && ok "the same for a business already in message only" || bad "mo off cancels request"
 q "delete from public.business_message_only where business_id = '$B'" > /dev/null
 
+# ---- review 6182355085
+# a 300 character reason never stops a switch off ("Switched off: " is cut to the column's 300)
+LONG=$(printf 'r%.0s' $(seq 300))
+RL=$(req "${U}3" calls_live null "'Calls ready again'")
+[ "$(off "${U}1" calls_live null "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && [ "$(q "select status || '/' || length(decision_reason) from public.live_switch_requests where id = '$RL'")" = "cancelled/300" ] \
+  && ok "a switch off with a 300 character reason cancels the waiting request; the decision reason is cut to 300" || bad "long reason off"
+q "insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'Test', '${U}1')" > /dev/null
+RL=$(req "${U}3" full_service "'$B'" "'Bookings fixed again'")
+[ "$(off "${U}2" full_service "'$B'" "'OFF'" "'$LONG'" "->> 'requests_cancelled'")" = "1" ] && ok "the same for message only with a 300 character reason" || bad "long reason message only"
+q "delete from public.business_message_only where business_id = '$B'" > /dev/null
+# switch off and the final approval take one lock for the switch, also with no setting row: the off waits, then turns it off
+q "delete from public.platform_settings where key = 'calls_live'" > /dev/null
+RA=$(req "${U}3" calls_live null "'Calls ready'")
+dec "${U}1" "$RA" true "'ON'" "'Owner agrees'" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zap1 "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role service_role" \
+    -c "select public.zella_live_switch_decide('${U}2', '$RA', true, 'ON', 'Partner agrees') ->> 'status'" -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/a1" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zap1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zof1 "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_off('${U}1', 'calls_live', null, 'OFF', 'Stop calls') ->> 'changed'" > "$TMPD/o1" 2>&1 ) &
+OW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zof1' and wait_event_type = 'Lock'")" = 1 ] && { OW=yes; break; }; sleep 0.1; done
+wait
+[ "$UP/$OW" = yes/yes ] && grep -q applied "$TMPD/a1" && grep -qx true "$TMPD/o1" && [ "$(val calls_live)" = "false" ] \
+  && ok "the final approval of a switch with no setting row and a switch off at once: the off waits, then turns it off" || bad "approval and off: $UP/$OW off=$(cat "$TMPD/o1") value=$(val calls_live)"
+rm -rf "$TMPD"
+# a decision that waits past the request's deadline is expired, never applied
+RE=$(req "${U}3" calls_live null "'Calls ready once more'")
+q "update public.live_switch_requests set expires_at = clock_timestamp() + interval '1500 milliseconds' where id = '$RE'" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zpp1 "${P[@]}" -c "begin" -c "lock table public.platform_partner in exclusive mode" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zpp1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+v=$(dec "${U}1" "$RE" true "'ON'" "'Owner agrees'" "->> 'status'"); wait; rm -rf "$TMPD"
+[ "$UP/$v/$(q "select status from public.live_switch_requests where id = '$RE'")" = "yes/expired/expired" ] && ok "a decision that waited past the deadline is expired (the time after the locks)" || bad "late decision: $UP $v"
+# a direct write that switches a listed switch off closes its open asks to stop and their alert; one that leaves it on doesn't
+q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
+SD=$(ask "${U}4" email_live null "'Wrong emails'" "->> 'id'")
+srv "update public.platform_settings set updated_at = now() where key = 'email_live'" > /dev/null
+[ "$(q "select status from public.live_switch_stop_asks where id = '$SD'")/$(q "select count(*) from public.platform_alerts where kind = 'live_switch_stop_asked' and dedupe_key = 'email_live' and status <> 'resolved'")" = "open/1" ] \
+  && ok "a direct write that leaves the switch on keeps the ask and its alert open" || bad "direct write on"
+srv "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+[ "$(q "select status from public.live_switch_stop_asks where id = '$SD'")/$(q "select count(*) from public.platform_alerts where kind = 'live_switch_stop_asked' and dedupe_key = 'email_live' and status <> 'resolved'")" = "switched_off/0" ] \
+  && ok "a direct write that switches it off closes the ask and resolves its alert" || bad "direct write off: $(q "select status from public.live_switch_stop_asks where id = '$SD'")"
+
 # grants
 for fn in "zella_platform_is_approver(uuid)" "zella_platform_approver_kind(uuid)" "zella_platform_vote_counts(uuid,text,timestamptz)" "zella_platform_partner_named()" "zella_platform_partner_set(uuid,uuid,text)" "zella_platform_approvers(uuid)" \
           "zella_live_switch_ask_stop(uuid,text,uuid,text)" "zella_live_switch_stop_dismiss(uuid,uuid,text)" "zella_live_switch_decide(uuid,uuid,boolean,text,text)"; do
@@ -291,11 +333,31 @@ q "create or replace function public.zella_live_switch_stop_dismiss(p_actor uuid
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(state)" = "8/true/6" ] && ok "rollback refuses a changed function and changes nothing" || bad "rollback drift"
 q "drop function public.zella_live_switch_stop_dismiss(uuid, uuid, text)" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after drift"
-# an ask to stop sent while the rollback runs never stays behind, hidden, once the rollback is done
-"${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode; select pg_sleep(2)" -f "$RB" > /dev/null 2>&1 &
-sleep 0.5; v=$(ask "${U}4" email_live null "'Asked during the rollback'"); wait
-[ "$(state)" = "0/true/0" ] && [ "$(q "select count(*) from public.live_switch_stop_asks where status = 'open'")" = "0" ] \
-  && ok "an ask to stop that waits for the rollback is refused, not kept hidden ($v)" || bad "ask during rollback: $v $(state)"
+# the rollback takes the asks lock before the requests lock (the order a switch off takes them): while a switch off
+# holds the asks lock, the rollback waits holding nothing on the requests (review 6182355085)
+TMPD=$(mktemp -d)
+( PGAPPNAME=zoh1 "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zoh1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zrb2 "${P[@]}" -f "$RB" > "$TMPD/rb" 2>&1 ) &
+RW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrb2' and wait_event_type = 'Lock'")" = 1 ] && { RW=yes; break; }; sleep 0.1; done
+HELD=$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = 'zrb2' and l.granted and l.relation = 'public.live_switch_requests'::regclass")
+wait
+[ "$UP/$RW/$HELD" = "yes/yes/0" ] && ! grep -q ERROR "$TMPD/rb" && [ "$(state)" = "0/true/0" ] \
+  && ok "the rollback waits for a switch off's asks lock before taking the requests lock (no deadlock), then runs" || bad "rollback lock order: $UP/$RW/held $HELD $(grep -m1 ERROR "$TMPD/rb")"
+rm -rf "$TMPD"; "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the lock order check"
+# an ask to stop sent while the rollback runs never stays behind, hidden, once the rollback is done; the ask is seen
+# waiting on the rollback's lock (not just run after it), and both sessions' results are checked
+TMPD=$(mktemp -d)
+( PGAPPNAME=zrbh "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode; select pg_sleep(2)" -f "$RB" > "$TMPD/rb" 2>&1; echo "exit $?" >> "$TMPD/rb" ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrbh' and query like '%pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zask "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_ask_stop('${U}4', 'email_live', null, 'Asked during the rollback')" > "$TMPD/ask" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zask' and wait_event_type = 'Lock'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+wait
+v=$(grep -m1 -oE 'NOT_INSTALLED|ERROR.*' "$TMPD/ask")
+[ "$UP/$AW" = yes/yes ] && grep -q "exit 0" "$TMPD/rb" && ! grep -q ERROR "$TMPD/rb" && [ "$(state)" = "0/true/0" ] && [ -n "$v" ] \
+  && [ "$(q "select count(*) from public.live_switch_stop_asks where status = 'open'")" = "0" ] \
+  && ok "an ask to stop that waits for the rollback is refused, not kept hidden ($v)" || bad "ask during rollback: $UP/$AW $v $(state) $(grep -m1 ERROR "$TMPD/rb")"
+rm -rf "$TMPD"
 q "update public.live_switch_stop_asks set status = 'dismissed', closed_at = now() where status = 'open'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the rollback race"
 n=$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")

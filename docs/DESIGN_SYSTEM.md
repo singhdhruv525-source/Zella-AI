@@ -38,6 +38,10 @@ Change a value in `tokens.css` and every app follows. Don't add hex colours to a
 | Borders | `--zella-border` / `--zella-border-strong` | #E9E2D9 / #D9CFC3 |
 | Selected navigation | `--zella-nav-active` | #E7D9CB |
 | Success, info, warning, danger | `--zella-{success,info,warning,danger}` + `-bg`, `-border` | green, blue, amber, red |
+| Text on a solid success surface (27 Nov 2026) | `--zella-on-success` | #FFFFFF (5.3:1 on #1F7A45); Zella Voice #FFFFFF on #0B7A5E; Glass #0E2A1B on #86E3AE |
+| A sheen or highlight edge on a solid surface (27 Nov 2026) | `--zella-sheen` | rgba(255, 255, 255, 0.16); Glass 0.22 |
+| The card picture's chip metal, light to dark (27 Nov 2026) | `--zella-metal-1`, `-2`, `-3` | #F3E2B3, #CDA85C, #8E6B2C in every look |
+| The lowlight under embossed lettering (27 Nov 2026) | `--zella-emboss-low` | rgba(0, 0, 0, 0.32) |
 
 The table above is Classic. The Zella Voice look re-points the same names (`zella-theme.css`): page #FAFAF7, cards and
 sidebar white, primary midnight #0B0F1A, `--zella-primary-soft` coral tint #FFE9E3, text #0B0F1A, borders #D9DCE1.
@@ -92,13 +96,43 @@ items that people judge one at a time:
   the radio, never inside it, and never select.
 - Disabled: the chosen card only, nothing moves.
 
-## Tabs on one business's page
+## Top tabs (owner decision MA6, 2 Dec 2026): the one pattern for a page's sections
 
-`BusinessDetails.jsx` (`.bd-tabs`, `web/src/business/businessDetail.css`) follows the WAI-ARIA tabs pattern: a
-`tablist` with a label, each tab `aria-controls` its `tabpanel`, the panel is `aria-labelledby` its tab, one tab stop
-(roving `tabIndex`), arrow keys wrap, Home and End jump, and the open tab is in the address. On a phone the row's edges
-fade into `--zella-bg` to show it scrolls, and the open tab is scrolled into view. Other pages' tabs (`adminOps.jsx`)
-are not changed by this.
+Wherever an admin page had a second sidebar next to the main admin sidebar, it is now the top tabs shell, `TopTabs` in
+`web/src/ui/TopTabs.jsx` (ARC-7, UX-15), built from the approved top tabs mock-up ("Sticky and keyboard" and "Which
+screens change"). Its look is `web/src/ui/topTabs.css`, tokens only (UX-13); its rules are `web/src/ui/topTabsLogic.js`,
+unit tested in `web/tests/topTabs.test.mjs`. Only the layout: each page passes its own content, actions and server calls.
+
+- **Header band** in the context's tint: an industry's identity colours (`tint="ind"`), a plan's (`core`, `nova`,
+  `apex`, `cust`, the pop-up system's dark versions in Glass), the business tint or calm. Left to right: a back link
+  (44 px, its label hides on a phone), a 52 px mark (the industry or plan picture, or an icon), eyebrow, the name, one
+  line, status chips (each on the surface, never straight on the tint, so it reads in Glass), and the actions on the
+  right with Manage (`ManageMenu`). The decoration sits in its own clipped layer, so Manage and pickers open over the page.
+- **Sticky:** header and tabs pin to the top (under the phone's top bar). Past 48 px of scroll the header compacts to one
+  line (back, small mark, name, the first chip, the actions); it returns only under 8 px, so it never flickers; a page
+  too short to stay scrolled once it shrinks stays full. Compact or on a phone, actions marked `fold` move into Manage
+  (Edit setup when compact; Refresh too on a phone). A soft shadow shows it is pinned. Reduce motion: no transitions.
+- **Tabs** (`PillTabs`): one `tablist`, `aria-orientation="horizontal"`, of pills in groups with a thin line between
+  groups; group names are visual only (`aria-hidden`) and hide when compact and on a phone. The selected pill is
+  `--zella-primary-soft` with a `--zella-primary-border` hairline, never a midnight fill. A hint is a small chip beside the
+  name and part of the tab's name ("People, No owner"): warning, quiet grey for counts, danger for a billing standing.
+  Keyboard: one tab stop; Left, Right, Home and End move and open (automatic activation), wrapping across the groups
+  (`tabKeyTarget` in `business/tabs.js`, always horizontal); Up and Down are left to the page; Escape closes Manage only.
+  Each tab is 44 px tall while the pill stays light. The row scrolls sideways with a fade on the edge that has more, and
+  the current tab is scrolled into the row only (never the page).
+- **Links as pills** (`PillNav`): the same pills where each view is its own address (AI and phone, the Settings pages
+  row); the current one has `aria-current="page"`.
+- **Stepper** (setup wizard): a `nav` named Setup steps with one ordered list per journey group, each step a button with
+  a dot, its name and its saved state in words from the server (Done, Optional, Not yet, Needs attention) and the name
+  "Step 11 of 12, Locations: optional, not set up"; the open one is `aria-current="step"`. Compact: numbered dots, and
+  the open step keeps its name. The live preview stays on the right (in view under the pinned header) and moves under
+  the form on a phone.
+
+Where it is used: one business's page (sections in Run it, Set up, Money and support), the setup wizard, the price list
+(the plan in the band, the plan picker as a radio group in the actions), plan detail, Settings (the 14 categories as
+tabs and the open category's pages as a second row, search in the band), Industry configuration (a searchable industry
+picker in the band instead of 28 tabs). The pages that already had top tabs use the same pills: AI and phone, Security
+and abuse, and `Tabs` in `adminOps.jsx` (Automations, Messaging, Billing records). The business CRM is out of scope.
 
 **Section links** (`web/src/navigation/SectionLinks.jsx`, `.zs-section-links`): the pages of one admin menu section,
 as a row of pill links in one outlined capsule above the page heading; the open page is `--zella-primary-soft` with
@@ -113,8 +147,104 @@ label and one secondary line saying what it does; a destructive one's label is `
 alerts bell panel (200ms, the one curve, none with reduced motion) and sits above the tabs and cards. Each item opens
 the page's confirm dialog without acting on its own. Closing the dialog returns focus to Manage when it is available.
 
+## Business email address setup (26 Nov 2026)
+
+- **`BusinessEmailSetup`** (`web/src/BusinessEmailSetup.jsx`, `.wiz-email*` in `CreateBusinessWizard.css`): sits in a
+  wizard `Section`. The current sender in a `.wiz-connection` row with a badge (Not set up, Waiting for DNS, Verified,
+  Not verified, Connected, Reconnect needed, Daily limit reached), the two ways as `.wiz-choice` cards, then the
+  numbered steps (`.wiz-email-steps`): each DNS record in an `.owner-table` with its value truncated
+  (`.owner-cell-truncate`, the full value in a `title`, in `--zella-font-mono`) and a Copy value button, so long DKIM
+  values never wrap mid word. One primary button per step. Stopping asks first, inline, with what changes. Its words
+  come from `businessEmailSetup.js` (tested).
+- **27 Nov 2026 additions, no new component or token:** the mailbox choice has "Email the owner a link" as an
+  `.owner-secondary-button` (the primary stays the domain step's), with the last link's state as a `.wiz-hint` status
+  line; an unverified domain shows "Remove this pending domain now" (`.owner-secondary-button`), which asks first
+  inline in the same `.wiz-note` pattern as Stopping, with a required reason in an `.owner-field` and the
+  `.bd-danger-button`. In Settings, Business email address, the mailbox's limits are one more `Facts` row and the
+  opened link is a `Banner`.
+
 ## Components added with the owner onboarding journey
 
+- **Glass checkout** (`web/src/billing/GlassCheckout.jsx`, `.zgc` in `billing/glassCheckout.css`; owner, 27 Nov
+  2026): every payment the owner makes (the onboarding Pay step, Pay now, finishing or buying a pack). Like a real
+  checkout: a status panel (`.zob-status` tones; its `h2` takes focus when the state changes), then three panels on a
+  faint tinted backdrop (`--zella-primary-soft` glows over `--zella-alt`): the customer's card on the left, **Payment
+  details** in the middle (Stripe's own card fields, number full width, expiry and security code side by side, then
+  Stripe's billing address fields under them, with our Pay button at the bottom; the field Stripe reports focused gets
+  the `--zella-primary` border and `--zella-primary-ring`; Stripe's fields take the look's tokens through their style
+  object and the Appearance API; a skeleton while they load; the trust row "Secured by Stripe", "Card details never reach Zella
+  Voice"), and the order summary as a receipt on the right (an icon per line, tabular numbers, a dashed divider, then
+  the total at page heading size). From 1100px three columns (the journey card widens to 1240px); from 760px the card
+  above the payment panel with the summary beside them; below that one column: card, payment details, summary. Panels
+  have a light rim on the top edge (`--zella-sheen`), a contact and an ambient shadow, and a faint grain; Glass gets a
+  stronger frost (28px blur), a fine light border (`--zella-border-strong`) and an inner glow from the primary.
+- **Type on the payment pages** (owner, 27 Nov 2026): new tokens `--zella-text-md` (15px, reading text in the
+  checkout's panels and on Billing and subscription) and `--zella-leading-loose` (1.6, paragraphs in narrow panels).
+  Labels are `--zella-text-base` (14px); helper and footnote text is never smaller than `--zella-text-sm` (13px); panel
+  headings are `--zella-text-xl` (18px); Due today stays `--zella-text-page`. Copy is short and plain, one idea per
+  line, with no internal terms; Pay buttons read "Pay $278"; the trust row is "Secured by Stripe" once.
+- **Add ons in the receipt** (`AddonPicker` in `web/src/billing/ReceiptExtras.jsx`, `.zgc-addons`; owner, 27 Nov 2026):
+  under the receipt's total, an "Add ons" heading and a short note, then one `fieldset` per type with its `legend`
+  (Minutes, Texts, Emails; small capitals in `--zella-text-secondary`). Each row is a real checkbox whose `label` is the
+  whole row (`.zgc-addon`, at least 48px tall): a drawn box (`--zella-border-strong`, ticked `--zella-primary` with
+  `--zella-on-primary` check), the pack's name (`--zella-text`, semibold) and a one line description
+  (`--zella-text-2`), and its price "$29 one time" on the right; a ticked row takes `--zella-primary-soft` and
+  `--zella-primary-border`; the keyboard focus ring is `--zella-focus` on the drawn box. Ticked packs are receipt lines
+  (icon `add_circle`), with "Add ons are one time." under the total (on Pay now instead "Add ons are charged right
+  after your plan."); a change of total is announced politely ("Total due today
+  $278."). Below 360px the price moves under the name. Locked (dimmed, not clickable) while a start is in flight.
+- **"I agree" box above Pay** (`ConsentBox`, `.zgc-consent`): a real checkbox (`accent-color: --zella-primary`,
+  focus ring `--zella-focus`) with its label, on `--zella-subtle` with `--zella-border`; "Terms" and "Privacy Policy" are
+  `.ba-link`s opening in a new tab (each with a screen reader "opens in a new tab"). Unticked, Pay keeps its place
+  and its focus but looks disabled (`.zgc-pay-btn.is-blocked`, `aria-disabled="true"`); pressing it shows the error
+  under the box (`--zella-danger`, `role="alert"`, the box's border `--zella-danger-border`). Pay buttons show the full
+  total: "Pay $278" (it first opens Stripe's card form, then pays).
+- **Add on progress after Pay now** (`AddonProgress`, `.zgc-addon-progress`): a card under the checkout once the plan
+  payment is confirmed, one row per add on: adding (`hourglass_top`), added (`--zella-success-bg`,
+  `--zella-success-border`) or "Plan paid. 100 minutes not added" (`--zella-danger-bg`, `--zella-danger-border`) with
+  Try again for that pack only; announced politely.
+- **Card problems** (`.zgc-field-error`, `.zgc-decline`, `.zgc.is-bankwait`, `.zgc-bank-preview`): Stripe's inline words
+  under a field in `--zella-danger` (the slot's border `--zella-danger-border`); a declined card in the Payment details
+  panel on `--zella-danger-bg` with `--zella-danger-border`, an icon, the title, what it means and "Try another card";
+  while the bank checks, the status says "Waiting for your bank to confirm" and the card's motion pauses; the local
+  preview's bank check is a modal card (`--zella-card`, `--zella-shadow-pop`, over `--zella-overlay`) with a "Preview
+  only" badge and Approve, Fail and Close.
+- **The card picture**: a photoreal ISO card (85.6 by 54 mm, corners 3.5% of the width) built from the look's
+  primary (midnight, mocha, copper or the picture's colour): layered radial and linear gradients, film grain (an SVG
+  `feTurbulence` texture), a holographic brushed sheen that moves with the pointer or the device's tilt, a thin bevel,
+  a perspective drop shadow, and a slight 3D angle at rest. Real card layout: a gold EMV chip with contact pads
+  (`--zella-metal-1` to `-3`) left of centre with the contactless mark beside it, the number across the middle in
+  embossed monospace ("OCR A" when the device has it, then Courier New, then the system monospace; `--zella-sheen`
+  above, `--zella-emboss-low` below), the cardholder name bottom left, "VALID THRU" and the expiry, and the brand
+  bottom right as plain text (no licensed network artwork was available, so no logos). The back: a magnetic stripe, a
+  signature panel (`--zella-on-primary` on `--zella-primary`, readable in every look) and the security code box
+  showing "•••". **Card fields (owner decision, 27 Nov 2026):** the only card fields Zella Voice may store are the brand and last 4 digits that Stripe returns. On screen during a payment it may also show the expiry from Stripe's preview, the cardholder name the owner typed (in the browser's memory only), and the issuing bank's name when Stripe provides it; it never stores those. Never a full card number, a security code, or card details spoken on a call (`NN-9`). **Live fill (NN-9 safe):** the brand appears as Stripe's card number field reports it; the part
+  being typed is highlighted; focusing the security code turns the card over; once Stripe's preview returns, the
+  number reads "•••• •••• •••• 4242" and the expiry "12/28". The name is the one typed in Stripe's billing address,
+  in capitals; the address itself never shows. It **never shows the Zella Voice name**: it is the customer's card.
+  After the server confirms, it shows the issuing bank (only Stripe's own `card.issuer`, as text) in the corner, the
+  brand and "•••• •••• •••• 4242", on `--zella-success` with `--zella-on-success` text. On a fine pointer it tilts slightly and a highlight follows the pointer. In the local preview only, Payment
+  details shows a static picture of Stripe's fields and billing address (divs, aria-hidden, no input, badged "Preview
+  of Stripe's form"), laid out in the country's format (United States: State and ZIP code; Canada: Province and Postal
+  code), with a "Fill with Stripe's test card" button that plays the typing with fake data.
+- **Checkout motion (owner approved exception to the calm CRM motion, 27 Nov 2026):** the reference video's motion in
+  Zella Voice's own colours, 600 to 900ms each, with a light spring (`cubic-bezier(0.34, 1.32, 0.64, 1)`). When Stripe
+  finishes, a frosted layer fades in over the panels (they blur and dim), and the card lifts off the left column and
+  settles in the centre (transform only, measured once) while its shadow on the "table" widens and fades with the
+  height. While confirming, a sheen sweeps across the card and a progress ring turns. When the server confirms, the
+  card flips (its thickness shows while it turns) to the success colour, the check draws itself (stroke dash offset)
+  and a `--zella-success` glow pulses twice; the title becomes "Payment confirmed" (pending the owner's confirmation;
+  step 7 owns "You're all set"). Everything behind the layer is `inert`. With reduced motion there is no blur, tilt,
+  highlight, flight, flip, shimmer, spin, glow or drawing: the states simply change.
+- **A payment's own page** (`web/src/billing/BillingPayRoute.jsx`, `.zpay-route`; owner, 27 Nov 2026): inside the CRM
+  shell, a back link "Billing and subscription" (`--zella-text-2`, underlined on hover and focus), the title at
+  `--zella-text-page` ("Pay for your plan"; never an invoice number), then the glass checkout at full width (its summary
+  panel: "Summary", "Your Pro plan", one "Covers" line, "Due today") (up to 1240px) and, once paid, a primary "Back to Billing
+  and subscription". The overview's "Next payment" line is `.zpay-next`: information only, never a button.
+- **Payments panel** (`web/src/billing/PaymentsPanel.jsx`, `.zpay` in `billing/payments.css`): the renewal line with
+  the saved card and Update card, the invoices as rows (number and period, amount, a status chip with a word, Pay now
+  or View, a link to Stripe's page), and the packs with Buy. Rows stack on a phone. Used in Settings > Billing and
+  subscription > Invoices and payments and on the owner's `/pay` page.
 - **Progress steps** (`web/src/onboarding/ProgressSteps.jsx`, `.zv-progress` in `onboarding/onboarding.css`): "Step 3 of 7" and the step's name, a mocha bar with `role="progressbar"` and an accessible value text, and one dot per step (done, here, to come). The words carry the meaning; the bar and dots back them up. Give it `screens` and the `current` index.
 - **Authenticator set up** (`web/src/AuthenticatorSetup.jsx`, `.zv-authsetup`): the three instructions, the QR code (kept black on white in every look), the key to type by hand, the six digit code and one main button. It uses the same calls as the admin sign in and Settings (`mfa.js`); `start` and `finish` can be passed in. It never decides who must use two step sign in.
 - **Journey page** (`.ba-root.zob`): a top bar (Zella Voice, the business, Finish later) and one card, 16px gutters on a phone, 680px wide from 760px. Main buttons are full width on a phone. Status panels (`.zob-status`, tones `good`, `info`, `heads`, `urgent`) always carry a word. Headings that take focus when a step opens show no focus ring (they aren't controls). The Glass look frosts the card and the top bar.
@@ -301,9 +431,9 @@ All in `web/src/admin/adminOps.jsx` unless noted; their look is in `web/src/styl
 | `Metric({ label, value, note, href, onClick })` and `.owner-stat-card` | One KPI card: label 13px secondary, value 32px medium (500) with tabular figures and a thousands comma, one line of note 12px (ellipsis; two lines on a phone), a fixed minimum height, no coloured icon tiles. A card that filters the list is a real button (`onClick`) with a chevron, hover border and focus ring. A card that navigates uses a link (`href`) with the same styling. |
 | `DataTable({ columns, rows, cards, selected })` | Columns are `[header, cell, className, label]`. Use `num` for numbers (right aligned, tabular) and `col-actions` for the action cell. With `cards`, each row becomes a card under 600px, labelled from `data-label`. Tables that stay tables on a phone fade at the right edge. |
 | `Pager` | The one table footer (`.owner-table-foot`): "Showing 1 to 25 of 96" (or "3 shown") on the left, Previous and Next small buttons on the right, chevrons only under 600px. |
-| `Drawer({ eyebrow, title, status, footer })` | A side panel: a 12px eyebrow ("Plan"), the title (the business name) at 18px, an optional status badge, and a sticky footer for its actions. Facts inside are a two column list (`.ao-facts`); sections use `.drawer-section h3`. |
+| Side panels and dialogs | One pattern: `Popup` (see "Pop-ups" below). `Facts` inside a pop-up draws as icon rows. |
 | `Filters({ active, onClear })`, `Search`, `Select`, `Toggle` | One row of filters at 36px: search first, then selects and dates, yes or no filters as toggle chips (`aria-pressed`), Clear filters as a text button at the end. Under 600px they fold behind a "Filters (2)" button. |
-| `Tabs` | Page tabs in one line that scrolls sideways. The selected tab (and selected filter chip) is the soft tint with a hairline, never a midnight fill. |
+| `Tabs` | Page tabs in one line that scrolls sideways: the top tabs shell's pills (`PillTabs`, see Top tabs). The selected tab (and selected filter chip) is the soft tint with a hairline, never a midnight fill. |
 | Badges: `Pill` (`.op-pill`, `.owner-badge`), `statusTone(word)` | One 22px pill. Tones come from the status tokens; neutral is `--zella-subtle`. |
 | `EmptyValue({ label })` | The word for a missing value, in faint text. See Writing. |
 | Banners: `.banner-info`, `.owner-info-banner`, `.banner-warning` | An `info` icon (20px), the lead phrase in the tone colour at 600, the rest in body text at 400. In the admin an information note is neutral (see "Admin pages polish"). Two lines at most; more goes in a disclosure. `.banner-warning` is for inline notices next to a table ("1 job is not in the state recorded for it"). |
@@ -401,6 +531,63 @@ for dialogs that open outside it), so the CRM does not change. A shared componen
   (A54); an opened audit entry lists what changed (field, before, after) with the raw record under "Show raw record"
   (A55); Reassign and Pause sit side by side (A59).
 
+## AI and phone (owner decisions AP1 and MA1, 2 Dec 2026)
+
+The AI and phone area (`web/src/admin/aiphone/aiPhone.css`, prefix `ap-`) uses the Plans and offers house style on
+the shared tokens only: paper and white surfaces, midnight (`--zella-primary`) for the one primary action, coral
+(`--zella-live`) for live and now. Area tints mark where you are, never a status: Numbers `--zella-plan-core-*`,
+Receptionists `--zella-plan-nova-*`, Calls `--zella-plan-apex-*`, Providers `--zella-plan-custom-*`.
+
+- **One row of views** (`.ap-tabs`), a pill row that scrolls sideways inside itself on a phone; a coral badge only for
+  what waits for the person looking. Refresh and **Stop something** (outlined, never the primary) on every view.
+- **Status dot** (`.ap-st`) is always followed by its word: red failed, amber needs a look, grey unknown or not yet,
+  a coral filled dot for a switch that is on.
+- **Big number tiles** (`.ap-tile`) with a period, "as of" and a comparison that says what it compares; under a
+  minimum the tile says "Not enough calls yet" in grey, never a percentage.
+- **Waiting for you** (`.ap-wait`): a coral edge, who asked and when, Decline and Approve only where the server said
+  this person can decide; otherwise the reason in words.
+- **List and panel** (`.ap-ld`): the list takes the width; the chosen item opens in a side panel (`Popup`, 480 px) in
+  the area's tint, full screen on a phone.
+- **States**: skeletons in the real layout while loading, "Couldn't load … Nothing was changed." with Try again,
+  a stale warning that keeps the last answer, "Not for your role", "Not available yet" when a database update isn't
+  applied, and a dashed **Not built yet** block (`.ap-nb`) for anything without a server read.
+- Pop-ups are the one pop-up system (see "Pop-ups"): the chosen number, receptionist or call opens in a side panel over
+  the full width list; guarded changes are `GuardConfirm`: a reason for the audit log, the typed word where the server
+  wants one (OFF, ON, RELEASE) as letter tiles, and focus trapped and returned.
+
+## Pop-ups (owner decision MA3, 2 Dec 2026): the one pattern
+
+Every admin pop-up is one component, `Popup` in `web/src/ui/Popup.jsx` (ARC-7, UX-15), built from the approved mock-up
+("Applied to every pop-up" and its design spec). Its look is `web/src/ui/popup.css`, tokens only (UX-13). The business
+CRM keeps its own approved pop-ups and never uses this one.
+
+| Part | Rule |
+| --- | --- |
+| Sizes | Side panel narrow 480 px (details, one step forms); wide 940 px only with a live preview column (`preview`); dialog 460 px, or 560 px (`dialog560`) when it lists changes. Below 760 px panels open full screen and dialogs rise as bottom sheets, both with a 44 by 5 px drag strip; a drag down closes like Escape. |
+| Header band | A 118 degree gradient of the context tint to 55% of its deep shade. A 52 px icon tile (46 px in a dialog), an eyebrow (area or business, plan chip), the title at 23 px (20 px in a dialog), a status chip line under it, and Close as a 44 px round icon button. A dialog that must be answered has no Close. Tints: `biz` (business), `core` (AI and phone, numbers), `nova` (calls, receptionists), `cust` (verification, providers), `apex` (plans, money), `calm` and `danger`. A tint is a place, never a status. |
+| Step tracker | An icon tile per step with its number in the label; the current step in coral with You are here, finished steps with a check badge and Done; every step a button with `aria-current="step"`. |
+| Icon rows (`IconRow`) | A 36 px icon tile, the label small above, the value at 15 px, an optional chip on the right. `Facts` inside a pop-up draws this way, the icon chosen from its label (`factIcon`). |
+| Mini cards (`Mini`) | Three across in a tint: a small label, the number big, one line under it. |
+| Fill bar (`Fill`), check rows (`CheckRow`) | A labelled bar with "2 of 3 checks"; a check row is a 28 px box, its words and a Done or To do chip. |
+| Timeline (`Timeline`) | 30 px dots: done is midnight with a check, now is coral, to do is quiet, a failure is red; a status chip at the right of each event. History, what happens next and tool calls. |
+| Approval slots (`ApprovalSlot`) | Initials in nova or core; dashed while waiting, solid with Approved when given, Your turn on the slot that waits for the viewer. |
+| Before and after (`BeforeAfter`) | The Now card on the quiet fill, an arrow, the After card on the coral tint (red in a danger change), each with its word: Now, After or Same. It stacks with a turned arrow on a phone. |
+| What happens (`What`) | Icon rows on the quiet fill, one fact each; the icons are red in a danger dialog. |
+| Typed confirm (`TypedConfirm`) | The word as letter tiles; the box turns midnight and says Matches once it matches, and says "That doesn't match RELEASE yet." when it doesn't. |
+| Reason | A field with a chat icon; its helper says where it is kept ("Kept in the audit log."). |
+| Money (`Receipt`, `Slots`) | An apex band with the big amount, icon lines, a total line, and a lock stamp for what isn't charged. The slot bar shows included slots in apex and a new paid one in coral with a dashed edge. |
+| Footer and states | A sticky footer: Back or Cancel on the left, one primary on the right, a status line between (`FootNote`, red when something needs fixing). Saving: a spinner and the verb with an ellipsis (`Saving`), every button waits. Error and refused: a red alert that says what happened, whether anything changed and what to do. Done: a soft check that draws once (`Done`). |
+| Focus and Escape | Focus moves to `data-autofocus`, else the safe button (`data-safe`) of a danger dialog, else the first field. Tab stays inside. Escape and the scrim close the top layer only; with unsaved input (`dirty`) the guard opens first ("Leave without saving?", Keep editing focused); while saving (`busy`) they do nothing. Focus goes back to the control that opened it. `CloseButton` closes the same way, and every Back, Cancel or Go back that closes a pop-up is a `CloseButton`. A form with its own fields passes `dirty` (compared with the values it opened with), so an untouched form still closes at once. |
+| Motion | The panel slides in 24 px, a dialog rises 6 px over 320 ms, the check draws over 700 ms; reduced motion turns every animation off. |
+| Words | Brand in full; inside a pop-up "Zella Voice" never breaks across a line (a no break space, `keepBrand`). No internal codes or permission names on screen. |
+
+Confirms are `ConfirmPopup` (`web/src/ui/ConfirmPopup.jsx`): what happens, the page's own content, the typed word, then
+the reason. The page's own content sits in a fieldset that is disabled while the confirm saves and enabled again when
+it fails, so nothing can be changed after it was sent. Its presets keep each one's rules: `GuardConfirm` (reason unless optional, the word in any case, a new
+authenticator code when the server asks, the action waits until filled in), `ReasonConfirm` (a one line reason, says
+what is missing), `IncidentConfirm` (text of a minimum length; an answer that is a string keeps it open),
+`ActionConfirm` (the business page's actions; the page closes it) and the admin's settings `Confirm`.
+
 ## Rules of use
 
 - The primary colour (midnight in Zella Voice, mocha in Classic) is for primary buttons and key icons. Coral marks only
@@ -453,7 +640,7 @@ stylesheet changes, so tablets and desktops look exactly as before.
 | Top bar | One slim row, 56px. CRM: the business (tap to switch, as a sheet), search, the bell. Admin: the Zella Voice bars, the page name once its heading has scrolled away, search, the bell. Zella Voice: paper at 92% with blur; Glass: frosted. |
 | Bottom bar | Five tabs, each a full cell (56px tall plus the home area, never under 44 by 44): icon over an 11px label. The selected tab has a filled icon, darker text and a thin bar along its top edge (coral in Zella Voice, copper in Glass, mocha in Classic); More is selected for a page from the panel. Counts are red pills, capped at 99+, and part of the tab's name. A labelled navigation landmark. |
 | Side panel | 320px (at most 86% of the screen), slides in from the left over the dimmed backdrop, radius 20px on its open edge. The desktop menu groups inside, with the selected item's coral bar. Business or platform card at the top, account rows at the bottom. A dialog called Menu. |
-| Bottom sheet | Radius 20px at the top, a 36 by 5 handle (a button: Show more, Show less). A dialog a page draws itself (the booking panel, the admin dialogs and drawers) carries its own 32px drag strip (`<SheetGrip />` as its first child, hidden for screen readers, shown only on phones, touch-action none) and becomes a sheet the same way; its content keeps its normal scrolling. Half height (52% of the screen) or full (92%); a short one fits its content. Drag the handle or the heading. Glass: almost solid (`--glass-solid`). |
+| Bottom sheet | Radius 20px at the top, a 36 by 5 handle (a button: Show more, Show less). The admin's pop-ups are the pop-up system's phone sheet (see "Pop-ups"). A dialog the CRM draws itself (the booking panel) carries its own 32px drag strip (`<SheetGrip />` as its first child, hidden for screen readers, shown only on phones, touch-action none) and becomes a sheet the same way; its content keeps its normal scrolling. Half height (52% of the screen) or full (92%); a short one fits its content. Drag the handle or the heading. Glass: almost solid (`--glass-solid`). |
 | Sticky action | One pill button, 48px, full width above the bar (plus a 48px round button for Quick actions on Today). |
 | Live strip | A card above the bar with a 3px brand mark on its left edge, a live dot (stops with reduced motion) and a pill "Open" or "View". |
 | Swipe row | Swipe left for a tray of 76px actions (blue Call, green Done); every row also has a round check and a "more" button. A hint line says what the swipe does. |
@@ -530,4 +717,21 @@ loaded last from `web/src/main.jsx`).
 - **Motion:** see Rules of use above.
 
 Guided by unslop by @heydamir (CC BY 4.0).
+
+## Locations screens (approved mock-up MA2, 2 Dec 2026)
+
+`web/src/business/locations.css` (`.lc-*`), used by `LocationsTab.jsx`, `LocationClose.jsx`, `LocationsOverview.jsx`
+and `wizard/LocationsStep.jsx`. Tokens only.
+
+| Part | Look |
+| --- | --- |
+| State | Each state has a tint and always its word: Live `--zella-success-bg`, Setting up `--zella-warning-bg`, Needs you `--zella-primary-soft`, Paused `--zella-subtle`. Closed locations sit in their own folded list. |
+| Location card | Tinted top (state chip, Main chip only with 2 or more, zone chip only when the zone differs from Main's, name as the card's one link, number), then label and value rows: Today (open now, closes or opens at), Staff, Go live (a bar of done parts plus "4 of 10 done, next: number"), Waiting (coral when overdue), Texting. Two per row from 1100 px, one below. |
+| Tiles | Four white tiles, 32px values: Locations, Live, Open now, Waiting (coral top edge when anything is overdue). A small 12px line under a value says when rows with no location are counted for Main. While loading a tile shows "…"; a failed read shows "?" and "Couldn't load", never 0. |
+| Allowance strip | The plan tint (`--zella-plan-apex-*`): one slot per included location, dashed when free, darker for an extra, "+ $39" when there is no most, and the same in words. |
+| Setting chip | "Same as the business" (neutral) or "Changed here" (plan tint), with "Use the business's setting" as a text action. |
+| Go-live stepper | Ten steps in the server's order with Done, Next (danger), To do, Warning (amber) and "Blocked, switch off" (amber stripes). Scrolls inside itself on a phone. |
+| Add location | A wide Popup (ui/Popup, 940px, tint biz): the 4 steps with icons, the live preview column (the card building as you type and how a call will sound), the slot bar, the receipt, the approval slots and the sent state, a sticky footer that says what is missing, busy and unsaved guards. |
+| Close location | A full page in the setup builder's three columns, built from the pop-up parts (`.zp-parts`): the what happens list, Now and After, the typed confirm as letter tiles, check rows. Under 860px the steps become "Step 2 of 5" and the summary moves under the step. |
+| Dialogs | Pause is a narrow Popup; rename, resume, make main, the number hold, cancel request, test call, go live and the setting changes are ReasonConfirm (ui/ConfirmPopup), each with the server's refusal in words. |
 

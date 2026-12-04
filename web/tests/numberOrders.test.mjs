@@ -31,3 +31,16 @@ test("every state has words without dashes", () => {
     assert.ok(ORDER_STATUS[k]); assert.doesNotMatch(ORDER_STATUS[k][0], /[-–—]/);
   }
 });
+
+test("the server's can_decide wins: the partner approves, the owner who asked doesn't (AA1, sql/zella_number_order_approvers.sql)", () => {
+  const row = { status: "requested", requested_by: "a" };
+  assert.equal(orderActions({ ...row, can_decide: true }, { you: "p", owner: false, manage: true, blocked: "" }).approve, true);
+  assert.equal(orderActions({ ...row, can_decide: false }, { you: "b", owner: true, manage: true, blocked: "" }).reject, false);
+  assert.equal(orderActions({ ...row, can_decide: true }, { you: "p", owner: false, manage: true, blocked: "off" }).approve, false);
+});
+
+test("the server's can_resolve wins: the partner records an outcome too, not only an owner (AA1, CodeRabbit on PR #181)", () => {
+  const row = { status: "needs_check", requested_by: "a" };
+  assert.equal(orderActions({ ...row, can_resolve: true }, { you: "p", owner: false, manage: true, blocked: "" }).resolve, true);
+  assert.equal(orderActions({ ...row, can_resolve: false }, { you: "o", owner: true, manage: true, blocked: "" }).resolve, false);
+});

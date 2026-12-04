@@ -4,7 +4,9 @@
 #   tests/lib/build_live.sh <db>                    the current production state (kept as template "zlive", rebuilt
 #                                                   when the baseline, the manifest or any file it lists changes)
 #   tests/lib/build_live.sh <db> --until <name>     the state just before sql/<name>.sql was applied, for a test that
-#                                                   applies and rolls back that one migration
+#                                                   applies and rolls back that one migration. For a built file that
+#                                                   is not in sql/MANIFEST yet (not applied), that state is production
+#                                                   now: the full manifest, as without --until
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
 set -uo pipefail
@@ -18,7 +20,11 @@ TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL
 
 mapfile -t FILES < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 if [ -n "$UNTIL" ]; then
-  printf '%s\n' "${FILES[@]}" | grep -qx "$UNTIL" || { echo "build_live: $UNTIL is not in sql/MANIFEST" >&2; exit 1; }
+  # a plain file name of sql/, checked before the manifest lookup, which compares it literally (never as a pattern)
+  [[ "$UNTIL" =~ ^[A-Za-z0-9_]+$ ]] && [ -f "$REPO/sql/$UNTIL.sql" ] || { echo "build_live: sql/$UNTIL.sql does not exist" >&2; exit 1; }
+  if ! printf '%s\n' "${FILES[@]}" | grep -Fqx -- "$UNTIL"; then
+    UNTIL=""   # not applied yet: it comes after every file production has, so the state before it is production now
+  fi
 fi
 for f in "${FILES[@]}"; do [ -f "$REPO/sql/$f.sql" ] || { echo "build_live: sql/$f.sql is listed in sql/MANIFEST but missing" >&2; exit 1; }; done
 
@@ -38,7 +44,9 @@ if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   exit 0
 fi
 
-inputs=$(cat "$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST" $(for f in "${FILES[@]}"; do echo "$REPO/sql/$f.sql"; done) | md5sum | cut -c1-12)
+INPUT_FILES=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST")
+for f in "${FILES[@]}"; do INPUT_FILES+=("$REPO/sql/$f.sql"); done
+inputs=$(cat "${INPUT_FILES[@]}" | md5sum | cut -c1-12) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
 have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'")
 if [ "$have" != "$inputs" ]; then
   drop $TPL

@@ -9,8 +9,8 @@ import { tabKeyTarget } from "./tabs";
 
 const MOVE = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", Home: "Home", End: "End" };
 
-// items: [{ key, label, detail, danger, run }]
-export default function ManageMenu({ items, disabled }) {
+// items: [{ key, label, detail, danger, run }]; id and label name the menu when a page has more than one
+export default function ManageMenu({ items, disabled, id = "bd-manage-list", label = "Manage this business" }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   const button = useRef(null);
@@ -36,7 +36,7 @@ export default function ManageMenu({ items, disabled }) {
   if (!items.length) return null;
   return (
     <div className="bd-manage-menu" ref={box}>
-      <button ref={button} type="button" className="owner-secondary-button" aria-haspopup="menu" aria-expanded={open} aria-controls="bd-manage-list"
+      <button ref={button} type="button" className="owner-secondary-button" aria-haspopup="menu" aria-expanded={open} aria-controls={id}
         disabled={disabled}
         onPointerDown={() => {
           pressing.current = true;
@@ -55,7 +55,7 @@ export default function ManageMenu({ items, disabled }) {
         Manage <Icon name="expand_more" size="sm" />
       </button>
       {open && (
-        <div className="bd-manage-list" id="bd-manage-list" role="menu" aria-label="Manage this business" onKeyDown={onListKey}
+        <div className="bd-manage-list" id={id} role="menu" aria-label={label} onKeyDown={onListKey}
           // focus leaving the menu closes it (Tab, Shift+Tab back to Manage, a click elsewhere), except while a pointer is
           // pressing Manage: that click closes the menu itself, and closing here first would let it open again
           onBlur={(e) => {

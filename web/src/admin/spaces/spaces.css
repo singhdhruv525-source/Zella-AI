@@ -243,6 +243,8 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
   border-radius: 12px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
 .sp-request-text, .sp-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; color: var(--text-primary); }
 .sp-request-text span, .sp-switch-text span { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* a long business name with no spaces wraps in its row too (review 6182355085) */
+.sp-switch-text strong, .sp-request-text strong { overflow-wrap: anywhere; }
 .sp-request-side, .sp-switch-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sp-request-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .sp-request-side .owner-secondary-button, .sp-switch-side .owner-secondary-button { min-height: 44px; }
@@ -251,3 +253,5 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-section-title { margin: 16px 0 8px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .sp-inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .sp-inline-form .owner-field { flex: 1 1 220px; min-width: 0; }
+/* the quiet Locations hint ("1 of 3"): not a warning (business/locations.js railHint) */
+.sp-brail-tab em.is-quiet { color: var(--zella-text-secondary); }

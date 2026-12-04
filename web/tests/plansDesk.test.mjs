@@ -226,7 +226,9 @@ test("M2 (SEC-18): a reversal is recorded in a dialog with a reason and a second
   assert.doesNotMatch(o, /window\.prompt/);
   assert.doesNotMatch(o, /Mark reversed/);
   assert.match(o, /Record a reversal from Stripe/);
-  assert.match(o, /This records a refund or dispute that already happened at Stripe\. It doesn't refund anyone\./);
+  // the pop-up system shows these as a what happens list, one line each
+  assert.match(o, /"This records a refund or dispute that already happened at Stripe"/);
+  assert.match(o, /"It doesn't refund anyone"/);
   assert.match(o, /Cancel this claim\?/);
 });
 
@@ -346,10 +348,12 @@ test("owner only and one discount a year, in words", () => {
 });
 
 test("on a phone the detail takes focus once when it opens, not on every render", () => {
-  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) {
-    assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
-    assert.match(src(f), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/, f);
-  }
+  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
+  // the offer's own page keeps its title focus; the chosen plan opens in a side panel (the pop-up system), which moves
+  // focus in once when it opens (useDialogFocus runs its effect once, with no dependencies)
+  assert.match(src("OffersPage.jsx"), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/);
+  assert.match(src("PlansPage.jsx"), /<Popup size="narrow" tint="apex" icon="sell" title=\{row\.name\} onClose=\{onBack\}/);
+  assert.match(src("useDialogFocus.js"), /focus\?\.\(\);\n[\s\S]*?\n {2}\}, \[\]\);/);
 });
 
 test("the payments note says on or off only when the server said so; otherwise it says it isn't known here", () => {
@@ -359,6 +363,12 @@ test("the payments note says on or off only when the server said so; otherwise i
   assert.equal(paymentsNote(null), PAYMENTS_UNKNOWN);
   assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
   assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
+});
+
+test("a business's saved plan versions keep the server's newest first order: Latest is the newest version", () => {
+  const page = src("PlansPage.jsx");
+  assert.doesNotMatch(page, /\[\.\.\.versions\]\.reverse\(\)/, "zella_admin_plan_get already returns the newest version first");
+  assert.match(page, /\{versions\.map\(\(v, i\) => \(/);
 });
 
 // review fixes (PR #172)
@@ -469,23 +479,19 @@ test("after a failed refresh, payments are not known on every tab, never the las
   assert.equal(paymentsState(false, { stale: false }), "off");
   const o = src("OffersPage.jsx");
   assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
-  // one state for the payments line, Reports and the offer's apply copy
+  // one state for the payments line, Reports and the offer's charges note
   assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
-  assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
+  assert.match(o, /canManage=\{canManageBilling\} payments=\{payments\}/);
   assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
 });
 
-// review fixes, third pass (PR #172): the apply result's payments words follow the current payments state
-import { APPLIED, appliedText } from "../src/admin/plans.js";
-
-test("an apply that worked, then a failed refresh: the result no longer says payments are off", () => {
-  // the apply succeeded while payments were off
-  assert.equal(appliedText(paymentsState(false)), "Applied and recorded. Payments aren't connected, so nothing is charged yet.");
-  assert.equal(appliedText(paymentsState(true)), "Applied and recorded. It waits for the business's next payment.");
-  // the next refresh failed: the state is unknown and the words claim nothing about payments
-  assert.equal(appliedText(paymentsState(false, { stale: true })), APPLIED);
+// owner decision on PR #177 (3 Dec 2026): discounts are only recorded today, so giving an offer always says so,
+// whatever the payments state; the button says Give, not Apply
+test("an offer that was given says it was recorded and taken off no charge, whatever the payments state", () => {
   const o = src("OffersPage.jsx");
-  // the stored result holds no payments words; they are worked out from the current state when shown
-  assert.doesNotMatch(o, /const later = /);
-  assert.match(o, /applied \? appliedText\(payments\) : result/);
+  assert.match(o, /setResult\(res\.repeat \? "This was already given\. Nothing new was recorded\." : "Given and recorded\. No offer is taken off any charge yet\."\)/);
+  assert.match(o, /"Yes, give the offer"/);
+  assert.doesNotMatch(o, /appliedText|It waits for the business's next payment|Yes, apply it/);
+  // the result is stored once; no payments words are worked out from a state that may change or be unknown
+  assert.doesNotMatch(o, /setApplied/);
 });
