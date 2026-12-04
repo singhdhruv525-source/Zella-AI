@@ -233,7 +233,9 @@ Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everyt
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
 adds its email here in the same change.
 
-**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Every billing email gets `hasCard` and, only when
+**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Applied before `sql/zella_stripe_owner_pay.sql`,
+which adds `invoiceId` to the invoice emails on this file's trigger (owner decision, 4 Dec 2026;
+`docs/admin/DEPLOY_ORDER.md`). Every billing email gets `hasCard` and, only when
 Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
 never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
 is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
