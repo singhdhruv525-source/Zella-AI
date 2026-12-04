@@ -193,6 +193,10 @@ q "insert into public.voice_pricing (provider, unit_cost, effective_from) values
 q "update public.billing_invoices set paid_at = now() where stripe_invoice_id = 'in_X1'" > /dev/null
 C=$(as "${U}07" "select concat_ws('/', c -> 'periods' -> 0 ->> 'cost_minor', c -> 'periods' -> 0 ->> 'paid_minor', c -> 'periods' -> 0 ->> 'margin_minor', c ->> 'costs_complete', c -> 'missing_costs' ->> 0) from public.zella_owner_billing_costs('$BA', 6) c" aal2)
 [ "$C" = "160/1000/840/false/email" ] && ok "cost from the usage ledger (30 minutes at 5 cents, 10 texts at 1 cent), margin after what was paid; a missing cost is named" || bad "costs $C"
+# a period that used something whose cost isn't set has no cost and no margin (never a margin from part of the costs)
+q "insert into public.usage_charges (business_id, period_id, resource, idempotency_key, quantity, source_kind, occurred_at) values ('$BA', '$PER', 'emails', 'email-cost-00001', 5, 'email', now())" > /dev/null
+C=$(as "${U}07" "select concat_ws('/', coalesce(c -> 'periods' -> 0 ->> 'cost_minor', 'null'), c -> 'periods' -> 0 ->> 'paid_minor', coalesce(c -> 'periods' -> 0 ->> 'margin_minor', 'null'), coalesce(c -> 'periods' -> 0 ->> 'margin_percent', 'null'), (c -> 'periods' -> 0 ->> 'emails')::numeric::int::text, c -> 'missing_costs' ->> 0) from public.zella_owner_billing_costs('$BA', 6) c" aal2)
+[ "$C" = "null/1000/null/null/5/email" ] && ok "emails used without an email cost set: cost and margin are null (not worked out from part of the costs), the usage still shown" || bad "partial costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
 # ---- 10. with the read only stage applied: payment failed until day 3, read only from then (BIL-6). The stage file is
