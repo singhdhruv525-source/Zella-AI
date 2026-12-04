@@ -25,6 +25,9 @@
 -- business's. Needs the owner's approval before it is applied to production (NN-4).
 -- Rollback: sql/rollback/zella_date_cosmetics_rollback.sql. Tests: tests/datetime/run.sh.
 begin;
+-- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
+-- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
 
 do $$
 declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;

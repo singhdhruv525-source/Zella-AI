@@ -14,8 +14,14 @@
 -- (VERSION_MISMATCH, nothing changes): apply date cosmetics first, or rebuild its guard to keep this check.
 -- WHO CAN DO WHAT AFTER: owners renew any staff, manager, viewer or admin invitation; admins all but admin ones; owner
 -- invitations only through the Zella Voice owner flow; others NOT_ALLOWED. Stable codes (DB-12) the app already words.
+-- LOCK: takes the advisory lock hashtextextended('zella_resend_invitation', 0) before its checks, as do
+-- zella_date_cosmetics.sql and both rollbacks. If the archive row is left but the function was replaced, it refuses
+-- and says how to recover.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure));
 begin;
+-- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
+-- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
 do $$
 declare
   sig constant text := 'public.zella_resend_invitation(uuid)';
@@ -33,6 +39,9 @@ begin
   select md5(definition) into archived_md5 from public.zella_function_archive
     where migration = 'zella_invitation_resend_authorization' and signature = sig;
   if versions ->> archived_md5 = current_md5 then return; end if;
+  if archived_md5 is not null then
+    raise exception 'VERSION_MISMATCH: % was replaced after this file archived it (its archive row is still there, but the function is not this file''s version, md5 %), so the check is not installed. If the function is now a supported earlier version (md5 bc0872cbffde6dc83f1bb89943aef9bf or a0c7a9e4e89dbbe930f0b1a1aa41781b), run delete from public.zella_function_archive where migration = ''zella_invitation_resend_authorization'' and apply this file again; otherwise ask the owner', sig, current_md5;
+  end if;
 
   new_def := replace(current_def, anchor, guard || anchor);
   if archived_md5 is not null or versions ->> current_md5 is null

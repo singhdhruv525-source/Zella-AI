@@ -120,8 +120,63 @@ check() {
 }
 
 check "production's schema"
-# Match the date cosmetics test suite's pending prerequisites.
-for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock zella_ai_dates zella_date_cosmetics; do
+
+# ---- this file and zella_date_cosmetics.sql both replace zella_resend_invitation: one lock, one at a time
+LOCK="hashtextextended('zella_resend_invitation', 0)"
+FIX="$REPO/sql/zella_invitation_resend_authorization.sql"; DC="$REPO/sql/zella_date_cosmetics.sql"
+FIX_RB="$REPO/sql/rollback/zella_invitation_resend_authorization_rollback.sql"; DC_RB="$REPO/sql/rollback/zella_date_cosmetics_rollback.sql"
+for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do
+  grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the resend lock"; exit 1; }
+done
+echo "PASS this file, date cosmetics and both rollbacks take the same lock before their version checks"
+md5fn() { "${P[@]}" -c "select md5(pg_get_functiondef($FN))"; }
+archived() { "${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'"; }
+# waits up to 10 s for <n> advisory locks of this database in <state> (granted / not granted)
+waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
+  where l.locktype = 'advisory' and d.datname = '$DB' and $2")" -ge "$1" ]; do k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+race() { # <first file> <second file>, started while another session holds the lock: sets RC, E2 and QUEUED (both waited)
+  local o1 o2 h p1 p2 r1=0 r2=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no
+  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(4); commit;" > /dev/null & h=$!
+  waitlocks 1 granted || { echo "FAIL the holding session did not take the lock"; exit 1; }
+  "${P[@]}" -f "$1" > "$o1" 2>&1 & p1=$!
+  if waitlocks 1 "not granted"; then
+    "${P[@]}" -f "$2" > "$o2" 2>&1 & p2=$!
+    waitlocks 2 "not granted" && QUEUED=yes
+  else
+    wait $p1 || r1=$?; "${P[@]}" -f "$2" > "$o2" 2>&1 & p2=$!
+  fi
+  wait $h; wait $p1 || r1=$?; wait $p2 || r2=$?
+  E2=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
+}
+# date cosmetics' prerequisites (as its own test suite applies them), not date cosmetics itself yet
+for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock zella_ai_dates; do
   apply "$migration"
 done
+PROD=$(md5fn)
+race "$FIX" "$DC"
+[ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = VERSION_MISMATCH ] && [ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ] && [ "$(archived)" = 1 ] \
+  || { echo "FAIL race 1: rc $RC, queued $QUEUED, error $E2, md5 $(md5fn)"; exit 1; }
+echo "PASS this fix, then date cosmetics, overlapping: both waited; date cosmetics saw the fix and refused (VERSION_MISMATCH); the fix stays"
+rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
+
+# the overwrite the lock now prevents: the function put back to an earlier version while this file's archive row stays
+apply zella_invitation_resend_authorization
+"${P[@]}" -c "do \$\$ begin execute (select definition from public.zella_function_archive
+  where migration = 'zella_invitation_resend_authorization'); end \$\$" > /dev/null
+if out=$(apply zella_invitation_resend_authorization 2>&1); then echo "FAIL the fix applied over a stale archive row"; exit 1; fi
+[[ "$out" == *"was replaced after this file archived it"* && "$out" == *"delete from public.zella_function_archive"* ]] \
+  || { echo "FAIL the refusal does not name the cause and the fix: $out"; exit 1; }
+if out=$(rollback 2>&1); then echo "FAIL the rollback ran over a stale archive row"; exit 1; fi
+[[ "$out" == *"was replaced after this migration"* ]] || { echo "FAIL the rollback refusal does not name the cause: $out"; exit 1; }
+[ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 1 ]
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null
+apply zella_invitation_resend_authorization; [ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ]
+rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
+echo "PASS archive row left but function replaced: the fix and its rollback refuse naming the cause; the stated recovery works"
+
+race "$DC" "$FIX"
+[ "$RC" = "0 0" ] && [ "$QUEUED" = yes ] && [ "$(md5fn)" = 969860489ef3702d74d58988c103af75 ] \
+  || { echo "FAIL race 2: rc $RC, queued $QUEUED, md5 $(md5fn)"; exit 1; }
+echo "PASS date cosmetics, then this fix, overlapping: both waited; the fix saw date cosmetics' version and applied on top"
+rollback; [ "$(md5fn)" = a0c7a9e4e89dbbe930f0b1a1aa41781b ]
 check "the date cosmetics version"

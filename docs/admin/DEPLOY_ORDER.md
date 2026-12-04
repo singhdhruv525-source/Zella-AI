@@ -151,5 +151,9 @@ with a backup before and proof after (`NN-4`, `DEC-1`).
 2. `sql/zella_invitation_resend_authorization.sql`. It accepts production's version or the date cosmetics version, so it
    also applies if step 1 is postponed; then step 1's guard must be rebuilt to keep this check before step 1 is applied.
 
+Both files and both rollbacks take the same advisory lock before their version checks, so two run at the same time
+queue and the second sees the first's result. If this file's archive row is left while the function was replaced, the
+file and its rollback refuse and say how to recover.
+
 Rollback, newest first: `sql/rollback/zella_invitation_resend_authorization_rollback.sql` before
 `sql/rollback/zella_date_cosmetics_rollback.sql`, which expects its own version of `zella_resend_invitation`.

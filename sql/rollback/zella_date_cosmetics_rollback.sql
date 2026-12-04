@@ -3,6 +3,9 @@
 -- zone they carry; no row is changed (DB-4). Refuses (ROLLBACK_DRIFT) when a function has changed since. Safe to
 -- run twice.
 begin;
+-- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
+-- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
 
 
 do $$
