@@ -218,6 +218,11 @@ export function fromServer(data, industries = []) {
   return setup;
 }
 
+// A new team member's client key (#182 4794949531): the team save sends it, so a retry of that save is the same member
+// on the server (setup_data.team_keys), never one matched by name and email.
+export const newMemberKey = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID()
+  : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+
 export function termFor(terminology, key) {
   return (
     terminology.overrides?.[key] ||

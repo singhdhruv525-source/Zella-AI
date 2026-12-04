@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { stageLabel, timeAgo, formatDate } from "./ownerFormat";
+import { setupDone, stageLabel, timeAgo, formatDate } from "./ownerFormat";
+import { nextStepNote, resumeFor } from "./businessList";
 import { needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
@@ -99,6 +100,21 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening]);
   const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); return reloadOverview(); };
   const anyLoading = loading || att.loading || ind.loading || now.loading;
+
+  // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
+  // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
+  const ids = Array.isArray(data?.inProgress) ? data.inProgress.map((b) => b.id) : [];
+  const idsKey = ids.join(",");
+  const [resume, setResume] = useState(null);
+  useEffect(() => {
+    if (!idsKey) return undefined;
+    let on = true;
+    const ids = idsKey.split(",");
+    rpc("zella_admin_setup_resume", { p_ids: ids }).then(
+      (answers) => on && setResume({ key: idsKey, byId: Object.fromEntries((Array.isArray(answers) ? answers : []).map((a) => [a.id, a])), failed: false }),
+      (e) => { console.error("Setup steps didn't load:", e); if (on) setResume({ key: idsKey, byId: {}, failed: true }); });
+    return () => { on = false; };
+  }, [idsKey]);
 
   const s = data?.stats;
   // a missing or unloaded number shows "Not available", never a made-up 0; counts get the locale's separator (3,182)
@@ -213,7 +229,8 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
                 <li key={b.id}>
                   <div>
                     <button type="button" className="op-name" onClick={() => onOpenBusiness(b.id)}>{b.name}</button>
-                    <span>{b.industry}, {stageLabel(b.status)}, updated {timeAgo(b.updatedAt)}</span>
+                    <span>{b.industry}, {setupDone(b.status) ? stageLabel(b.status) : "Draft"}, updated {timeAgo(b.updatedAt)}</span>
+                    <span className="op-next">{nextStepNote(b.status, resumeFor(resume, idsKey, b.id))}</span>
                   </div>
                   {onContinueSetup ? (
                     <button type="button" className="owner-secondary-button op-small" onClick={() => onContinueSetup(b.id)}>Continue setup</button>

@@ -224,7 +224,9 @@ async function beginAttempt(admin: SupabaseClient, businessId: string, step: str
 }
 
 export async function trackSetup<T>(admin: SupabaseClient, action: string, fields: Json, run: () => Promise<T>): Promise<T> {
-  const step = SETUP_STEPS[action];
+  // the early on/off automations save doesn't move setup progress, so it records no step: Automations is never marked
+  // done before its own save (#182 4794949660)
+  const step = action === "setup_save_automations" && fields.early === true ? undefined : SETUP_STEPS[action];
   if (!step) return await run();
   const given = typeof fields.businessId === "string" && UUID.test(fields.businessId) ? fields.businessId : null;
   const attempt = given ? await beginAttempt(admin, given, step) : null;

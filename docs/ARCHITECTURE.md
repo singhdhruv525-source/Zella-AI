@@ -2059,6 +2059,13 @@ there is no signed in user. The automation definitions are built in the edge and
 unchanged; one whose business went past the draft stage is refused (CREATION_KEY_USED). After the save commits,
 `zella_setup_live_sync` (server only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`,
 `zella_setup_fallback_patch`) and the language to the live receptionist; its problems are a warning, never a failed save.
+Review fixes (PR #167 and #182 reviews, 4 Dec 2026): a transfer number is setup's own only while it still equals
+`transfer_number_from_setup` (a number changed in admin call routing is never replaced); the Phone choices without
+their spam settings neither record a marker nor move the ladder; a team member is matched by its id (as a UUID, never
+named twice) or by the client key the wizard gave a new member (`setup_data.team_keys`), never by name and email; a
+revoked owner invitation is left as it is; the Business save names a changed website without its URL; a save whose
+answer was lost is reported as not confirmed (`SAVE_UNCONFIRMED`), never as rolled back; and the early automations
+on/off save records no setup step.
 Owner decisions of 4 Dec 2026: the Phone save writes its spam settings in the same transaction and only then records
 the Phone marker (a spam save alone records it only once the Phone choices are saved), so a reopened draft never skips
 an unapplied spam setting; the owner, Phone and receptionist saves mark their step in `setup_data.live_sync_pending`,
