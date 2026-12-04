@@ -43,6 +43,26 @@ alter table public.admin_mfa_permits force row level security|alter table public
 alter index public.admin_mfa_permits_pkey set (fillfactor = 50)|alter index public.admin_mfa_permits_pkey reset (fillfactor)|an index changed under the same name
 create policy zt_added on public.admin_mfa_permits for select to authenticated using (true)|drop policy zt_added on public.admin_mfa_permits|an added policy
 CHANGES
+# and so does moving the index or the table to another tablespace (pg_get_indexdef doesn't show it)
+TS="zpr_ts_$$"; TS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/zella-ts.XXXX")
+trap '"${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; "${P[@]}" -d postgres -c "drop tablespace if exists $TS" > /dev/null 2>&1; rm -rf "$TS_DIR"' EXIT
+if { [ "$(id -u)" != 0 ] || chown postgres "$TS_DIR"; } && "${P[@]}" -d postgres -c "create tablespace $TS location '$TS_DIR'" > /dev/null 2>&1; then
+  for move in "alter index public.admin_mfa_permits_pkey set tablespace $TS|alter index public.admin_mfa_permits_pkey set tablespace pg_default|the index in another tablespace" \
+              "alter table public.admin_mfa_permits set tablespace $TS|alter table public.admin_mfa_permits set tablespace pg_default|the table in another tablespace"; do
+    IFS='|' read -r change undo what <<< "$move"
+    "${P[@]}" -d "$DB" -c "$change"
+    out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" 2>&1) && { echo "FAIL: the rollback dropped $what" >&2; exit 1; }
+    [[ "$out" == *ROLLBACK_DRIFT* ]] || { echo "FAIL: $what: expected ROLLBACK_DRIFT, got: $out" >&2; exit 1; }
+    "${P[@]}" -d "$DB" -c "$undo"
+  done
+  "${P[@]}" -d postgres -c "drop tablespace $TS" > /dev/null
+else
+  # this server can't make a tablespace here: the check must at least read where the index and table live
+  grep -q "reltablespace" "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql" \
+    || { echo "FAIL: the rollback's drift check ignores tablespaces" >&2; exit 1; }
+  echo "NOTE: no tablespace could be created on this server; checked that the drift check reads reltablespace"
+fi
+rm -rf "$TS_DIR"
 "${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
 "${P[@]}" -d "$DB" -f "$REPO/sql/zella_admin_mfa_enrollment.sql"
-echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table (column, forced row security, index, policy) stops the rollback"
+echo "PASS admin MFA enrollment guard, rollback and re-apply; a changed permits table (column, forced row security, index, policy, tablespace) stops the rollback"

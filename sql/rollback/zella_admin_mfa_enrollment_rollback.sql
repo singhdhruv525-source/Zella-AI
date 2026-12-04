@@ -25,7 +25,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: an admin MFA factor trigger has changed since the migration';
   end if;
   -- the permits table must be exactly the migration's (columns, defaults, constraints, index definitions, row security
-    -- and whether it is forced, policies):
+    -- and whether it is forced, policies, and the tablespace of the table and of each index):
   -- a table changed since (for example a column added) is never dropped with what it gained
   if to_regclass('public.admin_mfa_permits') is not null then
     if md5(concat_ws('|',
@@ -36,7 +36,9 @@ begin
        (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = 'public.admin_mfa_permits'::regclass),
        (select relrowsecurity::text || ':' || relforcerowsecurity::text from pg_class where oid = 'public.admin_mfa_permits'::regclass),
        (select string_agg(polname || ':' || polcmd::text || ':' || polpermissive::text || ':' || polroles::text || ':' || coalesce(pg_get_expr(polqual, polrelid), '')
-                          || ':' || coalesce(pg_get_expr(polwithcheck, polrelid), ''), ',' order by polname) from pg_policy where polrelid = 'public.admin_mfa_permits'::regclass))) <> '65f99182b50ed3ef8bae3320012d241b' then
+                          || ':' || coalesce(pg_get_expr(polwithcheck, polrelid), ''), ',' order by polname) from pg_policy where polrelid = 'public.admin_mfa_permits'::regclass),
+       (select string_agg(c.relname || ':' || coalesce(t.spcname, 'default'), ',' order by c.relname) from pg_class c left join pg_tablespace t on t.oid = c.reltablespace
+         where c.oid = 'public.admin_mfa_permits'::regclass or c.oid in (select indexrelid from pg_index where indrelid = 'public.admin_mfa_permits'::regclass)))) <> '329bcf9ea783d678f620e28ca3d7a873' then
       raise exception 'ROLLBACK_DRIFT: admin_mfa_permits has changed since the migration';
     end if;
   end if;
