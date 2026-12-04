@@ -830,6 +830,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   background: var(--zella-overlay);
 }
 
+/* the box takes focus when it opens (dialogBoxFocus): it is not a control, so it never shows a ring; its controls do */
+.ba-modal:focus { outline: none; }
 .ba-modal {
   width: min(560px, 100%);
   max-height: calc(100vh - 48px);
