@@ -27,6 +27,11 @@
 begin;
 -- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
 -- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
 
 do $$

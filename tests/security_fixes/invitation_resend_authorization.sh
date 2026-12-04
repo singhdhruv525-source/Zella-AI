@@ -130,13 +130,23 @@ for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do
 done
 echo "PASS this file, date cosmetics and both rollbacks take the same lock before their version checks"
 md5fn() { "${P[@]}" -c "select md5(pg_get_functiondef($FN))"; }
+# the recovery the refusals give: one transaction, under the lock, removing the row only while the function is an earlier version
+RECOVER="begin; select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0)); delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure)) in ('bc0872cbffde6dc83f1bb89943aef9bf', 'a0c7a9e4e89dbbe930f0b1a1aa41781b'); commit;"
 archived() { "${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'"; }
-# waits up to 10 s for <n> advisory locks of this database in <state> (granted / not granted)
+KEY=$("${P[@]}" -c "select $LOCK")
+# waits up to 10 s for <n> sessions <granted / not granted> the resend lock in this database; fails otherwise
 waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
-  where l.locktype = 'advisory' and d.datname = '$DB' and $2")" -ge "$1" ]; do k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
-race() { # <first file> <second file>, started while another session holds the lock: sets RC, E2 and QUEUED (both waited)
-  local o1 o2 h p1 p2 r1=0 r2=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no
-  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(4); commit;" > /dev/null & h=$!
+  where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
+  k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+# race <first file> <second file>: a holder takes the lock, then waits on a gate (an advisory lock a gate session
+# holds); the files start in turn. Once both are seen waiting (or after the 10 s timeout, which leaves QUEUED=no) the
+# gate session is ended, so the holder commits and the files run. Sets RC, E2 and QUEUED.
+race() {
+  local o1 o2 g h p1 p2 r1=0 r2=0 gate="zgate_$$" k=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no
+  PGAPPNAME=$gate "${P[@]}" -c "select pg_advisory_lock(hashtextextended('$gate', 0)); select pg_sleep(60)" > /dev/null 2>&1 & g=$!
+  until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = '$gate' and query like '%pg_sleep%'")" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not start"; exit 1; }; sleep 0.2; done
+  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_advisory_xact_lock(hashtextextended('$gate', 0)); commit;" > /dev/null & h=$!
   waitlocks 1 granted || { echo "FAIL the holding session did not take the lock"; exit 1; }
   "${P[@]}" -f "$1" > "$o1" 2>&1 & p1=$!
   if waitlocks 1 "not granted"; then
@@ -145,9 +155,16 @@ race() { # <first file> <second file>, started while another session holds the l
   else
     wait $p1 || r1=$?; "${P[@]}" -f "$2" > "$o2" 2>&1 & p2=$!
   fi
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$gate'" > /dev/null; wait $g || true
   wait $h; wait $p1 || r1=$?; wait $p2 || r2=$?
   E2=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
 }
+# every file that takes the lock runs only at read committed, so a statement after the lock sees the committed result
+for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do
+  if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1); then echo "FAIL $(basename "$f") ran at repeatable read"; exit 1; fi
+  [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL $(basename "$f") at repeatable read: $out"; exit 1; }
+done
+echo "PASS this file, date cosmetics and both rollbacks refuse to run unless the transaction is read committed"
 # date cosmetics' prerequisites (as its own test suite applies them), not date cosmetics itself yet
 for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock zella_ai_dates; do
   apply "$migration"
@@ -164,19 +181,30 @@ apply zella_invitation_resend_authorization
 "${P[@]}" -c "do \$\$ begin execute (select definition from public.zella_function_archive
   where migration = 'zella_invitation_resend_authorization'); end \$\$" > /dev/null
 if out=$(apply zella_invitation_resend_authorization 2>&1); then echo "FAIL the fix applied over a stale archive row"; exit 1; fi
-[[ "$out" == *"was replaced after this file archived it"* && "$out" == *"delete from public.zella_function_archive"* ]] \
-  || { echo "FAIL the refusal does not name the cause and the fix: $out"; exit 1; }
+[[ "$out" == *"was replaced after this file archived it"* && "$out" == *"$RECOVER"* ]] \
+  || { echo "FAIL the refusal does not name the cause and the guarded recovery: $out"; exit 1; }
 if out=$(rollback 2>&1); then echo "FAIL the rollback ran over a stale archive row"; exit 1; fi
-[[ "$out" == *"was replaced after this migration"* ]] || { echo "FAIL the rollback refusal does not name the cause: $out"; exit 1; }
+[[ "$out" == *"was replaced after this migration"* && "$out" == *"$RECOVER"* ]] || { echo "FAIL the rollback refusal: $out"; exit 1; }
 [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 1 ]
-"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null
-apply zella_invitation_resend_authorization; [ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ]
+"${P[@]}" -c "$RECOVER" > /dev/null; [ "$(archived)" = 0 ]
+apply zella_invitation_resend_authorization; [ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ] && [ "$(archived)" = 1 ]
+# the same recovery run late, after someone repaired it: it re-checks under the lock and removes nothing
+"${P[@]}" -c "$RECOVER" > /dev/null; [ "$(archived)" = 1 ]
 rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
-echo "PASS archive row left but function replaced: the fix and its rollback refuse naming the cause; the stated recovery works"
+echo "PASS archive row left but function replaced: the fix and its rollback refuse naming the cause and the guarded recovery, which works and removes nothing once repaired"
 
 race "$DC" "$FIX"
 [ "$RC" = "0 0" ] && [ "$QUEUED" = yes ] && [ "$(md5fn)" = 969860489ef3702d74d58988c103af75 ] \
   || { echo "FAIL race 2: rc $RC, queued $QUEUED, md5 $(md5fn)"; exit 1; }
 echo "PASS date cosmetics, then this fix, overlapping: both waited; the fix saw date cosmetics' version and applied on top"
-rollback; [ "$(md5fn)" = a0c7a9e4e89dbbe930f0b1a1aa41781b ]
+# date cosmetics' rollback with the fix on top restores its own changes and keeps the check (production's version plus it)
+"$REPO/sql/rollback/run.sh" "$DC_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 \
+  || { echo "FAIL date cosmetics' rollback refused while the fix is on top: $("$REPO/sql/rollback/run.sh" "$DC_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1 | grep -m1 ERROR)"; exit 1; }
+[ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ] && [ "$(archived)" = 1 ] || { echo "FAIL after date cosmetics' rollback: md5 $(md5fn)"; exit 1; }
+"$REPO/sql/rollback/run.sh" "$DC_RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1 || { echo "FAIL date cosmetics' rollback did not run twice"; exit 1; }
+[ "$(md5fn)" = 9bac27f52a66cdc8211352dfad9d2396 ] && [ "$(archived)" = 1 ] || { echo "FAIL after date cosmetics' rollback: md5 $(md5fn)"; exit 1; }
+cases > /dev/null
+rollback; [ "$(md5fn)" = "$PROD" ] && [ "$(archived)" = 0 ]
+echo "PASS date cosmetics' rollback with the fix on top keeps the check (and runs twice); the fix's rollback then restores production's version"
+apply zella_date_cosmetics; [ "$(md5fn)" = a0c7a9e4e89dbbe930f0b1a1aa41781b ]
 check "the date cosmetics version"

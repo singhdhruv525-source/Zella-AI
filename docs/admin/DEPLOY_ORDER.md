@@ -151,9 +151,12 @@ with a backup before and proof after (`NN-4`, `DEC-1`).
 2. `sql/zella_invitation_resend_authorization.sql`. It accepts production's version or the date cosmetics version, so it
    also applies if step 1 is postponed; then step 1's guard must be rebuilt to keep this check before step 1 is applied.
 
-Both files and both rollbacks take the same advisory lock before their version checks, so two run at the same time
-queue and the second sees the first's result. If this file's archive row is left while the function was replaced, the
-file and its rollback refuse and say how to recover.
+Both files and both rollbacks run only at read committed (`ISOLATION_REQUIRED` otherwise) and take the same advisory
+lock before their version checks, so two run at the same time queue and the second sees the first's result. If this
+file's archive row is left while the function was replaced, the file and its rollback refuse and give the recovery:
+one transaction that takes the same lock and removes the row only while the function is still an earlier version
+(run late, after someone repaired it, it removes nothing).
 
-Rollback, newest first: `sql/rollback/zella_invitation_resend_authorization_rollback.sql` before
-`sql/rollback/zella_date_cosmetics_rollback.sql`, which expects its own version of `zella_resend_invitation`.
+Rollback: either file on its own. `sql/rollback/zella_invitation_resend_authorization_rollback.sql` puts back the
+version it replaced. `sql/rollback/zella_date_cosmetics_rollback.sql` with the check on top restores its own changes
+and keeps the check (production's version plus it), so rolling back the date fixes never removes this security fix.

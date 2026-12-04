@@ -21,6 +21,11 @@
 begin;
 -- one at a time with every file that replaces zella_resend_invitation (this file, zella_date_cosmetics.sql and their
 -- rollbacks): the lock is taken before any version check, so each sees the other's committed result
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_resend_invitation', 0));
 do $$
 declare
@@ -40,7 +45,7 @@ begin
     where migration = 'zella_invitation_resend_authorization' and signature = sig;
   if versions ->> archived_md5 = current_md5 then return; end if;
   if archived_md5 is not null then
-    raise exception 'VERSION_MISMATCH: % was replaced after this file archived it (its archive row is still there, but the function is not this file''s version, md5 %), so the check is not installed. If the function is now a supported earlier version (md5 bc0872cbffde6dc83f1bb89943aef9bf or a0c7a9e4e89dbbe930f0b1a1aa41781b), run delete from public.zella_function_archive where migration = ''zella_invitation_resend_authorization'' and apply this file again; otherwise ask the owner', sig, current_md5;
+    raise exception 'VERSION_MISMATCH: % was replaced after this file archived it (its archive row is still there, but the function is not this file''s version, md5 %), so the check is not installed. To recover, run this (it removes the stale row only while the function is still an earlier version, under the same lock), then apply this file again: begin; select pg_advisory_xact_lock(hashtextextended(''zella_resend_invitation'', 0)); delete from public.zella_function_archive where migration = ''zella_invitation_resend_authorization'' and md5(pg_get_functiondef(''public.zella_resend_invitation(uuid)''::regprocedure)) in (''bc0872cbffde6dc83f1bb89943aef9bf'', ''a0c7a9e4e89dbbe930f0b1a1aa41781b''); commit; If it removes nothing, ask the owner', sig, current_md5;
   end if;
 
   new_def := replace(current_def, anchor, guard || anchor);
