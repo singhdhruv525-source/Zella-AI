@@ -76,8 +76,40 @@ Each step needs its own approval; none turns a switch or a timed job on. After `
 
 Rollback: newest first, each file's `sql/rollback/` counterpart, after redeploying the previous edge function.
 
+The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 and with its own approval, so the new
+area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
+the previous web build first.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
 `sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
 (`ROLLBACK_WOULD_LOSE_EDITS`).
+
+## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
+
+Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof
+after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_MISMATCH`), so the order is enforced.
+
+1. `sql/zella_admin_plans_page.sql` (the page reads).
+2. `sql/zella_pricing_v11.sql` (price list v11, setup discount P3).
+3. `sql/zella_offers_owner_only.sql` (offers owner only, one discount a year).
+4. `sql/zella_offer_payment_confirm.sql` (claims confirmed only by the plan invoice that carried them). It depends only on
+   production, so it can go first; it fixes a live defect.
+5. `sql/zella_plan_discount_rule.sql` (O1, O2, R1 approvers, effective price; needs 2 and 3).
+6. `sql/zella_plan_catalog_lock.sql` (O3, O4, Custom price requests; needs 5).
+7. `sql/zella_plans_offers_reads.sql` (every business's discount and price; needs 6).
+8. `sql/zella_discount_controls.sql` (claims kept while payments are off, codes, report, preview, support view; needs 7).
+9. `sql/zella_pricing_versions.sql` (O5 price list versions; needs 8).
+10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
+    file is applied, so it may also go before step 1).
+11. Deploy the web app.
+
+Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
+and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
+
+Before step 5, the owner grants `approvals.decide` to at least one other admin (step 5's `approver_grant`), or every
+request the owner makes waits: nobody approves their own request (R1).
+
+Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
+approver grants, Custom requests, catalog versions, price notices, a code turned off).

@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { stageLabel, timeAgo, formatDate } from "./ownerFormat";
+import { setupDone, stageLabel, timeAgo, formatDate } from "./ownerFormat";
+import { nextStepNote, resumeFor } from "./businessList";
 import { needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
@@ -17,6 +18,8 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import LocationsOverview from "./business/LocationsOverview.jsx";
+import { usePilotLocations } from "./business/locationsApi";
 
 const ATTENTION_LABELS = {
   invitation_failed: "Invitation failed",
@@ -91,14 +94,31 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   const now = useRefreshable(loadHappening);
   // the moment the greeting describes, moved on with every refresh (kept in state so rendering stays pure)
   const [shownAt, setShownAt] = useState(() => new Date());
-  const reloadAttention = att.reload, reloadIndustries = ind.reload, reloadHappening = now.reload, reloadOverview = r.reload;
+  // the Locations pilot's card (LO14), reloaded with the rest of the page
+  const pilotLocs = usePilotLocations();
+  const reloadAttention = att.reload, reloadIndustries = ind.reload, reloadHappening = now.reload, reloadOverview = r.reload, reloadLocations = pilotLocs.reload;
   useEffect(() => {
-    const all = () => { setShownAt(new Date()); return Promise.all([reloadOverview(), reloadAttention(), reloadIndustries(), reloadHappening()]); };
+    const all = () => { setShownAt(new Date()); return Promise.all([reloadOverview(), reloadAttention(), reloadIndustries(), reloadHappening(), reloadLocations()]); };
     refreshRef?.(all);
     return () => refreshRef?.(undefined);
-  }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening]);
-  const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); return reloadOverview(); };
+  }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
+  const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
   const anyLoading = loading || att.loading || ind.loading || now.loading;
+
+  // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
+  // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
+  const ids = Array.isArray(data?.inProgress) ? data.inProgress.map((b) => b.id) : [];
+  const idsKey = ids.join(",");
+  const [resume, setResume] = useState(null);
+  useEffect(() => {
+    if (!idsKey) return undefined;
+    let on = true;
+    const ids = idsKey.split(",");
+    rpc("zella_admin_setup_resume", { p_ids: ids }).then(
+      (answers) => on && setResume({ key: idsKey, byId: Object.fromEntries((Array.isArray(answers) ? answers : []).map((a) => [a.id, a])), failed: false }),
+      (e) => { console.error("Setup steps didn't load:", e); if (on) setResume({ key: idsKey, byId: {}, failed: true }); });
+    return () => { on = false; };
+  }, [idsKey]);
 
   const s = data?.stats;
   // a missing or unloaded number shows "Not available", never a made-up 0; counts get the locale's separator (3,182)
@@ -161,6 +181,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
       </div>
 
       <NeedsChips rows={needsYou} status={needsStatus} />
+      <LocationsOverview s={pilotLocs} onOpenBusiness={onOpenBusiness} />
 
       <section className="sp-spaces" aria-labelledby="sp-spaces-title">
         <div className="sp-spaces-head">
@@ -213,7 +234,8 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
                 <li key={b.id}>
                   <div>
                     <button type="button" className="op-name" onClick={() => onOpenBusiness(b.id)}>{b.name}</button>
-                    <span>{b.industry}, {stageLabel(b.status)}, updated {timeAgo(b.updatedAt)}</span>
+                    <span>{b.industry}, {setupDone(b.status) ? stageLabel(b.status) : "Draft"}, updated {timeAgo(b.updatedAt)}</span>
+                    <span className="op-next">{nextStepNote(b.status, resumeFor(resume, idsKey, b.id))}</span>
                   </div>
                   {onContinueSetup ? (
                     <button type="button" className="owner-secondary-button op-small" onClick={() => onContinueSetup(b.id)}>Continue setup</button>

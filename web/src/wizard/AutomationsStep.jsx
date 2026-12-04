@@ -44,8 +44,8 @@ function AutomationSwitchesStep({ value, onChange, terminology, industryName, ru
       <Section
         title="Automations"
         description={industryName
-          ? `Switched on for you, the usual ones for ${industryName}. Turn any on or off. You can fine tune each one later.`
-          : "Turn each automation on or off. You can fine tune each one later."}
+          ? `The usual ones for ${industryName} are switched on. Turn any on or off, and fine tune each one below.`
+          : "Turn each automation on or off, and fine tune each one below."}
         aside={
           <div className="wiz-switch-all">
             <button type="button" className="wiz-link" onClick={() => setAll(true)}>Turn all on</button>
@@ -83,7 +83,7 @@ function AutomationSwitchesStep({ value, onChange, terminology, industryName, ru
         {madeFor.length > 0 && (
           <>
             <h4 className="wiz-group-title">Made for {industryName || "this business"}</h4>
-            <p className="wiz-hint">These follow your {industryName ? industryName.toLowerCase() : "industry"} records and customers, such as a status change or a service coming due.</p>
+            <p className="wiz-hint">These follow this business's {industryName ? industryName.toLowerCase() : "industry"} records and customers, such as a status change or a service coming due.</p>
             <div className="wiz-automation-list">{madeFor.map(ruleCard)}</div>
           </>
         )}
@@ -151,7 +151,7 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
     {
       type: "no_show_follow_up",
       title: "No show follow up",
-      description: `Reach out when someone misses their ${appt} and offer to rebook.`,
+      description: `Contact customers who miss their ${appt} and offer to rebook.`,
       body: (
         <label className="wiz-inline">
           After <AutoSelect item={value.no_show_follow_up} onSet={(k, v) => setSetting("no_show_follow_up", k, v)} setting="minutes_after" options={[[10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]]} /> by

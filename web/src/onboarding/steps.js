@@ -3,6 +3,8 @@
 // tested in web/tests/ownerOnboarding.test.mjs. The server decides every rule (docs/OWNER_ONBOARDING_CONTRACT.md);
 // these only read what it says.
 
+import { tierLabel } from "../lib/tiers.js";
+
 // The seven steps, in the server's order (contract §2). Each is one screen.
 export const SCREENS = [
   { key: "welcome", label: "Welcome" },
@@ -313,4 +315,4 @@ export function allowance(n, one, many = `${one}s`) {
   return `${Number(n).toLocaleString("en-US")} ${Number(n) === 1 ? one : many}`;
 }
 export const billingPeriod = (interval) => (interval === "yearly" || interval === "year" ? "a year" : "a month");
-export const tierName = (tier) => (tier === "pro" ? "Pro" : tier === "base" ? "Base" : set(tier) ? String(tier) : "Your plan");
+export const tierName = (tier) => (set(tier) ? tierLabel(tier) : "Your plan");

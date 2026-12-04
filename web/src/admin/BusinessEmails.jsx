@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { EMAILS, GROUPS, renderEmail } from "../emails/businessEmails";
-import { DataTable, Drawer, ErrorNote, Facts, Filters, PAGE, Pager, Panel, Pill, ReasonDialog, Search, Select, friendlyError, rpc, useLoad, useOptions, useToast, when } from "./adminOps";
+import { DataTable, ErrorNote, Facts, Filters, PAGE, Pager, Panel, Pill, Search, Select, friendlyError, rpc, useLoad, useOptions, useToast, when } from "./adminOps";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
+import { Popup } from "../ui/Popup";
 
 // Admin > Messaging > Emails to businesses: every email Zella Voice sends to a business, previewed with made up
 // sample values (web/src/emails/businessEmails.js), and the platform outbox (sql/zella_platform_emails.sql).
@@ -132,7 +134,7 @@ function EmailDrawer({ id, onClose, onChanged, onOpenBusiness }) {
     onClose();
   };
   return (
-    <Drawer title={e ? `Email ${e.code}: ${e.subject}` : "Email"} icon="mail" onClose={onClose}>
+    <Popup tint="biz" title={e ? `Email ${e.code}: ${e.subject}` : "Email"} icon="mail" onClose={onClose}>
       {error && <div className="owner-form-error" role="alert">{error}</div>}
       {!e && !error && <p className="op-muted" role="status">Loading…</p>}
       {e && (
@@ -165,14 +167,14 @@ function EmailDrawer({ id, onClose, onChanged, onOpenBusiness }) {
         </>
       )}
       {confirm && (
-        <ReasonDialog title={confirm === "release" ? "Release this email?" : "Discard this email?"} icon={confirm === "release" ? "send" : "delete"}
+        <ReasonConfirm title={confirm === "release" ? "Release this email?" : "Discard this email?"} icon={confirm === "release" ? "send" : "delete"}
           danger={confirm === "discard"} confirmLabel={confirm === "release" ? "Release" : "Discard"}
           onConfirm={(reason) => act(confirm, reason)} onClose={() => setConfirm(null)}>
           <p>{confirm === "release"
             ? "It goes back in the queue with its tries reset. Nothing is sent while email sending is off; then it is marked test mode."
             : "It is never sent. The reason is kept with the email and in the audit log."}</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
-    </Drawer>
+    </Popup>
   );
 }

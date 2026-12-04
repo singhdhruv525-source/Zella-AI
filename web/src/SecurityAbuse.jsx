@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { SheetGrip } from "./navigation/SheetGrip";
-import { DialogFocus } from "./useDialogFocus";
-import { createPortal } from "react-dom";
 import "./OwnerPages.css";
+import { PillTabs } from "./ui/TopTabs";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
+import { Popup, Saving } from "./ui/Popup";
+import { Alert, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "./ui/PopupParts";
+import { tagTone } from "./ui/popupLogic.js";
+import { navigate } from "./router";
 
 // Admin > Security & Abuse. Spam and abuse across every business: totals, where it's coming from, which businesses
 // have protection on, the platform defaults new businesses start with, and platform-wide block rules.
@@ -108,11 +110,10 @@ export default function SecurityAbuse({ permissions, onOpenBusiness }) {
 
       {data?.available && (
         <>
-          <div className="op-tabs" role="tablist">
-            {TABS.map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setNotice(""); }}>{label}</button>
-            ))}
-          </div>
+          {/* the shared pill tabs (owner decision MA6, ui/TopTabs.jsx): Left, Right, Home and End move */}
+          <PillTabs label="Security and abuse sections" idPrefix="sa" controls={null} current={tab} className="op-pill-tabs"
+            onSelect={(key) => { setTab(key); setNotice(""); }}
+            groups={[{ key: "all", label: "", tabs: TABS.map(([key, label]) => ({ key, label })) }]} />
 
           {tab === "overview" && (
             <>
@@ -289,52 +290,43 @@ function IncidentDrawer({ id, onClose, onOpenBusiness }) {
     callOwnerFunction("spam_admin_incident", { incidentId: id }).then(setRes).catch((err) => setError(friendlyError(err)));
   }, [id]);
   const inc = res?.incident;
-  return createPortal(
-    <DialogFocus onClose={onClose} busy={false}><div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="owner-modal sa-drawer" role="dialog" aria-modal="true" aria-label="Incident">
-        <SheetGrip />
-        <div className="zs-dialog-head">
-          <span className="zs-dialog-icon"><Icon name="gpp_maybe" /></span>
-          <h3>{inc ? `${CHANNEL[inc.channel] ?? inc.channel} from ${inc.sender}` : "Incident"}</h3>
-        </div>
-        {error && <div className="owner-form-error" role="alert">{error}</div>}
-        {!inc && !error && <p className="op-muted">Loading…</p>}
-        {inc && (
-          <>
-            <div className="sa-badges">
-              <Pill tone={RISK[inc.risk_level]}>{riskText(inc.risk_level, inc.risk_score)}</Pill>
-              <Pill tone={(STATUS[inc.status] ?? ["neutral"])[0]}>{(STATUS[inc.status] ?? [null, inc.status])[1]}</Pill>
-              <Pill>{ACTION[inc.action] ?? inc.action}</Pill>
-            </div>
-            <h4>Why</h4>
-            <ul className="sa-reasons">
-              {(inc.reasons ?? []).map((r, i) => <li key={i}>{r.label ?? REASON[r.code] ?? r.code}{r.points ? ` (+${r.points})` : ""}</li>)}
-              {!inc.reasons?.length && <li className="op-muted">No signals recorded.</li>}
-            </ul>
-            <p className="op-muted">
-              {inc.occurrences} contact{inc.occurrences === 1 ? "" : "s"}, first {when(inc.first_seen_at)}, last {when(inc.last_seen_at)}
-            </p>
-            <h4>History</h4>
-            <ol className="sa-history">
+  const status = inc ? (STATUS[inc.status] ?? ["neutral", inc.status]) : null;
+  return (
+    <Popup size="narrow" tint="danger" icon="gpp_maybe" label="Incident" onClose={onClose}
+      eyebrow={<span>Security and abuse</span>}
+      title={inc ? `${CHANNEL[inc.channel] ?? inc.channel} from ${inc.sender}` : "Incident"}
+      sub={inc ? <><Tag tone={tagTone(RISK[inc.risk_level])}>{riskText(inc.risk_level, inc.risk_score)}</Tag><Tag tone={tagTone(status[0])}>{status[1]}</Tag></> : null}
+      footer={<>
+        {inc && <button type="button" className="zp-btn ghost" onClick={() => { onClose(); onOpenBusiness(inc.business_id); }}>Open business</button>}
+        <span className="zp-sp" />
+        <button type="button" className="zp-btn" onClick={onClose}>Close</button>
+      </>}>
+      {error && <Alert tone="d" title="Couldn't load">{error}</Alert>}
+      {!inc && !error && <div className="zp-box" role="status"><Tag>Loading</Tag><span className="zp-muted">Getting the incident. This takes a moment.</span></div>}
+      {inc && (
+        <>
+          <Minis>
+            <Mini tint="apex" label="Contacts" value={String(inc.occurrences)} note={inc.occurrences === 1 ? "contact" : "contacts"} />
+            <Mini label="First" value={when(inc.first_seen_at)} />
+            <Mini label="Last" value={when(inc.last_seen_at)} />
+          </Minis>
+          <IconRows><IconRow icon="shield" label="What happens to it" value={ACTION[inc.action] ?? inc.action} /></IconRows>
+          <Box title="Why">
+            <What label="Why" items={(inc.reasons ?? []).length ? inc.reasons.map((r) => ["flag", `${r.label ?? REASON[r.code] ?? r.code}${r.points ? ` (+${r.points})` : ""}`]) : [["info", "No signals recorded."]]} />
+          </Box>
+          <Box title="History">
+            <Timeline label="History">
               {res.events.map((e, i) => (
-                <li key={i}>
-                  <strong>{EVENT[e.kind] ?? e.kind}</strong>
-                  {e.to_status && <> → {(STATUS[e.to_status] ?? [null, e.to_status])[1]}</>}
-                  {e.detail?.list && <> ({e.detail.list} list, {e.detail.channel})</>}
-                  <small className="op-muted">, {e.by_team ? "by the business team" : "automatic"}, {when(e.created_at)}{e.has_note ? ", note kept private to the business" : ""}</small>
-                </li>
+                <TimelineItem key={i} state={i === res.events.length - 1 ? "now" : "done"} icon="history"
+                  title={<>{EVENT[e.kind] ?? e.kind}{e.to_status && <>, now {(STATUS[e.to_status] ?? [null, e.to_status])[1]}</>}{e.detail?.list && <> ({e.detail.list} list, {e.detail.channel})</>}</>}
+                  note={`${e.by_team ? "By the business team" : "Automatic"}, ${when(e.created_at)}${e.has_note ? ", note kept private to the business" : ""}`} />
               ))}
-            </ol>
-            <p className="op-muted sa-small">Message text, transcripts and notes stay with the business. To act on this incident, the business reviews it in its CRM.</p>
-          </>
-        )}
-        <div className="ic-actions">
-          {inc && <button type="button" className="owner-secondary-button" onClick={() => { onClose(); onOpenBusiness(inc.business_id); }}>Open business</button>}
-          <button type="button" className="owner-primary-button" onClick={onClose}>Close</button>
-        </div>
-      </div>
-    </div></DialogFocus>,
-    document.body
+            </Timeline>
+          </Box>
+          <p className="zp-muted">Message text, transcripts and notes stay with the business. To act on this incident, the business reviews it in its CRM.</p>
+        </>
+      )}
+    </Popup>
   );
 }
 
@@ -519,22 +511,15 @@ function Rules({ canManage, onChanged }) {
           </tbody>
         </table>
       </div>
-      {removing && createPortal(
-        <DialogFocus onClose={() => setRemoving(null)} busy={busy}><div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && setRemoving(null)}>
-          <div className="bd-confirm owner-modal danger" role="dialog" aria-modal="true" aria-label="Remove rule">
-            <SheetGrip />
-            <div className="zs-dialog-head">
-              <span className="zs-dialog-icon"><Icon name="lock_open" /></span>
-              <h3>Remove the rule for {removing.value}?</h3>
-            </div>
-            <p>Contacts from {removing.value} will reach every business again, unless a business has blocked it itself.</p>
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={() => setRemoving(null)} disabled={busy}>Go back</button>
-              <button type="button" className="bd-danger-button" disabled={busy} onClick={() => remove(removing)}>{busy ? "Removing…" : "Remove rule"}</button>
-            </div>
-          </div>
-        </div></DialogFocus>,
-        document.body
+      {removing && (
+        <Popup size="dialog" tint="danger" icon="lock_open" title={`Remove the rule for ${removing.value}?`} busy={busy} onClose={() => setRemoving(null)}
+          footer={<>
+            <button type="button" className="zp-btn ghost" data-safe onClick={() => setRemoving(null)} disabled={busy}>Go back</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn danger" disabled={busy} onClick={() => remove(removing)}>{busy ? <Saving>Removing</Saving> : "Remove rule"}</button>
+          </>}>
+          <What danger items={[["public", `Contacts from ${removing.value} will reach every business again`], ["block", "Unless a business has blocked it itself"]]} />
+        </Popup>
       )}
     </section>
   );
@@ -547,7 +532,6 @@ function Automation({ info, canSave, onSaved }) {
   const [error, setError] = useState("");
   const [limit, setLimit] = useState(info?.ai_monthly_limit ?? 200);
   const [confirmAi, setConfirmAi] = useState(false);
-  const [confirmLive, setConfirmLive] = useState(false);
   const [reason, setReason] = useState("");
   if (!info?.available) {
     return <section className="owner-panel sa-panel"><p className="op-muted" title="Needs the current sql/zella_spam_protection.sql, applied after a backup">The spam automation queue isn't switched on for Zella Voice yet.</p></section>;
@@ -558,7 +542,6 @@ function Automation({ info, canSave, onSaved }) {
     try {
       await callOwnerFunction("spam_admin_automation_save", { automation: patch, reason: reason.trim() });
       setConfirmAi(false);
-      setConfirmLive(false);
       setReason("");
       onSaved(message);
     } catch (err) {
@@ -567,7 +550,7 @@ function Automation({ info, canSave, onSaved }) {
       setBusy(false);
     }
   }
-  const closeConfirm = () => { setConfirmLive(false); setConfirmAi(false); setError(""); setReason(""); };
+  const closeConfirm = () => { setConfirmAi(false); setError(""); setReason(""); };
   const q = info.queue ?? {};
   return (
     <section className="owner-panel sa-panel">
@@ -581,7 +564,14 @@ function Automation({ info, canSave, onSaved }) {
         <li>
           <span className="sa-stack"><strong>Spam Response workflow</strong><small className="op-muted">{info.live ? "On: medium and high incidents are queued for it" : "Off: everything is handled in the database, as before"}</small></span>
           <Pill tone={info.live ? "success" : "neutral"}>{info.live ? "On" : "Off"}</Pill>
-          {canSave && <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => (info.live ? save({ live: false }, "Spam Response switched off.") : setConfirmLive(true))}>{info.live ? "Switch off" : "Switch on"}</button>}
+          {/* Turning it on is asked for and approved by a second person in AI and phone > Switches (owner decision,
+              PR #182; sql/zella_live_switches.sql); spam_admin_automation_save refuses it here too. Off stays here. */}
+          {canSave && (info.live
+            ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => save({ live: false }, "Spam Response switched off.")}>Switch off</button>
+            : <span className="sa-stack">
+                <a href="/ai-phone/switches" className="owner-secondary-button" onClick={(e) => { e.preventDefault(); navigate("/ai-phone/switches"); }}>Ask to switch on</a>
+                <small className="op-muted">Turning this on needs a second person&apos;s approval. Ask for it in AI and phone &gt; Switches.</small>
+              </span>)}
         </li>
         <li>
           <span className="sa-stack"><strong>AI second opinion</strong><small className="op-muted">{info.ai_live ? `On (${info.ai_model ?? "default model"}), for businesses that opt in` : "Off"}. Only medium risk texts and emails, details removed first; never blocks anyone.</small></span>
@@ -610,43 +600,20 @@ function Automation({ info, canSave, onSaved }) {
         </label>
       )}
       {!canSave && <p className="op-muted">Your role can view this but not change it.</p>}
-      {confirmLive && createPortal(
-        <DialogFocus onClose={closeConfirm} busy={busy}><div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeConfirm()}>
-          <div className="bd-confirm owner-modal" role="dialog" aria-modal="true" aria-label="Switch on the Spam Response workflow">
-            <SheetGrip />
-            <div className="zs-dialog-head"><span className="zs-dialog-icon"><Icon name="warning" /></span><h3>Switch on live spam alerts?</h3></div>
-            <p>From now on, medium and high incidents for <strong>every business</strong> are queued for the Spam Response workflow in n8n, which sends
-              real alerts to the businesses' teams. Make sure the workflow is published and tested in n8n first. You can switch it off again at any time.
-              Only a Zella Voice owner or super admin can switch it on.</p>
-            {error && <div className="owner-form-error" role="alert">{error}</div>}
-            <label className="owner-field"><span>Reason (kept in the audit log)</span>
-              <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} autoFocus /></label>
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={closeConfirm} disabled={busy}>Go back</button>
-              <button type="button" className="owner-primary-button" disabled={busy || reason.trim().length < 3} onClick={() => save({ live: true }, "Spam Response switched on. Live alerts will now be sent.")}>{busy ? "Saving…" : "Switch on live alerts"}</button>
-            </div>
-          </div>
-        </div></DialogFocus>,
-        document.body
-      )}
-      {confirmAi && createPortal(
-        <DialogFocus onClose={closeConfirm} busy={busy}><div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeConfirm()}>
-          <div className="bd-confirm owner-modal" role="dialog" aria-modal="true" aria-label="Switch on AI second opinion">
-            <SheetGrip />
-            <div className="zs-dialog-head"><span className="zs-dialog-icon"><Icon name="psychology" /></span><h3>Switch on AI second opinion?</h3></div>
-            <p>For businesses that opt in, medium risk texts and emails are sent to the AI provider (Anthropic) with names, numbers and email addresses removed first.
-              The answer is shown to the team as a suggestion and never blocks anyone. Add the Anthropic key to the "Ask AI" box in n8n first.
-              Only a Zella Voice owner or super admin can switch it on.</p>
-            {error && <div className="owner-form-error" role="alert">{error}</div>}
-            <label className="owner-field"><span>Reason (kept in the audit log)</span>
-              <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} autoFocus /></label>
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={closeConfirm} disabled={busy}>Go back</button>
-              <button type="button" className="owner-primary-button" disabled={busy || reason.trim().length < 3} onClick={() => save({ ai_live: true }, "AI second opinion switched on.")}>{busy ? "Saving…" : "Switch on"}</button>
-            </div>
-          </div>
-        </div></DialogFocus>,
-        document.body
+      {confirmAi && (
+        <Popup size="dialog" tint="calm" icon="psychology" title="Switch on AI second opinion?" label="Switch on AI second opinion" busy={busy} dirty={Boolean(reason.trim())} onClose={closeConfirm}
+          eyebrow={<Tag tone="w">Needs a reason</Tag>}
+          footer={<>
+            <button type="button" className="zp-btn ghost" data-safe onClick={closeConfirm} disabled={busy}>Go back</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn" disabled={busy || reason.trim().length < 3} onClick={() => save({ ai_live: true }, "AI second opinion switched on.")}>{busy ? <Saving /> : "Switch on"}</button>
+          </>}>
+          <What items={[["masks", "For businesses that opt in, medium risk texts and emails go to the AI provider with names, numbers and email addresses removed first"], ["lightbulb", "The answer is shown to the team as a suggestion and never blocks anyone"], ["key", "Add the AI provider's key to the Ask AI step of the workflow first"], ["admin_panel_settings", "Only a Zella Voice owner or a platform admin with full access can switch it on"]]} />
+          {error && <Alert tone="d" title="Not switched on">{error}</Alert>}
+          <Field label="Reason" icon="chat" hint="Kept in the audit log.">
+            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={busy} />
+          </Field>
+        </Popup>
       )}
     </section>
   );

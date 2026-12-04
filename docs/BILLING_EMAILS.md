@@ -79,6 +79,8 @@ can turn it off in Settings › Billing › Emails).
 | D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
+| D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
+| D9 | Account active again | a suspension for an overdue payment is lifted | date (business's zone) | M |
 
 ### E. Plan changes and cancel
 
@@ -93,6 +95,12 @@ can turn it off in Settings › Billing › Emails).
 | E7 | Plan reactivated | a cancelled or ended business subscribes again | plan, amount, next renewal | M |
 | E8 | Data deletion warning | 7 days before an ended business's data is deleted | date, how to export or reactivate | M |
 | E9 | Account paused by an admin / restored | an admin pauses or restores the account for billing reasons | reason, what stops, how to restore | M |
+| E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
+| E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
+| E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (the payment is refunded, owner rule R6 of 3 Dec 2026) | what, the date, nothing owed, the open invoice canceled | M |
+| E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
+| E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 
 ### F. Usage, packs, auto-reload
 
@@ -150,13 +158,22 @@ our own row, e.g. the data-deletion schedule for E8), only to an owner who has g
 
 ## 4. What every email contains (one template)
 
+Every billing email is a catalogue entry of data only, rendered by the one shared email layout
+(`web/supabase/functions/_shared/businessEmails.js`, owner decision MA4): the Zella Voice logo, the business's own
+logo or initials, a tinted band with a label chip, the summary with stats, a **receipt card** wherever money moved or
+will move (lines, period, total, "Amounts in US dollars"), **Now and After** for a monthly total that changes, a
+**timeline** for what happens next, one button and at most two quiet links, and the footer. Plain words in every tone,
+no exclamation marks. Our own documents (a receipt with no Stripe invoice, the plan change confirmation that E11 links)
+are a printable page behind a signed link that works for 7 days (`/documents`, `sql/zella_email_documents.sql`); no
+email attaches a file or says one is attached. Stripe's PDF stays the link for invoices (C1) and credit notes (C7).
+
 - Zella Voice header, business name, the email's title in plain words.
 - The key facts first (amount, date, card ending, what the owner must do or "nothing to do").
 - Invoice details where there is an invoice: number, period, lines, credits, tax, total, currency (USD).
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
-- Footer: support contact, why they get this email, link to the email settings (for optional emails).
+- Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
 ## 5. Settings the owner sees (Settings › Billing)
@@ -215,3 +232,29 @@ renewal reminder 3 days before, and also 7 days before for yearly plans; urgent 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
 adds its email here in the same change.
+
+**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Every billing email gets `hasCard` and, only when
+Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
+never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
+is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
+date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
+plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
+D2. F2 follows the owner's choice at 100%; F3 names the pack's unit and says when Zella Voice added it. Not built:
+the read only stage after 3 days unpaid (it does not exist in the code, so no email may claim it) and coupons.
+
+**Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
+U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
+and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
+and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
+D5 without a fallback number and M1 (the read only stage, waiting: the stage doesn't exist in the code yet).
+
+**Legal line and go live item (owner decision AA30).** Every email's footer and every document name the legal name,
+"Zella Voice LLC" (with a non breaking space in "Zella Voice"). The postal address is not given yet, so it is left
+out; it is the optional platform setting `legal_postal_address` and appears in every footer and document once it is
+set. **Go live item:** set `legal_postal_address` before `email_live` is switched on.
+
+**Emails queued while email was off are never sent (owner decision, 4 Dec 2026, "Don't send old ones").** While
+`email_live` is off, every email (billing ones included) finishes as a dry run when its claim runs. One still waiting
+when email is switched on is not sent either: it finishes as a dry run with the reason "Queued before email was
+switched on" (`sql/zella_email_switch_on_cutoff.sql`, built, not applied). Only emails created after the switch-on are
+sent.

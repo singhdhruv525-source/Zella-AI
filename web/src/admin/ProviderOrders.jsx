@@ -1,18 +1,18 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
-import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, ReasonDialog, can, useLoad, useOptions, when } from "./adminOps";
-import GuardDialog from "./GuardDialog";
+import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
+import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 
-// Voice & numbers > Providers: buying and releasing numbers through Telnyx and Vapi, one approved order at a time, and
-// the providers' own error logs (owner-provision-business providers.ts, sql/zella_number_orders.sql).
-// An admin with telephony.manage asks; a Zella Voice owner who didn't ask approves, and only then is the provider
-// called. Off until both keys are set and an owner switches number orders on; the server refuses everything until
+// AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
+// at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
+// sql/zella_number_orders.sql, sql/zella_number_order_approvers.sql). An admin with telephony.manage asks; the owner or
+// the partner, never the one who asked, approves (AA1), and only then is the provider called. Off until both keys are set and an owner switches number orders on; the server refuses everything until
 // then, whatever this page shows.
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
-export default function ProviderOrders({ me, say = () => {} }) {
+export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const data = useLoad(() => callOwnerFunction("provider_overview"), []);
   const [dialog, setDialog] = useState(null);
   const manage = can(me, "telephony.manage");
@@ -22,7 +22,7 @@ export default function ProviderOrders({ me, say = () => {} }) {
   const done = (m) => { say(m); data.reload(); };
   return (
     <>
-      <Panel title="Buy and release numbers" description="An admin asks, a Zella Voice owner who didn't ask approves, and only then is Telnyx or Vapi called. Every step is in the audit log."
+      <Panel title="Buy and release numbers" description="An admin asks, the owner or the partner approves, and only then is Telnyx or Vapi called. If no one decides within 48 hours, both are reminded again; nothing approves itself. Every step is in the audit log."
         action={manage && o && <span className="ao-actions">
           <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "purchase", key: newKey() })}>Buy a number</button>
           <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "release", key: newKey() })}>Release a number</button>
@@ -49,11 +49,11 @@ export default function ProviderOrders({ me, say = () => {} }) {
           </>
         )}
       </Panel>
-      <ProviderErrors manage={manage} />
+      {errors && <ProviderErrors manage={manage} />}
       {dialog?.kind && <OrderDialog dialog={dialog} onClose={() => setDialog(null)} onDone={done} />}
+      {/* GuardConfirm: deciding needs an authenticator code entered in the last 5 minutes (mfa_gate.ts); it asks for one */}
       {dialog?.decide && (
-        // GuardDialog: deciding needs an authenticator code entered in the last 5 minutes (mfa_gate.ts); it asks for one
-        <GuardDialog title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
+        <GuardConfirm title={dialog.approve ? `${KIND[dialog.decide.kind]} ${dialog.decide.e164}?` : `Reject the order for ${dialog.decide.e164}?`} icon={dialog.approve ? "shopping_cart" : "block"}
           tone={dialog.approve ? "danger" : ""} word={dialog.approve ? dialog.decide.e164 : ""} confirmLabel={dialog.approve ? (dialog.decide.kind === "purchase" ? "Approve and buy" : "Approve and release") : "Reject"}
           onClose={() => setDialog(null)} onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("number_order_decide", { id: dialog.decide.id, approve: dialog.approve, reason, confirm: dialog.decide.e164 });
@@ -63,14 +63,14 @@ export default function ProviderOrders({ me, say = () => {} }) {
           {dialog.approve && (dialog.decide.kind === "purchase"
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
             : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
-        </GuardDialog>
+        </GuardConfirm>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancel && (
-        <ReasonDialog title={`Cancel the order for ${dialog.cancel.e164}?`} icon="close" confirmLabel="Cancel the order" onClose={() => setDialog(null)}
+        <ReasonConfirm title={`Cancel the order for ${dialog.cancel.e164}?`} icon="close" confirmLabel="Cancel the order" onClose={() => setDialog(null)}
           onConfirm={async (reason) => { await callOwnerFunction("number_order_cancel", { id: dialog.cancel.id, reason }); done("Order canceled."); }}>
           <p>Nothing has been sent to a provider for this order.</p>
-        </ReasonDialog>
+        </ReasonConfirm>
       )}
     </>
   );
@@ -81,7 +81,7 @@ function ResolveDialog({ order, onClose, onDone }) {
   const [f, setF] = useState({ outcome: "", numberId: "", vapiPhoneNumberId: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
-    <ReasonDialog title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
+    <ReasonConfirm title={`Record what the providers show for ${order.e164}`} icon="fact_check" confirmLabel="Record the outcome" onClose={onClose}
       onConfirm={async (reason) => {
         if (!f.outcome) throw new Error("Choose what the provider shows.");
         await callOwnerFunction("number_order_resolve", { id: order.id, outcome: f.outcome, reason, numberId: f.numberId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null });
@@ -98,11 +98,11 @@ function ResolveDialog({ order, onClose, onDone }) {
           <label className="owner-field"><span>Vapi phone number id (optional)</span><input value={f.vapiPhoneNumberId} onChange={set("vapiPhoneNumberId")} /></label>
         </>}
       </div>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }
 
-function OrderDialog({ dialog, onClose, onDone }) {
+export function OrderDialog({ dialog, onClose, onDone }) {
   const options = useOptions();
   const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
   const [found, setFound] = useState(null);
@@ -115,13 +115,13 @@ function OrderDialog({ dialog, onClose, onDone }) {
     catch (e) { setSearching(e.message); }
   }
   return (
-    <ReasonDialog title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
-      confirmLabel="Send to an owner" onClose={onClose}
+    <ReasonConfirm title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
+      confirmLabel="Send for approval" onClose={onClose}
       onConfirm={async (reason) => {
         const e164 = f.e164.replace(/[\s()-]/g, "");
         if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error(buy ? "Search and choose a number first." : "Enter the number with its country code, like +15551234567.");
         await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key });
-        onDone("Sent. A Zella Voice owner who didn't ask approves it before anything is bought or released.");
+        onDone("Sent. The owner or the partner approves it before anything is bought or released.");
       }}>
       <div className="ao-form">
         {buy ? (
@@ -145,11 +145,11 @@ function OrderDialog({ dialog, onClose, onDone }) {
           </>
         )}
       </div>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }
 
-function ProviderErrors({ manage }) {
+export function ProviderErrors({ manage }) {
   const [state, setState] = useState(null);
   async function load() {
     setState({ loading: true });
