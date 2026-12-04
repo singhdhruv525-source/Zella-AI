@@ -8,7 +8,7 @@ import { Icon } from "./BusinessUI";
 import { DOCUMENT_KINDS, missingDetails, onboardingFor } from "./onboardingConfig";
 import { friendlyError } from "./admin/adminOps";
 import { addLeaveGuard } from "./router";
-import { hasUnsavedChanges, planSettled, savedResume, stepProgress, voicesNeedLoading } from "./wizardProgress";
+import { hasUnsavedChanges, planSettled, savedResume, stepProgress, voicesNeedLoading, committedSnapshot, resumeInputs } from "./wizardProgress";
 import { duplicateCheck, duplicateState, matchedWords, newCreationKey } from "./businessDuplicates";
 import PlanStep, { loadPlanInfo } from "./PlanStep";
 import { loadVoice } from "./settings/voiceApi";
@@ -171,8 +171,8 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const [opening, setOpening] = useState(null);   // the loaded draft until its step is chosen
   // The step setup reopens at, from what the server saved only: the Businesses card names the same one (savedResume,
   // owner decision 4 Dec 2026). The rail and Review still show each step's own data checks.
-  const resumeOf = (s) => savedResume(STEPS, { status: s.onboardingStatus, savedSteps: s.savedSteps, savedFrom: s.savedStepsFrom, pending: s.liveSyncPending,
-    planSaved: planStatus?.state === "ok" && Boolean(planStatus.saved) });
+  // keys: this session's confirmed saves, counted as saved (the server records the same markers; resumeInputs)
+  const resumeOf = (s, keys = new Set()) => savedResume(STEPS, resumeInputs(s, keys, planStatus));
   useEffect(() => {
     const next = opening;
     if (!next) return;
@@ -425,7 +425,9 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     try {
       const reloaded = ["business", "owner", "team"].includes(key);
       if (await saveCurrentStep() === false) return;
-      if (!reloaded) setSaved(onScreen);
+      // what was on screen, with the live update result this save noted (notePending), so the header and the unsaved
+      // check read the same (committedSnapshot)
+      if (!reloaded) setSaved((current) => committedSnapshot(onScreen, current));
       setSavedKeys((keys) => new Set(keys).add(key));
       const at = Date.now();
       setSavedAt(at);
@@ -562,7 +564,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const persisted = { ...(saved ?? setup), planStatus };
   const persistedConfig = onboardingFor(industries.find((i) => i.id === persisted.business.industryId)?.slug);
   const progress = businessId
-    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom)
+    ? stepProgress(STEPS, reviewRows(persisted, industries, persistedConfig, docsReady).rows, persisted.onboardingStatus, savedKeys, persisted.savedSteps, persisted.savedStepsFrom, persisted.liveSyncPending)
     : {};
   // one source for the rail, the Review step and the go-live count: the review rows made to agree with stepProgress
   const checks = businessId ? agreedRows(reviewRows(persisted, industries, persistedConfig, docsReady).rows, progress) : [];
@@ -570,7 +572,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const groups = railGroups(STEPS, progress, step, Boolean(businessId), failedSteps);
   const blockers = finishBlockers({ ownerEmail: persisted.owner.email, docsReady, dirty, planStatus });
   const headerSaved = saving ? "Saving…" : saveFailed ? savedHeader(saveFailed) : liveUpdateWords(persisted.liveSyncPending) || savedWords(savedAt, now);
-  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted)]]?.label);
+  const status = previewStatus(persisted.onboardingStatus, Boolean(businessId), STEPS[STEP[resumeOf(persisted, savedKeys)]]?.label);
   const call = callPreview({
     greeting: setup.receptionist.greeting, hours: setup.operations.hours, services: setup.operations.services, days: DAYS,
     servicesWord: termFor(terminology, "services"),

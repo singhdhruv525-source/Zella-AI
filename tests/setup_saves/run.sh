@@ -103,17 +103,20 @@ q "insert into public.staff_members (business_id, name, email, sort_order) value
 B_STAFF=$(q "select id from public.staff_members where business_id = '$BB'")
 # everything a save can touch, for one business (any change shows)
 snap() { q "select md5(concat_ws('|',
-  (select row(b.name, b.legal_name, b.industry_id, b.email, b.phone, b.description, b.terminology_overrides, b.setup_data, b.onboarding_status)::text from public.businesses b where b.id = '$1'),
-  (select string_agg(row(h.weekday, h.opens, h.closes)::text, ',' order by h.weekday, h.opens) from public.business_hours h where h.business_id = '$1'),
-  (select string_agg(row(s.id, s.name, s.email, s.is_active, s.sort_order)::text, ',' order by s.id) from public.staff_members s where s.business_id = '$1'),
-  (select string_agg(row(i.email, i.owner_name, i.status)::text, ',' order by i.id) from public.business_invitations i where i.business_id = '$1'),
-  (select string_agg(row(a.name)::text, ',' order by a.id) from public.ai_agents a where a.business_id = '$1'),
-  (select string_agg(row(c.personality, c.tone, c.capabilities, c.knowledge_base, c.escalation_rules, c.appointment_rules, c.voice_config)::text, ',' order by c.id) from public.ai_agent_configs c where c.business_id = '$1'),
-  (select string_agg(row(l.primary_language, l.extra_languages, l.greeting)::text, ',') from public.business_languages l where l.business_id = '$1'),
-  (select string_agg(row(s.enabled, s.call_screening, s.repeat_call_limit)::text, ',') from public.spam_settings s where s.business_id = '$1'),
-  (select string_agg(row(a.name, a.status, a.trigger_config)::text, ',' order by a.name) from public.automations a where a.business_id = '$1'),
-  (select string_agg(row(r.enabled, r.local_hour)::text, ',') from public.business_report_schedules r where r.business_id = '$1'),
-  (select count(*) from public.audit_logs l where l.business_id = '$1')))"; }
+  (select to_jsonb(b)::text from public.businesses b where b.id = '$1'),
+  (select string_agg(to_jsonb(h)::text, ',' order by h.id) from public.business_hours h where h.business_id = '$1'),
+  (select string_agg(to_jsonb(s)::text, ',' order by s.id) from public.staff_members s where s.business_id = '$1'),
+  (select string_agg(to_jsonb(i)::text, ',' order by i.id) from public.business_invitations i where i.business_id = '$1'),
+  (select string_agg(to_jsonb(a)::text, ',' order by a.id) from public.ai_agents a where a.business_id = '$1'),
+  (select string_agg(to_jsonb(c)::text, ',' order by c.id) from public.ai_agent_configs c where c.business_id = '$1'),
+  (select string_agg(to_jsonb(l)::text, ',') from public.business_languages l where l.business_id = '$1'),
+  (select string_agg(to_jsonb(s)::text, ',') from public.spam_settings s where s.business_id = '$1'),
+  (select string_agg(to_jsonb(a)::text, ',' order by a.id) from public.automations a where a.business_id = '$1'),
+  (select string_agg(to_jsonb(r)::text, ',' order by r.kind) from public.business_report_schedules r where r.business_id = '$1'),
+  (select string_agg(to_jsonb(k)::text, ',' order by k.id) from public.knowledge_items k where k.business_id = '$1'),
+  (select count(*) from public.audit_logs l where l.business_id = '$1')))"; }   # every column of every row a save can write (4794949581)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$BA', '${U}3', 'owner', 'active')" > /dev/null   # 3 is A's own owner (4794949566)
+[ "$(q "select count(*) from public.business_members where business_id = '$BA' and user_id = '${U}3' and role = 'owner' and status = 'active'")" = 1 ] && ok "the fixture's user 3 is business A's active owner" || bad "owner membership fixture"
 T0=$(q "select clock_timestamp()")   # rows before this are the fixtures' own (written as postgres, no admin)
 marker() { q "select coalesce(setup_data -> 'saved_steps' ->> '$2', '-') from public.businesses where id = '$1'"; }
 
@@ -126,7 +129,7 @@ IN[operations]="'{\"hours\":[{\"weekday\":1,\"opens\":\"09:00\",\"closes\":\"17:
   \"about\":\"A friendly dental office.\",\"knowledge\":{\"about\":\"A friendly dental office.\",\"hours\":{\"mon\":{\"closed\":false,\"open\":\"09:00\",\"close\":\"17:00\"}},
   \"services\":[{\"name\":\"Cleaning\",\"description\":\"\",\"price\":\"\",\"duration\":\"\"}],\"service_area\":\"\",\"business_details\":[{\"label\":\"Parking\",\"value\":\"Yes\"}]},
   \"booking\":{\"default_minutes\":30,\"buffer_minutes\":0,\"min_notice_hours\":2,\"max_days_ahead\":60,\"arrival_window_minutes\":0}}'::jsonb"
-IN[team]="'{\"team\":[{\"id\":\"\",\"name\":\"Ann Alpha\",\"title\":\"Hygienist\",\"phone\":\"\",\"email\":\"ann@alpha.test\"},{\"id\":\"$B_STAFF\",\"name\":\"Not Bea\",\"title\":\"\",\"phone\":\"\",\"email\":\"\"}],
+IN[team]="'{\"team\":[{\"id\":\"\",\"key\":\"c7d00000-0000-4000-8000-0000000000a1\",\"name\":\"Ann Alpha\",\"title\":\"Hygienist\",\"phone\":\"\",\"email\":\"ann@alpha.test\"},{\"id\":\"$B_STAFF\",\"name\":\"Not Bea\",\"title\":\"\",\"phone\":\"\",\"email\":\"\"}],
   \"colors\":[\"#8a5a3c\",\"#3c6e8a\"],\"days\":[\"sun\",\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\"]}'::jsonb"
 IN[receptionist]="'{\"agent_name\":\"Riley\",\"personality\":\"professional\",\"tone\":\"Warm\",\"capabilities\":[\"take_messages\"],
   \"knowledge\":{\"faqs\":[{\"question\":\"Do you take walk ins?\",\"answer\":\"Yes, in the morning.\"}],\"policies\":{},\"restrictions\":[]},
@@ -300,7 +303,7 @@ R1=$(srv "select public.zella_setup_save_automations('${U}1', '$BA', $REPORT, $C
 [ "$(q "select enabled || '/' || local_hour || '/' || coalesce(updated_by::text, 'none') from public.business_report_schedules where business_id = '$BA' and kind = 'daily_summary'")" = "true/8/${U}1" ] \
   && [ "$(q "select string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'report_schedule_changed'")" = "${U}1" ] \
   && ok "daily report on: saved as the server, and the schedule and its audit row name the admin" || bad "daily report: $R1 / $(q "select enabled, updated_by from public.business_report_schedules where business_id = '$BA'")"
-TEAM1=$(echo "${IN[team]}" | sed 's/{"id":"","name":"Ann Alpha"[^}]*},//')
+TEAM1=$(echo "${IN[team]}" | sed 's/{"id":"","key":"[^"]*","name":"Ann Alpha"[^}]*},//')
 R2=$(srv "select public.zella_setup_save_team('${U}1', '$BA', $TEAM1, $CTX) ->> 'removed'")
 [ "$R2" -ge 1 ] 2>/dev/null && [ "$(q "select is_active from public.staff_members where business_id = '$BA' and name = 'Ann Alpha'")" = f ] \
   && ok "the team save switches off a member who has a future appointment (the server path of the availability rules)" || bad "staff with appointment: $R2"
@@ -320,26 +323,39 @@ LANG=$(echo "${IN[receptionist]}" | sed 's/"language":null,"greeting":null/"lang
 R5=$(srv "select public.zella_setup_save_receptionist('${U}1', '$BA', $LANG, $CTX) is not null")
 [ "$(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'receptionist.languages_changed' and created_at > '$T0'")" = "1/${U}1" ] \
   && ok "a language change made by the receptionist save is audited with the admin's name" || bad "languages_changed actor: $R5 / $(q "select count(*) || '/' || string_agg(distinct coalesce(user_id::text, 'none'), ',') from public.audit_logs where business_id = '$BA' and action = 'receptionist.languages_changed' and created_at > '$T0'")"
+# A database-visible barrier for the races (4794912748): a controller session holds an advisory lock; the first save ends
+# its transaction by waiting for that lock, so it holds the business row; the second session is then seen waiting for
+# the row (a lock wait that is not the advisory one) before the controller lets the first one commit.
+hold() { "${P[@]}" -c "select pg_advisory_lock($1); select pg_sleep(120)" > /dev/null 2>&1 & echo $!; }
+seen() { local n; for n in $(seq 200); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and $1")" -ge 1 ] && return 0; sleep 0.05; done; return 1; }
+release() { q "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query like '%pg_advisory_lock($1)%' and query not like '%pg_terminate_backend%'" > /dev/null; }
 # a live sync never puts back a language that a later save chose (4794547277): a receptionist save for Spanish holds the
-# business while it runs; a sync started meanwhile waits for it and then reads Spanish
+# business; a sync started meanwhile waits for it and then reads Spanish
 SPANISH=$(echo "${IN[receptionist]}" | sed 's/"language":null,"greeting":null/"language":"es-US","greeting":"Gracias por llamar a Alpha Dental. Habla con la recepcionista de IA de Zella Voice."/; s/"language":"en-US","voice_id":null/"language":"es-US","voice_id":null/')
+CTL=$(hold 7770); seen "query like '%pg_advisory_lock(7770)%' and state = 'active' and wait_event = 'PgSleep'" || bad "barrier: the controller didn't take its lock"
 "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true) is null; set local role service_role;
-  select public.zella_setup_save_receptionist('${U}1', '$BA', $SPANISH, $CTX) is not null; select pg_sleep(2); commit;" > /dev/null 2>&1 &
-SAVE=$!; sleep 0.7
-"${P[@]}" -c "begin; set local role service_role; select public.zella_setup_live_sync('$BA'); commit;" > /dev/null 2>&1; wait "$SAVE"
-[ "$(q "select primary_language from public.business_languages where business_id = '$BA'")" = es ] && [ "$(q "select voice_config ->> 'language' from public.ai_agent_configs where business_id = '$BA'")" = es-US ] \
-  && ok "a sync running during a newer save waits for it and keeps its language (never the older one)" || bad "stale sync: $(q "select primary_language from public.business_languages where business_id = '$BA'")"
+  select public.zella_setup_save_receptionist('${U}1', '$BA', $SPANISH, $CTX) is not null; select pg_advisory_xact_lock(7770); commit;" > /dev/null 2>&1 &
+SAVE=$!; seen "wait_event = 'advisory' and query like '%zella_setup_save_receptionist%'"; AT_BARRIER=$?
+"${P[@]}" -c "begin; set local role service_role; select public.zella_setup_live_sync('$BA'); commit;" > /dev/null 2>&1 &
+SYNC=$!; seen "wait_event_type = 'Lock' and wait_event <> 'advisory' and query like '%zella_setup_live_sync%'"; BLOCKED=$?
+release 7770; wait "$SAVE"; RC1=$?; wait "$SYNC"; RC2=$?; wait "$CTL" 2>/dev/null
+[ $AT_BARRIER = 0 ] && [ $BLOCKED = 0 ] && [ $RC1 = 0 ] && [ $RC2 = 0 ] \
+  && [ "$(q "select primary_language from public.business_languages where business_id = '$BA'")" = es ] && [ "$(q "select voice_config ->> 'language' from public.ai_agent_configs where business_id = '$BA'")" = es-US ] \
+  && ok "a sync running during a newer save is seen waiting for it, then keeps its language (never the older one)" || bad "stale sync: barrier $AT_BARRIER blocked $BLOCKED rc $RC1/$RC2 $(q "select primary_language from public.business_languages where business_id = '$BA'")"
 srv "$(call receptionist "$BA")" > /dev/null   # back to English
 # two owner saves for different drafts with the same new email at once: one wins, the other is refused (4794547282)
 OA=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Race One', '$DEN', 'owner_setup', '{}') returning id" | head -1)
 OB=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Race Two', '$DEN', 'owner_setup', '{}') returning id" | head -1)
 RACE_OWNER="'{\"name\":\"Rae\",\"email\":\"rae@race.test\",\"phone\":\"\"}'::jsonb"
+CTL=$(hold 7771); seen "query like '%pg_advisory_lock(7771)%' and state = 'active' and wait_event = 'PgSleep'" || bad "barrier: the controller didn't take its lock"
 "${P[@]}" -c "begin; select set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true) is null; set local role service_role;
-  select public.zella_setup_save_owner('${U}1', '$OA', $RACE_OWNER, $CTX) is not null; select pg_sleep(2); commit;" > /dev/null 2>&1 &
-FIRST=$!; sleep 0.7
-SECOND=$(srv "select public.zella_setup_save_owner('${U}1', '$OB', $RACE_OWNER, $CTX)"); wait "$FIRST"
-[ "$SECOND" = INVITE_ELSEWHERE ] && [ "$(q "select count(*) from public.business_invitations where email = 'rae@race.test' and status in ('pending', 'sent')")" = 1 ] \
-  && ok "owner: two saves at once can't invite one email to two businesses (the second waits, then INVITE_ELSEWHERE)" || bad "owner race: $SECOND / $(q "select count(*) from public.business_invitations where email = 'rae@race.test'")"
+  select public.zella_setup_save_owner('${U}1', '$OA', $RACE_OWNER, $CTX) is not null; select pg_advisory_xact_lock(7771); commit;" > /dev/null 2>&1 &
+FIRST=$!; seen "wait_event = 'advisory' and query like '%zella_setup_save_owner%''$OA''%'"; AT_BARRIER=$?
+OUT2=$(mktemp); (srv "select public.zella_setup_save_owner('${U}1', '$OB', $RACE_OWNER, $CTX)" > "$OUT2") &
+SECOND_PID=$!; seen "wait_event_type = 'Lock' and query like '%zella_setup_save_owner%''$OB''%'"; BLOCKED=$?   # waits on the email's lock
+release 7771; wait "$FIRST"; RC1=$?; wait "$SECOND_PID"; SECOND=$(cat "$OUT2"); rm -f "$OUT2"; wait "$CTL" 2>/dev/null
+[ $AT_BARRIER = 0 ] && [ $BLOCKED = 0 ] && [ $RC1 = 0 ] && [ "$SECOND" = INVITE_ELSEWHERE ] && [ "$(q "select count(*) from public.business_invitations where email = 'rae@race.test' and status in ('pending', 'sent')")" = 1 ] \
+  && ok "owner: two saves at once can't invite one email to two businesses (the second is seen waiting, then INVITE_ELSEWHERE)" || bad "owner race: barrier $AT_BARRIER blocked $BLOCKED rc $RC1 second $SECOND / $(q "select count(*) from public.business_invitations where email = 'rae@race.test'")"
 
 # ---- the server's input is still checked (F3): the switch is a real boolean; actions carry only a type
 AUT_STR=$(echo "${IN[automations]}" | sed 's/"start_on_save":false/"start_on_save":"true"/')
@@ -428,11 +444,78 @@ AUD=$(q "select string_agg(action, ',' order by action) from public.audit_logs w
 LEAK=$(q "select string_agg(action, ',') from public.audit_logs where business_id = '$BA' and action in ($(for s in $STEPS; do printf "'%s'," "${ACT[$s]}"; done | sed 's/,$//'))
   and (coalesce((old_data - 'config_hash')::text, '') || coalesce((new_data - 'config_hash')::text, '')) ~ '[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[a-z]{2,}|[0-9]{7,}'")   # config_hash (an md5, checked below) is left out by name, so its digits never read as a number and nothing else is blanked
 [ -z "$LEAK" ] && ok "no audit row of a save holds a full email or phone number" || bad "audit leaks: $LEAK"
-[ "$(q "select bool_and(old_data ->> 'config_hash' ~ '^[0-9a-f]{32}$' and new_data ->> 'config_hash' ~ '^[0-9a-f]{32}$') from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
+HASHES="select bool_and((old_data ->> 'config_hash' ~ '^[0-9a-f]{32}\$' and new_data ->> 'config_hash' ~ '^[0-9a-f]{32}\$') is true) from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'"
+# a row with no hash at all fails the check too (bool_and skips nulls, so each row is made true or false first; 4794912754)
+[ "$(q "begin; insert into public.audit_logs (business_id, action, entity_type, old_data, new_data) values ('$BA', 'ai_receptionist.updated', 'ai_agent', '{}', '{}'); $HASHES; rollback" | grep -E '^(t|f)$')" = f ] \
+  && ok "the hash check fails when any receptionist audit row has no hash" || bad "hash check ignores a missing hash"
+[ "$(q "$HASHES")" = t ] \
   && [ "$(q "select bool_or(old_data ->> 'config_hash' <> new_data ->> 'config_hash') from public.audit_logs where business_id = '$BA' and action = 'ai_receptionist.updated'")" = t ] \
   && ok "receptionist edits record which configuration calls got before and after (COM-04)" || bad "config hash"
 [ "$(q "select (old_data ? 'name') and (old_data ? 'timezone') and not (old_data ? 'email') from public.audit_logs where business_id = '$BA' and action = 'business.updated'")" = t ] \
   && ok "business: the audit keeps the fields that changed, before and after" || bad "business old_data"
+
+# ---- review fixes (#167 6182779115, #182 6182821738)
+# a website with credentials in it is saved, and the audit says only that it changed (4794912710, CWE-532)
+SECRET_WEB=$(echo "${IN[business]}" | sed 's#"website":""#"website":"https://user:tok3n-abcdef@alpha.test/book?key=s3cr3t"#')
+srv "select public.zella_setup_save_business('${U}1', '$BA', $SECRET_WEB, null, $CTX) is not null" > /dev/null
+[ "$(q "select website from public.businesses where id = '$BA'")" = "https://user:tok3n-abcdef@alpha.test/book?key=s3cr3t" ] \
+  && [ "$(q "select count(*) from public.audit_logs where business_id = '$BA' and (coalesce(old_data::text, '') || new_data::text) like '%tok3n%'")" = 0 ] \
+  && [ "$(q "select new_data -> 'contact_fields_changed' ? 'website' from public.audit_logs where business_id = '$BA' and action = 'business.updated' order by created_at desc limit 1")" = t ] \
+  && ok "business: a website is saved, and its audit row names only that it changed (no URL, no credentials)" || bad "website audit: $(q "select new_data from public.audit_logs where business_id = '$BA' and action = 'business.updated' order by created_at desc limit 1")"
+srv "$(call business "$BA")" > /dev/null
+# a revoked owner invitation is left as it is; the save makes a new pending one (4794949526)
+RV=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Revoked Owner', '$DEN', 'owner_setup', '{}') returning id" | head -1)
+q "insert into public.business_invitations (business_id, email, owner_name, status, role) values ('$RV', 'old@revoked.test', 'Old', 'revoked', 'owner')" > /dev/null
+REV_ROW=$(q "select to_jsonb(i)::text from public.business_invitations i where business_id = '$RV'")
+srv "select public.zella_setup_save_owner('${U}1', '$RV', '{\"name\":\"New Owner\",\"email\":\"new@revoked.test\",\"phone\":\"\"}'::jsonb, $CTX) is not null" > /dev/null
+[ "$(q "select to_jsonb(i)::text from public.business_invitations i where business_id = '$RV' and status = 'revoked'")" = "$REV_ROW" ] \
+  && [ "$(q "select count(*) || '/' || string_agg(email, ',') from public.business_invitations where business_id = '$RV' and status = 'pending'")" = "1/new@revoked.test" ] \
+  && ok "owner: a revoked invitation stays revoked and unchanged; the save makes a new pending one" || bad "revoked invitation: $(q "select string_agg(email || ':' || status, ',') from public.business_invitations where business_id = '$RV'")"
+# team ids: compared as UUIDs (any letter case), never repeated, and a new row is known by its client key, never by its
+# name and email (4794912719, 4794912724, 4794949531)
+TB=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Team Keys', '$DEN', 'industry_setup', '{}') returning id" | head -1)
+OLD_ALEX=$(q "insert into public.staff_members (business_id, name, sort_order) values ('$TB', 'Alex', 0) returning id" | head -1)
+UPPER=$(echo "$OLD_ALEX" | tr a-f A-F)
+TEAM_J() { echo "'{\"team\":[$1],\"colors\":[\"#8a5a3c\"],\"days\":[\"sun\",\"mon\",\"tue\",\"wed\",\"thu\",\"fri\",\"sat\"]}'::jsonb"; }
+R=$(srv "select (r ->> 'team') || '/' || (r ->> 'added') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"New\"},{\"id\":\"$UPPER\",\"name\":\"Alex\",\"title\":\"Old\"}"), $CTX) r) x")
+[ "$R" = 2/1 ] && [ "$(q "select title from public.staff_members where id = '$OLD_ALEX' and is_active")" = Old ] \
+  && [ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Alex'")" = 2 ] \
+  && ok "team: an id in upper case is the same member; a new entry never takes that member's row" || bad "upper case id: $R / $(q "select string_agg(id || ':' || coalesce(title, '-') || ':' || is_active, ',') from public.staff_members where business_id = '$TB'")"
+TB_BEFORE=$(snap "$TB")
+[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"$OLD_ALEX\",\"name\":\"Alex\"},{\"id\":\"$UPPER\",\"name\":\"Alex Two\"}"), $CTX)")" = INVALID_INPUT ] && [ "$(snap "$TB")" = "$TB_BEFORE" ] \
+  && ok "team: one member's id named twice is refused (INVALID_INPUT) and nothing changes" || bad "repeated id"
+# Alex is removed and a different Alex is added in the same save: a new member, and the old one is switched off
+R=$(srv "select (r ->> 'added') || '/' || (r ->> 'removed') from (select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"name\":\"Alex\",\"title\":\"Replacement\"}"), $CTX) r) x")
+[ "$R" = 1/2 ] && [ "$(q "select is_active from public.staff_members where id = '$OLD_ALEX'")" = f ] \
+  && [ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Alex' and title = 'Replacement' and id <> '$OLD_ALEX'")" = 1 ] \
+  && ok "team: a new Alex replacing a removed Alex is a new member (never the old one's row, appointments or hours)" || bad "replacement: $R"
+# a retry of a new member whose first answer was lost: the same client key, the same member
+KIM="{\"id\":\"\",\"key\":\"c7d00000-0000-4000-8000-0000000000b2\",\"name\":\"Kim\",\"title\":\"\"}"
+srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM"), $CTX) is not null" > /dev/null
+srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "$KIM"), $CTX) is not null" > /dev/null
+[ "$(q "select count(*) from public.staff_members where business_id = '$TB' and is_active and name = 'Kim'")" = 1 ] \
+  && ok "team: a retried new member with the same client key is the same member" || bad "client key retry: $(q "select count(*) from public.staff_members where business_id = '$TB' and name = 'Kim'")"
+[ "$(srv "select public.zella_setup_save_team('${U}1', '$TB', $(TEAM_J "{\"id\":\"\",\"key\":\"not-a-uuid\",\"name\":\"Lee\"}"), $CTX)")" = INVALID_INPUT ] \
+  && ok "team: a client key that isn't a UUID is refused" || bad "bad key"
+# Phone choices without their spam settings: no marker and the ladder stays, so resume never skips the receptionist; the
+# spam save then completes Phone, keeping the ladder before it (4794949543)
+PH=$(q "insert into public.businesses (name, industry_id, onboarding_status, setup_data) values ('Phone First', '$DEN', 'industry_setup', '{}') returning id" | head -1)
+CHOICES=$(q "select (${IN[integrations]} - 'spam')::text" | sed "s/'/''/g"); CHOICES="'$CHOICES'::jsonb"
+srv "select public.zella_setup_save_integrations('${U}1', '$PH', $CHOICES, $CTX) is not null" > /dev/null
+[ "$(q "select onboarding_status || '/' || coalesce(setup_data -> 'saved_steps' ->> 'integrations', '-') from public.businesses where id = '$PH'")" = "industry_setup/-" ] \
+  && ok "Phone choices without spam settings: no marker and the ladder doesn't move" || bad "choices only: $(q "select onboarding_status from public.businesses where id = '$PH'")"
+srv "select public.zella_setup_save_spam('${U}1', '$PH', ${IN[spam]}, $CTX) is not null" > /dev/null
+[ "$(q "select onboarding_status || '/' || (setup_data -> 'saved_steps' ? 'integrations') || '/' || coalesce(setup_data ->> 'saved_steps_from', '-') from public.businesses where id = '$PH'")" = "communications_setup/true/industry_setup" ] \
+  && ok "then the spam save completes Phone, and the ladder before it is the one kept (the receptionist still isn't saved)" || bad "spam after choices: $(q "select onboarding_status || '/' || coalesce(setup_data ->> 'saved_steps_from', '-') from public.businesses where id = '$PH'")"
+# a transfer number changed in admin call routing (its source left as setup) is never replaced by a setup save (4794949688)
+srv "$(call integrations "$BA")" > /dev/null; "${P[@]}" -c "begin; set local role service_role; select public.zella_setup_live_sync('$BA'); commit;" > /dev/null 2>&1
+SETUP_NUM=$(q "select escalation_rules ->> 'transfer_number' from public.ai_agent_configs where business_id = '$BA'")
+q "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_number\":\"+15555550999\"}' where business_id = '$BA'" > /dev/null   # as zella_admin_ops does
+srv "select public.zella_setup_save_owner('${U}1', '$BA', '{\"name\":\"Ada Alpha\",\"email\":\"ada@alpha.test\",\"phone\":\"+15555550112\"}'::jsonb, $CTX) is not null" > /dev/null
+"${P[@]}" -c "begin; set local role service_role; select public.zella_setup_live_sync('$BA'); commit;" > /dev/null 2>&1
+[ -n "$SETUP_NUM" ] && [ "$(q "select escalation_rules ->> 'transfer_number' from public.ai_agent_configs where business_id = '$BA'")" = "+15555550999" ] \
+  && ok "a transfer number changed in admin call routing stays when a later setup save picks another" || bad "admin transfer overwritten: $SETUP_NUM -> $(q "select escalation_rules ->> 'transfer_number' from public.ai_agent_configs where business_id = '$BA'")"
+srv "$(call owner "$BA")" > /dev/null
 
 # ---- drift (DB-3): a changed function makes the apply and the rollback stop, changing nothing
 q "create or replace function public.zella_setup_save_spam(p_actor uuid, p_business_id uuid, p_input jsonb, p_context jsonb) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null

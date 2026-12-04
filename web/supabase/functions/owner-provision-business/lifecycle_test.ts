@@ -577,3 +577,15 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   const down = { rpc: async () => ({ data: null, error: { code: "57014", message: "timeout" } }) } as unknown as SupabaseClient;
   await assertRejects(() => latestAuditAt(down, [A]));
 });
+
+// #182 4794949660: the early on/off automations save (early: true) doesn't move setup progress, so it records no step
+// either: Automations is never marked done before its own save
+Deno.test("trackSetup records nothing for the early automations save; the step's own save is recorded", async () => {
+  const early = trackAdmin(null, { db: true });
+  await trackSetup(early.admin, "setup_save_automations", { businessId: A, early: true }, async () => ({ businessId: A }));
+  assertEquals(early.state.marks, 0);
+  assertEquals(early.state.ends, []);
+  const real = trackAdmin(null, { db: true });
+  await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
+  assertEquals(real.state.marks, 1);
+});

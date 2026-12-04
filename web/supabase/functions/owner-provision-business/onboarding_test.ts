@@ -27,6 +27,7 @@ Deno.test("hours and services go to their one database save, built from the requ
   const saving = { ...kit, save: async (action: string, args: unknown) => { saves.push([action, args]); return { businessId: B, hours: 1 }; } } as unknown as OnboardingKit;
   const result = await onboardingHandlers(noWrites, { operations: { hours: { mon: { open: "09:00", close: "17:00" } }, about: "Hi", appointments: false } }, "u", saving).handlers.setup_save_operations();
   assertEquals(result, { businessId: B, hours: 1 });
+  assertEquals(saves.length, 1, "one save, so one audit row (#182 4794949666)");
   const [action, args] = saves[0] as [string, { p_business_id: string; p_input: Record<string, unknown> }];
   assertEquals([action, args.p_business_id], ["setup_save_operations", B]);
   assertEquals(args.p_input.hours, [{ weekday: 1, opens: "09:00", closes: "17:00" }]);
@@ -96,4 +97,16 @@ Deno.test("document confirmation refused by the cleanup (FILE_REMOVED) keeps the
   } as unknown as SupabaseClient;
   await assertRejects(() => onboardingHandlers(admin, { kind: "owner_identity", fileName: name, mimeType: "application/pdf", size: 2, path }, "u", kit).handlers.setup_document_confirm(), InputError, "Upload the document again");
   assertEquals(replacedAny, false, "nothing marked replaced");
+});
+
+// #182 4794949531: a new team member is known by the client key the wizard gave it, never by its name and email; a key
+// that isn't a UUID is refused before the save
+Deno.test("the team save carries each member's client key; a malformed key is refused", async () => {
+  const saves: [string, Record<string, unknown>][] = [];
+  const saving = { ...kit, EMAIL_RE: /@/, optionalPhone: () => "", save: async (action: string, args: Record<string, unknown>) => { saves.push([action, args]); return {}; } } as unknown as OnboardingKit;
+  const K = "c7d00000-0000-4000-8000-0000000000a1";
+  await onboardingHandlers(noWrites, { team: [{ name: "Ann", key: K }, { name: "Bo", id: "x" }] }, "u", saving).handlers.setup_save_team();
+  const team = (saves[0][1].p_input as { team: Record<string, unknown>[] }).team;
+  assertEquals([team[0].key, team[1].key], [K, ""]);
+  await assertRejects(() => onboardingHandlers(noWrites, { team: [{ name: "Ann", key: "not-a-key" }] }, "u", saving).handlers.setup_save_team());
 });

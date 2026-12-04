@@ -74,3 +74,9 @@ export function planLanguagesMessage(plan: LanguagePlan | null | undefined): str
   if (n !== null) return `This plan includes ${n} languages${named ? ` (${named.join(" and ")})` : ""}. Choose languages within it, or move the business to a bigger plan first.`;
   return "These languages aren't in the business's plan. Change the plan first.";
 }
+
+// The receptionist's voice_config for a setup save: the voice only when it changed (null: back to the platform default),
+// so an unchanged save never writes back a voice it read before another save chose one (#167 4794912735)
+export function voiceConfigOf(greeting: string, language: string, voice: { voiceId: string; changed: boolean }): Record<string, string | null> {
+  return { greeting, language, ...(voice.changed ? { voice_id: voice.voiceId || null } : {}) };
+}
