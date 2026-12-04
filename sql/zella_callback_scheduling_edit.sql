@@ -1,7 +1,7 @@
 -- Callback scheduling requires an active owner, admin, manager or staff member (TEN-9).
 -- Run after sql/zella_viewer_read_only.sql. Retain membership and contact checks, tenant link triggers,
 -- and the shared callback writer used by automation. Safe to run twice; refuses unexpected function bodies.
--- Verify: tests/security/callback_scheduling_test.sql. Rollback: sql/rollback/zella_callback_scheduling_edit_rollback.sql.
+-- Verify: tests/security/callback_scheduling_test.sql and tests/callback_scheduling_edit/run.sh. Rollback: sql/rollback/zella_callback_scheduling_edit_rollback.sql.
 -- No data or grant changes. Requires owner approval before production apply.
 -- WHY (CodeRabbit security fix, PR #204; TEN-9): both functions checked only zella_is_member, so an active viewer could
 -- create callbacks (and their staff notifications) although viewers never write.
