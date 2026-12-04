@@ -1,8 +1,11 @@
 -- Rollback of sql/zella_pack_90_days.sql: puts the seven functions back exactly as archived (packs end with their
--- month and up to 20% of an unused minutes pack rolls over again). Refuses (ROLLBACK_DRIFT) if a function is neither
+-- month and up to 20% of an unused minutes pack rolls over again); zella_stripe_on_payment_intent_succeeded goes back to
+-- sql/zella_stripe_owner_pay.sql's version (md5 aa9d3e91554cb0a8286017c849a982c1), which the file was applied on top of
+-- (owner decision, 4 Dec 2026). Run it before owner-pay's rollback, which refuses while this file is applied. Refuses (ROLLBACK_DRIFT) if a function is neither
 -- that file's version nor the original, and changes nothing then. No balance, bucket or pack is touched (DB-4): a pack
 -- granted while the file was applied keeps the 90-day end recorded on its own row. Safe to run twice.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;
@@ -12,7 +15,7 @@ declare s text; d text;
     "public.zella_usage_consume(uuid,text,numeric,text,text,uuid,text,timestamp with time zone)": ["9a331214b097b85959f52ce2101331b8", "522bc45f2434295ccbac3a5349ddfd63"],
     "public.zella_billing_balance(uuid,text,timestamp with time zone)": ["fdacda5d24f57e37a469b2914cc3d3cd", "4835317434f67e23be6e042bb3f5cb43"],
     "public.zella_admin_pack_grant(uuid,text,text,text)": ["2fda8ccffab3bf61fd3846e9a0087636", "a514d4797c0cf1d582ffb3ad71ed071b"],
-    "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": ["e7a39b17547fe5eefda25aa12c7fc0d2", "9dd50401bbe9724089bb210bdc33475d"],
+    "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": ["aa9d3e91554cb0a8286017c849a982c1", "ae20513290c73158f4bf1f822edcc29f"],
     "public.zella_billing_overview(uuid)": ["60ff47ecb6c23b6bd7b82f0009096b34", "60ace1d47f5cf0701d64447deef81b87"]
   }';
 begin
