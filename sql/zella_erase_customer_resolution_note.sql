@@ -11,7 +11,7 @@
 -- VERSION GUARD (DB-3): the function must be exactly production's version (cb3dea72...) or this file's
 -- (389b0421fde19766c8f8223e27aeec5b), otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: apply before sql/zella_customer_erasure_hold.sql (PR #223), which accepts this file's version.
--- SAFE TO RUN TWICE (DB-2): a second run finds this file's version and stops.
+-- SAFE TO RUN TWICE (DB-2): a second run finds this file's version (or #223's on top of it) and stops.
 -- WHO CAN DO WHAT AFTER: unchanged (business owners and admins, with approval where the business needs it).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_erase_customer(uuid,uuid)'::regprocedure));  -- 389b0421fde19766c8f8223e27aeec5b
 -- TESTS: tests/erase_customer_resolution_note/run.sh (isolated local test database only).
@@ -27,7 +27,8 @@ declare
   d text := pg_get_functiondef(f);
   patched constant text := '389b0421fde19766c8f8223e27aeec5b';
 begin
-  if md5(d) = patched then return; end if;
+  -- already applied: this file's version, or with sql/zella_customer_erasure_hold.sql (#223) applied on top of it
+  if md5(d) in (patched, '7c5d2561f8db45f9f7adcee5d1d054c6') then return; end if;
   if md5(d) is distinct from 'cb3dea72734a983fefb44551d09f95fe' then
     raise exception 'VERSION_MISMATCH: expected zella_erase_customer from zella_privacy_retention.sql';
   end if;
