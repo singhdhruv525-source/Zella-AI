@@ -139,3 +139,17 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+
+## Invitation resend authorization (pull request #239)
+
+`sql/zella_invitation_resend_authorization.sql` is built, not applied. Each step needs the owner's approval on its own,
+with a backup before and proof after (`NN-4`, `DEC-1`).
+
+1. `sql/zella_date_cosmetics.sql` first (built, not applied; with the files it needs). It replaces
+   `zella_resend_invitation` and accepts only production's current version of it, so applied after this fix it
+   refuses (`VERSION_MISMATCH`, nothing changes) and the date cosmetics could not go out without rebuilding its guard.
+2. `sql/zella_invitation_resend_authorization.sql`. It accepts production's version or the date cosmetics version, so it
+   also applies if step 1 is postponed; then step 1's guard must be rebuilt to keep this check before step 1 is applied.
+
+Rollback, newest first: `sql/rollback/zella_invitation_resend_authorization_rollback.sql` before
+`sql/rollback/zella_date_cosmetics_rollback.sql`, which expects its own version of `zella_resend_invitation`.
