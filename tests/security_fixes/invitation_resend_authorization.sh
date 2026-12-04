@@ -8,7 +8,9 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=zpr_invitation_resend_$$   # one database per run, dropped at the end, so overlapping runs never share one
 . "$REPO/tests/lib/isolated_guard.sh"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+GATE=zgate_$$   # the race's gate session (below): ended on exit too, before this run's own database is dropped
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '"'"'$GATE'"'"' and datname = '"'"'$DB'"'"'" > /dev/null 2>&1
+      psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
 bash "$REPO/tests/lib/build_live.sh" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 apply() { "${P[@]}" -f "$REPO/sql/$1.sql"; }
@@ -138,15 +140,23 @@ KEY=$("${P[@]}" -c "select $LOCK")
 waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
   where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
   k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
-# race <first file> <second file>: a holder takes the lock, then waits on a gate (an advisory lock a gate session
-# holds); the files start in turn. Once both are seen waiting (or after the 10 s timeout, which leaves QUEUED=no) the
-# gate session is ended, so the holder commits and the files run. Sets RC, E2 and QUEUED.
+# race <first file> <second file>: a gate session takes a gate lock and keeps it until it is ended (no time limit of
+# its own); once the gate lock is seen granted to that session, a holder takes the schema change lock and then waits
+# for the gate. The files start in turn. Once both are seen waiting (or after the 10 s timeout, which leaves
+# QUEUED=no) the observer ends the gate session, which must still be holding the gate, so the holder commits and the
+# files run. Sets RC, E2 and QUEUED; GATE_ENDED says the observer ended a live gate holding its lock.
+GATE_SQL="select pg_advisory_lock(hashtextextended('$GATE', 0)); do \$\$ begin loop perform pg_sleep(1); end loop; end \$\$;"
+gate_held() {   # the gate lock is granted to the gate session itself
+  "${P[@]}" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+    where a.application_name = '$GATE' and a.datname = '$DB' and l.locktype = 'advisory' and l.granted
+      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('$GATE', 0)"
+}
 race() {
-  local o1 o2 g h p1 p2 r1=0 r2=0 gate="zgate_$$" k=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no
-  PGAPPNAME=$gate "${P[@]}" -c "select pg_advisory_lock(hashtextextended('$gate', 0)); select pg_sleep(60)" > /dev/null 2>&1 & g=$!
-  until [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where application_name = '$gate' and query like '%pg_sleep%'")" = 1 ]; do
-    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not start"; exit 1; }; sleep 0.2; done
-  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_advisory_xact_lock(hashtextextended('$gate', 0)); commit;" > /dev/null & h=$!
+  local o1 o2 g h p1 p2 r1=0 r2=0 k=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no; GATE_ENDED=no
+  PGAPPNAME=$GATE "${P[@]}" -c "$GATE_SQL" > /dev/null 2>&1 & g=$!
+  until [ "$(gate_held)" = 1 ]; do
+    k=$((k + 1)); [ $k -gt 50 ] && { echo "FAIL the gate session did not take its lock"; exit 1; }; sleep 0.2; done
+  "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_advisory_xact_lock(hashtextextended('$GATE', 0)); commit;" > /dev/null & h=$!
   waitlocks 1 granted || { echo "FAIL the holding session did not take the lock"; exit 1; }
   "${P[@]}" -f "$1" > "$o1" 2>&1 & p1=$!
   if waitlocks 1 "not granted"; then
@@ -155,9 +165,12 @@ race() {
   else
     wait $p1 || r1=$?; "${P[@]}" -f "$2" > "$o2" 2>&1 & p2=$!
   fi
-  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$gate'" > /dev/null; wait $g || true
+  [ "$(gate_held)" = 1 ] && GATE_ENDED=yes
+  "${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$GATE' and datname = '$DB'" > /dev/null
+  wait $g || true
   wait $h; wait $p1 || r1=$?; wait $p2 || r2=$?
   E2=$(sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' "$o2" | head -1); rm -f "$o1" "$o2"; RC="$r1 $r2"
+  [ "$GATE_ENDED" = yes ] || { echo "FAIL the gate was not still holding its lock when the observer released it"; exit 1; }
 }
 # every file that takes the lock runs only at read committed, so a statement after the lock sees the committed result
 for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do

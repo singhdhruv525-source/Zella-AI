@@ -26,8 +26,8 @@
 -- Rollback: sql/rollback/zella_date_cosmetics_rollback.sql. Tests: tests/datetime/run.sh.
 begin;
 -- one schema change at a time (the project's convention, docs/admin/DEPLOY_ORDER.md): the schema change lock is taken
--- before any version check, so this file sees what an earlier change (here also zella_invitation_resend_authorization.sql
--- or zella_date_cosmetics.sql and their rollbacks) committed
+-- before any version check, so this file sees what an earlier change (here also
+-- zella_invitation_resend_authorization.sql or zella_date_cosmetics.sql and their rollbacks) committed
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');

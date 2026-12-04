@@ -2,7 +2,8 @@
 -- Needs zella_invitation_limits.sql; also supports its replacement in zella_date_cosmetics.sql.
 -- If deploying both together, apply date cosmetics first. If this fix lands first, update the
 -- pending date cosmetics migration and its rollback to preserve this guard before applying it.
--- Only owners may renew admin invitations; owner invitations use the platform owner flow.
+-- Only owners may renew admin invitations; owner invitations are resent only from the Zella Voice admin (the
+-- Businesses page, by a platform admin with permission to manage businesses).
 -- Grants, rate limits and cooldown are unchanged. Verify with tests/security_fixes/invitation_resend_authorization.sh.
 -- Rollback: sql/rollback/zella_invitation_resend_authorization_rollback.sql.
 -- WHY (CodeRabbit security fix, PR #213; TEN-9, REQ-LC-06): zella_resend_invitation checked only owner or admin, so an
@@ -13,15 +14,16 @@
 -- ORDER: sql/zella_date_cosmetics.sql (built, not applied) pins production's md5, so after this file it refuses
 -- (VERSION_MISMATCH, nothing changes): apply date cosmetics first, or rebuild its guard to keep this check.
 -- WHO CAN DO WHAT AFTER: owners renew any staff, manager, viewer or admin invitation; admins all but admin ones; owner
--- invitations only through the Zella Voice owner flow; others NOT_ALLOWED. Stable codes (DB-12) the app already words.
+-- invitations only from the Zella Voice admin (a platform admin with permission to manage businesses); others
+-- NOT_ALLOWED. Stable codes (DB-12) the app already words.
 -- LOCK: takes the project's schema change lock hashtextextended('zella_schema_change', 0) before its checks, as do
 -- zella_date_cosmetics.sql and both rollbacks. If the archive row is left but the function was replaced, it refuses
 -- and says how to recover.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure));
 begin;
 -- one schema change at a time (the project's convention, docs/admin/DEPLOY_ORDER.md): the schema change lock is taken
--- before any version check, so this file sees what an earlier change (here also zella_invitation_resend_authorization.sql
--- or zella_date_cosmetics.sql and their rollbacks) committed
+-- before any version check, so this file sees what an earlier change (here also
+-- zella_invitation_resend_authorization.sql or zella_date_cosmetics.sql and their rollbacks) committed
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
