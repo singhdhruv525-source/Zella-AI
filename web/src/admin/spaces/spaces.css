@@ -253,3 +253,5 @@ button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
 .sp-section-title { margin: 16px 0 8px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .sp-inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .sp-inline-form .owner-field { flex: 1 1 220px; min-width: 0; }
+/* the quiet Locations hint ("1 of 3"): not a warning (business/locations.js railHint) */
+.sp-brail-tab em.is-quiet { color: var(--zella-text-secondary); }

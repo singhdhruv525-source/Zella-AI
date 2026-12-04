@@ -5,7 +5,11 @@ export const MOVED = {
   "tenants/all": "/businesses", "tenants/lifecycle": "/businesses", "tenants/details": "/businesses",
   "users/admins": "/users",
   "billing/invoices": "/plans", "billing/refunds": "/plans",
-  "ai/registry": "/agents",
+  // AI and phone (owner decision AP1): one area; Settings keeps only the provider keys (ai/keys)
+  "ai/registry": "/ai-phone/receptionists", "ai/providers": "/ai-phone/receptionists", "ai/configuration": "/ai-phone/receptionists",
+  "ai/testing": "/ai-phone/quality", "ai/guardrails": "/ai-phone/receptionists",
+  "voice/providers": "/ai-phone/providers", "voice/numbers": "/ai-phone/numbers", "voice/usage": "/ai-phone/providers", "voice/costs": "/ai-phone/providers",
+  "voice/limits": "/plans", voice: "/ai-phone",
   offers: "/offers",
   support: "/operations",
 };

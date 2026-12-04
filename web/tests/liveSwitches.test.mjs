@@ -50,18 +50,13 @@ test("what a switch off did, in words: a cancelled request is said, never \"noth
 // review 6182355085: the AI model page and the role editor (source checks: the screens use these rules)
 import { readFileSync } from "node:fs";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-test("Live switches uses offAllowed and offNotice", () => {
-  const ls = src("admin/LiveSwitches.jsx");
-  assert.match(ls, /offAllowed\(s, d\.can_turn_off, waiting\)/);
-  assert.match(ls, /done\(offNotice\(r, dialog\.businessId, dialog\.key\)\)/);
+test("the Switches view says when a switch off cancelled a waiting request (AI and phone, admin/aiphone/SwitchesView.jsx)", () => {
+  const sv = src("admin/aiphone/SwitchesView.jsx");
+  assert.match(sv, /offNotice\(r, dialog\.businessId, dialog\.key\)/);
+  assert.match(sv, /requests_cancelled/);
 });
-test("the AI model page: a missing requests list is unavailable, an unknown decision is not a rejection, a change refreshes the providers", () => {
-  const ai = src("admin/AiModelGate.jsx");
-  assert.match(ai, /listOrNull\(d, "requests"\)/);
-  assert.match(ai, /done\(aiDecideOutcome\(r\)\)/);
-  assert.match(ai, /onChanged\?\.\(\)/);
-  assert.match(src("settings/AdminPanels.jsx"), /<AiModelGate onChanged=\{state\.reload\} \/>/);
-});
+// the AI model page (admin/AiModelGate.jsx) and the AI providers panel are replaced on this branch by the AI and phone
+// views, which don't decide model changes; their checks stay on the branches that have those screens
 test("the role editor never asks from a stale or empty form", () => {
   const ap = src("settings/AdminPanels.jsx");
   const confirm = ap.slice(ap.indexOf('title="Ask to change role permissions"'), ap.indexOf("for (const r of changed)"));

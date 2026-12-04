@@ -1,9 +1,12 @@
 // CFG-14: words for each business's own plan (business_plans), as the Plans page shows them.
 // Prices are stored in US cents. Payments aren't connected, so these are what the business would be charged.
 
+import { moneyText } from "./lib/money.js";
+import { tierLabel } from "./lib/tiers.js";
+
+// Exactly from integer cents (BIL-7): no floating point division (lib/money.js).
 export function money(cents, currency = "USD") {
-  if (typeof cents !== "number" || !Number.isFinite(cents)) return "Not set";
-  return (cents / 100).toLocaleString("en-US", { style: "currency", currency: currency || "USD" });
+  return moneyText(cents, currency || "USD");
 }
 
 const PER = { monthly: "a month", yearly: "a year", annual: "a year" };
@@ -14,15 +17,14 @@ export function priceText(plan) {
   return `${money(plan.priceCents, plan.currency)} ${per}${fee}`;
 }
 
-const TIER = { base: "Base", pro: "Pro" };
 export function tierText(plan) {
   if (!plan) return "No plan saved";
-  const tier = TIER[plan.tier] ?? plan.tier;
+  const tier = tierLabel(plan.tier);
   return `${tier}, version ${plan.version}${plan.versions > 1 ? ` of ${plan.versions}` : ""}`;
 }
 
 // The short label for a table cell ("Pro v3"); the drawer keeps the full "Pro, version 3 of 3".
-export const tierName = (tier) => TIER[tier] ?? tier;
+export const tierName = tierLabel;
 export function tierShort(plan) {
   if (!plan) return "";
   return `${tierName(plan.tier)} v${plan.version}`;
