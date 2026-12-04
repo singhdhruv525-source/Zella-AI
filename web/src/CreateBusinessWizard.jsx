@@ -732,7 +732,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "receptionist" && <ReceptionistStep value={setup.receptionist} onChange={update("receptionist")} terminology={terminology} showErrors={showErrors} faqPrompts={config.faqPrompts} voice={voiceInfo} />}
             {STEPS[step].key === "integrations" && (
               <>
-                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} />
+                <IntegrationsStep value={setup.integrations} onChange={update("integrations")} showErrors={showErrors} businessId={businessId} />
                 <SpamSection value={setup.spam} onChange={update("spam")} modules={setup.modules} config={config} available={setup.spamAvailable} />
               </>
             )}

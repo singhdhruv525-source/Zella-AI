@@ -25,8 +25,10 @@ Nothing below has been done yet on purpose: all n8n workflows are unpublished an
 10. Vapi: account, assistant, phone number; ids into `vapi_assistant_id` and `vapi_phone_number_id`; key on the "Start Vapi call" box.
     - Server URLs (with header `X-Zella-Secret`): end-of-call reports to `/webhook/zella/vapi` (end-of-call-report only); tools to `/webhook/zella/vapi-tools` (`report_unanswered_question` with `question`; `log_customer_request` with `kind` = complaint, correction, data_access or data_deletion, and `summary`) and `/webhook/zella/vapi-booking` (`check_availability`, `book_appointment`, `find_my_appointments`, `reschedule_appointment`, `cancel_appointment`; add the boolean `confirmed` to book, reschedule and cancel, which are refused until the caller has said yes).
     - Register each business's number so tools find the business: `select zella_register_phone_number('<business id>', '+1XXXXXXXXXX', '<Vapi phone number id>', 'Main line');` (service role; the number must belong to only one business). Without a registered number, an existing trusted call must establish the business; a business ID in call settings alone is refused.
-11. Anthropic key on the "Ask AI" box in the Knowledge workflow.
+11. Anthropic key on the "Ask AI" box in the Knowledge workflow. Done 26 Nov 2026: the "Anthropic" credential is on "Ask AI" in Knowledge, Spam Response, Review Replies and Call Intelligence (all still unpublished; the AI switches stay off).
 12. Google Calendar: create a Google Cloud project, turn on the Calendar API, set up the consent screen (calendar scope), create an OAuth client. Create an n8n **Custom Auth** credential named `Zella Google calendar client` with JSON `{"body":{"client_id":"<Google client ID>","client_secret":"<Google client secret>"}}`; select it on both "Get Google token" and "Get pull token" in Calendar Sync. Create `Zella Microsoft calendar client` with the same body fields using the Microsoft Entra app registration client ID and secret, and select it on both "Get Microsoft token" and "Get Microsoft pull token". Never paste client credentials into node parameters or exported JSON. Each business is then connected with `zella_calendar_connect(...)` (a "Connect Google Calendar" button in the app is not built yet).
+
+12a. The business's own mailbox (architecture §14.4): in Google Cloud, turn on the Gmail API and add the `gmail.send` scope to the consent screen (Google's app verification is needed for that scope before outside businesses can use it); in Microsoft Entra, an app registration with the delegated `Mail.Send` permission. Redirect address for both: the business-email function's own address (`.../functions/v1/business-email`, or `MAILBOX_REDIRECT_URL`). Edge function secrets: `GOOGLE_MAIL_CLIENT_ID`, `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`. In n8n, Custom Auth credentials `Zella Google mail client` and `Zella Microsoft mail client` with JSON `{"body":{"client_id":"...","client_secret":"..."}}`, selected on "Get Google mail token" and "Get Microsoft mail token" in both the Email Sender and Follow-up Emails. The same Google or Microsoft app as the calendar can be used if it has both scopes; never paste client credentials into node parameters. For business domains: a Resend API key with domain permission (full access), in the same Resend account as the sending key, as the edge function secret `RESEND_DOMAINS_API_KEY`. Both routes stay off until `business_email_routes` is switched on, each with the owner's approval. Mailbox pacing (owner, 27 Nov 2026): the Email Sender's and Follow-up Emails' Decide step calls `zella_business_email_paced` when the database answers `pace_until`, so import these two workflows only after `sql/zella_business_email_caps.sql` is applied. Pending domains: the daily job `zella_business_email_pending_domains` is created off; to switch it on (owner's approval), set the platform setting `business_email_url` to the business-email function's address and run `select cron.alter_job(job_id := (select jobid from cron.job where jobname = 'zella_business_email_pending_domains'), active := true);`.
 
 ## n8n
 13. Publish the workflows (gateway, router, the sender and worker workflows, Call Results, Knowledge, Assistant Tools, Appointment Booking, Email Events, Calendar Sync), then test everything together.
@@ -120,6 +122,33 @@ n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails sen
 (scope `business.manage`, the Google account added as a manager of each business's profile) on "Get Google reviews" and
 "Post reply on Google", and the Anthropic key on "Ask AI". Google's v4 review endpoints are untested against the real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
+
+## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval
+Saving work wakes n8n at once instead of waiting for the once a minute `zella_dispatch` job (architecture §8.3,
+REQ-AUT-10). Production does not have it (read only check, 26 Nov 2026). Never re-run `sql/zella_dispatcher.sql` for it:
+that would also put an old dispatcher back and switch the timers on.
+1. Check production still matches, read only: `select md5(pg_get_functiondef('public.zella_dispatch_n8n()'::regprocedure));`
+   must be `48ebbf41429852c7f5a04a35bd09ff4f` (otherwise the file stops with VERSION_MISMATCH and changes nothing).
+2. Apply `sql/zella_event_dispatch.sql`. It adds `zella_kick_dispatch()` and the eight triggers **switched off**; nothing
+   is called yet. Check: `select tgrelid::regclass, tgenabled from pg_trigger where tgname = 'zella_kick_dispatch';`
+   gives 8 rows, all `D`.
+3. Live switch, separately approved: switch the triggers on. From then on the next save calls n8n for real, because
+   `n8n_dispatch_enabled` is true and the base address and `zella_n8n_secret` are set. Publish the workflows first: an
+   unpublished workflow answers 404 and raises a warning alert per workflow.
+   ```sql
+   do $$ declare t text; begin
+     foreach t in array array['automation_events', 'followup_tasks', 'staff_notifications', 'appointment_reminders',
+                              'meta_events', 'meta_outbox', 'website_pages', 'website_sources'] loop
+       execute format('alter table public.%I enable trigger zella_kick_dispatch', t);
+     end loop;
+   end $$;
+   ```
+   To switch them off again, the same with `disable trigger`. The master switch `n8n_dispatch_enabled` also stops every call.
+4. The kick is not the whole wake up: a save within 2 seconds of the last kick, and work that falls due later (a
+   reminder at 3 pm), wait for the next kick or for the `zella_dispatch` job, which is still off.
+5. Rollback: `sql/rollback/run.sh sql/rollback/zella_event_dispatch_rollback.sql ...` drops the triggers and the
+   function and deletes the `_kick` row from `n8n_dispatch_state`.
+Tests: `tests/event_dispatch/run.sh` (isolated test database only).
 
 ## Required Resend authentication and proxy limits
 

@@ -998,3 +998,11 @@ html.pn-phone .wiz-footer { bottom: calc(var(--pn-bar-h) + var(--pn-safe) + var(
 html.pn-phone.pn-kb .wiz-footer { bottom: 0; }
 .wiz-doc-checks { display: grid; gap: 6px; margin: 10px 0 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 .wiz-doc-checks legend { padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+/* Business email address (BusinessEmailSetup.jsx): the setup steps, their actions and the DNS values */
+.wiz-email { display: grid; gap: var(--zella-space-3); }
+.wiz-email-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2); }
+.wiz-email-steps { display: grid; gap: var(--zella-space-3); margin: 0; padding-left: var(--zella-space-5); }
+.wiz-email-steps > li { display: grid; gap: var(--zella-space-2); color: var(--text-primary); }
+.wiz-email-steps > li > span { color: var(--text-secondary); font-size: 13px; }
+.wiz-email-value { font-family: var(--zella-font-mono); }
