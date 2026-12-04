@@ -100,8 +100,15 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
    checked, refuses on drift).
 4. `sql/rollback/zella_live_switches_rollback.sql` puts production's version back.
 
-Tests: `tests/messaging_safety_order/run.sh` (all three files), `tests/texting_sender/run.sh` (the four texting files on
-top of live switches and contact window).
+`sql/zella_contact_window.sql`, `sql/zella_texting_sender.sql` and their rollbacks follow "One schema change at a time"
+(read committed, then the `zella_schema_change` lock, before their version checks). So contact window's rollback and
+the sender's apply, run at the same moment, go one after the other, and the second refuses on what the first committed;
+contact window is never rolled back under an applied sender. `sql/zella_live_switches.sql` and its rollback do not take
+the lock yet (they are being changed in pull requests #240 and #247).
+
+Tests: `tests/messaging_safety_order/run.sh` (all three files, and both orders of that race),
+`tests/messaging_safety_order/target_guard_test.sh` (the test uses only a database it creates), `tests/texting_sender/run.sh`
+(the four texting files on top of live switches and contact window).
 
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 

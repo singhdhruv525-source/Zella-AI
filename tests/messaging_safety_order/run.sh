@@ -26,6 +26,11 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433} ZPG_TEMPLATE=${ZPG_TEMPLATE:-zlive}
 DB=${ZTEST_DB:-zmso_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# only a database this run creates itself: an existing one (another test's, or a template) is refused before anything
+# is built, and only this run's own database is ever dropped (tests/messaging_safety_order/target_guard_test.sh)
+[ -z "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select 1 from pg_database where datname = '$DB'")" ] \
+  || { echo "REFUSED: database $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
+OWN=1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1" 2>&1 | sed -E 's/^(psql:[^E]*)?ERROR: +([A-Za-z_:]+).*/\2/' | grep -v '^\(DETAIL\|HINT\|CONTEXT\|LINE\|PL/\|SQL statement\|SQL function\|NOTICE\)' | tail -1; }
 fails=0; passes=0
@@ -34,7 +39,7 @@ t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$g
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 err() { "${P[@]}" -f "$1" 2>&1 | grep -m1 ERROR; }
 finish() {
-  [ "${KEEP:-}" = 1 ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres \
+  [ "${KEEP:-}" = 1 ] || [ "${OWN:-}" != 1 ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres \
     -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" -c "drop database if exists \"$DB\"" > /dev/null 2>&1
   echo "$passes passed, $fails failed"; [ "$fails" = 0 ]; exit $?
 }
@@ -293,5 +298,51 @@ t "dispatch boundary: a live text from the shared number is blocked, even for a 
 t "dispatch boundary: a live text from the business's own number is logged to go" \
   "select public.zella_log_outbound_sms('${B}7', '${K}71', '+15555550171', '+15555550907', 'Hi', 'mso:ts-live:own', 'queued') ->> 'status'" queued
 q "update public.platform_settings set value = 'false' where key = 'sms_live'" > /dev/null
+
+# ---- part 4: one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"; CodeRabbit on
+# #237): contact window's rollback and the texting sender's apply both check contact window's version, so each file and
+# rollback of the two takes the schema change lock at read committed before its check. Overlapping, they run in turn
+# and the second sees what the first committed: never contact window rolled back under an applied sender.
+LOCK="hashtextextended('zella_schema_change', 0)"; KEY=$(q "select $LOCK"); HOLD=zmso_hold_$$; TMPD=$(mktemp -d)
+for f in "$CW" "$CWRB" "$TS" "$TSRB"; do
+  grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" && ok "$(basename "$f") takes the schema change lock" || bad "$(basename "$f") does not take the schema change lock"
+done
+fnts=$(q "$FN")
+for f in "$CW" "$CWRB" "$TS" "$TSRB"; do
+  out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1)
+  [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(q "$FN")" = "$fnts" ] && ok "$(basename "$f") refuses to run unless the transaction is read committed (ISOLATION_REQUIRED), nothing changed" \
+    || bad "$(basename "$f") at repeatable read: $(echo "$out" | grep -m1 ERROR)"
+done
+# n sessions of this database holding (granted) or waiting for (not l.granted) the schema change lock, within 10 s
+waitlocks() { local k=0; until [ "$(q "select count(*) from pg_locks l join pg_database d on d.oid = l.database
+    where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
+  k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+file() { case "$1" in */rollback/*) "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q ;; *) "${P[@]}" -f "$1" ;; esac; }
+# race <first file> <second file>: a holder takes the lock; the two files start in turn and must both wait for it; then
+# the holder is ended (by its backend pid) and the two run one after the other. QUEUED=yes when both were seen waiting.
+race() {
+  QUEUED=no; rm -f "$TMPD"/r1 "$TMPD"/r2
+  PGAPPNAME=$HOLD "${P[@]}" -c "begin; select pg_advisory_xact_lock($LOCK); select pg_sleep(30); commit;" > /dev/null 2>&1 & local h=$!
+  waitlocks 1 "l.granted" || { bad "the holding session did not take the lock"; finish; }
+  file "$1" > "$TMPD/r1" 2>&1 & local p1=$!
+  waitlocks 1 "not l.granted" && w1=yes || w1=no
+  file "$2" > "$TMPD/r2" 2>&1 & local p2=$!
+  [ $w1 = yes ] && waitlocks 2 "not l.granted" && QUEUED=yes
+  psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$HOLD' and datname = '$DB'" > /dev/null
+  wait $h; wait $p1; R1=$?; wait $p2; R2=$?
+}
+run "$TSRB" || bad "texting sender rollback before the races: $(err "$TSRB")"
+fncw=$(q "$FN"); run "$CWRB" || bad "contact window rollback before the races"; fnls=$(q "$FN"); run "$CW" || bad "contact window again before the races"
+[ "$(q "$FN")" = "$fncw" ] || bad "contact window again: not the same functions"
+race "$CWRB" "$TS"
+[ $QUEUED = yes ] && [ $R1 = 0 ] && [ $R2 != 0 ] && grep -q 'VERSION_MISMATCH.*apply sql/zella_contact_window.sql first' "$TMPD/r2" && [ "$(q "$FN")" = "$fnls" ] \
+  && ok "contact window's rollback, then the texting sender, overlapping: both waited; the rollback ran, the sender saw it and refused (VERSION_MISMATCH); live switches' version stands" \
+  || bad "race rollback then sender: queued=$QUEUED rb=$R1 ts=$R2 $(grep -m1 ERROR "$TMPD/r2") same=$([ "$(q "$FN")" = "$fnls" ] && echo yes || echo no)"
+run "$CW" && [ "$(q "$FN")" = "$fncw" ] || bad "contact window again after the first race"
+race "$TS" "$CWRB"
+[ $QUEUED = yes ] && [ $R1 = 0 ] && [ $R2 != 0 ] && grep -q 'ROLLBACK_DRIFT' "$TMPD/r2" && [ "$(q "$FN")" = "$fnts" ] \
+  && ok "the texting sender, then contact window's rollback, overlapping: both waited; the sender applied, the rollback saw it and refused (ROLLBACK_DRIFT); all three stand" \
+  || bad "race sender then rollback: queued=$QUEUED ts=$R1 rb=$R2 $(grep -m1 ERROR "$TMPD/r2") same=$([ "$(q "$FN")" = "$fnts" ] && echo yes || echo no)"
+rm -rf "$TMPD"
 
 finish

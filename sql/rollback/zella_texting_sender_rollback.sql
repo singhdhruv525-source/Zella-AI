@@ -7,6 +7,15 @@
 -- skipped with their reason. Safe to run twice. Messaging safety order (4 Dec 2026): roll this back before
 -- sql/rollback/zella_contact_window_rollback.sql, which refuses (ROLLBACK_DRIFT) while this file sits on top.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed (the
+-- messaging safety order: contact window's rollback and the texting sender's apply never pass their checks together)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record; p regprocedure; a record;
 begin
