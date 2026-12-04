@@ -39,8 +39,10 @@ reviews:
         fields Zella Voice may store are the brand and last 4 digits that Stripe returns. On screen during a payment it
         may also show the expiry from Stripe's preview, the cardholder name the owner typed, and the issuing bank's name
         when Stripe provides it; it never stores those (owner decision, 27 Nov 2026). The source-of-truth documents are listed in CLAUDE.md: flag a change that adds or
-        changes a feature or page without updating docs/PRODUCT.md, changes the schema without regenerating
-        docs/BACKEND_SCHEMA.md, or changes what is live, a decision or a known problem without updating docs/MEMORY.md.
+        changes a feature or page without updating docs/PRODUCT.md, records a migration as applied to production (a change
+        to sql/MANIFEST) without regenerating docs/BACKEND_SCHEMA.md, or changes what is live, a decision or a known problem
+        without updating docs/MEMORY.md. docs/BACKEND_SCHEMA.md shows only what is live (owner decision, 4 Dec 2026): never
+        ask to regenerate it for a built but unapplied migration.
 
     - path: "sql/**/*.sql"
       instructions: >

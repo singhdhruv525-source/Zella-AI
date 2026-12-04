@@ -6,7 +6,8 @@ with Pricing P1 to P9, L1 to L6, O1 to O6, E8 and the owner's answers AD1 to AD4
 
 **State: built, not applied.** `sql/zella_business_addons.sql` needs the owner's approval before production (NN-4),
 after `sql/zella_admin_plans_page.sql` and `sql/zella_pricing_v11.sql` (it refuses to run without the catalog), and after
-`sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days. Until it
+`sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days (that file itself comes after
+`sql/zella_stripe_owner_pay.sql`, `docs/admin/DEPLOY_ORDER.md`). Until it
 is applied the quote answers `{ "available": false }` and the two saves answer `NOT_INSTALLED` (HTTP 503). Nothing here
 calls Stripe or charges anyone: every quote says `"charging": "not_charged"`.
 
@@ -170,7 +171,7 @@ Answer:
   for the newest discount while it waits for an approver (show both totals and say the lower one waits for approval),
   else `applies` for the discount in force (`zella_plan_discount_in_force`: approved, or not needing approval). A
   declined, expired or withdrawn discount never shows. Before `sql/zella_plan_discount_rule.sql` is applied there are no
-  approvals yet: the newest discount, above 10% `waiting_for_approval`.
+  approvals yet: the newest discount, above 10% `waiting_for_approval` (changed by the owner on 4 Dec 2026: every discount waits; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` sets the threshold to 0, not merged or applied).
 - `monthly`: the plan fee (monthly plans only) plus monthly add-ons. `first_month`: the plan fee for its interval (a
   yearly plan's whole year), monthly add-ons, one-off packs and the setup fee. Add-ons are monthly on yearly plans too.
 - `stop_at` + `quantity_after_stop` on a live line: "4 now, 1 from 1 Jan" (0 = stops then). `included_in_plan: true`
@@ -242,9 +243,14 @@ first (400, words only; `REASON_REQUIRED` keeps its code). Codes: `NOT_ALLOWED` 
 
 ## 6. Follow-ups
 
-1. Charging add-ons (Stripe items), turning automation packs on by add-on and the 12 month price hold (O5) are not built.
-2. Upgrade timing on a live business: included add-ons stop at the period end, matching "the new plan applies from the
-   next billing date".
+1. Charging add-ons (Stripe items) and turning automation packs on by add-on are not built. The 12 month price hold (O5) applies to plan prices only (owner, 4 Dec 2026, D-47): a new add-on price applies from the next month after 30 days' notice, with no hold.
+2. Upgrade timing on a live business, **old behaviour as built:** included add-ons stop at the period end, matching the
+   earlier "the new plan applies from the next billing date". **Now (owner, 4 Dec 2026):** an upgrade starts at once with
+   a prorated charge (REQ-BIL-01, REQ-BIL-30), and an add-on the new plan includes is credited at once for its
+   unused part on the same prorated upgrade charge (`docs/ARCHITECTURE.md` §17.3); not built yet. Also decided that day,
+   not built: a sellable switch per add-on (off by default; only proven add-ons at launch), Core call recordings paid first and
+   switched on once paid (round 3; hidden until recording is approved), extra numbers picked in setup added after go
+   live in Numbers, a failed add-on payment starting nothing, and add-ons on yearly plans billed monthly at the monthly price.
 3. When R1's `approvals.decide` (branch `claude/plans-offers-backend`) lands, number order requests made here follow it;
    until then the existing second-owner decide approves them.
 4. A stop of extra numbers doesn't cancel number orders still open; the admin cancels or rejects them in Number orders.

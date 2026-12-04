@@ -16,6 +16,7 @@
 -- checkout is still open, so no in page session is left without the page that can show it).
 -- Tests: tests/stripe_embedded_checkout/run.sh, tests/stripe_checkout/flow_test.ts.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare d text;
