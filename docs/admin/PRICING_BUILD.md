@@ -86,7 +86,7 @@ Names are in American English (BRD-3): "inquiry" and "enrollment" where the docu
 - `business_plan_discounts`: `percent_bp` 0 to 10000 (basis points; 1000 = 10%), `applies_to = 'plan_fee'`,
   `entered_by`, `entered_at`, idempotency key. Append-only: the newest row applies; a row is never edited.
 - `zella_admin_plan_discount_set(business, percent_bp, key)`: billing.manage (the permission of the setup's plan step)
-  and a two step sign in. Any percent (P3; the documents' "over 10% needs the founder" is overridden). Writes the row and
+  and a two step sign in. Any percent (P3; the documents' "over 10% needs the founder" is overridden). Since 4 Dec 2026 the owner requires approval of every discount; `sql/zella_plan_step_guard.sql` (`claude/plan-step-ui`, not merged or applied) makes every discount wait for an approver. Writes the row and
   `audit_logs` `billing.plan_discount_set` with `old_data` (the previous percent, who, when) and `new_data` in the same
   transaction. Same key and percent: `duplicate`; same key, other percent: `IDEMPOTENCY_CONFLICT`; same percent as now:
   `unchanged` (no discount row or audit row; its key is kept in `business_plan_discount_receipts`, so a late retry of

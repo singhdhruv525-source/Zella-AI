@@ -25,7 +25,7 @@ Apply order: `zella_admin_plans_page` → `zella_pricing_v11` → `zella_offers_
   discount wins and the offer is listed with `reason: "setup_discount_wins"`.
 - Order: list price → setup discount in force → offer in force. Plan fee only (never setup fee, usage, packs, add-ons).
   One rounding rule: whole cents, half up. A fixed offer never takes the fee below 0.
-- Above 10% waits for an approver (setup discount or offer claim); 10% or less applies at once. **Approvers (R1):** a
+- Above 10% waits for an approver (setup discount or offer claim); 10% or less applies at once (changed by the owner on 4 Dec 2026: every discount waits; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` sets the threshold to 0, not merged or applied). **Approvers (R1):** a
   Zella Voice owner, or an admin the owner granted `approvals.decide` (`approver_grant`, owner only, audited). Nobody
   approves their own request, the owner included (`SECOND_PERSON_REQUIRED`): the owner's own request waits for another
   approver. An offer made or approved by an approver other than the person claiming needs no approval per claim.
@@ -222,7 +222,7 @@ repeating) and `FOREVER_NOT_ALLOWED`.
 |---|---|---|
 | Can a business have a setup discount and an offer? (decided O1: no) | `offer_with_setup_discount` | false |
 | Does the setup discount count toward one a year? (decided O1: yes) | `setup_counts_one_per_year` | true |
-| Approval limit (decided O2: above 10%) | `approval_above_bp` | 1000 |
+| Approval limit (decided O2: above 10%; 0 from `sql/zella_plan_step_guard.sql`, owner 4 Dec 2026) | `approval_above_bp` | 1000 |
 | How long a request waits (Q2) | `approval_expire_days` | 14 |
 | Approve an offer once, not each claim (Q3) | `offer_approval_at_offer` | true |
 | Offers on yearly plans (Q9) | `yearly_offer_rule` | refuse |

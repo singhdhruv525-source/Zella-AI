@@ -170,7 +170,7 @@ Answer:
   for the newest discount while it waits for an approver (show both totals and say the lower one waits for approval),
   else `applies` for the discount in force (`zella_plan_discount_in_force`: approved, or not needing approval). A
   declined, expired or withdrawn discount never shows. Before `sql/zella_plan_discount_rule.sql` is applied there are no
-  approvals yet: the newest discount, above 10% `waiting_for_approval`.
+  approvals yet: the newest discount, above 10% `waiting_for_approval` (changed by the owner on 4 Dec 2026: every discount waits; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` sets the threshold to 0, not merged or applied).
 - `monthly`: the plan fee (monthly plans only) plus monthly add-ons. `first_month`: the plan fee for its interval (a
   yearly plan's whole year), monthly add-ons, one-off packs and the setup fee. Add-ons are monthly on yearly plans too.
 - `stop_at` + `quantity_after_stop` on a live line: "4 now, 1 from 1 Jan" (0 = stops then). `included_in_plan: true`
