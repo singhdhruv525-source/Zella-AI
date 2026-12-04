@@ -7,8 +7,8 @@
 # industry's seeded safety lines are exactly the text the receptionist's prompt has for it today (the CASE, through
 # this database's own presets); a new industry starts sensitive with no booking model and no defaults, and turning the
 # flag off changes the answer; a bad booking model is refused; an edit made after the first apply survives a rerun;
-# rollback (twice) restores the function exactly and removes the columns; applies again; the rollback refuses a
-# changed function; a changed function stops the file.
+# rollback refuses to remove a sensitive classification; safe rollback (twice) restores the function exactly and
+# removes the columns; applies again; the rollback refuses a changed function; a changed function stops the file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlc_industry_data}; TEMPLATE=${TEMPLATE:-zprod3}
@@ -60,6 +60,18 @@ q "insert into public.businesses (id, name, industry_id, onboarding_status) valu
 [ "$(q "select public.zella_sensitive_industry('9d000000-0000-0000-0000-000000000098')")" = f ] && ok "an industry that existed before the migration keeps today's answer" || bad "old industry"
 v=$(q "update public.industries set booking_model = 'teleport' where slug = 'test-clinic'" 2>&1); [[ "$v" == *industries_booking_model_check* ]] && ok "a booking model outside the list is refused" || bad "bad booking $v"
 
+configured=$(fp)
+if out=$("${P[@]}" -d "$DB" -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1); then
+  bad "rollback discarded the sensitive classification"
+elif [[ "$out" == *ROLLBACK_PRIVACY* ]] && [ "$(fp)" = "$configured" ] && [ "$(cols)" = 4 ] \
+  && [ "$(q "select public.zella_sensitive_industry('9d000000-0000-0000-0000-000000000097')")" = t ] \
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_industry_data'")" = 1 ]; then
+  ok "rollback refuses to remove sensitivity and leaves the classifier, columns and archive intact"
+else
+  bad "privacy guard: $out"
+fi
+# Reset the synthetic classification to exercise the rollback when the legacy classifier is safe.
+q "update public.industries set sensitive = false where slug = 'test-clinic'" > /dev/null
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && [ "$(cols)" = 0 ] && ok "rollback restores the function and its grants exactly and removes the four columns" || bad "after rollback: $(fp) cols $(cols)"
 v=$(q "select string_agg(b.id || '=' || public.zella_sensitive_industry(b.id), ',' order by b.id) from public.businesses b where b.id <> '9d000000-0000-0000-0000-000000000097'")
