@@ -293,12 +293,11 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         if ("sensitive" in f && typeof f.sensitive !== "boolean") {
           throw new InputError(`${plural} > ${label}: sensitivity must be true or false`);
         }
-        // Older editors omit sensitivity. A field keeps its protection across label and type edits.
+        // Older editors omit sensitivity: a field they send without it keeps the flag it had. An explicit false is
+        // passed on, and the database decides (zella_preset_privacy_guard refuses PRIVATE_FIELD_STAYS_PRIVATE).
         const wasSensitive = sourceFields.some((source) => source.key === fkey && source.sensitive === true);
-        if (wasSensitive && f.sensitive === false) {
-          throw new InputError(`${plural} > ${label}: a private field must stay private`, 409);
-        }
-        if (wasSensitive || f.sensitive === true) field.sensitive = true;
+        if (f.sensitive === true || (wasSensitive && !("sensitive" in f))) field.sensitive = true;
+        else if (f.sensitive === false) field.sensitive = false;
         return field;
       });
 
@@ -340,6 +339,10 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     };
   };
 
+  // The database keeps private fields private (sql/zella_preset_privacy_guard.sql); its refusal, in words.
+  const presetError = (error: { message?: string }) => /PRIVATE_FIELD_STAYS_PRIVATE/.test(error?.message ?? "")
+    ? new InputError("A private field must stay private. Mark it private again, or remove it, and save.", 409) : error;
+
   const industryRecordsSave = async () => {
     const industry = await industryOf(requireId(fields.industryId, "industry"));
     const { preset, fallback } = await presetFor(industry);
@@ -352,7 +355,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
       const { data, error } = await admin.from("industry_crm_presets")
         .update({ config: { ...obj(preset.config), types }, updated_at: now })
         .eq("key", preset.key).eq("updated_at", preset.updated_at).select("key");
-      if (error) throw error;
+      if (error) throw presetError(error);
       if (!data?.length) throw new InputError("The record types changed while you were saving. Reload the page and try again.", 409);
       return { industryId: industry.id, presetKey: preset.key, created: false, before: before.map((t) => t.key), after: types.map((t) => t.key) };
     }
@@ -364,7 +367,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
     const { error } = await admin.from("industry_crm_presets").insert({ key, match: [normalise(industry.name)], config: { types }, updated_at: now });
-    if (error) throw error;
+    if (error) throw presetError(error);
     return { industryId: industry.id, presetKey: key, created: true, before: [], after: types.map((t) => t.key) };
   };
 

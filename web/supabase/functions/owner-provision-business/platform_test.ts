@@ -21,6 +21,8 @@ function presetSave(sensitive: Record<string, unknown>, fallback = false, concur
     updated_at: "2026-12-01T12:00:00.001Z",
   };
   const industry = { id: "industry", name: "Property", slug: "property" };
+  const downgrades = (types: { key: string; fields?: Record<string, unknown>[] }[]) =>
+    types.some((t) => t.key === "properties" && (t.fields ?? []).some((f) => f.key === "access" && f.sensitive !== true));
   const writes: unknown[] = [];
   const filters: unknown[][] = [];
   const admin = { from: (table: string) => table === "industries" ? {
@@ -30,11 +32,16 @@ function presetSave(sensitive: Record<string, unknown>, fallback = false, concur
     }),
   } : {
     select: () => ({ order: async () => ({ data: [preset] }), like: async () => ({ data: [] }) }),
-    insert: async ({ config }: typeof preset) => { writes.push(config.types); return {}; },
+    // the database's guard (sql/zella_preset_privacy_guard.sql): a private field sent as not private is refused
+    insert: async ({ config }: typeof preset) => {
+      if (downgrades(config.types)) return { error: { message: "PRIVATE_FIELD_STAYS_PRIVATE" } };
+      writes.push(config.types); return {};
+    },
     update: ({ config }: typeof preset) => {
       const query = {
         eq: (...args: unknown[]) => { filters.push(args); return query; },
         select: async () => {
+          if (downgrades(config.types)) return { data: null, error: { message: "PRIVATE_FIELD_STAYS_PRIVATE" } };
           if (!concurrent) writes.push(config.types);
           return { data: concurrent ? [] : [{ key: preset.key }] };
         },

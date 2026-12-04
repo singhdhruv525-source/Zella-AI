@@ -2791,7 +2791,7 @@ industry, or changing one, is a reviewed configuration change, not new code.
 | **CRM modules** | which modules exist, which are on by default, which are required, which are unavailable | turn optional modules on or off |
 | **Terminology** | the words for customer, appointment, staff, service, location, record types (patient, client, guest, diner; appointment, visit, reservation, job, class, stay, consultation) | rename within the allowed set |
 | **Booking model** | how bookings work: staff appointment, restaurant table or covers, field job with arrival window, class with capacity, room stay, consultation, viewing, or no bookings | settings within the model (durations, buffers, notice, capacity) |
-| **Record types** | the industry objects, their fields, statuses (pipelines), unique fields, private fields, files | add fields and statuses; never remove required or private-field protections |
+| **Record types** | the industry objects, their fields, statuses (pipelines), unique fields, private fields, files | add fields and statuses; never remove required or private-field protections (an industry's own preset too: trigger `zella_preset_privacy_guard` on `industry_crm_presets` refuses a save that makes a private field public, `PRIVATE_FIELD_STAYS_PRIVATE`; `sql/zella_preset_privacy_guard.sql`, built, not applied) |
 | **Services** | default services, durations, resource needs | prices (always entered by the business), names, durations |
 | **Resources** | default resource kinds (stylist, chair, technician, vehicle, table, room, class) | the actual staff, tables, rooms |
 | **Automations** | default automation rules and their timing | switch each on or off; settings within limits |
