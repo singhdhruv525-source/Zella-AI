@@ -28,7 +28,7 @@ import SupportTab from "./business/SupportTab";
 import ManageMenu from "./business/ManageMenu";
 import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
-import { BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
+import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -60,6 +60,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // a failed business action shows inside its open pop-up, where the admin can correct the reason and try again
+  const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
 
@@ -83,6 +85,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   async function runAction(action, success) {
     setBusy(true);
     setError("");
+    setActionError("");
     setNotice("");
     try {
       const result = await callOwnerFunction(action, { businessId, reason });
@@ -92,7 +95,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       setReason("");
       await load();
     } catch (err) {
-      setError(friendlyError(err));
+      setActionError(friendlyError(err));
     } finally {
       setBusy(false);
     }
@@ -392,7 +395,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           action. Escape, Close and the scrim go back unless it is saving. */}
       {action && (
         <Popup size="narrow" tint={action.danger ? "biz" : "calm"} icon={action.danger ? "pause_circle" : "task_alt"} title={action.title} busy={busy}
-          dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); }}
+          dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); setActionError(""); }}
           eyebrow={<span>{b.name}</span>}
           sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
           footer={<>
@@ -404,9 +407,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {action.before && <BeforeAfter label={action.before[0]} now={action.before[1]} after={action.before[2]} danger />}
           {action.reason && (
             <Field label="Reason (optional)" icon="chat" hint="Kept in the audit log.">
-              <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Who asked, and why" />
+              <textarea rows={2} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Who asked, and why" />
             </Field>
           )}
+          {actionError && <Alert tone="d" title="Not done">{actionError}</Alert>}
         </Popup>
       )}
 
