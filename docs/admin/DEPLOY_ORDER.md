@@ -105,7 +105,10 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
 0. The prerequisites of step 1, in this order: `zella_admin_plans_page`, `zella_pricing_v11`,
    `zella_admin_access_safety`, `zella_live_switches`, `zella_platform_approvers`, the locations files
    (`zella_locations` to `zella_location_emails`, as in `tests/locations/lib.sh`), `zella_location_number_billing`,
-   `zella_email_intents_one_queue`.
+   then, **before** `zella_email_intents_one_queue`, deploy the billing worker and `platform-emails` with the shared
+   email worker (`web/supabase/functions/_shared/billingEmails.ts`), then apply `zella_email_intents_one_queue`. That file
+   moves every `location_email_intents` row into the one queue and drops that table; an older billing worker would also
+   claim the location intents (`docs/SCHEMA_STATUS.md`: "deploy the shared worker first").
 1. `sql/zella_billing_email_fixes.sql` (billing email wording, card facts, dates on the business's clock).
 2. `sql/zella_stripe_embedded_checkout.sql` (owner-pay needs it).
 3. `sql/zella_stripe_owner_pay.sql` (card payment at sign-up). It changes `zella_billing_email_invoice_trg` as step 1
@@ -144,10 +147,21 @@ takes its own lock today (`zella_onboarding_pack_90_days`); it should take this 
 Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
 `zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
 (restores step 3's version of customer.subscription.updated exactly), `zella_stripe_owner_pay_rollback.sql`,
-`zella_stripe_embedded_checkout_rollback.sql`, `zella_billing_email_fixes_rollback.sql`, then step 0's in reverse
+`zella_stripe_embedded_checkout_rollback.sql`, then, if `sql/zella_email_must.sql` was applied (it changes step 1's
+`zella_billing_usage_email_trg`), `zella_email_must_rollback.sql` once no Must or usage email (an `M` or `U` code) is in
+`billing_email_intents` (with one queued it refuses, `ROLLBACK_BLOCKED`: roll forward instead, and step 1 stays), then
+`zella_billing_email_fixes_rollback.sql` (it refuses while email_must is applied, `ROLLBACK_DRIFT`), then step 0's in reverse
 (those keep their request tables with every row: `live_switch_*`, `platform_access_requests`, `platform_partner`).
 A rollback out of order refuses (`ROLLBACK_DRIFT`), and re-running an earlier file over a later one refuses
 (`VERSION_MISMATCH`); both change nothing. No balance, pack, email or customer row is touched (`DB-4`).
+
+**Rolling back owner-pay while paid extras have history.** Once step 3a has been used (a line with an attempt key or a
+`VOID_FAILED` reason), its rollback refuses (`ROLLBACK_HAS_DATA`) and keeps that history. Owner-pay's rollback then still
+works: it takes only owner-pay's two changes out of `zella_stripe_on_customer_subscription_updated`, leaving step 3a's
+own version on `zella_location_number_billing`'s (`3e960066…`, R4 kept), and points step 3a's saved starting version at
+`zella_location_number_billing`'s, so step 3a's rollback restores exactly once a person has decided about the history.
+No row is touched. Without such history, owner-pay's rollback refuses until step 3a is rolled back (`ROLLBACK_DRIFT`).
+After this path, applying owner-pay again needs step 3a rolled back first. Proof: `tests/billing_migration_order/run.sh`.
 
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
