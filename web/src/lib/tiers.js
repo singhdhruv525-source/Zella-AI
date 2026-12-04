@@ -1,0 +1,12 @@
+// The plan tiers, in one place (ARC-7): the owner's price list of 2 Dec 2026 (docs/admin/OWNER_DECISIONS.md, "Pricing").
+// Base and Pro are gone. Custom is priced per business. A tier saved before the price list changed still reads as
+// its own name, but is never offered. Tested in web/tests/priceList.test.mjs.
+
+export const TIERS = Object.freeze([["core", "Core"], ["nova", "Nova"], ["apex", "Apex"], ["custom", "Custom"]]);
+const LABEL = Object.fromEntries(TIERS);
+
+// "apex" -> "Apex"; an older saved key in words ("pro" -> "Pro"); "" when there is none
+export function tierLabel(key) {
+  if (key === null || key === undefined || key === "") return "";
+  return LABEL[key] ?? String(key).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}

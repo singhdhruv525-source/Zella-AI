@@ -284,7 +284,7 @@ import { offerCountsFrom, planChipFilter, readOffersPage } from "../src/admin/pl
 
 const pageAnswer = {
   available: true, view: "business", page: 0, size: 25, total: 2,
-  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { base: 400, pro: 612 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
+  totals: { businesses: 1240, with_plan: 1012, without_plan: 228, by_tier: { core: 400, nova: 500, apex: 100, custom: 12 }, by_version: {}, subscriptions_by_status: { active: 900, trial: 50, past_due: 3 } },
   rows: [
     { business_id: "b1", business_name: "Alpha Plumbing", business_state: "active",
       plan: { id: "p", name: "Pro", tier: "pro", current_version: 3, versions: 3, in_force_version: 2, status: "next_period",
@@ -312,9 +312,11 @@ test("plans_page: unavailable means the older read; rows read like today's, with
 
 test("plans_page chips: counts from the server's totals; each chip asks the server for its filter", () => {
   const chips = planChips(readPlansPage(pageAnswer).totals);
-  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["base", "Base", 400], ["pro", "Pro", 612], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
+  assert.deepEqual(chips.map((c) => [c.key, c.label, c.count]), [["all", "All", 1240], ["no_plan", "No plan", 228], ["core", "Core", 400], ["nova", "Nova", 500], ["apex", "Apex", 100], ["custom", "Custom", 12], ["trial", "Trial", 50], ["past_due", "Past due", 3], ["grace_period", "Grace period", 0]]);
   assert.deepEqual(planChipFilter("no_plan"), { plan: "none" });
-  assert.deepEqual(planChipFilter("pro"), { tier: "pro" });
+  assert.deepEqual(planChipFilter("apex"), { tier: "apex" });
+  // Base and Pro are gone (owner's price list, 2 Dec 2026): no chip asks for them
+  assert.deepEqual(planChipFilter("pro"), {});
   assert.deepEqual(planChipFilter("past_due"), { subscription: "past_due" });
   assert.deepEqual(planChipFilter("all"), {});
 });
@@ -467,23 +469,19 @@ test("after a failed refresh, payments are not known on every tab, never the las
   assert.equal(paymentsState(false, { stale: false }), "off");
   const o = src("OffersPage.jsx");
   assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
-  // one state for the payments line, Reports and the offer's apply copy
+  // one state for the payments line, Reports and the offer's charges note
   assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
-  assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
+  assert.match(o, /canManage=\{canManageBilling\} payments=\{payments\}/);
   assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
 });
 
-// review fixes, third pass (PR #172): the apply result's payments words follow the current payments state
-import { APPLIED, appliedText } from "../src/admin/plans.js";
-
-test("an apply that worked, then a failed refresh: the result no longer says payments are off", () => {
-  // the apply succeeded while payments were off
-  assert.equal(appliedText(paymentsState(false)), "Applied and recorded. Payments aren't connected, so nothing is charged yet.");
-  assert.equal(appliedText(paymentsState(true)), "Applied and recorded. It waits for the business's next payment.");
-  // the next refresh failed: the state is unknown and the words claim nothing about payments
-  assert.equal(appliedText(paymentsState(false, { stale: true })), APPLIED);
+// owner decision on PR #177 (3 Dec 2026): discounts are only recorded today, so giving an offer always says so,
+// whatever the payments state; the button says Give, not Apply
+test("an offer that was given says it was recorded and taken off no charge, whatever the payments state", () => {
   const o = src("OffersPage.jsx");
-  // the stored result holds no payments words; they are worked out from the current state when shown
-  assert.doesNotMatch(o, /const later = /);
-  assert.match(o, /applied \? appliedText\(payments\) : result/);
+  assert.match(o, /setResult\(res\.repeat \? "This was already given\. Nothing new was recorded\." : "Given and recorded\. No offer is taken off any charge yet\."\)/);
+  assert.match(o, /"Yes, give the offer"/);
+  assert.doesNotMatch(o, /appliedText|It waits for the business's next payment|Yes, apply it/);
+  // the result is stored once; no payments words are worked out from a state that may change or be unknown
+  assert.doesNotMatch(o, /setApplied/);
 });

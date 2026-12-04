@@ -1505,8 +1505,8 @@ Each business's plan is set by the Zella Voice team in Create Business (§18.6, 
 | SMS segments and emails | messages sent | message claim | marketing and routine messages stopped; appointment confirmations and reminders continue within a 5% buffer (D-43) |
 | Two-way AI messaging conversations | AI replies | AI reply | conversation goes to staff |
 | AI knowledge drafts | drafts created | draft job | drafting pauses; receptionist unaffected |
-| Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($10/month, §17.3) |
-| Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($30/month, §17.3) |
+| Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($15/month, §17.3) |
+| Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($39/month, §17.3) |
 | Languages (English only, Spanish only, or both) | plan feature, changed only by the Zella Voice team | receptionist setup and per call | languages outside the plan are not offered |
 | Premium voices, integrations | feature flags | setup | option not offered |
 
@@ -1555,18 +1555,66 @@ flowchart LR
 | REQ-BIL-12 | **Card required at the start, not charged until the trial ends.** The owner's invite link leads to: create password → see the plan, what is included and the amount that will be charged when the trial ends → add a payment method on the provider's hosted page (autopay mandate). The business can cancel at any time during the trial at no charge. |
 | REQ-BIL-13 | Texts to customers start only after the business's texting registration (10DLC) is approved (§19). Until then texts go to the business owner only. |
 
-### 17.3 Add-on packs and extras (prices decided, D-41)
+### 17.3 Add-on packs and extras (price list v11 and add-ons v3, owner decisions 2 Dec 2026)
 
-| Pack | Prices |
+The plans (Core, Nova, Apex, Custom), their limits, every add-on and pack, overage and the 44 automations are platform
+configuration in the database, catalog version `v11` (`sql/zella_pricing_v11.sql`, tables `pricing_*`; built, not
+applied). Catalog rows are never edited: a price change is a new catalog version applied by the owner and audited
+(`pricing.catalog_published`). The map, the read contract and what each limit enforces: `docs/admin/PRICING_BUILD.md`.
+
+A business's add-ons (owner decision O7) are `business_addons` (`sql/zella_business_addons.sql`; built, not applied):
+one row per add-on with its catalog version, quantity and status (chosen in setup, active, stopped), never a price. The
+database enforces what the plan allows and how many, refuses extra locations (E8) and AI call-back as an add-on, keeps
+usage packs one-off, starts add-ons at once and stops them at the end of the month, and stops paying for add-ons a new
+plan includes. `zella_admin_addons_quote` prices them from the catalog with the discount on the plan fee only.
+Extra users and extra numbers raise the enforced seat and number limits (`zella_plan_limits`); each extra number added
+makes a number order request that another owner approves before anything is bought; packs chosen in setup are granted at
+go live for 90 days; a downgrade stops add-ons the new plan doesn't offer at the period end. What the business should
+know is kept in `business_addon_notices` (records only, nothing is sent). Owner decisions AD1 to AD4.
+Contract and map: `docs/admin/ADDONS_BACKEND.md`.
+
+| Pack | Prices (v11) |
 |---|---|
-| AI minutes | $29 = 100 min · $89 = 250 min · $149 = 500 min · $269 = 1,000 min |
+| AI minutes | $30 = 100 min · $70 = 250 min · $130 = 500 min · $250 = 1,000 min |
 | Texts | $18 = 500 · $34 = 1,000 · $80 = 2,500 · $150 = 5,000 |
-| Emails | $25 = 10,000 · $59 = 25,000 · $115 = 50,000 (at least a 60% margin over the email provider's cost of about $0.90 per 1,000; re-check if that cost changes) |
-| Extra location | $30 per month: its own number and texting registration; the same CRM; minutes come from the business's one account |
-| Extra user | $10 per month |
+| Emails | $10 = 10,000 · $22 = 25,000 · $40 = 50,000 |
+| Automation runs | $35 = 1,000 (in the catalog; buying or granting it is not built) |
+| Extra location | $39 per month (Nova up to 2, Apex no limit); Custom $20 each after 5, up to 10 |
+| Extra user | $15 per month (Core up to 3, Nova up to 10; Apex and Custom include users without limit) |
 | HIPAA add-on | priced per business (**open**, D-49); offered only once the agreements in §17.11 are in place |
 
-Pack prices are fixed for every business. Packs are charged when bought. Unused packs follow the monthly refresh and the plan's rollover rule (REQ-BIL-20, D-42).
+Pack prices are one price on every plan (Custom: in the contract) and last 90 days. The catalog limits Core to 2 minute
+packs a month; that is catalog policy only, not enforced yet (the pack grant and purchase paths have no monthly limit,
+`docs/admin/PRICING_BUILD.md`). Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
+business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts` (with `business_plan_discount_receipts` keeping the key of a save that changed nothing, so
+a retry never undoes a newer change); it never
+applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
+purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
+
+### 17.3a Discounts, offers and price list versions (owner decisions O1 to O6; built, not applied)
+
+- **One plan-fee discount at a time (O1).** `zella_plan_effective_price(business)` is the only place that combines the
+  list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one
+  exists, and it counts toward one discount a year. Plan fee only; integer cents, half up. Nothing reaches a Stripe
+  charge yet (`charged_by_stripe: false`); `docs/admin/OFFERS_BACKEND_MAP.md` §5 says what connecting it would take.
+- **Approval above 10% (O2).** `discount_approvals` holds requests; an approver decides (`zella_admin_discount_decide`):
+  a Zella Voice owner or an admin the owner granted `approvals.decide` (`platform_admin_grants`; each admin's status from
+  the server-only `zella_admin_approver_status`), never the requester. A setup discount can't be approved after the
+  business's first paid plan invoice (`DISCOUNT_LOCKED`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
+  are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
+  daily limit), changed only by the owner and audited.
+  The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
+  (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
+  it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
+- **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
+  version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
+  price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount.
+- **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
+  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month
+  hold and 30 days' notice; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
+  version as a new forward publish.
+- **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
+  without it); one code can be turned off without ending its offer; offer edits are audited before and after.
 
 ### 17.4 How usage is counted
 
@@ -1582,7 +1630,7 @@ Pack prices are fixed for every business. Packs are charged when bought. Unused 
 | ID | Requirement |
 |---|---|
 | REQ-BIL-18 | **Minutes are used in this order:** rolled-over minutes, then plan minutes, then pack minutes (oldest pack first). |
-| REQ-BIL-19 | **Monthly refresh and rollover:** allowances refresh on every monthly billing date (REQ-BIL-17). Up to **20% of plan minutes** roll over for **one** billing period, then expire. Plan texts and plan emails do not roll over. **Example:** a plan with 500 minutes a month; the business uses 380. On the next billing date the monthly price is charged, and once that payment succeeds the new month starts with **500 plan minutes + 100 rolled-over minutes** (20% of 500; the other 20 unused minutes expire). Rolled-over minutes are used first (REQ-BIL-18) and expire at the end of that month. |
+| REQ-BIL-19 | **Monthly refresh and rollover:** allowances refresh on every monthly billing date (REQ-BIL-17). Up to **20% of plan minutes** roll over for **one** billing period, then expire. Minutes only, monthly and yearly (owner decision P7, 2 Dec 2026: Core 40, Nova 120, Apex 350); after a downgrade, 20% of the lower plan's minutes (`sql/zella_rollover_minutes_cap.sql`); texts and emails never roll over. Packs never roll over: a pack lasts 90 days from purchase (owner decision P9, `sql/zella_pack_90_days.sql`), so the minutes carried in a month never pass the plan's cap. **Example:** a plan with 500 minutes a month; the business uses 380. On the next billing date the monthly price is charged, and once that payment succeeds the new month starts with **500 plan minutes + 100 rolled-over minutes** (20% of 500; the other 20 unused minutes expire). Rolled-over minutes are used first (REQ-BIL-18) and expire at the end of that month. |
 | REQ-BIL-20 | **Packs follow the plan's rule** (D-42, owner, 13 Nov 2026): at each monthly refresh, up to **20% of each minutes pack's size** rolls over for **one** billing period, then expires; unused pack texts and pack emails expire at the refresh, like plan texts and emails. The billing page shows each pack's expiry date, and before a pack is bought it shows how many days are left in the period and how much of the pack could roll over (REQ-BIL-05). |
 
 ### 17.6 Alerts, limits and auto-reload
@@ -2162,7 +2210,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-09 | *Superseded by D-41.* (Was: no plans, prices or minute allowances yet.) AI usage and cost are tracked per business. | §17 |
 | D-34 | **Payment provider: Stripe** (hosted Checkout, saved cards and Billing subscriptions; no card data stored by Zella Voice). **Changed 13 Nov 2026** because Zella Voice is registered as a Wyoming LLC; Razorpay was chosen on 12 Nov 2026 when it was planned as an Indian business. Subject to the account check in D-51. | §17, §19, §39 |
 | D-41 | **Commercial policy (12 Nov 2026):** custom per-business plans with no preset prices or values (every value entered per business in Create Business; Base and Pro are labels only), an optional trial, monthly or yearly in advance in USD; 5-day trial with 20 minutes, 5 texts, 5 emails, card at start; fixed add-on pack prices; usage counting, rollover, alerts, auto-reload, fair use, billing, refund, cancellation, service-credit, support and data rules as written in §17. | §17 |
-| D-42 | **Monthly refresh and pack rollover (13 Nov 2026):** allowances refresh every billing month; up to 20% of plan minutes roll over for one period; packs follow the same rule (up to 20% of each minutes pack rolls over for one period; pack texts and emails expire at the refresh, like plan texts and emails). | §17.5 |
+| D-42 | **Monthly refresh and pack rollover (13 Nov 2026; packs replaced by P9, 2 Dec 2026):** allowances refresh every billing month; up to 20% of plan minutes roll over for one period (P7: minutes only, cap 20% of the plan's minutes, the lower plan's after a downgrade). **P9:** minute, text and email packs last 90 days from purchase and never roll over (`sql/zella_pack_90_days.sql`, built, not applied). | §17.5 |
 | D-43 | **Texts and emails at 100% (13 Nov 2026):** marketing and routine messages stop; appointment confirmations and reminders continue within an unbilled 5% buffer that resets monthly; everything stops at 105%. | §17.6 |
 | D-44 | **Overage (13 Nov 2026):** at 100% of minutes the owner chooses stop (fallback number), auto-reload, or pay as you go at a per-minute rate set per business in Create Business; one monthly spending limit, which the owner may set lower than the plan's but never higher (refined 25 Nov 2026: admins set every limit and cap, REQ-BIL-01); minutes from a call already in progress when calls stop are free. | §17.8 |
 | D-46 (part) | **Yearly plans reset allowances monthly (13 Nov 2026):** charged once a year; minutes, texts and emails reset on the same day each month, with the same rollover and buffer. Annual discount and downgrade rollover stay open. | §17.4 |

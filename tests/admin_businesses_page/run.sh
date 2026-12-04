@@ -130,6 +130,9 @@ FK=$(KINDS 'Failed Co'); echo "$FK" | grep -q "setup_failed:urgent" && echo "$FK
 [ "$(names "{\"industryId\":\"$SAL\"}")" = "Live Co" ] && ok "industry filter" || bad "industry"
 [ "$(names "{\"industryId\":\"$DEN\",\"stage\":\"draft\"}")" = "Draft Co" ] && ok "industry and stage together" || bad "industry and stage"
 [ "$(names '{"plan":"pro"}')" = "Live Co" ] && [ "$(as 1 "select jsonb_array_length(public.zella_admin_businesses_page('{\"plan\":\"none\"}'::jsonb)->'rows')")" = 8 ] && ok "plan filter, and without a plan" || bad "plan filter"
+# the price list's tiers filter too (none here is on them): never "every business" under a chosen tier
+for t in core nova apex custom; do [ "$(as 1 "select jsonb_array_length(public.zella_admin_businesses_page('{\"plan\":\"$t\"}'::jsonb)->'rows')")" = 0 ] || bad "plan filter $t shows businesses"; done \
+  && ok "plan filter on core, nova, apex and custom (no business on them here: none shown)"
 [ "$(names '{"problem":true}')" = "Failed Co,Paused Co,Complete Co,Draft Co" ] && ok "has a problem" || bad "problem: $(names '{"problem":true}')"
 [ "$(j '{"stage":"nonsense","industryId":"not-a-uuid","sort":"weird"}' total)" = 9 ] && ok "unknown filter values are ignored" || bad "unknown values"
 
