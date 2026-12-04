@@ -505,6 +505,17 @@ most often needed:
   separately, the same day, at the monthly price. On an upgrade an included add-on is credited at once for the unused
   part on the same prorated charge. Open: D-64 (downgrade and a lost paid add-on), D-65 (spend cap and fixed add-on
   fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step), D-68 (counsel items).
+- **Add-ons, later the same day (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** extra call lines, synced
+  calendars and CRM contacts are not sold until their limits are really enforced. On Custom the add-ons step shows only
+  extra numbers ($15) and extra locations ($20, once locations are sold); the rest is in the contract. A live business
+  adds add-ons from its CRM, owner role only, pays first, and the add-on starts once payment is confirmed (nothing while
+  payments are off); this answers D-66. Monthly add-ons over $100 on Core suggest Nova, over $200 on Nova suggest Apex.
+  Core call recordings are sellable now, billed only once recording is on. Team decisions under the rules: setup's
+  add-on first month is an estimate prorated from go live, Stripe's preview decides live charges (`NN-11`); one source
+  of truth for extra numbers and locations, AA24's extra lines (`ARC-7`); billing history never deleted by a cascade,
+  only the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase. Still open:
+  D-64 (downgrade and a paid add-on), D-65 (spend cap and add-on fees), D-67 (skipping the step), D-68 (counsel), D-69
+  (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view).
 - **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
   section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
   `BIL-10` and `BRD-6` updated to match.

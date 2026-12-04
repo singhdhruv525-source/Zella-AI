@@ -2118,8 +2118,8 @@ Contract and map: `docs/admin/ADDONS_BACKEND.md`.
 | HIPAA add-on | priced per business (**open**, D-49); offered only once the agreements in §17.11 are in place |
 
 Pack prices are one price on every plan (Custom: in the contract) and last 90 days. The catalog limits Core to 2 minute
-packs a month; that is catalog policy only, not enforced yet (the pack grant and purchase paths have no monthly limit,
-`docs/admin/PRICING_BUILD.md`). Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
+packs a month; it is enforced when packs are chosen in setup, and the grant and purchase paths are being added (team
+decision, 4 Dec 2026: enforced on every grant and purchase; `docs/admin/PRICING_BUILD.md`). Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
 business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts` (with `business_plan_discount_receipts` keeping the key of a save that changed nothing, so
 a retry never undoes a newer change); it never
 applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
@@ -2134,9 +2134,10 @@ stop any time, running to the end of the month; the monthly spend cap covers add
 **Owner decisions on add-ons (4 Dec 2026):**
 
 - **Offered at launch: only add-ons that work today.** Every other add-on has its own sellable switch, off by default,
-  which the owner turns on once it is proven (`ARC-8`, `NN-3`). At launch: extra users, extra numbers, extra call lines,
-  extra synced calendars, extra CRM contacts, the automation packs (once dispatch is tested), advanced spam protection,
-  the daily owner summary and detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence,
+  which the owner turns on once it is proven (`ARC-8`, `NN-3`). At launch: extra users, extra numbers, the automation
+  packs (once dispatch is tested), advanced spam protection, the daily owner summary and detailed reports. **Not sold
+  until enforced (owner, 4 Dec 2026, later the same day):** extra call lines, extra synced calendars and extra CRM
+  contacts stay hidden until the system really enforces their limits; each is switched on once it works. Hidden until switched on: Facebook and Instagram leads, call intelligence,
   custom brand voice, toll-free number, online store connection, auto knowledge refresh, website and Google leads (until
   proven) and the inbound email assistant. Not built yet: the per-add-on sellable switch.
 - **Call recordings on Core ($19 a month)** can be bought, but billing starts only when recording is switched on for the
@@ -2146,7 +2147,23 @@ stop any time, running to the end of the month; the monthly spend cap covers add
 - **Upgrade:** an add-on the new plan includes is credited at once for its unused part, on the same prorated upgrade
   charge, so nobody pays twice (replaces the add-ons price list's "stops from the next bill" and the built behaviour of
   stopping it at the period end, `docs/admin/ADDONS_BACKEND.md` §6).
-- **Still open:** D-64 to D-68 (§23.2).
+- **Custom plans:** the add-ons step shows only add-ons with a stated Custom price (extra phone numbers $15 a month;
+  extra locations $20 a month once locations are sold); everything else is priced in the Custom contract.
+- **Adding add-ons later:** a live business adds add-ons itself from its CRM, owner role only (`TEN-9`). It pays first,
+  and the add-on starts once the payment is confirmed; while payments are off nothing is charged and nothing starts
+  (`NN-3`, `ARC-8`). This answers D-66.
+- **Call recordings on Core** (confirmed): sellable now; billing starts only when recording is switched on.
+
+**Team decisions under the rules (4 Dec 2026, not commercial):**
+
+- In setup, the add-ons' first month is prorated from go live and shown as an estimate; Stripe's preview is the
+  authority for live charges (`NN-11`, `UX-1`).
+- Extra numbers and locations have one source of truth, the per-business extra lines (`billing_extra_lines`, AA24;
+  `ARC-7`).
+- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`).
+- Core's monthly minute-pack cap is enforced on every grant and purchase (`NN-6`).
+
+- **Still open:** D-64, D-65, D-67, D-68 and D-69 to D-71 (§23.2).
 
 *Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
 package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
@@ -2205,8 +2222,8 @@ month): add the automation runs pack, 1,000 runs for $35. Usage is counted in th
 month's plan, packs (oldest first), then overage up to the spend cap. Auto top-up can buy a chosen pack at 100% and still
 respects the spend cap.
 
-*When to suggest a bigger plan:* a Core business whose add-ons pass about $100 a month is offered Nova; a Nova business
-past about $200 a month is offered Apex; 10 or more users can ask for Custom.
+*When to suggest a bigger plan (owner, 4 Dec 2026):* when a Core business's monthly add-ons pass $100, Nova is
+suggested; past $200 on Nova, Apex is suggested (a suggestion only; nothing changes without the owner's action); 10 or more users can ask for Custom.
 
 **Paying for a paid extra location or number (AA24; owner's payment notes, 2 Dec 2026; built, not applied,
 `sql/zella_location_number_billing.sql`).** An extra location ($39 a month, $20 on Custom) and an extra number ($15 a
@@ -3136,8 +3153,11 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-47 | Who counts as a founding customer (e.g. first N businesses or a sign-up date), and the 12-month price hold for existing customers in the price list v11 | owner |
 | D-64 | Downgrade: what happens to a lost feature that is a paid add-on on the lower plan (owner, still open 4 Dec 2026) | owner |
 | D-65 | Whether the monthly spend cap includes the fixed add-on fees | owner |
-| D-66 | Who can buy add-ons in the CRM (the business owner only, or also admins of the business) | owner |
+| D-66 | ~~Who can buy add-ons in the CRM~~ **Decided 4 Dec 2026:** the business owner role only, paying first (§17.3) | — |
 | D-67 | Whether the add-ons step of setup can be skipped | owner |
+| D-69 | The Nova single-automation cap (Core's is 4; Nova's is not set) | owner |
+| D-70 | Which add-on industry pack (Events, Restaurants and walk-ins, Education and tours) belongs to each of the 28 industries | owner |
+| D-71 | Add-on costs for the margin view (the add-ons list's estimates or measured costs) | owner |
 | D-68 | Add-ons for counsel: 1-year recording storage, custom brand voice consent, call intelligence mood and lead score in regulated industries, toll-free number verification, new sub-processors (Meta, mailbox access, store platforms, `PRV-8`), automation packs in regulated industries | owner + counsel |
 | D-63 | Failed payment: when answering pauses. REQ-BIL-33 says 5 days overdue; the price list v11 says 10 days unpaid (the owner has not decided, 4 Dec 2026) | owner |
 | D-48 | Trial limits: one trial per business, phone number and card (proposed) | owner |
@@ -3231,7 +3251,13 @@ Knowledge, Automations, Reports, Team, Settings.
 | Spanish | English, Spanish or both are included in every plan at no extra cost | REQ-BIL-01 |
 | Profit check | Cost and margin are shown only to the owner and the partner | §17.1a |
 | Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later. Published in the United States only; the platform admin controls app and self sign-up businesses like any other | REQ-MOB-01, REQ-MOB-13 to 17, `UX-24` |
-| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-64 (downgrade and a lost feature that is a paid add-on), D-65 (spend cap and fixed add-on fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step) and D-68 (counsel items) | §23.2 |
+| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-64 (downgrade and a lost feature that is a paid add-on), D-65 (spend cap and fixed add-on fees), D-67 (skipping the add-ons step), D-68 (counsel items), D-69 (Nova single-automation cap), D-70 (industry-to-pack mapping) and D-71 (add-on costs for the margin view) | §23.2 |
+| Add-ons not sold until enforced | Extra call lines, extra synced calendars and extra CRM contacts stay hidden until their limits are really enforced; each is switched on once it works | §17.3 |
+| Add-ons on Custom | The add-ons step shows only add-ons with a stated Custom price (extra numbers $15 a month; extra locations $20 a month once locations are sold); the rest is in the Custom contract | §17.3 |
+| Adding add-ons later | A live business adds add-ons from its CRM, owner role only (`TEN-9`); it pays first and the add-on starts once payment is confirmed; nothing is charged or started while payments are off (answers D-66) | §17.3 |
+| Upgrade suggestion | Monthly add-ons over $100 on Core: suggest Nova; over $200 on Nova: suggest Apex | §17.3 |
+| Core call recordings (confirmed) | Sellable now; billing starts only when recording is switched on | §17.3 |
+| Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 
 ### 23.3 Rulebook alignment
 
