@@ -801,7 +801,9 @@ list's counts (owner, 4 Dec 2026); the add-ons list's "9 Essentials" names a sub
 | Activation | 3 business days | 5 business days | 7 business days | 10 to 15 business days |
 
 Custom is for at least 10 users **and** (4 or more locations **or** 3,000 or more minutes a month), counted on the business's real size,
-with a written "Why Custom". Upgrades start at once and pay the prorated plan fee plus the difference in setup fee; downgrades
+with a written "Why Custom". A request that falls below the current minimum price by the time it is approved needs a
+written reason; the approver may type it while approving (saved with their name and time, audited), otherwise the
+approval is refused (owner, 4 Dec 2026). Upgrades start at once and pay the prorated plan fee plus the difference in setup fee; downgrades
 start next period. The business owner changes plan and add-ons in the CRM; Zella Voice admins can change them too. Up to
 20% of unused plan minutes roll over for one month; texts and emails never roll over.
 

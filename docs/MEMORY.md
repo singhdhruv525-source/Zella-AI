@@ -612,7 +612,9 @@ most often needed:
   `billing.manage`), never for their own request. The partner becomes an approver once `zella_platform_approvers` is
   applied. Costs, margins and profit warnings stay visible only to the owner and the partner (D-72); approving never
   grants cost visibility. Replaces "only the owner or the partner" for these three; matches #227 (`zella_can_approve`,
-  `zella_can_see_costs`). Rulebook header updated.
+  `zella_can_see_costs`). Rulebook header updated. With it: if a Custom request falls below the current minimum price by the time it is
+  approved and has no written reason, the approver may type the reason while approving; it is saved with the approver's
+  name and time and audited; without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
