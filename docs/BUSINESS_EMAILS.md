@@ -55,6 +55,18 @@ Creative but professional, the facts first, one clear button, the reason for the
 hyphens, no emoji, no caller data, card numbers only as the last 4 digits. Colours are copied from
 `web/src/styles/tokens.css` (email clients can't read CSS variables); a test checks they still match.
 
+## Links (owner, 4 Dec 2026)
+
+Every button and link opens a real page of the app, on any host: a business app page (`/app`, `/app/<page>`,
+`/app/settings/<section>/<page>` from the business Settings registry), the owner journey (`/welcome`,
+`/welcome/setup`), Pay now (`/pay`), or a public page (`/privacy`, `/status`, `/terms`, `/documents`). Never a bare
+`/settings/...` (that is the admin dashboard) or `/` (the admin dashboard on any host but `app.`).
+`web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
+app links the edge functions build, and checks each against the app's own route table.
+
+Waiting for the owner's decision: the business app has no Locations page, so the buttons of P1, P3, P5, P7, P8 and
+P10 still point at `/settings/locations`. The test lists them by name and fails if the list changes.
+
 
 ## Every email (109)
 
