@@ -6,6 +6,7 @@ import { readJsonLimited } from "../_shared/body.ts";
 import { clientIp } from "../_shared/client_ip.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
+import { resolveUsers } from "./users.ts";
 import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
 import { ONBOARDING_PERMISSIONS, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS, platformHandlers } from "./platform.ts";
@@ -1510,16 +1511,6 @@ async function everyRow(key: string, page: (after: string | null) => PromiseLike
   }
 }
 
-async function resolveUsers(admin: SupabaseClient, ids: (string | null)[]) {
-  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))].slice(0, 100);
-  const entries = await Promise.all(
-    unique.map(async (id) => {
-      const { data } = await admin.auth.admin.getUserById(id);
-      return [id, data?.user?.email ?? null] as const;
-    }),
-  );
-  return Object.fromEntries(entries) as Record<string, string | null>;
-}
 
 async function businessNames(admin: SupabaseClient, ids: (string | null)[]) {
   const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
@@ -1766,7 +1757,7 @@ function uniqueSlug(base: string, used: Set<string>) {
 async function industriesList(admin: SupabaseClient) {
   // Businesses are read in pages: a single read stops at PostgREST's max_rows (1000) and undercounts.
   const [industriesResult, configsResult, modulesResult, businessRows] = await Promise.all([
-    admin.from("industries").select("id, name, slug, description, is_active, created_at").order("name"),
+    admin.from("industries").select("id, name, slug, description, is_active, created_at, identity").order("name"),
     admin.from("industry_configurations").select("industry_id, terminology, updated_at"),
     admin.from("industry_modules")
       .select("id, industry_id, name, slug, description, is_active")

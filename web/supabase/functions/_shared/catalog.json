@@ -158,6 +158,7 @@
     "inbox.updated": "Updated conversation",
     "industry.created": "Created industry",
     "industry.deactivated": "Deactivated industry",
+    "industry.identity_updated": "Changed an industry's colors",
     "industry.reactivated": "Reactivated industry",
     "industry.records_created": "Created industry records",
     "industry.records_updated": "Updated industry records",

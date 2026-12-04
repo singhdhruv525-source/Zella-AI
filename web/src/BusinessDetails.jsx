@@ -6,6 +6,7 @@ import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
+import { initials, vitalTiles } from "./business/vitals";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -224,14 +225,19 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     <section className="owner-page">
       <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Businesses</button>
 
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">{data.industryName}</div>
+      {/* the business's hero (30 Nov 2026 redesign): badge, name and status, actions, then its vital tiles */}
+      <section className="owner-panel bd-hero" aria-label={`${b.name} at a glance`}>
+      <div className="owner-page-heading bd-hero-top">
+        <div className="bd-hero-id">
+          <span className="bd-badge" aria-hidden="true">{initials(b.name)}</span>
+          <div>
+          <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
           <div className="op-header-pills">
             <Pill tone={state.tone}>{state.label}</Pill>
             <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
             <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
+          </div>
           </div>
         </div>
         <div className="op-heading-actions">
@@ -250,6 +256,23 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           <ManageMenu items={manageItems} disabled={busy} />
         </div>
       </div>
+      <dl className="bd-vitals">
+        {vitalTiles(data).map((t) => (
+          <div key={t.label} className={`bd-vital${t.tone ? ` bd-vital--${t.tone}` : ""}`}>
+            <dt>{t.label}</dt>
+            <dd>
+              <strong>{t.value}</strong>
+              {typeof t.progress === "number" && (
+                <span className="bd-vital-bar" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(t.progress * 100)}>
+                  <span style={{ width: `${Math.round(t.progress * 100)}%` }} />
+                </span>
+              )}
+              {t.note && <span className="bd-vital-note">{t.note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      </section>
       {!isCancelled && canManage && isSuspended && !setupDone && (
         <p className="op-muted bd-hint">Continue setup is off while this business is suspended. Reactivate it first.</p>
       )}
