@@ -813,6 +813,10 @@ most often needed:
   confirmation code; hearing details needs the name on the booking and the date from the calling number; 3 failed
   checks per call; a known caller's new email or phone waits for staff. Built in `sql/zella_caller_verification.sql`
   (branch `claude/security-fixes`), not applied.
+- **Booking codes in message history:** viewers can read message logs, so the pending
+  `sql/zella_message_log_booking_codes.sql` migration masks the phone authorization code before storage
+  and in existing outbound logs. Customer messages still carry the code, and the CRM booking view
+  still uses the staff-only code table.
 - **Privacy decisions (owner, 18 Nov 2026, security audit):** recordings and transcripts 90 days, deleted automatically;
   AI disclosure always in the greeting, recording line only while recording is on (off); account deletion: owner asks,
   admin confirms, frozen, purged after 30 days. Built on `claude/security-fixes-g` (on lane G), not applied.
