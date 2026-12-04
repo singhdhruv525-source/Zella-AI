@@ -9,7 +9,7 @@ import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
 import { BeforeAfter, CheckRow, Field, TypedConfirm, What } from "../ui/PopupParts";
 import "../ui/popup.css";
-import { clashWord, closeBilling, closeMoveWords, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
+import { clashIds, clashWord, closeBilling, closeMoveWords, closeTiles, errorWords, stateOf, termsOf } from "./locations.js";
 import "./locations.css";
 
 // the reason the server requires and audits, in the pop-up system's field
@@ -74,7 +74,10 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   // text: words for the toast, or a function of what the server answered
   async function act(fn, text) {
     setBusy(true); setErr("");
-    try { const r = await fn(); setSaid(typeof text === "function" ? text(r) : text); await locs.reload(); } catch (e) { setErr(errorWords(e.code, terms)); } finally { setBusy(false); }
+    try { const r = await fn(); setSaid(typeof text === "function" ? text(r) : text); await locs.reload(); }
+    // clashes that changed since the preview: nothing moved, and the preview is read again (its choice starts unticked)
+    catch (e) { setErr(errorWords(e.code, terms)); if (e.code === "CLASHES_CHANGED") setPvTry((t) => t + 1); }
+    finally { setBusy(false); }
   }
   async function closeIt() {
     if (typed.trim() !== l.name || reason.trim().length < 3) { setErr(`Type ${l.name} exactly and add a reason. Nothing was changed.`); return; }
@@ -95,7 +98,7 @@ export default function LocationClose({ businessId, locs, locationId, term, canM
   const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: l.time_zone || "America/New_York" });
   // the toast says what the server moved and canceled, never the preview's counts; cancel is sent only from the
   // appointments step, where the clashes it cancels are on screen
-  const moveItems = (cancel) => { if (preview) act(() => api.closeMove(l.id, to, cancel === true && cancelClashes, moveReason.trim()), (r) => closeMoveWords(r, toName, terms)); };
+  const moveItems = (cancel) => { if (preview) act(() => api.closeMove(l.id, to, cancel === true && cancelClashes, moveReason.trim(), clashIds(preview, cancel === true && cancelClashes)), (r) => closeMoveWords(r, toName, terms)); };
   // one save per team member: if one fails, the ones before it are already saved, so say so and read the team again
   async function saveMembers() {
     setBusy(true); setErr("");

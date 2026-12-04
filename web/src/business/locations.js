@@ -278,6 +278,9 @@ const ERR = {
   CONFIRM_NAME_MISMATCH: "The name you typed doesn't match.",
   MAIN_LOCATION: "This is the main location. Make another location main first.",
   OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
+  STAFF_ONLY_HERE: "Some staff work only here. Give them another location on its page first.",
+  NUMBER_NOT_IN_BUSINESS: "This number no longer belongs to this business.",
+  CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
   MEMBERS_ONLY_HERE: "Some team members work only here. Give them another location or end their access first.",
   HOLD_NOT_OVER: "The 30 days aren't over yet.",
   ALREADY_DECIDED: "This number was already decided.",
@@ -628,3 +631,10 @@ export function addGate(check) {
 export const addGuardText = (unknown) => (unknown
   ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
   : "What you entered here will be lost. Nothing was sent.");
+
+// The clashes the admin saw on the preview, sent with a move that cancels them (the server cancels nothing if they
+// changed, CLASHES_CHANGED); null when not cancelling
+export function clashIds(preview, cancelling) {
+  if (!cancelling || !Array.isArray(preview?.bookings)) return null;
+  return preview.bookings.filter((b) => b && !b.fits).map((b) => b.appointment_id);
+}

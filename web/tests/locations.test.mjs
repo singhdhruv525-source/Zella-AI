@@ -641,3 +641,23 @@ test("two Locations \"off\" reads in a row keep the step while its forms are uns
   // once saved or discarded, the next "off" read lets it go
   assert.equal(locationsAfterRead(off2, "off", false).hold, false);
 });
+
+// review 6176877194 (architecture finding) with the locations backend now on this branch: a move that cancels sends the
+// clashes the preview showed, and the server cancels none if they changed (CLASHES_CHANGED), as on #184
+import { clashIds } from "../src/business/locations.js";
+test("the move binds to the clashes the preview showed: their ids, only when cancelling (as on #184)", () => {
+  const pv = { bookings: [{ appointment_id: "a1", fits: true }, { appointment_id: "a2", fits: false }, { appointment_id: "a3", fits: false }] };
+  assert.deepEqual(clashIds(pv, true), ["a2", "a3"]);
+  assert.equal(clashIds(pv, false), null);
+  assert.equal(clashIds(null, true), null);
+  assert.match(src189("business/locationsApi.js"), /closeMove: \(l, target, cancelClashes, reason, clashes\) => locRpc\("zella_location_close_move", \{[^}]*p_clashes: clashes/);
+  assert.match(src189("business/LocationClose.jsx"), /api\.closeMove\(l\.id, to, cancel === true && cancelClashes, moveReason\.trim\(\), clashIds\(preview, cancel === true && cancelClashes\)\)/);
+  assert.match(errorWords("CLASHES_CHANGED"), /changed since the preview/);
+  // clashes that changed: the preview is read again, so a new choice is made on what is shown now
+  assert.match(src189("business/LocationClose.jsx"), /e\.code === "CLASHES_CHANGED"\) setPvTry\(\(t\) => t \+ 1\)/);
+});
+
+test("the backend's new refusals have words, as on #184", () => {
+  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
+  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+});
