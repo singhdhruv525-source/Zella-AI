@@ -83,3 +83,13 @@ Deno.test("number_assign answers the database's refusal with the same plain 409"
   const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
   assertEquals(e.status, 409);
 });
+
+// D-89: a released number goes to a different business only through an approved number move
+// (sql/zella_released_number_moves.sql refuses it with NUMBER_RELEASED_ELSEWHERE).
+Deno.test("number_assign answers a released number's refusal with a plain 409 that names the number move", async () => {
+  const d = db({ writeError: "NUMBER_RELEASED_ELSEWHERE" });
+  const h = settingsHandlers(d.admin, { businessId: "business-b", e164: "+15125550201", label: "Main" }, ctx, kit);
+  const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
+  assertEquals(e.status, 409);
+  assertEquals(/number move/.test(e.message), true);
+});

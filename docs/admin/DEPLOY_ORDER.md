@@ -224,3 +224,17 @@ Each step needs the owner's approval (`NN-4`).
    step the deployed function still works; an edit the database refuses comes back as an error without the plain words.
 3. Rollback if needed: deploy the previous `owner-provision-business`, then run
    `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`.
+
+## Released numbers (owner decision D-89, 4 Dec 2026)
+
+`sql/zella_released_number_moves.sql` needs `sql/zella_phone_routing_identity.sql` applied first (it stops with
+VERSION_MISMATCH otherwise). Apply it at read committed, then deploy `owner-provision-business` (it answers the
+refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
+
+- Verify: `select tgname from pg_trigger where tgname like 'zella_released_number_%';` returns two rows.
+- A released number then goes to a different business only through a number move: assign it back to the business it
+  left, then prepare the move. `sql/zella_number_moves.sql` (built, not applied) must be applied for that path; until
+  it is, a released number can only go back to the business it left.
+- Rollback: deploy the previous `owner-provision-business`, then run
+  `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
+  routing identity file. It drops the released number records with their table.
