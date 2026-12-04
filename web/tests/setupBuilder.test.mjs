@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WIZARD_STEPS, visibleSteps } from "../src/wizardProgress.js";
-import { SETUP_GROUPS, agreedRows, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle }
+import { SETUP_GROUPS, agreedRows, liveUpdateWords, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle }
   from "../src/wizard/groups.js";
 import { callPreview, goLiveCount, previewStatus } from "../src/wizard/preview.js";
 
@@ -265,7 +265,7 @@ test("a save error sits by the action, takes focus, keeps the unsaved notice and
   assert.equal(savedHeader("refused"), "Not saved", "a confirmed refusal still says Not saved");
   // a lost answer may hide a save that went through: the header says so, never "Not saved" (UX-1, UX-2; #182 thread 4790248552)
   assert.match(wiz, /setSaveFailed\(outcome\);/);
-  assert.match(wiz, /const headerSaved = saving \? "Saving…" : saveFailed \? savedHeader\(saveFailed\) : savedWords\(savedAt, now\);/);
+  assert.match(wiz, /const headerSaved = saving \? "Saving…" : saveFailed \? savedHeader\(saveFailed\) : liveUpdateWords\(persisted\.liveSyncPending\) \|\| savedWords\(savedAt, now\);/);
   // fields the step files mark point at the message
   assert.match(src("wizard/BusinessStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
   assert.match(src("wizard/OwnerStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
@@ -341,7 +341,7 @@ test("saved steps come from the server, and a draft reopens at the first step no
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
   // an Edit button's step first, a finished setup at Review, else the first step not done (after the plan check answers)
   assert.match(wiz, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
-  assert.match(wiz, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}\n[\s\S]{0,200}setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
+  assert.match(wiz, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}\n[\s\S]{0,200}setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
 
@@ -350,7 +350,7 @@ test("the preview's next step is the step the wizard opens at, not the status la
   // a finished setup keeps its own words
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
-    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeKey\(STEPS, progress\)\]\]\?\.label\)/);
+    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeOf\(persisted\)\]\]\?\.label\)/);
 });
 
 // review 6167018733: a saved draft reopens at its first step not done, and the Plan step's state comes from the saved
@@ -366,8 +366,11 @@ test("a reopened draft picks its resume step only after the plan check for that 
   assert.match(reload, /if \(startStep\) setWantStep\(startStep\);/);
   const wait = reload.indexOf("const plan = await planCheck(id);");
   assert.ok(wait > 0, "waits for the plan check");
-  assert.ok(wait < reload.indexOf("progressOf(next, plan)"), "chooses the step from the answered check");
-  assert.match(w, /function progressOf\(s, plan = planStatus\) \{/);
+  assert.ok(wait < reload.indexOf("resumeOf(next, plan)"), "chooses the step from the answered check");
+  // the resume step is counted with the plan check it waited for (resumeOf's plan, savedResume)
+  assert.match(w, /const resumeOf = \(s, plan = planStatus\) => savedResume\(/);
+  // the resume step (savedResume, owner decision 4 Dec 2026) takes the plan from the check it waited for
+  assert.match(w, /const resumeOf = \(s, plan = planStatus\) => savedResume\(STEPS, \{[^}]*planSaved: plan\?\.state === "ok" && Boolean\(plan\.saved\) \}\);/);
 });
 
 test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
@@ -375,7 +378,7 @@ test("a loaded draft picks its step only after the saved-plan check answers, and
   // on this branch a named step opens through wantStep (namedStep) and resume awaits the plan check inside reload
   // (resumeTo), so the loading state stays until the step is chosen (UX-1)
   assert.match(wiz, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
-  assert.match(wiz, /const plan = await planCheck\(id\);\n\s+if \(pid === planRequest\.current\) setPlanStatus\(plan\);\n\s+setStep\(STEP\[resumeKey\(STEPS, progressOf\(next, plan\)\)\] \?\? 0\);/);
+  assert.match(wiz, /const plan = await planCheck\(id\);\n\s+if \(pid === planRequest\.current\) setPlanStatus\(plan\);\n\s+setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
   assert.match(wiz, /\.finally\(\(\) => id === loadRequest\.current && setLoading\(false\)\);/);
   // a superseded load commits nothing (StrictMode starts two setup_load calls on mount)
   assert.match(wiz, /async function reload\(id, jump, current = \(\) => true\) \{\n {4}const data = await callOwnerFunction\("setup_load", \{ businessId: id \}\);\n {4}if \(!current\(\)\) return null;/);
@@ -401,3 +404,19 @@ test("only a refusal the server answered is Not saved; a gateway error or a lost
   assert.equal(refusedAnswer({ status: 504 }), false);
 });
 
+test("the wizard opens where the Businesses card says, and says when the live receptionist update isn't confirmed (owner decision, 4 Dec 2026)", () => {
+  const wiz = src("CreateBusinessWizard.jsx");
+  // (on this branch resumeOf also takes the plan check resumeTo waited for; the current one otherwise)
+  assert.match(wiz, /const resumeOf = \(s, plan = planStatus\) => savedResume\(STEPS, \{ status: s\.onboardingStatus, savedSteps: s\.savedSteps, savedFrom: s\.savedStepsFrom, pending: s\.liveSyncPending,\n\s+planSaved: plan\?\.state === "ok" && Boolean\(plan\.saved\) \}\);/);
+  // one Phone save writes the choices and the spam settings together; no separate spam call
+  assert.match(wiz, /await write\("setup_save_integrations", \{ businessId, integrations: setup\.integrations, \.\.\.\(setup\.spamAvailable \? \{ spam: setup\.spam \} : \{\}\) \}\)/);
+  assert.doesNotMatch(wiz, /write\("setup_save_spam"/);
+  // a save whose live update wasn't confirmed keeps its step pending until a save with a confirmed update
+  assert.match(wiz, /notePending\("receptionist", await write\("setup_save_receptionist"/);
+  assert.match(wiz, /notePending\("integrations", await write\("setup_save_integrations"/);
+  assert.match(wiz, /: saveFailed \? savedHeader\(saveFailed\) : liveUpdateWords\(persisted\.liveSyncPending\) \|\| savedWords\(savedAt, now\);/);
+  assert.match(src("wizard/setupData.js"), /setup\.liveSyncPending = setupData\.live_sync_pending && typeof setupData\.live_sync_pending === "object" \? setupData\.live_sync_pending : \{\};/);
+  assert.equal(liveUpdateWords({}), "");
+  assert.equal(liveUpdateWords({ receptionist: "t" }), "Saved. The receptionist update isn't confirmed yet.");
+  assert.equal(liveUpdateWords(null), "");
+});

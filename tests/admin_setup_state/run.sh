@@ -17,15 +17,15 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 F="$REPO/sql/zella_admin_setup_state.sql"; RB="$REPO/sql/rollback/zella_admin_setup_state_rollback.sql"
 q "truncate public.industries cascade" > /dev/null 2>&1
 "$REPO/tests/fixtures/load_reference.sh" "$DB" > /dev/null || { echo "FAIL reference industries"; exit 1; }
-fns() { q "select count(*) from pg_proc where proname = 'zella_admin_setup_state'"; }
+fns() { q "select count(*) from pg_proc where proname in ('zella_admin_setup_state', 'zella_admin_setup_resume')"; }   # the read and the list's resume read
 
 # apply, again, roll back, again, apply again
 [ "$(fns)" = 0 ] || bad "a clean database to start with"
-"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
-"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies again" || bad "second apply"
+"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
+"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies again" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && ok "rollback removes it" || bad "rollback"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
-"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies again after the rollback" || bad "re-apply"
+"${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies again after the rollback" || bad "re-apply"
 [ "$(q "select provolatile::text || prosecdef::text || array_to_string(proconfig, ',') from pg_proc where proname = 'zella_admin_setup_state'")" = "struesearch_path=public" ] \
   && ok "stable (reads only), security definer, search_path pinned (SEC-5)" || bad "function flags"
 
@@ -137,6 +137,20 @@ BEFORE=$(q "select (select count(*) from public.audit_logs) || '/' || (select ma
 as 1 "select public.zella_admin_setup_state('$BA')" > /dev/null
 [ "$(q "select (select count(*) from public.audit_logs) || '/' || (select max(updated_at) from public.businesses)")" = "$BEFORE" ] && ok "reading writes nothing" || bad "a read wrote"
 
+# ---- the Businesses list's resume read (owner decision, 4 Dec 2026): what the wizard's resume step is computed from,
+# for a page of businesses, so the card names the step the wizard opens
+q "update public.businesses set setup_data = setup_data || '{\"saved_steps\":{\"business\":\"t\",\"owner\":\"t\"},\"saved_steps_from\":\"started\",\"live_sync_pending\":{\"owner\":\"t\"}}' where id = '$BA'" > /dev/null
+PLAN_BA=$(q "select exists (select 1 from public.business_plans where business_id = '$BA')"); [ "$PLAN_BA" = t ] && PLAN_BA=true || PLAN_BA=false
+RS=$(as 1 "select public.zella_admin_setup_resume(array['$BA', '$BB']::uuid[])")
+[ "$(echo "$RS" | jq -r "map(select(.id == \"$BA\")) | .[0] | [.status, (.savedSteps | keys | join(\",\")), .savedFrom, (.liveSyncPending | keys | join(\",\")), (.planSaved | tostring)] | join(\"|\")")" = "ai_setup|business,owner|started|owner|$PLAN_BA" ] \
+  && [ "$(echo "$RS" | jq length)" = 2 ] && ok "the resume read answers each business's status, saved steps, ladder before, pending live updates and saved plan" || bad "resume read: $RS"
+[ "$(echo "$RS" | jq -r 'map(keys) | add | unique | join(",")')" = "id,liveSyncPending,planSaved,savedFrom,savedSteps,status" ] && ok "the resume read answers nothing else (no setup data, tokens or keys)" || bad "resume fields: $RS"
+[ "$(as 4 "select public.zella_admin_setup_resume(array['$BA']::uuid[])")/$(as 3 "select public.zella_admin_setup_resume(array['$BA']::uuid[])")/$(as 1 "select public.zella_admin_setup_resume(array['$BA']::uuid[])" aal1)" = "NOT_ALLOWED/NOT_ALLOWED/MFA_REQUIRED" ] \
+  && [ "$(as 5 "select jsonb_array_length(public.zella_admin_setup_resume(array['$BA']::uuid[]))")" = 1 ] \
+  && ok "the resume read: businesses.view and a two step sign in (a read only admin may; a member or a user may not)" || bad "resume access"
+[ "$(as 1 "select public.zella_admin_setup_resume(array(select gen_random_uuid() from generate_series(1, 101)))")" = INVALID_INPUT ] && ok "the resume read takes at most 100 businesses (one page)" || bad "resume limit"
+q "update public.businesses set setup_data = setup_data - 'saved_steps' - 'saved_steps_from' - 'live_sync_pending' where id = '$BA'" > /dev/null
+
 # ---- speed among 1,000 businesses (SCL-1): one business's rows through business_id indexes
 # the timing below means nothing on a smaller database: a fixture that fails to load stops the run
 scale() { q "$1" > /dev/null || { bad "scale fixture: $2"; echo "$fails failed"; exit 1; }; }
@@ -167,11 +181,11 @@ q "drop function public.zella_admin_setup_state(uuid)" > /dev/null
 q "create or replace function public.zella_mfa_satisfied() returns boolean language sql stable security definer set search_path = '' as \$\$
   select case when auth.uid() is null then true when coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2' then true
   else not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified') end; \$\$" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 1 ] && [ "$(as 1 "select public.zella_admin_setup_state('$BA')" aal1)" = MFA_REQUIRED ] && [ "$(st "$BA" businessId)" = "$BA" ] \
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && [ "$(as 1 "select public.zella_admin_setup_state('$BA')" aal1)" = MFA_REQUIRED ] && [ "$(st "$BA" businessId)" = "$BA" ] \
   && ok "with the older two step sign in helper, an admin at aal1 is still refused (the read checks the session itself)" || bad "older mfa helper: $(fns) / $(as 1 "select public.zella_admin_setup_state('$BA')" aal1)"
-"${P[@]}" -c "$MFA_DEF" > /dev/null && "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies again with the admin two step sign in helper" || bad "re-apply after mfa check"
+"${P[@]}" -c "$MFA_DEF" > /dev/null && "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies again with the admin two step sign in helper" || bad "re-apply after mfa check"
 q "create or replace function public.zella_admin_setup_state(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"
-[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(fns)" = 1 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift"
-q "drop function public.zella_admin_setup_state(uuid)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies again once the changed function is gone" || bad "re-apply after drift"
+[ "$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)" -ge 1 ] && [ "$(fns)" = 2 ] && ok "rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift"
+q "drop function public.zella_admin_setup_state(uuid)" > /dev/null; "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 2 ] && ok "applies again once the changed function is gone" || bad "re-apply after drift"
 echo "$fails failed"; [ $fails -eq 0 ]
