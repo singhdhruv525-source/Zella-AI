@@ -5,6 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 db=${ZT_DB:-zoffer_attempts}
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $db" > /dev/null 2>&1' EXIT
 "$repo/tests/lib/build_live.sh" "$db"
 . "$repo/tests/lib/isolated_guard.sh"
 p=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$db" -qtAX -v ON_ERROR_STOP=1)

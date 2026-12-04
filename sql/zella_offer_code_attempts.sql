@@ -3,6 +3,12 @@
 -- Owner/admin preview and owner-only claim keep their existing grants. Claims without a code do not use the limit.
 -- Verify in isolation with tests/offer_code_attempts/run.sh.
 -- Roll back with sql/rollback/zella_offer_code_attempts_rollback.sql.
+-- WHY (CodeRabbit security fix, PR #219; SEC-12): production's preview (zella_offer_check_code) stopped after 10 rejected
+-- codes an hour, but claiming with a code (zella_offer_claim) had no limit, so codes could be guessed through claims,
+-- and two requests at once could both pass the preview's count. Both now use one helper under one lock (ARC-7).
+-- VERSION GUARD (DB-3): production's md5s (preview f0d8cf10d922fd242839fecf566b05e4, claim
+-- a41d5ac3b9f97869574860948e97110d) or this file's; the helper absent or this file's. Otherwise VERSION_MISMATCH.
+-- SAFE TO RUN TWICE (DB-2). Errors are stable reasons (too_many_attempts, DB-12) with the existing words.
 
 begin;
 

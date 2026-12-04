@@ -56,11 +56,6 @@ declare
   dashboard uuid := 'faca0000-0000-0000-0000-000000000022';
   r jsonb;
 begin
-  assert not has_function_privilege('authenticated', 'public.zella_offer_code_attempt_allowed(uuid)', 'EXECUTE');
-  assert not has_function_privilege('anon', 'public.zella_offer_code_attempt_allowed(uuid)', 'EXECUTE');
-  assert not has_function_privilege('authenticated', 'public.zella_offer_find_code(text)', 'EXECUTE');
-  assert not has_function_privilege('authenticated', 'public.zella_offer_redeem_core(uuid,uuid,text,text,text)', 'EXECUTE');
-
   -- A is at six. Lookup failures, mismatches and core rejections all count.
   assert (public.zella_offer_claim(a, null, 'FIXTURE-MISS', 'fixture-miss') ->> 'reason') = 'not_found';
   assert (public.zella_offer_claim(a, dashboard, 'VALID-FIXTURE', 'fixture-mismatch') ->> 'reason') = 'not_found';
@@ -82,6 +77,11 @@ begin
   exception when raise_exception then
     if sqlerrm <> 'IDEMPOTENCY_KEY_TOO_LONG' then raise; end if;
   end;
+  -- checked last, so a run without the migration fails on the limit itself (QA-3)
+  assert not has_function_privilege('authenticated', 'public.zella_offer_code_attempt_allowed(uuid)', 'EXECUTE');
+  assert not has_function_privilege('anon', 'public.zella_offer_code_attempt_allowed(uuid)', 'EXECUTE');
+  assert not has_function_privilege('authenticated', 'public.zella_offer_find_code(text)', 'EXECUTE');
+  assert not has_function_privilege('authenticated', 'public.zella_offer_redeem_core(uuid,uuid,text,text,text)', 'EXECUTE');
 end $$;
 commit;
 
