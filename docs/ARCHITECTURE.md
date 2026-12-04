@@ -3050,6 +3050,11 @@ Knowledge, Automations, Reports, Team, Settings.
 | Changing plan | The business owner changes plan or add-ons in the CRM (app or web), at once for a ready plan; Custom needs approval. Zella Voice owners can also change it from the admin | REQ-BIL-01 |
 | Upgrades and downgrades | Upgrade: at once, prorated for the rest of the period, shown and confirmed first. Downgrade: from the next billing period, no refund | REQ-BIL-01 |
 | Self sign-up | Businesses can sign themselves up in the app or on the website, alongside team-created businesses. Nothing goes live before identity, plan, payment and go live checks. Replaces D-06 | REQ-LC-03, REQ-BIL-29, `BIZ-9` |
+| Free trial | No plan includes a trial. The Zella Voice owner or the partner decides, per business, who gets one (any plan); it is off unless they turn it on. With a trial the owner adds a card on the setup link, nothing is charged during the trial, and the setup fee and first payment are charged when it ends unless they cancel; without one, the owner pays when finishing setup | REQ-BIL-11, REQ-BIL-12 |
+| Discounts | Every plan-fee discount needs the approval of the owner or the partner (replaces "approval above 10%") | §17.3a |
+| Sales tax wording | Every total says "Plus sales tax where it applies" until the tax wording is set (D-50) | REQ-BIL-36 |
+| Spanish | English, Spanish or both are included in every plan at no extra cost | REQ-BIL-01 |
+| Profit check | Cost and margin are shown only to the owner and the partner | §17.1a |
 | Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later | REQ-MOB-01, REQ-MOB-12 to 14, `UX-24` |
 
 ### 23.3 Rulebook alignment
