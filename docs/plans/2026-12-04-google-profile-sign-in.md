@@ -1,7 +1,8 @@
 # Plan: Google sign-in to link a business's Google profile
 
-Date: 4 Dec 2026. Status: **plan only, nothing built.** Replaces the approach in PR #212. The owner answered the
-plan's questions on 4 Dec 2026; the answers are D-90 below and are built into this plan.
+Date: 4 Dec 2026. Status: **approved by the owner (4 Dec 2026), with one change: waiting replies stop after 7 days,
+not 30.** Replaces the approach in PR #212. The owner answered the plan's questions on 4 Dec 2026; the answers are D-90
+below and are built into this plan.
 Owner decisions this plan follows (4 Dec 2026, `docs/MEMORY.md` "Rollbacks, legal hold, booking codes, Google profiles";
 `docs/ARCHITECTURE.md` §23 "Google review profile" and §39 Google row): the business owner proves ownership by signing
 in to Google; only a verified profile is linked and used for reviews and replies; the Business Profile API scope is
@@ -17,7 +18,7 @@ Note: there is no D-87 row in `docs/ARCHITECTURE.md` on `main` yet (the last is 
 |---|---|
 | D-90.1 | **Who connects:** the business owner only. Admins, managers, staff, viewers and Zella Voice staff can't connect, change or disconnect Google. |
 | D-90.2 | **Locations:** one Google profile per business for now; one per location when Locations (§26) ships. |
-| D-90.3 | **Disconnect:** approved but unposted replies wait, and post only if the owner reconnects the **same** profile. If a different profile is connected they never post to it and show "Not posted: a different Google profile was connected". A reply left waiting too long shows "Not posted: Google was disconnected" and stays in history. The limit is **30 days** (this plan's recommendation; the owner may change it). |
+| D-90.3 | **Disconnect:** approved but unposted replies wait, and post only if the owner reconnects the **same** profile. If a different profile is connected they never post to it and show "Not posted: a different Google profile was connected". A reply left waiting too long shows "Not posted: Google was disconnected" and stays in history. The limit is **7 days** (owner decision, 4 Dec 2026). |
 | D-90.4 | **Google permission:** requesting Google's broader "manage your Business Profile" permission is acceptable. Zella Voice's code only reads the profile and reviews and posts approved replies (recorded in `docs/ARCHITECTURE.md` §39). |
 | D-90.5 | **Google role:** the person signing in must be an owner or manager of the profile in Google, and Google must show the profile as verified. |
 
@@ -133,7 +134,7 @@ business's verified link points to that same location, so:
 - Connected to a **different** profile: in the same transaction as the link, every waiting reply for the old location
   becomes `failed` with reason `other_profile` and shows "Not posted: a different Google profile was connected". It is
   never sent to the new profile.
-- Still waiting **30 days** after the disconnect (recommended limit, `zella_setting` so the owner can change it): a daily
+- Still waiting **7 days** after the disconnect (owner decision; kept in the setting `google_reply_wait_days`): a daily
   database job (`ARC-5`) marks it `failed` with reason `google_disconnected`; it shows "Not posted: Google was
   disconnected". Both stay in the review's history with the approved words; nothing is deleted (`AUT-4`).
 
@@ -158,8 +159,8 @@ production baseline, not from #212's text.
 | new `google_profile_connections` | `id`, `business_id` (unique: one per business for now), `google_subject_hash` (sha256 of Google's account id), `google_email` (shown to the owner), `vault_secret_name`, `scopes`, `status` (`connected`, `needs_reconnect`, `disconnected`), `connected_by`, `connected_at`, `last_error`, `updated_at`; unique `(business_id, id)` for composite keys; RLS on, no browser writes, read through functions |
 | new `google_profile_candidates` | `id`, `business_id`, `connection_id`, `account_id`, `location_id`, `title`, `address_line`, `google_verified`, `expires_at`; composite FK `(business_id, connection_id)`; server only; removed on link or expiry |
 | `reviews` new column | `google_location_id` (location the review came from; filled from `review_sources` for existing Google reviews); `post_error` gains the reasons `other_profile` and `google_disconnected` |
-| `google_profile_connections.disconnected_at` | starts the 30 day wait (D-90.3) |
-| new setting | `google_reply_wait_days` = 30 |
+| `google_profile_connections.disconnected_at` | starts the 7 day wait (D-90.3) |
+| new setting | `google_reply_wait_days` = 7 |
 | `review_sources` new columns | `verification` (`unverified` default, or `google_sign_in`), `connection_id` (composite FK `(business_id, connection_id)`), `verified_at`, `location_title`; check: `google_sign_in` needs a connection; partial unique index on `(provider, location_id) where verification = 'google_sign_in'` |
 | functions replaced | `zella_review_claim_fetch`, `zella_review_claim_posts`, `zella_review_work_waiting`, `zella_reviews_list`, `zella_review_decide`, `zella_review_ingest`, `zella_review_source_save` (each archived in `zella_function_archive` first) |
 | new functions | `zella_google_profile_can_connect`, `_connection_save`, `_candidates_save`, `_candidates`, `_link`, `_disconnect`, `_revoke_result`, `_credentials`, `_refused`, `_status`, `_expire_waiting` (daily job); grants: the person-facing ones to `authenticated` with role checks inside, the rest `service_role` only (`SEC-6`, `SEC-7`) |
@@ -199,7 +200,7 @@ Screens, each with loading, empty, error and success states (`UX-1`), 44 px targ
 4. Connected: Google account, linked profile, last read time, Disconnect.
 5. Needs attention: sign-in expired (Reconnect); old link not verified; linked to another business (contact the
    Zella Voice team).
-6. Disconnect confirmation: says what stops and what stays, including "Approved replies wait 30 days and post if you
+6. Disconnect confirmation: says what stops and what stays, including "Approved replies wait 7 days and post if you
    reconnect this same profile."
 7. Review status words (`BRD-4`, one label each): "Waiting: Google is disconnected", "Not posted: a different Google
    profile was connected", "Not posted: Google was disconnected".
@@ -220,7 +221,7 @@ Database (`tests/features/`, three-business security suite, `TEN-15`):
 - Google role: a location where the person is not an owner or manager in Google, or that Google hasn't verified, can't
   be linked (D-90.5).
 - Waiting replies (D-90.3): after disconnect they aren't claimed; reconnecting the same profile lets them post;
-  connecting a different profile marks them `other_profile` and none is ever claimed for the new location; after 30
+  connecting a different profile marks them `other_profile` and none is ever claimed for the new location; after 7
   days the job marks them `google_disconnected`; a run twice changes nothing more; history keeps the approved words.
 - Expired, replayed or reused state; state for another business, another person or another provider (`google`,
   `gmail`) refused; consume works exactly once.
@@ -259,8 +260,8 @@ Web (`node web/src/*.test.mjs`, browser checks at 360 and 1280): every state abo
 
 ## 8. Open questions for the owner
 
-None open. The five questions were answered on 4 Dec 2026 (D-90 above). The 30 day wait is this plan's recommendation
-and can be changed by the owner.
+None open. The five questions were answered on 4 Dec 2026 (D-90 above), and the owner approved the plan with a 7 day
+wait for approved replies.
 
 ## 9. Size and pull requests
 
