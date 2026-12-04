@@ -22,4 +22,8 @@ while [ $# -gt 0 ]; do
     *) echo "refused: '$1' (only connection options are accepted; the error settings can't be changed)" >&2; exit 2 ;;
   esac
 done
-exec psql "${conn[@]}" -X -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off -f "$file"
+# Block client commands even if the validator and psql parse the file differently.
+# ON_ERROR_STOP also prevents -f from running if the client cannot enter restricted mode.
+restrict_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+exec psql "${conn[@]}" -X -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off \
+  -c "\restrict $restrict_key" -f "$file"

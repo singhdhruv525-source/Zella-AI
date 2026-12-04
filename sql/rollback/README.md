@@ -165,8 +165,17 @@ Run a rollback in one of two ways:
   sql/rollback/run.sh sql/rollback/<name>_rollback.sql -h <host> -p <port> -U <user> -d <database>
   ```
 
-  It runs psql with `-X -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off` (`-X` so a `~/.psqlrc` can't turn those off) and
-  accepts only connection options after the file (`-h`, `-p`, `-U`, `-d`, `-q` and their long forms), so the first
-  error stops it with a non-zero exit
-  and nothing is half-applied. The files carry no psql settings themselves (the SQL Editor rejects psql commands
-  such as `\set`), so a bare `psql -f` can exit 0 after an error.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e2c329c6e4ccbc64f8b7238fe06c1a1c6eccb95a9c05abed8a6ef5925d59b2e3 -->
+
+  Use an up-to-date psql client that supports restricted mode (for example, PostgreSQL 18). The wrapper enables
+  restricted mode before opening the rollback file to block psql client commands. If the client cannot enter restricted
+  mode, it stops before reading the file. Rollback files must contain plain SQL without psql commands or inline
+  `COPY FROM STDIN` data.
+
+  The wrapper ignores psql startup files (`-X`), fixes `ON_ERROR_STOP=1` and `ON_ERROR_ROLLBACK=off`, and accepts only
+  connection options after the file (`-h`, `-p`, `-U`, `-d`, `-q` and their long forms). The first error stops the
+  rollback with a nonzero exit, and the transaction is not partially applied.
+
+<!-- /coderabbit-ai-generated:v1 -->

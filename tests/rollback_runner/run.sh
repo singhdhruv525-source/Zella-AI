@@ -31,6 +31,19 @@ PSQLRC="$T/psqlrc" "$REPO/sql/rollback/run.sh" "$T/bad_rollback.sql" -h "$H" -p 
 PSQLRC="$T/psqlrc" "$REPO/sql/rollback/run.sh" "$T/good_rollback.sql" -h "$H" -p "$PT" -U postgres -q -d $DB > /dev/null 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(n)" = 5 ] && pass "wrapper: a clean rollback applies and exits 0" || fail "clean rollback: exit $rc, n=$(n)"
 
+cat > "$T/copy_rollback.sql" <<'SQL'
+begin;
+update t set n = 6;
+CoPy t (n) FrOm /* source */
+  StDiN;
+7
+\.
+commit;
+SQL
+out=$("$REPO/sql/rollback/run.sh" "$T/copy_rollback.sql" -h "$H" -p "$PT" -U postgres -d "$DB" -q 2>&1); rc=$?
+[[ "$rc" = 2 && "$out" == *'COPY FROM STDIN is not supported'* && "$(n)" = 5 ]] \
+  && pass "wrapper: refuses inline COPY data before executing SQL" || fail "inline COPY: exit $rc, output: $out, n=$(n)"
+
 # nothing on the command line can switch the error settings off: anything but a connection option is refused, unrun
 for bad in "-v ON_ERROR_STOP=0" "--set=ON_ERROR_STOP=0" "-v ON_ERROR_ROLLBACK=on" "-c select_1" "-f $T/good_rollback.sql" "-1"; do
   # shellcheck disable=SC2086

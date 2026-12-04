@@ -46,6 +46,9 @@ while i < len(sql):
         parts.append(sql[i]); i += 1
 clean = ''.join(parts)
 statements = [s.strip().lower() for s in clean.split(';') if s.strip()]
+# psql reads inline COPY data outside the SQL lexer; the transformation above cannot validate it.
+if any(re.match(r'^copy\b.*\bfrom\s+stdin\b', s, re.DOTALL) for s in statements):
+    sys.exit('refused: COPY FROM STDIN is not supported in rollback files')
 if (not path.name.endswith('_rollback.sql') or len(statements) < 2
         or statements[0] != 'begin' or statements[-1] != 'commit'
         or not clean.rstrip().endswith(';') or '\\' in clean
