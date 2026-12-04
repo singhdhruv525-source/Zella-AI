@@ -59,7 +59,7 @@ Deno.test("only granting or changing admin access, switching on and model change
     assertEquals(freshCodeGate(action, stale, NOW), { ok: false, status: 403, code: "FRESH_CODE_REQUIRED", error: "For this change, enter a new code from your authenticator app." });
     assertEquals(freshCodeGate(action, fresh, NOW), { ok: true });
   }
-  assertEquals(FRESH_CODE_ACTIONS, ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_remove", "me_password_change",
+  assertEquals(FRESH_CODE_ACTIONS, ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_authorize_add", "me_mfa_remove", "me_password_change",
     "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide", "platform_partner_set",
     "number_move_decide", "number_move_complete", "ai_rollout_approve", "number_order_decide"]);
   // turning a switch off stays quick in an incident (INC-1)

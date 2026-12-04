@@ -13,7 +13,12 @@ const ADMIN = "admin@zella.test", MEMBER = "own-a@b3.test";
 const uid = () => k.sql(`select id from auth.users where email = '${ADMIN}'`);
 const factors = () => Number(k.sql(`select count(*) from auth.mfa_factors where user_id = '${uid()}' and status = 'verified'`));
 const audits = (action) => Number(k.sql(`select count(*) from public.audit_logs where user_id = '${uid()}' and action = '${action}'`));
-const secondFactor = () => k.sql(`insert into auth.mfa_factors (id, user_id, factor_type, status, friendly_name) values (gen_random_uuid(), '${uid()}', 'totp', 'verified', 'Old phone')`);
+function secondFactor() {
+  const factor = require("crypto").randomUUID();
+  k.sql(`insert into auth.mfa_factors (id, user_id, friendly_name, factor_type) values ('${factor}', '${uid()}', 'Old phone', 'totp');
+    select public.zella_authorize_admin_mfa_add('${uid()}', '${factor}', now() + interval '1 minute');
+    update auth.mfa_factors set status = 'verified' where id = '${factor}'`);
+}
 
 (async () => {
   k.guard();
@@ -88,7 +93,11 @@ const secondFactor = () => k.sql(`insert into auth.mfa_factors (id, user_id, fac
       && (await p.locator(".zs-savebar .zs-btn.danger-outline").count()) === 0);
     // add another one
     const added = audits("admin.mfa_added");
-    await p.click('button:has-text("Add another authenticator app")');
+    const add = p.getByRole("button", { name: "Add another authenticator app" });
+    const existingCode = p.getByLabel("Code from your existing authenticator app");
+    k.check(`${tag}: adding a second factor asks for the existing authenticator first`, await add.isDisabled());
+    await existingCode.fill("123456");
+    await add.click();
     await p.getByLabel("Code from the app").fill("123456");
     await p.click('button:has-text("Turn on")');
     // the list refreshes to two authenticators, each with Remove; a timeout here fails the journey

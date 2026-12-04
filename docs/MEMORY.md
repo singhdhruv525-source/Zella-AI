@@ -860,11 +860,23 @@ most often needed:
   two owners. `roles_save` gets the check after the open admin polish changes to Settings > Platform roles merge.
   It only means something once two step sign in for admins (ACC-01) is live.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a03990a652ffac15bb47e61e70abd2b18c959205e91fbbde8d165ad197e06d6f -->
+
 - **Admins' own security changes go through the server (ACC-30, 16 Nov 2026):** `me_mfa_added`, `me_mfa_remove` and
   `me_password_change` in `owner-provision-business/access.ts`, audited. The password change uses the server key, which
   skips Supabase Auth's "reauthenticate first" step; a code entered in the last 5 minutes (ACC-19) is the
   reauthentication instead. Removing the last authenticator is refused on the server too (ACC-01). The first
   authenticator set up at sign in is recorded from `web/src/mfa.js`, best effort (the factor is already on).
+
+- **Additional admin authenticators require a fresh code from an existing one (ACC-19, ACC-30):** Rollout is pending.
+  Apply `sql/zella_admin_sessions.sql` if needed, then `sql/zella_admin_mfa_enrollment.sql`, deploy the Edge Function,
+  and release the updated web app. Confirm the deployed Auth database role and verify the guarded flows in staging
+  first. The migration does not identify factors that were already verified; review those factors and revoke
+  suspicious sessions before relying on the new control.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Refused admin calls are security events (ACC-15, 16 Nov 2026, defaults taken):** `security.admin_refused` with ip
   and user agent at the three refusal points (not an admin, two step sign in, permission), capped by

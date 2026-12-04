@@ -1079,11 +1079,24 @@ flowchart LR
 | **10.19 Support and incidents** | REQ-LC-19: in-app support requests, tickets linked to the business, audited support access, incident status page, notification of affected businesses. |
 | **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2d902e3d49ff893080d403c1962e8df0e3eba318cc8ee8ebcab26ce619e40c4d -->
+
+**REQ-LC-04 Admin authenticator changes:** An active platform admin with an existing verified authenticator needs
+a permit to activate another one. The admin function grants it for the pending factor from a signed AAL2 token
+with TOTP proof no older than five minutes. The Auth database trigger consumes the permit in the same transaction
+that verifies the new factor. Direct verified factor deletion through the Auth role is refused for active admins;
+the audited server action keeps the last factor. First setup and business member MFA remain available.
+See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17).
+
 **REQ-RPT-01 Reports:**
 - Daily summary at 08:00 business time: calls, missed, leads, bookings, overdue callbacks.
 - Weekly review.
 - Scheduled report emails.
 - On-screen analytics.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 All are computed in the business time zone, DST-safe, and visible only to permitted roles.
 

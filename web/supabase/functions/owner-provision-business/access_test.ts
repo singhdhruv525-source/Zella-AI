@@ -71,7 +71,7 @@ function authFake(factors: Record<string, { id: string; status: string; friendly
 }
 
 Deno.test("the self service actions are for every active admin and only their own account", () => {
-  assertEquals(SELF_ACTIONS, ["me_mfa_added", "me_mfa_remove", "me_password_change"]);
+  assertEquals(SELF_ACTIONS, ["me_mfa_added", "me_mfa_authorize_add", "me_mfa_remove", "me_password_change"]);
   for (const a of SELF_ACTIONS) assertEquals(ACCESS_PERMISSIONS[a], "self");
 });
 

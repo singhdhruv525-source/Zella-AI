@@ -18,7 +18,7 @@ It reads the catalog only, never rows.
 | Row security policies | 357 |
 | Columns | 2634 |
 | Views | 1 |
-| Functions | 1267 (1173 security definer, 30 callable by `anon`) |
+| Functions | 1268 (1174 security definer, 30 callable by `anon`) |
 
 Rules every table follows:
 
@@ -7170,7 +7170,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_setting(p_key text, p_default jsonb)` | jsonb | yes | server only |
 | `zella_tables(p_business_id uuid)` | jsonb | yes | signed in |
 
-### Smaller groups and older helpers (201)
+### Smaller groups and older helpers (202)
 
 | Function | Returns | SD | Who may call |
 |---|---|---|---|
@@ -7189,6 +7189,7 @@ Functions callable by neither are for the server key, triggers and jobs only.
 | `zella_arrival_window(p_business_id uuid)` | integer | yes | server only |
 | `zella_asset_type_keys()` | text[] |  | server only |
 | `zella_assign_lead(p_customer_id uuid, p_user_id uuid)` | boolean | yes | signed in |
+| `zella_authorize_admin_mfa_add(p_user_id uuid, p_factor_id uuid, p_expires_at timestamp with time zone)` | boolean | yes | server only |
 | `zella_automation_bulk_mark_trg()` | trigger |  | server only |
 | `zella_automation_readiness()` | jsonb | yes | signed in |
 | `zella_automations_admin_pause_guard()` | trigger |  | server only |
