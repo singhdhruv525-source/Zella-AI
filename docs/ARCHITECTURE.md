@@ -2013,15 +2013,15 @@ reviewed and moved up a plan.
 | Refund window | 24 hours from payment; setup fee and unused packs follow the same 24 hours if no work started | 24 hours from payment, as the price list; the setup fee and unused packs too if onboarding work hasn't started; usage never refunded (owner, 4 Dec 2026; replaces 48 hours in REQ-BIL-39) |
 | Failed payment | answering pauses after 10 days unpaid | REQ-BIL-33 says 5 days; **open, owner to confirm** (D-63) |
 | Longest call | 10 minutes on every plan | 10 minutes, then a transfer or a message (owner, 4 Dec 2026; replaces 20 minutes) |
-| Fair use review | three times the plan's minutes two months in a row | D-45 still open (2× or 3×); **owner to confirm** the price list's 3× |
+| Fair use review | three times the plan's minutes two months in a row | 3 times the plan minutes two months in a row: the owner reviews and talks to the business; nothing is cut off automatically (owner, 4 Dec 2026; closes D-45) |
 | Automations | 10 standard, 2 premium, 3 advanced (15 in all) | Add-ons v3 counts 44 automations (9 Essentials on every plan, then packs); both are in §17.0 and §17.3; **owner to confirm** which count the screens show |
-| Price hold | existing customers keep their plan price for 12 months; 30 days' notice of changes | D-47 still open: **owner to confirm** |
+| Price hold | existing customers keep their plan price for 12 months; 30 days' notice of changes | no 12-month price hold; a new add-on price applies from the next month after 30 days' notice, and existing businesses are told 30 days before (owner, 4 Dec 2026; closes D-47) |
 | Sales tax | "ask an accountant" (D-50) | the line "Plus applicable sales tax" under every total (owner, 4 Dec 2026); the tax itself is still D-50 |
 | Phone number at sign-up | created instantly at sign-up | self sign-up: bought at once when the business has paid and passed the ID check, with no separate approval for that first number (owner, 4 Dec 2026; REQ-LC-10); extra numbers and number moves keep their approvals |
 | Identity check | Persona, one ID, before service starts | today a manual document review (REQ-LC-21, REQ-ADM-02); a provider is D-62, still open; **owner to confirm** |
 | Cancellation | service deactivated promptly after the request, no refund for the rest of the period | service continues to the end of the paid period, no refund for the rest (owner, 4 Dec 2026; REQ-BIL-44; the price list's "promptly" is replaced) |
 | Data after cancellation | kept after cancellation, erased within 30 days when the customer asks | deleted 30 days after cancelling, after an export offer (owner, 4 Dec 2026; REQ-BIL-49, `PRV-4`; the price list's "kept until asked" is replaced) |
-| Lowest margin for a deal | no deal below 55% gross margin at full usage | the plan page's target margin is 60% by default (REQ-BIL-55); **owner to confirm** |
+| Lowest margin for a deal | no deal below 55% gross margin at full usage | lowest 55%, target 60%: below 55% needs the owner's approval; the screens aim for 60% (owner, 4 Dec 2026; REQ-BIL-55) |
 
 ### 17.1 What a plan controls
 
@@ -2077,7 +2077,7 @@ flowchart LR
 
 | ID | Requirement |
 |---|---|
-| REQ-BIL-55 | **Profit warning.** As values are entered, the page shows the plan's **estimated monthly cost, revenue and margin**: included minutes × cost per minute, texts × cost per text part, emails × cost per email, plus phone numbers and texting registration per location, against the monthly price (a yearly price counts as one twelfth; the setup fee is shown separately). Cost and margin are shown only to the owner and the partner (owner, 4 Dec 2026); other admins see the plan without them. Unit costs come from the platform's cost table (`voice_pricing` and equivalents), maintained by the Zella Voice owner. A plan that **would lose money** (margin below 0%) shows a red warning; a margin below the owner's **target margin** (a platform setting, 60% by default, the owner's email-pack target) shows a caution. The calculation is a database function, so the screen, the review step and the audit record all use the same numbers. |
+| REQ-BIL-55 | **Profit warning.** As values are entered, the page shows the plan's **estimated monthly cost, revenue and margin**: included minutes × cost per minute, texts × cost per text part, emails × cost per email, plus phone numbers and texting registration per location, against the monthly price (a yearly price counts as one twelfth; the setup fee is shown separately). Cost and margin are shown only to the owner and the partner (owner, 4 Dec 2026); other admins see the plan without them. Unit costs come from the platform's cost table (`voice_pricing` and equivalents), maintained by the Zella Voice owner. A plan that **would lose money** (margin below 0%) shows a red warning; a margin below the owner's **target margin** (a platform setting, 60% by default, the owner's email-pack target) shows a caution. **Owner, 4 Dec 2026:** the lowest margin is 55% and the target 60%; a plan below 55% needs the owner's approval, and the screens aim for 60%. The calculation is a database function, so the screen, the review step and the audit record all use the same numbers. |
 | REQ-BIL-56 | **Sensible limits.** Values outside platform-set bounds show a warning: for example **more than 10,000 minutes** a month, or **a price of $0**. The bounds are platform settings the Zella Voice owner can change (starting with these two; further bounds such as texts, emails, users and locations are added the same way). A warning never silently blocks: the team can continue only by acknowledging it with a written reason. |
 | REQ-BIL-57 | **Review screen before the invite.** Before the owner invite can be sent, the team sees one summary: tier label, price and interval, setup fee, every cap, languages, trial on or off, the estimated margin, and every acknowledged warning with its reason. Confirming saves the plan as a new `business_plans` version and writes an **audit record** with who confirmed it, when, the values and the acknowledged warnings. Any later change to a business's plan goes through the same review and audit. |
 
@@ -2160,7 +2160,12 @@ fees (owner, 4 Dec 2026; closes D-65).
 - **Extra phone numbers picked in setup** (round 3) are added after go live, in Numbers; the first number comes with
   setup.
 - **A failed add-on payment** (round 3): the add-on does not start and stays off until a payment succeeds; nothing is
-  charged. What happens when the renewal of an add-on already on fails is still open (D-74).
+  charged.
+- **A failed renewal of an add-on already on** (round 4, closes D-74): that add-on pauses at once; only that add-on, the
+  calls and the plan keep working; it switches back on when a payment succeeds.
+- **A new add-on price** (round 4, closes D-47): it applies from the next month after 30 days' notice; there is no
+  12-month price hold. Existing businesses are told 30 days before (the notice email goes only while its live switch
+  is on, `ARC-8`, `NN-3`).
 
 **Team decisions under the rules (4 Dec 2026, not commercial):**
 
@@ -2188,8 +2193,8 @@ fees (owner, 4 Dec 2026; closes D-65).
   once and valid for 48 hours; the business owner gets an email with the invoice and a Pay now button (only while the
   live email switch is on, `ARC-8`, `NN-3`). The add-on switches on only after the payment is confirmed (pay first, as in
   the CRM). Unpaid after 48 hours, the bill expires and nothing is switched on.
-- **Still open:** D-68 (counsel), D-72 (who sees costs), D-73 (bills: designer questions), D-74 (add-on renewal that
-  fails) and D-75 (backend questions) (§23.2).
+- **Still open:** D-68 (counsel), D-72 (who sees costs), D-73 (bills: designer questions) and D-75 (backend
+  questions) (§23.2).
 
 *Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
 package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
@@ -2298,8 +2303,8 @@ branch's merge note.
   version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
   price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount (the owner and the partner from `sql/zella_plan_step_guard.sql`, owner 4 Dec 2026).
 - **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
-  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month
-  hold and 30 days' notice; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
+  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after 30 days' notice;
+  the 12 month hold was dropped by the owner on 4 Dec 2026, D-47, and the built rule still applies it; records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
   version as a new forward publish.
 - **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
   without it); one code can be turned off without ending its offer; offer edits are audited before and after.
@@ -2351,7 +2356,7 @@ owner and the partner only (O3).
 | ID | Requirement |
 |---|---|
 | REQ-BIL-24 | **A single call lasts at most 10 minutes** (owner, 4 Dec 2026, as the price list v11; replaces the 20 minutes of 12 Nov 2026). At about 9 minutes the AI tells the caller it needs to wrap up. Before the limit the AI transfers the caller to the business's transfer destination (set at Create Business) or ends the call politely. |
-| REQ-BIL-25 | Usage far above the plan allowance two months in a row triggers an **account review** and a suggestion to upgrade. The multiple (2× or 3×) is **open** (D-45; the price list v11 says 3×, owner to confirm). |
+| REQ-BIL-25 | **Fair use (owner, 4 Dec 2026; closes D-45):** a business that uses more than **3 times** its plan minutes two months in a row is reviewed by the owner, who talks to it and suggests an upgrade. Nothing is cut off automatically. |
 | REQ-BIL-26 | **Upgrade suggestion:** usage over 80% of minutes two months in a row, or packs bought two months in a row. **Downgrade offer:** usage under 40% three months in a row. Both are suggestions to the owner; nothing changes without their action. |
 | REQ-BIL-27 | **Discounts:** every plan-fee discount, Custom included, needs the approval of the owner or the partner (owner, 4 Dec 2026; replaces "approval above 10%"). One at a time, and at most one per business per year. Offers and discounts are created, changed, approved and applied only by a Zella Voice owner (`BIL-1`); any billing admin can pause, end or archive one. The database refuses a second pending or confirmed redemption within 12 months (`one_per_year`). *Built, not applied: `sql/zella_offers_owner_only.sql`.* |
 
@@ -2366,7 +2371,7 @@ owner and the partner only (O3).
 | REQ-BIL-32 | **Packs** are charged at purchase. **At 100% of minutes the owner chooses one** (D-44): **stop** (new calls go to the fallback number), **auto-reload** a pack (REQ-BIL-23), or **pay as you go** (the AI keeps answering and each extra minute is billed at the business's own per-minute rate, set on the plan page in Create Business; offered only when that rate is set). One monthly spending limit applies to whichever is chosen: the owner sets it at or below the plan's limit, which Zella Voice admins set at Create Business (REQ-BIL-01; owner, 25 Nov 2026). Pay-as-you-go minutes are billed at the end of the cycle. Minutes from a call already in progress when calls stop are not charged. |
 | REQ-BIL-33 | **Failed payment:** retried on days 2, 3 and 4 after the due date (by Stripe itself, with our retry schedule, `docs/PAYMENTS_ARCHITECTURE.md` §6.3), with an email and an in-app notice each time. After **5 days overdue** (**open:** the price list v11 says 10 days; owner to confirm, D-63) the AI receptionist pauses and calls go to the business's fallback number. Data is kept for 30 days. Paying the balance restores service. |
 | REQ-BIL-34 | **Fallback number:** every business sets one at Create Business; calls go there whenever the AI is paused or unavailable. |
-| REQ-BIL-35 | **Price changes:** 30 days' written notice, at most once in 12 months. **Founding customers** keep their price for 12 months (who counts as founding: **open**, D-47; the price list v11 holds every existing customer's plan price for 12 months, also open). |
+| REQ-BIL-35 | **Price changes (owner, 4 Dec 2026; closes D-47):** 30 days' written notice; a new add-on price applies from the next month after the notice. There is **no 12-month price hold** (replaces the founding customers' 12 months and the price list's hold). Existing businesses are told 30 days before by the price change notice email, sent only while its live switch is on. |
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
@@ -3174,9 +3179,9 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-36 | Late-arrival minutes before staff are prompted to mark a no-show | owner |
 | D-32 | Limit on AI replies per conversation per hour | engineering |
 | D-33 | Default internal monthly AI budget per business and alert thresholds (75% / 90% proposed) | owner |
-| D-45 | Fair-use review multiple: 2× or 3× the allowance two months in a row (proposed: 3×; the price list v11 says 3×) | owner |
+| D-45 | ~~Fair-use review multiple~~ **Decided 4 Dec 2026:** 3 times the plan minutes two months in a row; the owner reviews and talks to the business; nothing is cut off automatically (REQ-BIL-25) | owner, closed |
 | D-46 | Yearly plans: any annual discount; rollover on downgrade (allowance reset decided: monthly). Probably answered: the price list v11 gives 2 months free a year (plans, 4 Dec 2026) and P7 sets downgrade rollover; owner to confirm closing it | owner |
-| D-47 | Who counts as a founding customer (e.g. first N businesses or a sign-up date), and the 12-month price hold for existing customers in the price list v11 | owner |
+| D-47 | ~~Founding customers and the 12-month price hold~~ **Decided 4 Dec 2026:** no 12-month hold; a new add-on price applies from the next month after 30 days' notice (REQ-BIL-35) | owner, closed |
 | D-64 | ~~Downgrade and a lost paid add-on~~ **Decided 4 Dec 2026:** it stops at the change unless the owner ticks "Keep as a paid add-on" (§17.3) | owner, closed |
 | D-65 | ~~Spend cap and fixed add-on fees~~ **Decided 4 Dec 2026:** the cap counts only extra usage (§17.3) | owner, closed |
 | D-66 | ~~Who can buy add-ons in the CRM~~ **Decided 4 Dec 2026:** the business owner role only, paying first (§17.3) | owner, closed |
@@ -3186,7 +3191,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-71 | ~~Add-on costs for the margin view~~ **Decided 4 Dec 2026:** the profit view includes add-on costs, for the owner and the partner only (§17.3) | owner, closed |
 | D-72 | Who sees costs: the owner and the partner only (decision of 4 Dec 2026), or every approver the owner chooses (earlier wording; what the plan step on `claude/plan-step-ui` does with `zella_can_approve`) | owner |
 | D-73 | Bills (designer questions, 4 Dec 2026): one rule for how long a bill stays open (48 hours for an admin-made add-on bill against the 7-day default for paid extra lines); whether the business owner can cancel a bill an admin made; how the owner is told (email, in the app, or both); whether the amount stays as quoted when paid later | owner |
-| D-74 | An add-on already on whose renewal payment fails: when it stops (a first payment that fails is decided: the add-on doesn't start) | owner |
+| D-74 | ~~An add-on renewal that fails~~ **Decided 4 Dec 2026:** only that add-on pauses at once; calls and the plan keep working; it switches back on when a payment succeeds (§17.3) | owner, closed |
 | D-75 | Backend questions (4 Dec 2026): at the contacts limit, refuse only manual adds and imports, never calls; the extra synced calendar allowance needs a v12 price list draft; the seed list of which automations make up each industry's own pack | owner |
 | D-68 | Add-ons for counsel: 1-year recording storage, custom brand voice consent, call intelligence mood and lead score in regulated industries, toll-free number verification, new sub-processors (Meta, mailbox access, store platforms, `PRV-8`), automation packs in regulated industries | owner + counsel |
 | D-63 | Failed payment: when answering pauses. REQ-BIL-33 says 5 days overdue; the price list v11 says 10 days unpaid (the owner has not decided, 4 Dec 2026) | owner |
@@ -3285,7 +3290,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | Cancellation | Service continues to the end of the paid period, no refund for the rest (the price list's "promptly" is replaced) | REQ-BIL-44 |
 | First number at self sign-up | Bought instantly once the business has paid and passed the ID check, with no separate owner or partner approval for that first number; applies once payments and the ID check are live (`BIZ-9`). Extra numbers later and number moves keep their approvals (changes the 2 Dec 2026 rule for this case only) | REQ-LC-03, REQ-LC-10, rulebook "Who the owner is" |
 | Data after cancellation | Deleted 30 days after cancelling, after an export offer (`PRV-4` stands; the price list's "kept until asked" is replaced) | REQ-BIL-49, `PRV-4` |
-| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-68 (counsel items), D-72 (who sees costs), D-73 (bills), D-74 (add-on renewal that fails) and D-75 (backend) | §23.2 |
+| Still open | The failed-payment pause (D-63), D-58 to D-62, and on add-ons D-68 (counsel items), D-72 (who sees costs), D-73 (bills) and D-75 (backend) | §23.2 |
+| Round 4 | A new add-on price applies from the next month after 30 days' notice, no 12-month price hold, existing businesses told 30 days before (closes D-47). A failed renewal pauses only that add-on at once, calls and the plan keep working, back on when a payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks to the business, nothing cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the owner's approval | REQ-BIL-25, REQ-BIL-35, REQ-BIL-55, §17.3 |
 | Add-ons, round 1 | Extra call lines, synced calendars and CRM contacts: their limits are built now, then sold (hidden until built). A downgrade that loses a paid add-on stops it at the change unless the owner ticks "Keep as a paid add-on". The spend cap counts only extra usage, not fixed add-on fees. The add-ons step can be skipped ("Continue without add-ons"). Closes D-64, D-65, D-67 | §17.3 |
 | Add-ons, round 2 | Nova: no cap on single automations (Core keeps 2 packs or 4 singles). The same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's. The profit view includes add-on costs, for the owner and the partner only. A Zella Voice admin can add an add-on to a live business: a bill on its Billing page, valid 48 hours, an email with the invoice and Pay now (only while the live email switch is on), and the add-on switches on only after payment; unpaid, the bill expires and nothing switches on. Closes D-69, D-70, D-71; opens D-72 | §17.3 |
 | Add-ons not sold until enforced | Extra call lines, extra synced calendars and extra CRM contacts stay hidden until their limits are really enforced; each is switched on once it works | §17.3 |

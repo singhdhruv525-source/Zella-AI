@@ -536,6 +536,12 @@ most often needed:
   48 hours or 7 days; can the owner cancel an admin's bill; email, in app or both; amount as quoted if paid later),
   D-75 (contacts limit refuses only manual adds and imports, never calls; calendar allowance needs a v12 price list
   draft; the industry-to-pack seed list).
+- **Round 4 (owner, 4 Dec 2026):** no 12-month price hold; a new add-on price applies from the next month after 30
+  days' notice, existing businesses told 30 days before (notice email behind its live switch; closes D-47). A failed
+  renewal of an add-on already on pauses only that add-on at once; calls and the plan keep working; it is back on when a
+  payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks
+  to the business; nothing is cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the
+  owner's approval; screens aim for 60%.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
