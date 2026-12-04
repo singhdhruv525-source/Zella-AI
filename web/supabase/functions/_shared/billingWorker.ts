@@ -76,7 +76,20 @@ export async function fetchEventObject(stripe: StripeClient, ev: EventRow): Prom
   if (ev.type === "invoice.deleted") return { id: ev.object_id, object: "invoice", deleted: true, status: ev.payload?.status ?? null, livemode: ev.livemode };
   const path = FETCH_PATH[ev.object_type];
   if (!path) throw new Error(`no fetch for ${ev.object_type}`);
-  return await stripe.get(path(ev.object_id), ev.object_type === "invoice" ? { expand: ["payments"] } : undefined);
+  // subscriptions come with their saved payment method, so the billing emails can name the card (brand and last 4 only)
+  const obj = await stripe.get(path(ev.object_id), ev.object_type === "invoice" ? { expand: ["payments"] }
+    : ev.object_type === "subscription" ? { expand: ["default_payment_method"] } : undefined);
+  // a failed payment: the bank's own reason (Stripe's decline code), so the email never guesses why
+  if (ev.type === "invoice.payment_failed" || ev.type === "invoice.payment_action_required") {
+    const pays = ((obj as Json).payments as { data?: Json[] } | undefined)?.data ?? [];
+    const pi = pays.map((p) => (p.payment as Json | undefined)?.payment_intent).find((x) => typeof x === "string" && ID_RE.test(x)) as string | undefined;
+    if (pi) {
+      const intent = await stripe.get(`/v1/payment_intents/${pi}`);
+      const err = (intent as Json).last_payment_error as Json | undefined;
+      if (err) (obj as Json).zella_last_payment_error = { code: err.code ?? null, decline_code: err.decline_code ?? null };
+    }
+  }
+  return obj;
 }
 
 // Each claim gives the oldest waiting event of each subscription, so a few rounds work through a burst in order.

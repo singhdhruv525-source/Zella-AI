@@ -35,9 +35,9 @@ export default function ActivityTab({ data }) {
       </Card>
       {(Array.isArray(data.supportAccess) || supportUnavailable) && (
         <Card title="Support access" description="Who opened this business, or revealed its contact details, and why.">
-          {supportUnavailable ? <Empty>Support access history is unavailable right now. Try again later.</Empty> : support.length ? (
+          {supportUnavailable ? <Empty>Support access history didn't load. Reload the page to try again.</Empty> : support.length ? (
             <ul className="op-list op-activity">{support.map((log) => <Row key={log.id} log={{ ...log, old_data: null }} />)}</ul>
-          ) : <Empty>Nobody has opened this business yet.</Empty>}
+          ) : <Empty>No support access recorded. When an admin opens this business for support or shows its contact details, it appears here with their reason.</Empty>}
         </Card>
       )}
     </div>

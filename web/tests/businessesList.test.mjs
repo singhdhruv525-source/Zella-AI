@@ -8,7 +8,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { STAGE_LABELS, businessState, stageLabel } from "../src/ownerFormat.js";
 import { RESUME_AT, WIZARD_STEPS, resumeStep } from "../src/wizardProgress.js";
 import {
-  EMPTY_FILTERS, hasFilters, isUnknownAction, formatRelative, lastCallLabel, legacyList, planCell, shortDate, stageCell, listRequest, ownerCell, planLabel, problemSummary,
+  EMPTY_FILTERS, withResume, hasFilters, isUnknownAction, formatRelative, lastCallLabel, legacyList, planCell, shortDate, stageCell, listRequest, ownerCell, planLabel, problemSummary,
   legacyFilters, legacyIgnores, readList, rowActions, subscriptionLabel, unavailableNote,
 } from "../src/businessList.js";
 
@@ -27,8 +27,9 @@ test("a draft's stage label names the step the wizard reopens at (BIZ-27)", () =
     assert.ok(step, `${status} reopens at a real step`);
     assert.equal(STAGE_LABELS[status], `Draft, next step: ${step.label}`);
   }
-  assert.equal(stageLabel("owner_setup"), "Draft, next step: Hours & services");
-  assert.equal(stageLabel("industry_setup"), "Draft, next step: Team");
+  // journey order (owner decision, 1 Dec 2026): Phone comes after the owner
+  assert.equal(stageLabel("owner_setup"), "Draft, next step: Phone & integrations");
+  assert.equal(stageLabel("industry_setup"), "Draft, next step: Phone & integrations");
   assert.equal(stageLabel("automation_setup"), "Draft, next step: CRM setup");
   // an older status the wizard doesn't know reopens at the first step, and says so (never the raw value)
   assert.equal(resumeStep("plan_setup").key, "business");
@@ -45,7 +46,10 @@ test("the wizard reads its steps and resume points from wizardProgress.js", () =
   assert.match(options, /export const STEPS = WIZARD_STEPS;/);
   assert.match(options, /Object\.entries\(RESUME_AT\)/);
   const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
-  assert.match(wizard, /import \{ DAYS, RESUME_STEP, STEP, STEPS \} from "\.\/wizard\/options";/);
+  // the steps shown are worked out in the wizard from the same list (Locations only when the plan allows more, 2 Dec 2026)
+  assert.match(wizard, /import \{ DAYS, STEPS as ALL_STEPS \} from "\.\/wizard\/options";/);
+  assert.match(wizard, /visibleSteps\(ALL_STEPS, \{ locations: locationsOn \}\)/);
+  assert.match(wizard, /Object\.entries\(RESUME_AT\)/);
   for (const f of [wizard, options]) assert.doesNotMatch(f, /owner_setup: STEP\./, "no second copy of the resume map");
 });
 
@@ -78,7 +82,7 @@ test("the web app and the server put every business in the same stage", () => {
 test("plan, subscription, last call and problems read plainly (BIZ-16, UI-03)", () => {
   assert.equal(planLabel({ tier: "pro", version: 2 }), "Pro, v2");
   assert.equal(planLabel({ tier: "base", version: 1 }), "Base, v1");
-  assert.equal(planLabel(null), "No plan saved");
+  assert.equal(planLabel(null), "No plan");
   assert.equal(planLabel(undefined), "Not available");
   assert.equal(subscriptionLabel({ status: "past_due" }), "Subscription: Past due");
   assert.equal(subscriptionLabel(null), "No subscription");
@@ -122,10 +126,10 @@ test("only an older server's Unknown action falls back; an odd answer is an erro
   assert.equal(isUnknownAction(Object.assign(new Error("Unknown action"), { status: 500 })), false);
   assert.equal(isUnknownAction(Object.assign(new Error("Something went wrong"), { status: 400 })), false);
   assert.equal(isUnknownAction(new Error("Failed to fetch")), false);
-  assert.throws(() => readList({}), /couldn't be read/);
-  assert.throws(() => readList({ rows: [] }), /couldn't be read/);
-  assert.throws(() => readList({ rows: [], total: 0 }), /couldn't be read/, "a missing industry list is unreadable, not an empty one");
-  assert.throws(() => legacyList({ businesses: [] }, "", EMPTY_FILTERS, 0), /couldn't be read/, "the older list without industries is unreadable too");
+  assert.throws(() => readList({}), /Businesses didn't load\. Try again\./);
+  assert.throws(() => readList({ rows: [] }), /Businesses didn't load\. Try again\./);
+  assert.throws(() => readList({ rows: [], total: 0 }), /Businesses didn't load\. Try again\./, "a missing industry list is unreadable, not an empty one");
+  assert.throws(() => legacyList({ businesses: [] }, "", EMPTY_FILTERS, 0), /Businesses didn't load\. Try again\./, "the older list without industries is unreadable too");
   const ok = readList({ rows: [{ id: "a" }], total: 30, page: 1, industries: [], stats: { totalBusinesses: 30 }, unavailable: ["lastCalls"] });
   assert.deepEqual([ok.mode, ok.total, ok.page, ok.unavailable], ["server", 30, 1, ["lastCalls"]]);
 });
@@ -152,7 +156,7 @@ test("the older server's list is filtered, sorted and paged here, with plans and
   assert.equal(legacyList(data, "", { ...EMPTY_FILTERS, sort: "name" }, 0).rows[0].name, "Shop 00");
   assert.equal(legacyList(data, "dental", EMPTY_FILTERS, 0).total, 15);   // the industry name is searched
   assert.deepEqual(first.unavailable, ["plans", "problems", "lastCalls"]);
-  assert.throws(() => legacyList({}, "", EMPTY_FILTERS, 0), /couldn't be read/);
+  assert.throws(() => legacyList({}, "", EMPTY_FILTERS, 0), /Businesses didn't load\. Try again\./);
 });
 
 test("businesses_list needs businesses.view and is wired in; dashboard_data no longer sends members (BIZ-29)", () => {
@@ -203,9 +207,13 @@ test("the business detail page uses the list's setup done rule, so a paused busi
   assert.doesNotMatch(detail, /\["testing", "ready", "active"\]\.includes/);
 });
 
-test("stat cards format counts like the footer", () => {
-  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
-  assert.match(page, /isCount\(v\) \? num\(v\)/);
+// The four number cards became the summary line and Needs you chips (owner decision, 1 Dec 2026): their counts still
+// read with the thousands separator, like the footer.
+test("the summary's counts format like the footer", async () => {
+  const { listSummary } = await import("../src/businessList.js");
+  assert.equal(listSummary({ totalBusinesses: 1200, live: 1000 }), "1,200 businesses, 1,000 live.");
+  const chips = readFileSync(new URL("../src/admin/spaces/NeedsChips.jsx", import.meta.url), "utf8");
+  assert.match(chips, /row\.count\.toLocaleString\(\)/);
 });
 
 test("relative times and short dates read in words", () => {
@@ -240,4 +248,67 @@ test("the plan cell merges plan and subscription", () => {
   assert.deepEqual(planCell(null, null), { label: "No plan", none: true, note: "", sub: null });
   assert.deepEqual(planCell({ tier: "pro", version: 2, billing_interval: "monthly" }, { status: "past_due" }), { label: "Pro, v2", note: "Monthly", sub: "Past due" });
   assert.equal(planCell(undefined, undefined).label, null);
+});
+
+// Page 2 of the admin redesign: the list reads zella_admin_businesses_page first (one database read), and only a server
+// without it falls back to businesses_list, then to the legacy path.
+test("functionMissing: only a server without the function", async () => {
+  const { functionMissing } = await import("../src/businessList.js");
+  assert.equal(functionMissing({ code: "PGRST202" }), true);
+  assert.equal(functionMissing({ message: "Could not find the function public.zella_admin_businesses_page(p) in the schema cache" }), true);
+  assert.equal(functionMissing({ code: "P0001", message: "NOT_ALLOWED" }), false);
+  assert.equal(functionMissing(null), false);
+});
+
+test("readList keeps each row's and industry's identity and the new live and drafts counts", async () => {
+  const { readList } = await import("../src/businessList.js");
+  const identity = { tint: "#E3F7F2", deep: "#7FC9B5", ink: "#1D4D40", art: "dental" };
+  const l = readList({ total: 1, page: 0, rows: [{ id: "b", identity }], industries: [{ id: "i", identity, businesses: 1 }], stats: { live: 3, drafts: 1 } });
+  assert.deepEqual(l.rows[0].identity, identity);
+  assert.equal(l.industries[0].businesses, 1);
+  assert.equal(l.stats.live, 3);
+  assert.equal(l.stats.drafts, 1);
+});
+
+test("the list asks the database first, and businesses_list only when the function is missing", () => {
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  const a = page.indexOf('rpc("zella_admin_businesses_page", { p: listRequest(q, f, p) })');
+  const b = page.indexOf('callOwnerFunction("businesses_list"');
+  assert.ok(a > 0, "reads the database function");
+  assert.ok(b > a, "businesses_list comes after it");
+  assert.match(page.slice(a, b), /functionMissing\(err\)/);
+  assert.match(page, /noFunction\.current = true/);
+});
+
+test("the card names the step the wizard opens: the resume read through savedResume (owner decision, 4 Dec 2026)", () => {
+  const draft = { onboarding_status: "communications_setup" };
+  const resume = { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false };
+  assert.deepEqual(stageCell(draft, resume), { label: "Draft", tone: "warning", note: "Next: Hours and services" });
+  assert.equal(stageCell(draft, { ...resume, liveSyncPending: { receptionist: "t" } }).note, "Next: AI receptionist");
+  assert.equal(stageCell(draft).note, "Next: AI receptionist", "before the resume read answers: the status ladder's guess");
+});
+
+test("the list asks the resume read for its page's drafts and gives each card its answer; until then it says it is checking, and a failure says the step is unavailable", () => {
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  assert.match(page, /const drafts = next\.rows\.filter\(\(r\) => !setupDone\(r\.onboarding_status\) && !r\.cancelled_at\)\.map\(\(r\) => r\.id\);/);
+  assert.match(page, /rpc\("zella_admin_setup_resume", \{ p_ids: drafts \}\)/);
+  assert.match(page, /const stage = stageCell\(b, b\.resume\);/);
+  assert.match(page, /\{stage\.note && <small className="sp-brow-next">\{stage\.note\}<\/small>\}/, "the card shows the step the wizard opens");
+  assert.equal(withResume([{ id: "a" }, { id: "b" }], [{ id: "a", status: "ai_setup" }]).map((r) => r.resume?.status ?? null).join(","), "ai_setup,");
+});
+
+// #182 4794949622: while the resume read runs the card says it is checking, and a failed read says the next step isn't
+// available, never the status ladder's guess shown as the answer (UX-1)
+import { markResume, nextStepNote } from "../src/businessList.js";
+test("the next step while the resume read runs, and when it fails", () => {
+  const draft = { onboarding_status: "communications_setup" };
+  assert.equal(stageCell(draft, "loading").note, "Next step: checking…");
+  assert.equal(stageCell(draft, "failed").note, "Next step not available. Open setup to see it.");
+  assert.equal(nextStepNote("communications_setup", "failed"), "Next step not available. Open setup to see it.");
+  assert.equal(nextStepNote("communications_setup", { status: "communications_setup", savedSteps: { business: "t", owner: "t", integrations: "t", receptionist: "t" }, savedFrom: "started", liveSyncPending: {}, planSaved: false }), "Next: Hours and services");
+  const rows = markResume([{ id: "a" }, { id: "b", resume: { status: "ai_setup" } }, { id: "c" }], ["a", "b"], "failed");
+  assert.deepEqual(rows.map((r) => r.resume ?? null), ["failed", { status: "ai_setup" }, null], "only the drafts asked for, never over an answer");
+  const page = readFileSync(new URL("../src/BusinessesPage.jsx", import.meta.url), "utf8");
+  assert.match(page, /rows: markResume\(next\.rows, drafts, "loading"\)/);
+  assert.match(page, /setList\(\(l\) => \(l && l\.key === key \? \{ \.\.\.l, rows: markResume\(l\.rows, drafts, "failed"\) \} : l\)\);/);
 });

@@ -59,6 +59,8 @@ export function emptySetup() {
     industryRules: [],
     onboardingStatus: "started",
     savedSteps: {},
+    savedStepsFrom: null,
+    liveSyncPending: {},
   };
 }
 
@@ -207,8 +209,19 @@ export function fromServer(data, industries = []) {
     : { ...SPAM_DEFAULTS, booking_daily_limit: cfg.spamBookingLimit ?? SPAM_DEFAULTS.booking_daily_limit };
 
   setup.onboardingStatus = b.onboarding_status;
+  // which steps the server recorded as saved, each by itself (owner-provision-business saved_steps.ts)
+  setup.savedSteps = setupData.saved_steps && typeof setupData.saved_steps === "object" ? setupData.saved_steps : {};
+  // the ladder before the first marker (an older draft keeps what it says was saved)
+  setup.savedStepsFrom = typeof setupData.saved_steps_from === "string" ? setupData.saved_steps_from : null;
+  // steps whose live receptionist update isn't confirmed yet (zella_setup_live_sync clears them once it reaches it)
+  setup.liveSyncPending = setupData.live_sync_pending && typeof setupData.live_sync_pending === "object" ? setupData.live_sync_pending : {};
   return setup;
 }
+
+// A new team member's client key (#182 4794949531): the team save sends it, so a retry of that save is the same member
+// on the server (setup_data.team_keys), never one matched by name and email.
+export const newMemberKey = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID()
+  : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
 
 export function termFor(terminology, key) {
   return (
@@ -242,7 +255,8 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "owner", title: "Owner", ok: Boolean(setup.owner.name && setup.owner.email), required: true,
       detail: setup.owner.email ? `${setup.owner.name}, ${setup.owner.email}` : "Not added" },
     { key: "owner", title: "Verification documents", ok: docsReady, required: setup.documentsAvailable,
-      detail: !setup.documentsAvailable ? "Document storage not set up yet (apply sql/zella_onboarding.sql)"
+      failed: docs.some((d) => d.doc?.status === "rejected"),
+      detail: !setup.documentsAvailable ? "Document storage isn't switched on yet"
         : docs.map((d) => `${d.label}: ${d.doc ? ({ pending_review: "waiting for review", verified: "verified", rejected: "rejected" })[d.doc.status] : "missing"}`).join(", ") },
     { key: "operations", title: "Hours & services", ok: openDays > 0 && missing.length === 0, required: true,
       detail: `${openDays} open day${openDays === 1 ? "" : "s"}, ${o.services.length} ${termFor(setup.terminology, o.services.length === 1 ? "service" : "services").toLowerCase()}${missing.length ? `, missing ${missing.join(", ")}` : ""}` },
@@ -251,7 +265,7 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
     { key: "receptionist", title: "AI receptionist", ok: r.faqs.length > 0 || o.services.length > 0,
       detail: `${r.name}, voice ${voice?.state === "error" ? (r.voiceId ? "saved, list unavailable" : "not checked, list unavailable") : voice?.state === "ok" ? voiceSummary(r.voiceId, voice.data) : "checking…"}, ${r.faqs.length} FAQs, ${r.capabilities.length} abilities` },
     { key: "integrations", title: "Phone & integrations", ok: true,
-      detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, calendar ${setup.integrations.calendar}, leads ${leads.length ? leads.join(", ") : "none"}` },
+      detail: `${setup.integrations.phone.mode === "new_number" ? "New Zella Voice number" : `Call forwarding from ${setup.integrations.phone.existingNumber || "number not set"}`}, ${({ google: "Google Calendar", outlook: "Outlook Calendar" })[setup.integrations.calendar] ?? "no calendar yet"}, leads ${leads.length ? leads.join(", ") : "none"}` },
     { key: "integrations", title: "Spam protection", ok: true,
       detail: !setup.spamAvailable ? "Not set up on Zella Voice yet" : setup.spam.enabled ? `On, suspicious callers ${setup.spam.call_screening === "screen" ? "screened" : "flagged"}` : "Off (platform rules still apply)" },
     { key: "automations", title: "Automations", ok: true, detail: `${enabledAutomations} turned on (paused until go live)` },
@@ -259,8 +273,9 @@ export function reviewRows(setup, industries, config, docsReady, voice) {
       detail: `${enabledModules.length} modules, ${termFor(setup.terminology, "customers")}, ${termFor(setup.terminology, "appointments")}` },
     // REQ-BIL-57: the owner is invited only after a billing admin has reviewed and saved the plan (checked again by the server)
     { key: "plan", title: "Plan & pricing", ok: setup.planStatus?.state === "ok" && setup.planStatus.saved, required: true,
+      failed: setup.planStatus?.state === "error",
       detail: !setup.planStatus || setup.planStatus.state === "loading" ? "Checking the saved plan…"
-        : setup.planStatus.state === "error" ? `Couldn't check the plan (${setup.planStatus.error}). Use Retry below.`
+        : setup.planStatus.state === "error" ? "The saved plan couldn't be checked. Select Try again below."
         : setup.planStatus.saved ? `Version ${setup.planStatus.version} saved` : "Not saved yet: a billing admin reviews and saves it" },
   ];
   return { rows, verified };

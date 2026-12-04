@@ -22,7 +22,6 @@ export function PlanScreen({ api, state, onState, onReload, onComplete }) {
     ["Emails", allowance(p.emails, "email"), "a month"],
     ["Team members", allowance(p.team_seats, "person", "people"), "can sign in"],
     ["Phone numbers", allowance(p.phone_numbers, "number"), ""],
-    ["Locations", allowance(p.locations, "location"), ""],
     ["Languages", languageWords(p.languages), ""],
   ];
   const yearly = billingPeriod(p.billing_interval) === "a year";

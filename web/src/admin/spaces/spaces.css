@@ -52,7 +52,7 @@
   font-size: 16px; font-weight: 600; color: var(--ind-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-card-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 12px 14px 4px; }
 .sp-card-nums div { margin: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-.sp-card-nums dt { font-size: 11.5px; color: var(--text-muted); }
+.sp-card-nums dt { font-size: 12px; color: var(--text-muted); }
 .sp-card-nums dd { margin: 0; font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .sp-card-nums .is-warn dd { color: var(--status-danger); }
 .sp-card-biz { list-style: none; margin: 0; padding: 8px 14px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -64,8 +64,8 @@
 .sp-more { display: grid; place-items: center; text-align: center; padding: 20px; border: 1.5px dashed var(--border-strong, var(--border-subtle)); border-radius: 18px;
   color: var(--text-muted); font-size: 13px; }
 .sp-more b { display: block; font-size: 22px; color: var(--text-primary); }
-.sp-badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none; background: var(--ind-tint); color: var(--ind-ink);
-  font-size: 9.5px; font-weight: 700; }
+.sp-badge { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; flex: none; background: var(--ind-tint); color: var(--ind-ink);
+  font-size: 12px; font-weight: 700; }
 
 /* happening now */
 .sp-now { padding: 16px 20px; border-radius: var(--zella-radius-panel, 16px); background: var(--bg-surface); border: 1px solid var(--border-subtle); margin-bottom: 24px; }
@@ -87,3 +87,171 @@ span.sp-now-item { cursor: default; }
 .sp-identity-fields { display: grid; gap: 10px; }
 .sp-identity-fields input[type="color"] { width: 64px; height: 36px; padding: 2px; }
 @media (max-width: 800px) { .sp-identity-grid { grid-template-columns: 1fr; } }
+
+/* Businesses list: industry filter chips (one row that scrolls on its own) */
+.sp-ind-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scrollbar-width: thin; }
+.sp-ind-chip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.sp-ind-chip b { font-variant-numeric: tabular-nums; color: var(--text-muted); font-weight: 600; }
+.sp-ind-chip.is-on { background: var(--zella-primary-soft); color: var(--text-primary); border-color: var(--zella-primary-border); font-weight: 600; }
+.sp-ind-chip.is-on b { color: inherit; }
+.sp-ind-chip:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.sp-ind-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ind-deep); flex: none; }
+.sp-page-summary { margin: 4px 0 0; color: var(--text-muted); }
+.sp-chip-static { cursor: default; }
+button.sp-chip { font: inherit; cursor: pointer; }
+button.sp-chip[aria-pressed="true"] { border-color: var(--zella-primary); }
+.bl-page .sp-needs { margin: 16px 0 8px; }
+.bl-page .sp-ind-chips { margin: 8px 0 12px; }
+.bl-table td > .sp-live { display: inline-flex; }
+
+/* the business page's hero: the industry's picture in its colors; the wizard's chosen industry */
+.sp-hero-art { position: relative; display: block; flex: none; width: 96px; height: 64px; border-radius: 14px; overflow: hidden; background: var(--ind-tint); }
+.sp-hero-art-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sp-wiz-industry { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+@media (max-width: 600px) { .sp-hero-art { width: 72px; height: 48px; } }
+
+/* Businesses desk: the preview (owner decision 1 Dec 2026, "Desk with preview") */
+.sp-preview { position: sticky; top: 12px; align-self: start; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 18px; overflow: hidden; }
+.sp-preview-msg { margin: 0; padding: 40px 24px; color: var(--text-muted); text-align: center; }
+.sp-preview-head { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 12px; align-items: end; min-height: 150px; padding: 18px 20px; background: var(--ind-tint); color: var(--ind-ink); }
+.sp-preview-head small { font-size: 13px; }
+.sp-preview-head h2 { margin: 2px 0 6px; font-size: 26px; line-height: 1.1; letter-spacing: -0.02em; color: var(--ind-ink); }
+.sp-preview-head .sp-live { color: var(--ind-ink); }
+.sp-preview-stage { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--bg-surface); color: var(--text-primary); font-size: 12px; font-weight: 600; }
+.sp-preview-art { width: 160px; height: 107px; }
+.sp-preview-body { display: grid; gap: 16px; padding: 16px 20px 20px; }
+.sp-journey { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sp-step { display: grid; gap: 4px; font-size: 12px; color: var(--text-muted); }
+.sp-step i { height: 8px; border-radius: 999px; background: var(--bg-surface-alt); }
+.sp-step.is-done i { background: var(--zella-primary); }
+.sp-step.is-now i { background: var(--zella-live); }
+.sp-step.is-now span { color: var(--text-primary); font-weight: 600; }
+.sp-step.is-marked i { background: var(--status-warning); }
+.sp-step.is-unknown i { background: repeating-linear-gradient(90deg, var(--bg-surface-alt) 0 6px, transparent 6px 10px); }
+.sp-step small { font-size: 12px; }
+.sp-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--bg-surface-alt); }
+.sp-next b { display: block; color: var(--text-primary); }
+.sp-next span { color: var(--text-muted); font-size: 13px; }
+.sp-preview-vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.sp-preview-vitals div { border: 1px solid var(--border-subtle); border-radius: 12px; padding: 10px; }
+.sp-preview-vitals dt { font-size: 12px; color: var(--text-muted); }
+.sp-preview-vitals dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.sp-preview-vitals small { display: block; font-size: 12px; color: var(--text-muted); }
+.sp-preview-feed { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.sp-preview-feed li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border-subtle); }
+.sp-preview-feed small { color: var(--text-muted); white-space: nowrap; }
+.sp-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+@media (max-width: 700px) { .sp-journey { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sp-preview-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sp-preview-head { grid-template-columns: 1fr; } .sp-preview-art { display: none; } }
+
+/* Businesses desk (owner decision 1 Dec 2026, "Desk with preview") */
+.sp-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
+.sp-stage { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--border-subtle);
+  background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.sp-stage b { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.sp-stage.is-on { background: var(--zella-primary-soft); border-color: var(--zella-primary-border); color: var(--text-primary); font-weight: 600; }
+.sp-stage.is-on b { color: inherit; }
+.sp-stage.is-need:not(.is-on) b { color: var(--status-danger); }
+.sp-stage:focus-visible, .sp-brow:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.sp-stages-note { font-size: 13px; }
+.sp-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.sp-desk[data-wide="true"] { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
+.sp-desk-list { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 18px; overflow: hidden; }
+.sp-desk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border-subtle); }
+.sp-desk-search { flex: 1 1 200px; }
+.sp-desk-search input { width: 100%; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 14px; }
+.sp-more-filters { position: relative; }
+.sp-more-filters > summary { list-style: none; cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
+.sp-more-filters > summary::-webkit-details-marker { display: none; }
+.sp-more-filters[open] > summary { border-color: var(--zella-primary); }
+.sp-more-body { display: grid; gap: 10px; padding: 12px; margin-top: 8px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); min-width: 240px; }
+.sp-blist { margin: 0; padding: 0; list-style: none; }
+.sp-blist li + li { border-top: 1px solid var(--border-subtle); }
+.sp-brow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; border: 0; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.sp-brow:hover { background: var(--bg-surface-alt); }
+.sp-brow[aria-current="true"] { background: var(--bg-surface-alt); box-shadow: inset 3px 0 0 var(--zella-primary); }
+.sp-brow-text { display: grid; min-width: 0; }
+.sp-brow-text b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-brow-text small { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-brow-text .sp-brow-problem { color: var(--status-danger); }
+.sp-desk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-muted); }
+.sp-page-journey { display: grid; gap: 12px; margin: 4px 0 16px; }
+
+/* The business page (owner approved the redesign mock-up, 1 Dec 2026): side rail and main column */
+.sp-bpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.sp-brail { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.sp-brail-id { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 16px; border-radius: 18px; background: var(--ind-tint); color: var(--ind-ink); overflow: hidden; }
+.sp-brail-id .owner-eyebrow { grid-column: 1; align-self: start; color: var(--ind-ink); }
+.sp-brail-art { grid-column: 2; grid-row: 1 / span 2; width: 84px; height: 56px; }
+.sp-brail-id h1 { grid-column: 1 / -1; margin: 0; font-size: 22px; line-height: 1.15; letter-spacing: -0.02em; color: var(--ind-ink); overflow-wrap: anywhere; }
+.sp-brail-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-brail-id .sp-live { color: var(--ind-ink); }
+.sp-brail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-brail-tabs { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
+.sp-brail-group { display: grid; gap: 2px; }
+.sp-brail-group + .sp-brail-group { margin-top: 6px; }
+.sp-brail-group-name { padding: 6px 10px 2px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.sp-brail-tab { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sp-brail-tab:hover { background: var(--bg-surface-alt); }
+.sp-brail-tab.is-on { background: var(--zella-primary-soft); box-shadow: inset 3px 0 0 var(--zella-primary); font-weight: 600; }
+.sp-brail-tab em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--status-warning); white-space: nowrap; }
+.sp-brail-tab.is-on em { color: var(--text-primary); }
+.sp-brail-tab:focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; }
+.sp-bmain { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.sp-bpage-head { display: grid; gap: 10px; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-surface); }
+.sp-bpage-title { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; color: var(--text-primary); }
+.sp-bpage-next { margin: 0; font-size: 13px; color: var(--text-muted); }
+@media (min-width: 900px) {
+  .sp-bpage { grid-template-columns: 260px minmax(0, 1fr); }
+  .sp-brail { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+}
+@media (max-width: 899px) {
+  .sp-brail-tabs { display: flex; gap: 4px; overflow-x: auto; }
+  .sp-brail-group { display: flex; gap: 4px; }
+  .sp-brail-group + .sp-brail-group { margin-top: 0; }
+  .sp-brail-group-name { display: none; }
+  .sp-brail-tab { width: auto; white-space: nowrap; }
+  .sp-brail-tab.is-on { box-shadow: inset 0 -3px 0 var(--zella-primary); }
+}
+
+/* The Verification desk (owner approved the mock-up, 1 Dec 2026, screen 2) */
+.sp-vdesk-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.sp-vdesk-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* not sticky (the review, I3): a tall document would push Verify below the fold; the decision bar stays in view instead */
+.sp-docpanel { position: relative; top: auto; overflow: visible; display: grid; gap: 14px; padding: 16px 20px 20px; }
+.sp-doc-head h2:focus { outline: none; }
+.sp-doc-head h2:focus-visible { outline: 2px solid var(--zella-primary-border); outline-offset: 2px; border-radius: 4px; }
+.sp-doc-head h2 { margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.02em; color: var(--text-primary); }
+.sp-doc-head p { margin: 0; }
+.sp-doc-view { display: grid; place-items: center; min-height: 220px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-view img { max-width: 100%; max-height: 520px; border-radius: 8px; }
+.sp-doc-checks { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.sp-doc-checks legend { margin-bottom: 4px; font-weight: 600; color: var(--text-primary); }
+.sp-doc-checks label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.sp-doc-checks input { width: 20px; height: 20px; }
+.sp-doc-decide { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 -1px 0 var(--border-subtle); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-surface-alt); }
+.sp-doc-buttons { display: flex; gap: 8px; }
+.owner-secondary-button.sp-quiet-danger { color: var(--status-danger); border-color: var(--status-danger-bg); }
+.sp-doc-done { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sp-doc-done p { margin: 0; width: 100%; color: var(--text-primary); }
+
+/* guarded changes (owner decisions R1, R2, D2, E4): requests for a second person, live switches, message only, AI
+   model choices. Theme tokens only (UX-13); every state has its word (UX-14); rows wrap at 360 px (UX-21). */
+.sp-requests, .sp-switches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sp-request, .sp-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px;
+  border-radius: 12px; background: var(--bg-surface-alt); border: 1px solid var(--border-subtle); }
+.sp-request-text, .sp-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; color: var(--text-primary); }
+.sp-request-text span, .sp-switch-text span { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* a long business name with no spaces wraps in its row too (review 6182355085) */
+.sp-switch-text strong, .sp-request-text strong { overflow-wrap: anywhere; }
+.sp-request-side, .sp-switch-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-request-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-request-side .owner-secondary-button, .sp-switch-side .owner-secondary-button { min-height: 44px; }
+.sp-guard-form { display: flex; flex-direction: column; gap: 10px; }
+.sp-guard-word input { font-family: var(--zella-font-mono); letter-spacing: 0.08em; }
+.sp-section-title { margin: 16px 0 8px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.sp-inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.sp-inline-form .owner-field { flex: 1 1 220px; min-width: 0; }
+/* the quiet Locations hint ("1 of 3"): not a warning (business/locations.js railHint) */
+.sp-brail-tab em.is-quiet { color: var(--zella-text-secondary); }

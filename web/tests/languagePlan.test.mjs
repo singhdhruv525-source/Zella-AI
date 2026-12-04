@@ -40,7 +40,7 @@ test("the plan in one sentence, and the server's refusals in words", () => {
   assert.match(planSummary(none), /^No plan is set for this business yet/);
   assert.equal(languageError({ message: "PLAN_LANGUAGES" }, one), "This plan includes 1 language. Move the business to a plan with Spanish first.");
   assert.match(languageError({ message: "LANGUAGES_ADMIN_ONLY" }), /^Only Zella Voice admins/);
-  assert.match(languageError({ message: "Could not find the function" }), /latest Zella Voice update/);
+  assert.match(languageError({ message: "Could not find the function" }), /^Languages aren't switched on yet\. Ask the Zella Voice team\.$/);
 });
 
 test("no dashes or hyphens in the words people read", () => {

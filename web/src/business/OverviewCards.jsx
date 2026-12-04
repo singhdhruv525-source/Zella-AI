@@ -4,15 +4,15 @@
 import { useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import ActionDialog from "./ActionDialog";
 import { navigate } from "../router";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { Card, Check, Empty } from "./shared";
 import { RUNG_LABELS } from "./readiness";
 import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
-const NOT_AVAILABLE = "Not available right now. The Zella Voice team can check why.";
+const NOT_AVAILABLE = "This didn't load. Reload the page to try again. If it keeps happening, check Platform operations.";
 
 // The one "Go live readiness" panel (admin dashboard review, 30 Nov 2026): the readiness ladder and the go live
 // checklist as one list in three groups, with progress. Every row is the server's answer (goLiveReadiness.js).
@@ -47,7 +47,7 @@ export function GoLiveReadinessCard({ readiness, activation }) {
             <div key={key} className="bd-golive-group">
               <h3>{label} <span>{rows.filter((r) => r.ok).length} of {rows.length}</span></h3>
               <ul className="op-checks">
-                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} title={r.title} detail={r.detail} />)}
+                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} pending title={r.title} detail={r.detail} />)}
               </ul>
             </div>
           );
@@ -75,7 +75,7 @@ export function PlanCard({ plan, action }) {
           <div><dt>Plan</dt><dd>{humanize(p.tier)}, {humanize(p.billing_interval)}, version {p.version}</dd></div>
           {plan.pricesShown && <div><dt>Price</dt><dd>{money(p.price_cents) ?? "Not set"}</dd></div>}
           <div><dt>Included each month</dt><dd>{p.minutes} minutes, {p.texts} texts, {p.emails} emails</dd></div>
-          <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats, {p.phone_numbers} numbers, {p.locations} locations</dd></div>
+          <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats, {p.phone_numbers} numbers</dd></div>
           {!plan.pricesShown && <div><dt>Price</dt><dd className="op-muted">Shown to admins who can see billing</dd></div>}
         </dl>
       ) : <Empty>No plan saved yet. A billing admin saves one in Plan & pricing.</Empty>}
@@ -114,7 +114,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   }
   return (
     <Card title={title} description="Numbers Zella Voice assigned to this business."
-      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/voice/numbers?assign=${businessId}`)}>Assign a number</button>}>
+      action={canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}>
       {numbers.rows.length ? (
         <ul className="op-list">
           {numbers.rows.map((n) => (
@@ -184,7 +184,7 @@ export function GrantPack({ businessId, onGranted }) {
       {done && <span className="op-muted" role="status">{done}</span>}
       <button type="button" className="owner-secondary-button op-small" onClick={start}>Grant a pack</button>
       {open && (
-        <ActionDialog title="Grant a pack?" body="The pack's allowance is added to this period's balances. It isn't charged." button="Grant pack"
+        <ActionConfirm title="Grant a pack?" body="The pack's allowance is added to this period's balances. It isn't charged." button="Grant pack"
           reason={{ min: 5, max: 500 }} ready={Boolean(code)}
           onRun={(reason) => callOwnerFunction("business_pack_grant", { businessId, packCode: code, reason, idempotencyKey: key })}
           onDone={(r) => { setOpen(false); setDone(r?.result === "duplicate" ? "That pack was already granted." : "Pack granted."); onGranted?.(); }}
@@ -197,7 +197,7 @@ export function GrantPack({ businessId, onGranted }) {
             </select>
           </label>
           {packsError && <div className="owner-form-error" role="alert">{packsError} <button type="button" className="owner-link-button" onClick={loadPacks}>Try again</button></div>}
-        </ActionDialog>
+        </ActionConfirm>
       )}
     </>
   );

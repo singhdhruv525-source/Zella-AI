@@ -42,7 +42,7 @@ test("honest summary: marked live with open checks says so", () => {
   assert.equal(g.live, true);
   assert.equal(goLiveSummary(g), `Marked live, but ${g.total - g.done} checks aren't done yet.`);
   assert.equal(goLiveSummary({ live: false, done: 3, total: 3 }), "Everything needed to go live is in place.");
-  assert.equal(goLiveSummary({ live: false, done: 1, total: 3 }), "1 of 3 done. What's left before this business can take calls.");
+  assert.equal(goLiveSummary({ live: false, done: 1, total: 3 }), "1 of 3 done. These are left before this business can take calls.");
   assert.equal(goLiveSummary({ live: true, done: 2, total: 3 }), "Marked live, but 1 check isn't done yet.");
 });
 

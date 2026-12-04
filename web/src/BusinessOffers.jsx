@@ -52,9 +52,8 @@ export function OffersPanel({ workspace }) {
     setBusy("");
     if (e) return setMessage((e.message ?? "").includes("OWNER_ONLY") ? "Only the business owner can claim offers." : friendly(e));
     if (!r.ok) return setMessage(r.message ?? "This offer can't be claimed right now.");
-    setMessage(data?.billing_connected
-      ? `Claimed. ${offer.summary} is applied when your next payment goes through.`
-      : `Claimed. ${offer.summary} is saved for you and applied when online billing starts.`);
+    // a claim is a record: no offer comes off any charge yet (NN-11)
+    setMessage(`Claimed. ${offer.summary} is saved for you. It isn't taken off any charge yet.`);
     setFound(null); setCode("");
     reload();
   }
@@ -85,11 +84,11 @@ export function OffersPanel({ workspace }) {
                   <strong>{c.name}</strong>
                   <p>{c.summary}</p>
                   <p className="ba-muted">
-                    {c.status === "confirmed" ? `Applied ${shortDate(c.confirmed_at)}.` : `Claimed ${shortDate(c.created_at)}. Waiting for your next payment, held until ${shortDate(c.hold_until)}.`}
+                    {c.status === "confirmed" ? `Confirmed ${shortDate(c.confirmed_at)}. Not taken off any charge yet.` : `Claimed ${shortDate(c.created_at)}. Saved for you, not taken off any charge yet.`}
                   </p>
                 </div>
                 <div className="ba-offer-side">
-                  <Pill tone={c.status === "confirmed" ? "success" : "warning"}>{c.status === "confirmed" ? "Applied" : "Saved for you"}</Pill>
+                  <Pill tone={c.status === "confirmed" ? "success" : "warning"}>{c.status === "confirmed" ? "Confirmed" : "Saved for you"}</Pill>
                   {isOwner && c.status === "pending" && (
                     <button type="button" className="ba-link" onClick={() => cancel(c)} disabled={busy === c.id}>Cancel</button>
                   )}

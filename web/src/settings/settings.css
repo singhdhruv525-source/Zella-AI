@@ -291,3 +291,13 @@
 }
 .zs-voice-field { font-weight: 600; }
 .zs-vc { font-weight: 400; }
+
+/* The admin's Settings in the top tabs shell (ui/TopTabs.jsx, owner decision MA6): the categories as tabs, the open
+   category's pages as a second row, the search in the header band and the page at the full width. */
+.zs-tabs .zt-band .zs-search { min-width: min(280px, 100%); min-height: 44px; background: var(--zs-surface); }
+.zs-tabs .zt-band .zs-search input { height: 42px; }
+.zs-tabs .zt-mark .zs-glyph { width: auto; font-size: 24px; color: inherit; }
+.zs-results-box { margin: 0 0 16px; padding: 8px; border: 1px solid var(--zs-border); border-radius: var(--zs-radius); background: var(--zs-surface); }
+.zs-results-box .zs-results { display: grid; gap: 2px; margin: 0; }
+.zs-results-box .zs-results button { min-height: 44px; }
+@media (max-width: 767px) { .zs-tabs .zt-band .zs-search { flex: 1 1 100%; } }

@@ -5,8 +5,8 @@ import { useState } from "react";
 import AutomationOverview from "../AutomationOverview";
 import { navigate } from "../router";
 import { rpc } from "../admin/adminOps";
-import ActionDialog from "./ActionDialog";
 import { Card, describeSettings } from "./shared";
+import { ActionConfirm } from "../ui/ConfirmPopup";
 
 export default function AutomationsTab({ data, b, term, enabledAutomations, can, canManage, onOpenSetup, isCancelled, load, setupDone }) {
   const [dialog, setDialog] = useState(null);
@@ -24,15 +24,15 @@ export default function AutomationsTab({ data, b, term, enabledAutomations, can,
     return null;
   };
   return (
-    <Card title="Automations" description={live ? "What this business sends automatically. Turning one on starts it." : "What this business sends automatically. Paused ones start when it goes live."}
+    <Card title="Automations" description={live ? "What this business sends automatically. Turning one on starts it. Messages go out only while texting and email are switched on for Zella Voice." : "What this business sends automatically. Paused ones start when it goes live."}
       action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/automations")}>Manage in Automations</button>}>
       {notice && <div className="ic-notice" role="status">{notice}</div>}
       <AutomationOverview rows={data.automations} industryName={data.industryName} appointmentWord={String(term("appointment")).toLowerCase()}
         describeSettings={describeSettings} renderAction={action} />
       {enabledAutomations.length > 0 && <p className="op-muted op-gap-top">{enabledAutomations.length} turned on.</p>}
       {dialog && (
-        <ActionDialog title={dialog.to === "paused" ? "Pause this automation?" : "Resume this automation?"}
-          body={dialog.to === "paused" ? "It stops sending until it is resumed." : "It starts sending again for this live business."}
+        <ActionConfirm title={dialog.to === "paused" ? "Pause this automation?" : "Resume this automation?"}
+          body={dialog.to === "paused" ? "It stops sending until it is resumed." : "It starts again for this live business."}
           button={dialog.to === "paused" ? "Pause" : "Resume"} danger={dialog.to === "paused"} reason={{ min: 3, max: 300 }}
           onRun={(reason) => rpc("zella_admin_automation_set_status", { p_id: dialog.row.id, p_status: dialog.to, p_reason: reason })}
           onDone={async () => { setNotice(dialog.to === "paused" ? "Automation paused." : "Automation resumed."); setDialog(null); await load(); }}

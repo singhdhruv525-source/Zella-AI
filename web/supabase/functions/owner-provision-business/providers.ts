@@ -21,9 +21,9 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   provider_overview: "businesses.view",
   number_search: "telephony.manage",
   number_order_request: "telephony.manage",
-  number_order_decide: "telephony.manage",
+  number_order_decide: "businesses.view",   // the database decides: the owner or the partner (sql/zella_number_order_approvers.sql)
   number_order_cancel: "telephony.manage",
-  number_order_resolve: "telephony.manage",
+  number_order_resolve: "businesses.view",
   provider_errors: "telephony.manage",
 };
 
@@ -66,7 +66,7 @@ export function providerConfig(env: ProviderDeps["env"]) {
 // Database refusals in words, with the status the admin gets.
 const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
-  OWNER_REQUIRED: ["Only a Zella Voice owner can approve a number order.", 403],
+  OWNER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can approve a number order, never the person who asked.", 403],
   SECOND_PERSON_REQUIRED: ["Someone else has to approve this: the person who asked can't approve their own order.", 403],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],
@@ -205,7 +205,7 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         ? "Telnyx accepted the order and is still processing it. Check the Telnyx dashboard, then record the outcome."
         : "Telnyx's answer couldn't be read. Check the Telnyx dashboard, then record the outcome." }];
     }
-    if (!cfg.vapiCredentialId) return ["completed", { ...out, error: "Bought at Telnyx. Not added to Vapi: VAPI_TELNYX_CREDENTIAL_ID isn't set." }];
+    if (!cfg.vapiCredentialId) return ["completed", { ...out, error: "Bought at Telnyx, but not linked to the AI receptionist yet because the voice connection for Telnyx numbers isn't set up. Link the number once it is." }];
     try {
       const v = await send("vapi", "/phone-number", { method: "POST", body: JSON.stringify({ provider: "telnyx", number: o.e164, credentialId: cfg.vapiCredentialId, name: `Zella Voice ${o.e164}` }) });
       if (!v.ok) return ["completed", { ...out, error: `Bought at Telnyx, but adding it to Vapi failed (${providerMessage(v.body, v.status)})` }];
@@ -245,7 +245,6 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   const number_order_decide = async () => {
     // index.ts checked telephony.manage; the database checks again that this is an owner who didn't ask.
-    if (role !== "zella_owner") throw new InputError(REFUSALS.OWNER_REQUIRED[0], 403);
     const id = kit.requireId(fields.id, "order");
     const approve = fields.approve === true;
     if (fields.approve !== true && fields.approve !== false) throw new InputError("Choose approve or reject.");
@@ -280,7 +279,6 @@ export function providerHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   // an order waiting for a check is closed with what the owner saw in the provider dashboards; nothing is sent
   const number_order_resolve = async () => {
-    if (role !== "zella_owner") throw new InputError(REFUSALS.OWNER_REQUIRED[0], 403);
     const outcome = text(fields.outcome, 20);
     if (outcome !== "completed" && outcome !== "failed") throw new InputError("Choose what the provider shows: done or not done.");
     return { order: await rpc("zella_number_order_resolve", {

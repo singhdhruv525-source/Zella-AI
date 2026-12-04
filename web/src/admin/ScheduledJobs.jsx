@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { DataTable, ErrorNote, Panel, Pill, ReasonDialog, rpc, when, words } from "./adminOps";
+import { DataTable, ErrorNote, Panel, Pill, rpc, when, words } from "./adminOps";
 import { allJobs, jobLabel, jobState } from "./jobState";
 import { Icon } from "../BusinessUI";
 import "./goLive.css";
+import { ReasonConfirm } from "../ui/ConfirmPopup";
 
 // The scheduled jobs panel: each job's real state beside its intended state (PLT-07). Recording an intent is a note
 // for the team, kept in the audit log; it never switches a job on or off (that is the owner's live switch at go live).
@@ -57,7 +58,7 @@ function plainIntent(text) {
 function IntentDialog({ job, onClose, onSaved }) {
   const [intended, setIntended] = useState(job.intended === "on" ? "on" : "off");
   return (
-    <ReasonDialog title={`Intended state: ${jobLabel(job.name)}`} icon="schedule" confirmLabel="Record"
+    <ReasonConfirm title={`Intended state: ${jobLabel(job.name)}`} icon="schedule" confirmLabel="Record"
       onClose={onClose}
       onConfirm={async (reason) => { await rpc("zella_admin_job_intent_save", { p_job: job.name, p_intended: intended, p_reason: reason }); onSaved(); }}>
       <p>This records what the job should be, with your reason, in the audit log. It doesn't switch the job on or off.</p>
@@ -66,6 +67,6 @@ function IntentDialog({ job, onClose, onSaved }) {
         <label><input type="radio" name="intent" value="off" checked={intended === "off"} onChange={() => setIntended("off")} /> Off</label>{" "}
         <label><input type="radio" name="intent" value="on" checked={intended === "on"} onChange={() => setIntended("on")} /> On</label>
       </fieldset>
-    </ReasonDialog>
+    </ReasonConfirm>
   );
 }
