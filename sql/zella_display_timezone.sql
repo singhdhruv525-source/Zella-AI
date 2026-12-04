@@ -20,7 +20,7 @@
 begin;
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_my_profile()": [
         "07d37ff006e22f8308866bfa86525313",
@@ -35,15 +35,30 @@ begin
 
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced -> s ->> 0 then n_before := n_before + 1;
+    elsif v = replaced -> s ->> 1 then n_after := n_after + 1;
+    else raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'VERSION_MISMATCH: a different % already exists', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state: not applied (every function the earlier one, no helper of this file there), or applied
+  -- (every function this file's, every helper there). A helper that exists before this file is never adopted, so
+  -- its rollback can't drop something it didn't make
+  if n_after > 0 and n_before > 0 then
+    raise exception 'VERSION_MISMATCH: some functions are this file''s and some are the earlier versions';
+  end if;
+  if 1 > 0 and n_before = 1 and n_added > 0 then
+    raise exception 'VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions';
+  end if;
+  if 1 > 0 and n_after = 1 and n_added < 2 then
+    raise exception 'VERSION_MISMATCH: this file is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- a column or trigger of these names that this file didn't make is never taken over

@@ -31,7 +31,7 @@
 begin;
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_brain_prompt(uuid)": [
         "87466ed3ae42a7f4767fbcae7de238c0",
@@ -59,15 +59,30 @@ begin
   end if;
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced -> s ->> 0 then n_before := n_before + 1;
+    elsif v = replaced -> s ->> 1 then n_after := n_after + 1;
+    else raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'VERSION_MISMATCH: a different % already exists', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state: not applied (every function the earlier one, no helper of this file there), or applied
+  -- (every function this file's, every helper there). A helper that exists before this file is never adopted, so
+  -- its rollback can't drop something it didn't make
+  if n_after > 0 and n_before > 0 then
+    raise exception 'VERSION_MISMATCH: some functions are this file''s and some are the earlier versions';
+  end if;
+  if 3 > 0 and n_before = 3 and n_added > 0 then
+    raise exception 'VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions';
+  end if;
+  if 3 > 0 and n_after = 3 and n_added < 5 then
+    raise exception 'VERSION_MISMATCH: this file is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- words for a time, American style (AA27): "Feb 1, 2027 at 9:00 AM, Chicago time"

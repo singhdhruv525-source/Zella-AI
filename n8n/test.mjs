@@ -839,7 +839,7 @@ test('outlook: busy times skip cancelled, free and Zella-made events; refused to
   assert.equal(map({}, { body: { error: 'invalid_grant' } }).error.p_fatal, true);
   assert.equal(map({ statusCode: 401, body: {} }).error.p_error, 'microsoft_401');
 });
-test('outlook: an all-day event keeps its own days, read back from the zone it was made in (Graph sends its midnights in UTC)', () => {
+test('outlook: an all-day event keeps its own days, read back from its UTC midnights (Graph sends them in UTC); where two days are possible both are blocked', () => {
   const p = cpPlan({ ...CPC, provider: 'outlook' });
   assert.ok(decodeURIComponent(p.url).includes('originalStartTimeZone,originalEndTimeZone'));
   const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
@@ -854,7 +854,8 @@ test('outlook: an all-day event keeps its own days, read back from the zone it w
     ev('utc', '2027-03-15T00:00:00', '2027-03-16T00:00:00', 'UTC'),
   ]).map((e) => [e.id, e.start, e.end]), [
     ['tokyo', '2027-03-15', '2027-03-16'], ['tokyo-win', '2027-03-15', '2027-03-16'], ['ny-win', '2027-03-15', '2027-03-16'],
-    ['honolulu-win', '2027-03-15', '2027-03-16'], ['auckland-win', '2027-03-15', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
+    // 10:00 to 12:00 UTC could be either day: the zone it was made in may be stale, so both are blocked
+    ['honolulu-win', '2027-03-15', '2027-03-17'], ['auckland-win', '2027-03-14', '2027-03-16'], ['utc', '2027-03-15', '2027-03-16'],
   ]);
 });
 test('outlook: an all-day event moved to another zone is read from its current midnights, not the zone it was made in', () => {
@@ -906,7 +907,7 @@ test('outlook: an all-day event whose zone can\'t be read covers both days its U
     ['custom-west', '2027-03-15', '2027-03-17'], ['custom-east', '2027-03-14', '2027-03-16'], ['no-zone', '2027-03-15', '2027-03-17'],
     ['custom-ny', '2027-03-15', '2027-03-16'],
   ]);
-  // the Windows names of the zones in that window are known: read exactly
+  // a zone name the event was made in can be stale (it may have moved), so in that window both days are blocked
   assert.deepEqual(map([
     ev('samoa-win', '2027-03-14T11:00:00', '2027-03-15T11:00:00', 'Samoa Standard Time'),
     ev('fiji-win', '2027-03-14T12:00:00', '2027-03-15T12:00:00', 'Fiji Standard Time'),
@@ -914,8 +915,19 @@ test('outlook: an all-day event whose zone can\'t be read covers both days its U
     ev('dateline-win', '2027-03-15T12:00:00', '2027-03-16T12:00:00', 'Dateline Standard Time'),
     ev('utc-11-win', '2027-03-15T11:00:00', '2027-03-16T11:00:00', 'UTC-11'),
   ]).map((e) => [e.id, e.start, e.end]), [
-    ['samoa-win', '2027-03-15', '2027-03-16'], ['fiji-win', '2027-03-15', '2027-03-16'], ['kiribati-win', '2027-03-15', '2027-03-16'],
-    ['dateline-win', '2027-03-15', '2027-03-16'], ['utc-11-win', '2027-03-15', '2027-03-16'],
+    ['samoa-win', '2027-03-14', '2027-03-16'], ['fiji-win', '2027-03-14', '2027-03-16'], ['kiribati-win', '2027-03-14', '2027-03-16'],
+    ['dateline-win', '2027-03-15', '2027-03-17'], ['utc-11-win', '2027-03-15', '2027-03-17'],
+  ]);
+});
+test('outlook: an event made in Honolulu and moved to Kiritimati blocks both days its UTC midnight could mean, unless Graph sends its current zone', () => {
+  const p = cpPlan({ ...CPC, provider: 'outlook' });
+  const map = (value) => runCode('calendar-pull-map.js', { json: { statusCode: 200, body: { value } }, nodes: { 'Plan pull': p, 'Get Microsoft pull token': { body: { access_token: 't' } } } }).json.events.p_events;
+  // 14 Mar 10:00 UTC is midnight on the 14th in Honolulu and on the 15th in Kiritimati
+  const ev = (id, now) => ({ id, showAs: 'busy', isAllDay: true, originalStartTimeZone: 'Pacific/Honolulu', originalEndTimeZone: 'Pacific/Honolulu',
+    start: { dateTime: '2027-03-14T10:00:00.0000000', timeZone: now }, end: { dateTime: '2027-03-15T10:00:00.0000000', timeZone: now } });
+  assert.deepEqual(map([ev('moved', 'UTC'), ev('current', 'Pacific/Kiritimati')]).map((e) => [e.id, e.start, e.end]), [
+    ['moved', '2027-03-14', '2027-03-16'],       // the real day (15th) is blocked, and the stale zone's 14th too
+    ['current', '2027-03-15', '2027-03-16'],     // its current zone is known: exactly its day
   ]);
 });
 test('outlook: the workflow sends Microsoft items to Microsoft\'s token box and Google\'s to Google\'s', () => {

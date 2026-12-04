@@ -26,32 +26,27 @@ if (marker) {
     if (state.seen.includes(next) || next === state.url) throw new Error();
   } catch { return fail(name + '_bad_pagination', false); }
 }
-// The day an all-day event's midnight belongs to, from its UTC time: Tokyo's 15 Mar 2027 is 14 Mar 15:00 UTC. An IANA
-// zone gives the day exactly. A Windows zone name ("Tokyo Standard Time") or a custom zone
-// ("tzone://Microsoft/Custom") can't be read here, so the UTC time of day decides: a midnight from UTC-12 to UTC+14
-// falls between 10:00 UTC the day before and 12:00 UTC the same day, so before 10:00 is the same day, after 12:00 the
-// next. From 10:00 to 12:00 it is the same day for the zones west of UTC-10 and the next for those east of UTC+12: the
-// Windows names of those zones are known; for any other, the start takes the earlier day and the end the later one, so
-// the event's real day is always blocked (one more day may be).
-// A zone is used only when the time is a midnight there: the zone an event was made in (originalStartTimeZone) is stale
-// once the event is moved to another zone, so its current zone (start.timeZone, when Graph sends one other than the
-// UTC it was asked for) is tried first, and a zone whose clock doesn't read 00:00 falls back to the UTC time of day.
-const WEST = /hawai|aleutian|dateline|utc-1[0-2]\b/i;
-const EAST = /new zealand|chatham|fiji|kamchatka|russia time zone 11|tonga|samoa|line islands|norfolk|utc\+1[2-4]\b/i;
-function allDayDate(utc, zones, isEnd) {
+// The day an all-day event's midnight belongs to, from its UTC time: Tokyo's 15 Mar 2027 is 14 Mar 15:00 UTC. The
+// event's current zone (start.timeZone), when Graph sends one other than the UTC it was asked for, gives the day
+// exactly. Otherwise the zone isn't known: the zone it was made in (originalStartTimeZone) is stale once the event moves
+// to another zone, and a Windows or custom zone name can't be trusted either, so the UTC time of day decides. A
+// midnight from UTC-12 to UTC+14 falls between 10:00 UTC the day before and 12:00 UTC the same day: before 10:00 it is
+// the same day, after 12:00 the next. From 10:00 to 12:00 either day is possible (14 Mar 10:00 UTC is midnight on the
+// 14th in Honolulu and on the 15th in Kiritimati), so the start takes the earlier day and the end the later one: the
+// event's real day is always blocked, and one more day may be.
+const UTCISH = /^(utc|etc\/utc|gmt|etc\/gmt|z|coordinated universal time)$/i;
+function allDayDate(utc, current, isEnd) {
   const t = Date.parse(String(utc).slice(0, 19) + 'Z');
   if (!Number.isFinite(t)) return null;
-  for (const zone of zones) {
-    if (typeof zone !== 'string' || !zone) continue;
+  if (typeof current === 'string' && current && !UTCISH.test(current.trim())) {
     try {
-      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: current, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
         .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
       if (p.hour === '00' && p.minute === '00' && p.year && p.month && p.day) return `${p.year}-${p.month}-${p.day}`;
     } catch {}
   }
   const tod = ((t % 86400000) + 86400000) % 86400000, H = 3600000;
-  const known = zones.filter((z) => typeof z === 'string').join(' ');
-  const next = tod > 12 * H ? true : tod < 10 * H ? false : WEST.test(known) ? false : EAST.test(known) ? true : !!isEnd;
+  const next = tod > 12 * H ? true : tod < 10 * H ? false : !!isEnd;
   return new Date(t - tod + (next ? 86400000 : 0)).toISOString().slice(0, 10);
 }
 const events = [];
@@ -63,10 +58,10 @@ for (const e of list) {
     if (!e.start || !e.end || typeof e.start.dateTime !== 'string' || typeof e.end.dateTime !== 'string') continue;
     // with Prefer: outlook.timezone="UTC" the times come back in UTC, without a zone suffix. An all-day event is its
     // days: the database turns them into the business's own midnights (F4), never UTC ones. Graph moves an all-day
-    // event's midnights from the zone it was made in to UTC, so its days are read back in that zone first.
+    // event's midnights from its zone to UTC, so its days are read back as allDayDate explains.
     if (e.isAllDay) {
-      const start = allDayDate(e.start.dateTime, [e.start.timeZone, e.originalStartTimeZone], false);
-      const end = allDayDate(e.end.dateTime, [e.end.timeZone || e.start.timeZone, e.originalEndTimeZone || e.originalStartTimeZone], true);
+      const start = allDayDate(e.start.dateTime, e.start.timeZone, false);
+      const end = allDayDate(e.end.dateTime, e.end.timeZone || e.start.timeZone, true);
       // a bound that can't be read fails the refresh: leaving the event out would make its time bookable
       if (!start || !end) return fail(name + '_bad_event_time', false);
       events.push({ id: e.id, start, end, all_day: true });

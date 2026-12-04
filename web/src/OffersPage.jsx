@@ -14,6 +14,7 @@ import { statValueClass } from "./admin/adminOps";
 import { dayRangeOf, pickedRange, viewerZone } from "./lib/time";
 import { useZones } from "./lib/useZones";
 import { useZoneDay } from "./lib/useZoneDay";
+import { latestOnly } from "./lib/latest";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -1093,17 +1094,28 @@ export function ReportsTab() {
   const { from, to } = pickedRange(today, 30, picked);
   const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
   const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
-  const [data, setData] = useState(null);
+  // data is kept with the dates and zone it was asked for: while a newer request is out, or after it failed, the
+  // figures on screen are marked as for the earlier dates, and the CSV waits; a late answer for earlier dates is dropped
+  const [report, setReport] = useState({ data: null, key: "" });
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [seq] = useState(latestOnly);
+  const key = `${from}|${to}|${zone}`;
+  const data = report.data;
+  const stale = Boolean(data) && (loading || report.key !== key);
 
   const load = useCallback(async () => {
-    setError("");
+    const t = seq.ticket();
+    setError(""); setLoading(true);
     try {
-      setData(await rpc("zella_offer_report", dayRangeOf(from, to, zone)));
+      const next = await rpc("zella_offer_report", dayRangeOf(from, to, zone));
+      if (seq.isLatest(t)) setReport({ data: next, key: `${from}|${to}|${zone}` });
     } catch (err) {
-      setError(friendly(err));
+      if (seq.isLatest(t)) setError(friendly(err));
+    } finally {
+      if (seq.isLatest(t)) setLoading(false);
     }
-  }, [from, to, zone]);   // the day bounds are in zone: a new zone is a new request
+  }, [from, to, zone, seq]);   // the day bounds are in zone: a new zone is a new request
   useEffect(() => { load(); }, [load]);
 
   function exportCsv() {
@@ -1126,9 +1138,10 @@ export function ReportsTab() {
       <div className="of-filters">
         <label className="owner-field of-inline"><span>From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="owner-field of-inline"><span>To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={!data?.by_offer?.length}>Download CSV</button>
+        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={stale || !data?.by_offer?.length}>Download CSV</button>
       </div>
       {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
+      {stale && <p className="op-muted op-gap of-small" role="status">{loading ? "Updating for the dates above." : "Not updated."} The figures below are for the earlier dates.</p>}
       {t && (
         <>
           <div className="owner-stat-grid op-gap">

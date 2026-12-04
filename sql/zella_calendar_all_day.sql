@@ -5,9 +5,12 @@
 -- ("2027-03-15" to "2027-03-16"); the database turns them into the business's midnights with zella_business_moment
 -- (zella_subject_time_zone, the one zone lookup): 23 hours on 14 Mar 2027, 25 hours on 7 Nov 2027. An event in the
 -- old shape (all_day with UTC midnights, from an n8n not yet updated) is read as its day the same way.
--- A business's all-day blocks are its old zone's midnights until its calendars are read again, so when the business's
--- time zone changes, the trigger zella_business_timezone_calendar marks its active calendar connections due for a
--- refresh at once (zella_calendar_changed, as a calendar change does); the next pull writes the new zone's midnights.
+-- When the business's time zone changes, the trigger zella_business_timezone_calendar moves its calendar all-day
+-- blocks (all_day, from a connection) from the old zone's midnights to the new zone's in the same transaction, so
+-- availability is right at once, before any pull and whether or not the next pull succeeds; timed events are
+-- instants and stay as they are. It also marks the active connections due (zella_calendar_changed), so the next pull
+-- confirms the blocks from the calendar itself. The old zone is read with the fallback zella_subject_time_zone uses
+-- (missing or unknown: America/New_York).
 --   zella_calendar_timezone_refresh_trg()   that trigger's function, server only (SEC-7). A reapply stops
 --                                           (VERSION_MISMATCH) when a different trigger of that name is there.
 -- Replaced (must be exactly the version of sql/zella_review_sql_fixes.sql, or this file's; else VERSION_MISMATCH
@@ -24,7 +27,7 @@
 begin;
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_replace_calendar_busy(uuid,jsonb)": [
         "0dcce697a56d6c3848fa78be5dac7a0c",
@@ -32,7 +35,7 @@ declare s text;
     ]
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "1f59e1dd770a20d15ff69585c88c0c55"
+    "public.zella_calendar_timezone_refresh_trg()": "e6c5f5eaaf0f8031ada6031f05a3a571"
 }';
 begin
   if to_regprocedure('public.zella_business_moment(uuid,timestamp without time zone,uuid)') is null then
@@ -40,15 +43,30 @@ begin
   end if;
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced -> s ->> 0 then n_before := n_before + 1;
+    elsif v = replaced -> s ->> 1 then n_after := n_after + 1;
+    else raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'VERSION_MISMATCH: a different % already exists', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state: not applied (every function the earlier one, no helper of this file there), or applied
+  -- (every function this file's, every helper there). A helper that exists before this file is never adopted, so
+  -- its rollback can't drop something it didn't make
+  if n_after > 0 and n_before > 0 then
+    raise exception 'VERSION_MISMATCH: some functions are this file''s and some are the earlier versions';
+  end if;
+  if 1 > 0 and n_before = 1 and n_added > 0 then
+    raise exception 'VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions';
+  end if;
+  if 1 > 0 and n_after = 1 and n_added < 1 then
+    raise exception 'VERSION_MISMATCH: this file is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- a business's time zone changes: its all-day blocks were the old zone's midnights, so its calendars are read
@@ -62,7 +80,17 @@ begin
 end $$;
 create or replace function public.zella_calendar_timezone_refresh_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare v_old text := nullif(trim(coalesce(old.timezone, '')), ''); v_new text := public.zella_subject_time_zone(new.id, null);
 begin
+  -- the zone the stored midnights were read in: the same fallback zella_subject_time_zone gives the old value
+  if v_old is null then v_old := 'America/New_York'; end if;
+  begin perform now() at time zone v_old; exception when others then v_old := 'America/New_York'; end;
+  if v_old is distinct from v_new then
+    -- the same wall-clock midnights on the new zone's clock (23 and 25 hour days exact); timed events are untouched
+    update public.blocked_times b
+       set start_time = (b.start_time at time zone v_old) at time zone v_new, end_time = (b.end_time at time zone v_old) at time zone v_new
+     where b.business_id = new.id and b.all_day and b.connection_id is not null;
+  end if;
   perform public.zella_calendar_changed(c.id) from public.calendar_connections c where c.business_id = new.id and c.status = 'active';
   return null;
 end $$;

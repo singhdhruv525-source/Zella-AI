@@ -14,13 +14,13 @@ end $$;
 do $$
 declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
-    "public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)": "f81b99a3ebb23e30e28f793204eebaf9",
-    "public.zella_business_open(uuid,timestamp with time zone)": "db6cb365cdd7b386349725e44fea497a",
+    "public.zella_available_slots(uuid,timestamp with time zone,timestamp with time zone,integer,uuid,integer,integer,uuid)": "54aa3481f964a58a50013767778bb2c7",
+    "public.zella_business_open(uuid,timestamp with time zone)": "de75f600847bcbe2dff5f2574619f50e",
     "public.zella_save_business_hours(uuid,jsonb)": "63f9a7910e57a68f24add0aff2546963"
 }';
   added constant jsonb := '{
     "public.zella_wall_instants(tsrange,text)": "14d43f26b5fda7ec23aef8e7835f62c6",
-    "public.zella_open_ranges(uuid,date,date)": "0aec856860af8009415bc7dfbbae7bd8"
+    "public.zella_open_ranges(uuid,date,date)": "de1e8f3aa98839471809f4d793424d15"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

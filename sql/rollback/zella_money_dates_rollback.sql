@@ -10,7 +10,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     "public.zella_billing_email_subscription_trg()": "183d20f3e2e40f871f2cd7157afdc3f6",
     "public.zella_billing_email_sweep()": "c8553276ff00920e89d63d8b0a2e4808",
     "public.zella_billing_email_invoice_trg()": "4b18d280fc772a461e9ab07043e79097",
-    "public.zella_billing_email_pack_trg()": "63041b605f88d25466496474025b72f3",
+    "public.zella_billing_email_pack_trg()": "370c58da8e4d151abf40d0c0b3f42c57",
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": "0717f083e0b4d5582b60d9c85bce58bf",
     "public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)": "edc1aaf10f605283dd3784da84a9db79",
     "public.zella_billing_maybe_reload(uuid,text)": "1b77c1b99bd84f093c281504688b7977",

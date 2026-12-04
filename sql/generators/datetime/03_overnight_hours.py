@@ -33,6 +33,8 @@ HEADER = r"""
 -- elapsed time, so a slot across the repeated hour is offered exactly when every minute of it is inside the hours, and
 -- next_open is the first open instant after the asked one, in UTC order. The offset change is found to the microsecond,
 -- so hours that start or end at it (01:00 to 02:00 on 7 Nov 2027) join exactly there.
+-- Every zone here comes through zella_subject_time_zone (owner decision, 4 Dec 2026): a stored zone Postgres doesn't
+-- know (from before the zone check) falls back to the platform default instead of breaking a search or a call.
 -- Who: no grant changes; zella_open_ranges and zella_wall_instants are server only (SEC-7). Needs sql/zella_ai_dates.sql. Safe to run twice.
 -- Verify: insert a 18:00-02:00 row for a test business on an isolated copy; zella_available_slots offers 23:30.
 -- Needs the owner's approval before it is applied to production (NN-4). Merge note: the locations branch refuses
@@ -40,7 +42,7 @@ HEADER = r"""
 -- Rollback: sql/rollback/zella_overnight_hours_rollback.sql (refuses while an overnight row is stored). Tests:
 -- tests/datetime/run.sh.
 """
-NEEDS = [('public.zella_offset_instant(text)', 'sql/zella_ai_dates.sql')]
+NEEDS = [('public.zella_offset_instant(text)', 'sql/zella_ai_dates.sql'), ('public.zella_subject_time_zone(uuid,uuid)', 'sql/zella_contact_window.sql')]
 ADDED_SIGS = ['public.zella_wall_instants(tsrange,text)', 'public.zella_open_ranges(uuid,date,date)']
 ADDED = r"""
 alter table public.business_hours drop constraint if exists business_hours_check;
@@ -77,13 +79,15 @@ end $$;
 -- special hours (closed all day: none), and the night before still runs past midnight into it.
 create or replace function public.zella_open_ranges(p_business uuid, p_from date, p_to date) returns tstzmultirange
 language plpgsql stable security definer set search_path = public as $$
-declare v tstzmultirange;
+declare v tstzmultirange; v_tz text;
 begin
   -- it reads one business's hours: a signed-in caller must be a member of it or an active Zella Voice admin (TEN-3,
   -- SEC-5); its callers check first too, and server calls (no session) pass
   if auth.uid() is not null and not public.zella_is_member(p_business) and public.zella_admin_role() is null then
     raise exception 'NOT_ALLOWED';
   end if;
+  -- the business's zone through the one lookup: a stored zone Postgres doesn't know falls back (owner decision, 4 Dec 2026)
+  v_tz := public.zella_subject_time_zone(p_business, null);
   -- whole days counted from p_from (date + integer), never a timestamptz series in the session's zone, which skips
   -- past a midnight that zone doesn't have and then misses the last day
   with days as (select p_from + i d from generate_series(0, p_to - p_from) i),
@@ -106,13 +110,17 @@ begin
            case when r.cl >= time '23:59' then (r.d + 1)::timestamp     -- 23:59 is midnight (the 24/7 rows)
                 when r.cl <= r.o then (r.d + 1) + r.cl                  -- past midnight: the next morning
                 else r.d + r.cl end),
-         (select coalesce(b.timezone, 'America/New_York') from public.businesses b where b.id = p_business))) i;
+         v_tz)) i;
   return v;
 end $$;
 """
 
 
 def slots(t):
+    # a stored zone Postgres doesn't know falls back (zella_subject_time_zone) instead of stopping the search; a
+    # business that doesn't exist still gives no zone (BUSINESS_NOT_FOUND)
+    old = "  select coalesce(b.timezone, 'America/New_York') into v_tz from public.businesses b where b.id = p_business_id;\n"
+    assert t.count(old) == 1; t = t.replace(old, "  select public.zella_subject_time_zone(b.id, null) into v_tz from public.businesses b where b.id = p_business_id;\n")
     old = "  select exists (select 1 from public.business_hours h where h.business_id = p_business_id) into v_has_hours;  -- hours\n"
     new = old + ("  if v_has_hours then   -- the business's open time, past midnight too (F6)\n"
                  "    v_open := public.zella_open_ranges(p_business_id, (greatest(p_from, now()) at time zone v_tz)::date - 1, (p_to at time zone v_tz)::date + 1);\n"
@@ -154,7 +162,8 @@ begin
   if auth.uid() is not null and not public.zella_is_member(p_business_id) and public.zella_admin_role() is null then
     raise exception 'NOT_ALLOWED';
   end if;
-  select coalesce(timezone, 'America/New_York') into v_tz from public.businesses where id = p_business_id;
+  -- the one zone lookup (a stored zone Postgres doesn't know falls back); no business: no zone
+  select public.zella_subject_time_zone(id, null) into v_tz from public.businesses where id = p_business_id;
   if v_tz is null then return jsonb_build_object('open', true, 'reason', 'no_hours_set'); end if;
   v_local := p_at at time zone v_tz; v_day := v_local::date;
   -- the open instants from yesterday's hours (they may run past midnight) to 60 days ahead (F6); the next opening is

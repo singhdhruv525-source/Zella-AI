@@ -18,7 +18,7 @@
 --                                       Los Angeles time" (a payment is attempted after it)
 --   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026" (across New Year both years: "Dec 31, 2026 to
 --                                       Jan 31, 2027"), date "Dec 31, 2026"
---   zella_billing_email_pack_trg        date "Dec 31, 2026"
+--   zella_billing_email_pack_trg        date "Dec 31, 2026" (the day it was paid: settled_at, else purchased_at)
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
 --   zella_billing_maybe_reload, zella_call_gate   the cap counts the business's month; the cap alert key too
 --   zella_apply_scheduled_cancellations "will be cancelled on <date> at <time>, <zone> time"
@@ -32,7 +32,7 @@
 begin;
 
 do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{
     "public.zella_billing_email_subscription_trg()": [
         "6129b20726a9fa4e7a24940582a5943b",
@@ -48,7 +48,7 @@ declare s text;
     ],
     "public.zella_billing_email_pack_trg()": [
         "160bccec10e7dd48cdd6997409cb7f38",
-        "63041b605f88d25466496474025b72f3"
+        "370c58da8e4d151abf40d0c0b3f42c57"
     ],
     "public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)": [
         "4117094051bffaf3c64c131a44216db6",
@@ -91,15 +91,30 @@ begin
   end if;
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced -> s ->> 0 then n_before := n_before + 1;
+    elsif v = replaced -> s ->> 1 then n_after := n_after + 1;
+    else raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'VERSION_MISMATCH: a different % already exists', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state: not applied (every function the earlier one, no helper of this file there), or applied
+  -- (every function this file's, every helper there). A helper that exists before this file is never adopted, so
+  -- its rollback can't drop something it didn't make
+  if n_after > 0 and n_before > 0 then
+    raise exception 'VERSION_MISMATCH: some functions are this file''s and some are the earlier versions';
+  end if;
+  if 11 > 0 and n_before = 11 and n_added > 0 then
+    raise exception 'VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions';
+  end if;
+  if 11 > 0 and n_after = 11 and n_added < 1 then
+    raise exception 'VERSION_MISMATCH: this file is applied but a helper of it is missing';
+  end if;
 end $$;
 
 -- ---- what auto reload spent in the business's own month (F7): one count for the cap check and the call gate
@@ -200,7 +215,7 @@ AS $function$
 begin
   if new.status = 'granted' and old.status = 'pending' then
     perform public.zella_billing_email(new.business_id, 'F3', new.id::text, '1', jsonb_build_object('packMinutes', new.quantity, 'packPrice', public.zella_usd_text(new.price_cents),
-      'date', public.zella_when_words(now(), public.zella_subject_time_zone(new.business_id, null), false)));
+      'date', public.zella_when_words(coalesce(new.settled_at, new.purchased_at, now()), public.zella_subject_time_zone(new.business_id, null), false)));
   end if;
   return null;
 end $function$;

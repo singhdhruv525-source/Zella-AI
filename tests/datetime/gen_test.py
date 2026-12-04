@@ -44,7 +44,7 @@ class Harness(unittest.TestCase):
         with open(self.path(*p), 'w') as f:
             f.write(text)
 
-    def run_build(self, fail_on=None, drop_fails=False):
+    def run_build(self, fail_on=None, drop_fails=False, cannot_start=False):
         g = load()
         g.REPO = self.repo.name
         calls, applied = [], []
@@ -53,6 +53,8 @@ class Harness(unittest.TestCase):
             if file:
                 with open(file) as f:
                     applied.append((db, file, f.read()))
+            if cannot_start and db == 'postgres' and not check:
+                raise FileNotFoundError('psql: not found (test)')
             if fail_on and fail_on(db, sql or file or ''):
                 raise SystemExit('psql failed (test)')
             if sql and sql.startswith('drop database') and drop_fails:
@@ -105,6 +107,17 @@ class ScratchDatabase(Harness):
         self.assertIn(made, err.getvalue())
         self.assertIn('could not be dropped', err.getvalue())
 
+    def test_psql_that_cannot_start_while_cleaning_up_keeps_the_first_error_and_still_tries_the_drop(self):
+        g, calls, _ = self.run_build(fail_on=lambda db, sql: db not in ('postgres', 'zbase') and sql.startswith('begin;'), cannot_start=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            g.build(fake_spec(), 'zbase')
+        made = self.scratch_names(calls)[0]
+        self.assertEqual(str(raised.exception), 'psql failed (test)')
+        self.assertIn(('postgres', f'drop database if exists "{made}"'), calls, 'the drop is tried after the termination failed')
+        self.assertIn(made, err.getvalue())
+        self.assertIn('could not be dropped', err.getvalue())
+
     def test_a_dropped_copy_says_nothing(self):
         g, _, _ = self.run_build()
         err = io.StringIO()
@@ -146,6 +159,41 @@ class OneRun(Harness):
         self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- rollback before\n')
         self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
         self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+
+    def test_a_run_stopped_between_the_two_renames_is_finished_by_the_next(self):
+        self.write('-- old migration\n', 'zella_fake.sql')
+        self.write('-- old rollback\n', 'rollback', 'zella_fake_rollback.sql')
+        g, _, _ = self.run_build()
+        real, n = os.replace, []
+        def stop_second(a, b):
+            n.append(b)
+            if len(n) == 2:
+                raise KeyboardInterrupt('stopped between the renames (test)')
+            real(a, b)
+        os.replace = stop_second
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+                g.build(fake_spec(), 'zbase')
+        finally:
+            os.replace = real
+        self.assertIn('select new;', self.read('zella_fake.sql'))
+        self.assertEqual(self.read('rollback', 'zella_fake_rollback.sql'), '-- old rollback\n')
+        self.assertTrue(os.path.exists(self.path('rollback', 'zella_fake_rollback.sql.publishing')), 'the journal stays')
+        self.assertTrue([f for f in os.listdir(self.path('rollback')) if f.endswith('.tmp')], 'and so does the pending rollback')
+        again = load(); again.REPO = self.repo.name
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(again.recover(), ['zella_fake_rollback.sql.publishing'])
+        self.assertIn('select old;', self.read('rollback', 'zella_fake_rollback.sql'), 'the new rollback is in place')
+        self.assertEqual(os.listdir(self.path('rollback')), ['zella_fake_rollback.sql'])
+        self.assertEqual(sorted(os.listdir(self.path())), ['rollback', 'zella_fake.sql'])
+
+    def test_the_forward_guard_accepts_only_a_whole_state(self):
+        g, _, _ = self.run_build()
+        with contextlib.redirect_stdout(io.StringIO()):
+            g.build(fake_spec(), 'zbase')
+        mig = self.read('zella_fake.sql')
+        self.assertIn('a helper of this file already exists while its functions are the earlier versions', mig)
+        self.assertIn("some functions are this file''s and some are the earlier versions", mig)
 
     def test_one_run_at_a_time_per_checkout(self):
         g = load()

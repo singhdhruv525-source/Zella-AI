@@ -17,7 +17,7 @@ database).
 
   python3 sql/generators/datetime/gen.py <base database>     writes sql/<name>.sql and sql/rollback/<name>_rollback.sql
 """
-import fcntl, hashlib, importlib.util, os, re, secrets, subprocess, sys, tempfile
+import fcntl, hashlib, importlib.util, json, os, re, secrets, subprocess, sys, tempfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 HOST, PORT = '/var/lib/postgresql/zella-sec', '55433'
@@ -66,7 +66,10 @@ def recreate(src, dst):
 
 def drop_scratch(name):
     """drops this run's copy; a failure is named on stderr and never hides the error that ended the run"""
-    psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}' and pid <> pg_backend_pid()", check=False)
+    try:   # psql may not even start: the drop is still tried and the failure still named
+        psql('postgres', f"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{name}' and pid <> pg_backend_pid()", check=False)
+    except Exception:
+        pass
     try:
         r = psql('postgres', f'drop database if exists "{name}"', check=False)
         failed = r.returncode != 0
@@ -88,6 +91,41 @@ def lock_checkout(blocking=True):
         f.close()
         raise SystemExit(f'another datetime generation run is using {REPO}; wait for it to finish')
     return f
+
+
+def publish(pairs, journal):
+    """puts the files in place as a pair: a journal written (and synced) first lists every rename, each rename is
+    done, then the journal goes. A run that stops between the renames leaves the journal and the pending files;
+    the next run finishes them (recover) before anything else, so a migration never stays with an older rollback."""
+    with open(journal, 'w') as f:
+        json.dump(pairs, f)
+        f.flush()
+        os.fsync(f.fileno())
+    finish(journal)
+
+
+def finish(journal):
+    with open(journal) as f:
+        pairs = json.load(f)
+    for tmp, path in pairs:
+        if os.path.exists(tmp):
+            os.replace(tmp, path)
+        elif not os.path.exists(path):
+            raise SystemExit(f'{journal}: neither {tmp} nor {path} exists; regenerate this file')
+    os.remove(journal)
+
+
+def recover():
+    """finishes a publication an earlier run left half done (its journal is still there)"""
+    done = []
+    rb_dir = os.path.join(REPO, 'sql', 'rollback')
+    for f in sorted(os.listdir(rb_dir)) if os.path.isdir(rb_dir) else []:
+        if f.endswith('.publishing'):
+            finish(os.path.join(rb_dir, f))
+            done.append(f)
+    if done:
+        print(f'finished an interrupted publication: {", ".join(done)}', file=sys.stderr)
+    return done
 
 
 def write_pending(path, text):
@@ -137,7 +175,7 @@ def build(spec, base):
     needs = '\n'.join(f"  if to_regprocedure('{s}') is null then\n    raise exception 'VERSION_MISMATCH: apply {f} first';\n  end if;"
                       for s, f in spec.NEEDS)
     guard = f"""do $$
-declare s text;
+declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
   replaced constant jsonb := '{{
 {replaced_json}
 }}';
@@ -148,15 +186,30 @@ begin
 {needs}
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
-    if not (md5(pg_get_functiondef(to_regprocedure(s))) in (replaced -> s ->> 0, replaced -> s ->> 1)) then
-      raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
+    v := md5(pg_get_functiondef(to_regprocedure(s)));
+    if v = replaced -> s ->> 0 then n_before := n_before + 1;
+    elsif v = replaced -> s ->> 1 then n_after := n_after + 1;
+    else raise exception 'VERSION_MISMATCH: % is not the version this file was written against', s;
     end if;
   end loop;
   for s in select jsonb_object_keys(added) loop
-    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then
-      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    if to_regprocedure(s) is not null then
+      if md5(pg_get_functiondef(to_regprocedure(s))) <> added ->> s then raise exception 'VERSION_MISMATCH: a different % already exists', s; end if;
+      n_added := n_added + 1;
     end if;
   end loop;
+  -- only a whole state: not applied (every function the earlier one, no helper of this file there), or applied
+  -- (every function this file's, every helper there). A helper that exists before this file is never adopted, so
+  -- its rollback can't drop something it didn't make
+  if n_after > 0 and n_before > 0 then
+    raise exception 'VERSION_MISMATCH: some functions are this file''s and some are the earlier versions';
+  end if;
+  if {len(spec.REPLACED)} > 0 and n_before = {len(spec.REPLACED)} and n_added > 0 then
+    raise exception 'VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions';
+  end if;
+  if {len(spec.REPLACED)} > 0 and n_after = {len(spec.REPLACED)} and n_added < {len(spec.ADDED_SIGS)} then
+    raise exception 'VERSION_MISMATCH: this file is applied but a helper of it is missing';
+  end if;
 end $$;
 """
     parts = [spec.HEADER.strip('\n'), 'begin;', '', guard, spec.ADDED.strip('\n'), '']
@@ -211,14 +264,14 @@ end $$;
     rb_path = os.path.join(REPO, 'sql', 'rollback', name + '_rollback.sql')
     rb_tmp = write_pending(rb_path, '\n'.join(rparts))
     try:
-        # advance the base: this run's own migration, with its guard; only then both files go in place, together
+        # advance the base: this run's own migration, with its guard
         psql(base, file=mig_tmp)
-        os.replace(mig_tmp, mig_path)
-        os.replace(rb_tmp, rb_path)
-    finally:
-        for t in (mig_tmp, rb_tmp):
+    except BaseException:
+        for t in (mig_tmp, rb_tmp):   # nothing was published: the checked-in pair stays as it was
             if os.path.exists(t):
                 os.remove(t)
+        raise
+    publish([(mig_tmp, mig_path), (rb_tmp, rb_path)], rb_path + '.publishing')
     print(f'{name}: {len(spec.REPLACED)} replaced, {len(spec.ADDED_SIGS)} added')
 
 
@@ -241,6 +294,7 @@ if __name__ == '__main__':
     here = os.path.dirname(os.path.abspath(__file__))
     only = sys.argv[2:]
     held = lock_checkout()   # one run at a time in this checkout, until this process ends
+    recover()                # an earlier run that stopped between putting a migration and its rollback in place
     for f in sorted(os.listdir(here)):
         if re.match(r'^\d\d_.*\.py$', f):
             m = load(os.path.join(here, f))

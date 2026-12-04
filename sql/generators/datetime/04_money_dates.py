@@ -20,7 +20,7 @@ HEADER = r"""
 --                                       Los Angeles time" (a payment is attempted after it)
 --   zella_billing_email_invoice_trg     period "Dec 1 to Dec 31, 2026" (across New Year both years: "Dec 31, 2026 to
 --                                       Jan 31, 2027"), date "Dec 31, 2026"
---   zella_billing_email_pack_trg        date "Dec 31, 2026"
+--   zella_billing_email_pack_trg        date "Dec 31, 2026" (the day it was paid: settled_at, else purchased_at)
 --   zella_stripe_on_customer_subscription_trial_will_end, zella_stripe_on_payment_intent_succeeded   the notices
 --   zella_billing_maybe_reload, zella_call_gate   the cap counts the business's month; the cap alert key too
 --   zella_apply_scheduled_cancellations "will be cancelled on <date> at <time>, <zone> time"
@@ -70,7 +70,8 @@ REPLACED = [
          f"'date', public.zella_when_words(coalesce(new.paid_at, now()), {TZ}, false)"),
     ]),
     ('public.zella_billing_email_pack_trg()', [
-        ("'date', to_char(now() at time zone 'UTC', 'FMDD Mon YYYY')", f"'date', public.zella_when_words(now(), {TZ}, false)"),
+        # the day the pack was paid on the business's clock (settled, else bought), not the moment the trigger runs
+        ("'date', to_char(now() at time zone 'UTC', 'FMDD Mon YYYY')", f"'date', public.zella_when_words(coalesce(new.settled_at, new.purchased_at, now()), {TZ}, false)"),
     ]),
     ('public.zella_stripe_on_customer_subscription_trial_will_end(billing_events,jsonb)', [
         ("to_char(to_timestamp((o ->> 'trial_end')::double precision) at time zone 'UTC', 'FMMonth FMDD') || '. Your saved card is charged then, unless you cancel before.'",

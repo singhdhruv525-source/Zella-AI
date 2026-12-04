@@ -77,12 +77,21 @@ if [ "${BEFORE:-}" != 1 ]; then
   st=$(state); out=$("${P[@]}" -f "$AIRB" 2>&1); rc=$?
   if [ $rc -ne 0 ] && grep -q 'ERROR: *ROLLBACK_DRIFT: a helper of this migration is installed' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_ai_dates: its rollback refuses the earlier functions with one of its helpers installed (ROLLBACK_DRIFT), nothing changed"
   else bad "rollback over a mixed state: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
+  # the same state never reaches a rollback: the migration itself refuses to adopt a helper it didn't make, so an
+  # apply then rollback can't drop it (VERSION_MISMATCH, nothing changed)
+  st=$(state); out=$("${P[@]}" -f "$AI" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: a helper of this file already exists while its functions are the earlier versions' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_ai_dates: it refuses to apply over a helper of its own that is already there with the earlier functions (VERSION_MISMATCH), nothing changed"
+  else bad "apply over a mixed state: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
   "${P[@]}" -c "drop function public.zella_offset_instant(text)" > /dev/null
   run "$AI"; "${P[@]}" -c "drop function public.zella_utc_offset(timestamptz, text)" > /dev/null
   st=$(state); out=$("${P[@]}" -f "$AIRB" 2>&1); rc=$?
   if [ $rc -ne 0 ] && grep -q 'ERROR: *ROLLBACK_DRIFT: this migration is applied but a helper of it is missing' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_ai_dates: its rollback refuses this migration with a helper missing (ROLLBACK_DRIFT), nothing changed"
   else bad "rollback with a helper missing: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
-  run "$AI" && run "$AIRB" || bad "zella_ai_dates: reapply and roll back after the mixed states"
+  st=$(state); out=$("${P[@]}" -f "$AI" 2>&1); rc=$?
+  if [ $rc -ne 0 ] && grep -q 'ERROR: *VERSION_MISMATCH: this file is applied but a helper of it is missing' <<< "$out" && [ "$(state)" = "$st" ]; then ok "zella_ai_dates: a reapply with a helper missing is refused too (VERSION_MISMATCH), nothing changed"
+  else bad "reapply with a helper missing: exit $rc, $(grep -m1 ERROR <<< "$out")"; fi
+  "${P[@]}" -c "$(awk '/^create or replace function public.zella_utc_offset/,/^\$\$;/' "$AI")" > /dev/null
+  run "$AIRB" && [ -z "$(q "select to_regprocedure('public.zella_utc_offset(timestamptz,text)')")" ] || bad "zella_ai_dates: roll back once the helper is back"
   "${P[@]}" -c "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language sql as 'select ''drifted''::text'" > /dev/null
   drifted=$(state)
   out=$("${P[@]}" -f "$REPO/sql/zella_ai_dates.sql" 2>&1); rc=$?
@@ -219,6 +228,23 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "begin; update public.calendar_connections set busy_refresh_due_at = null where business_id in ('${B}3', '${B}4');
      update public.businesses set timezone = 'America/Denver' where id = '${B}3'; update public.businesses set timezone = timezone where id = '${B}4';
      select string_agg((busy_refresh_due_at is not null)::text, ' ' order by business_id) from public.calendar_connections where business_id in ('${B}3', '${B}4'); rollback" "true false"
+  # the zone change itself moves the business's calendar all-day blocks to the new zone's midnights, so availability is
+  # right before any pull, after a pull that fails and after one that succeeds; timed events stay exactly as they were.
+  # Honolulu to New York: Monday's block was 10:00Z to 10:00Z the next day, it becomes 04:00Z to 04:00Z
+  SLOT="(select count(*) from public.zella_available_slots('${B}5', timestamptz 'AT', timestamptz 'AT', 30, null, 30, 10))"
+  NOWAV="(${SLOT//AT/${D1} 05:00+00} || ' ' || ${SLOT//AT/${D2} 06:00+00})"
+  TIMED="(select to_char(start_time at time zone 'UTC', 'MM-DD HH24:MI') || '>' || to_char(end_time at time zone 'UTC', 'MM-DD HH24:MI') from public.blocked_times where business_id = '${B}5' and external_id = 'timed')"
+  t "[$1] F4: a zone change moves the all-day blocks at once: New York's Monday 01:00 is blocked and Tuesday 02:00 free, before a pull, after a failed pull and after a good one; the timed event is unchanged" \
+    "begin; insert into public.business_hours (business_id, weekday, opens, closes) select '${B}5', d, '00:00', '23:59' from generate_series(0, 6) d;
+     select set_config('ztest.timed', $TIMED, true);
+     update public.businesses set timezone = 'America/New_York' where id = '${B}5';
+     select set_config('ztest.before_pull', $NOWAV, true);
+     select public.zella_calendar_mark_error('d6000000-0000-0000-0000-000000000005', 'microsoft_bad_event_time', false);
+     select set_config('ztest.failed_pull', $NOWAV, true);
+     select public.zella_replace_calendar_busy('d6000000-0000-0000-0000-000000000005', '$ALLDAY'::jsonb);
+     select current_setting('ztest.before_pull') || ' | ' || current_setting('ztest.failed_pull') || ' | ' || $NOWAV || ' | '
+            || case when $TIMED = current_setting('ztest.timed') then 'timed kept' else 'timed moved: ' || $TIMED end; rollback" \
+    "0 1 | 0 1 | 0 1 | timed kept"
   t "[$1] F4: the AI can't book Sunset-style 17:00 on the Los Angeles day off (the block covers ${L1} 17:00-19:00 PDT)" \
     "insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}3', 1, '09:00', '19:00');
      select count(*) from public.zella_available_slots('${B}3', timestamptz '${D2} 00:00+00', timestamptz '${D2} 02:00+00', 30, null, 30, 10)" 0
@@ -314,6 +340,14 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
     "begin; set local timezone = 'America/Santiago';
      select to_char(max(upper(r)) at time zone 'UTC', 'MM-DD HH24:MI') from unnest(public.zella_open_ranges('${B}6', date '$SCLDST' - 1, date '$SCLDST' + 1)) r; rollback" \
     "$(q "select to_char(((date '$SCLDST' + 2)::timestamp at time zone 'America/New_York') at time zone 'UTC', 'MM-DD HH24:MI')")"
+  # owner decision (4 Dec 2026): a stored zone Postgres doesn't know (from before the zone check) never breaks the
+  # slot search or the open check: they read it through zella_subject_time_zone, which falls back to New York
+  t "[$1] F6: the Chicago bar with a stored 'Mars/Olympus' still offers Friday night's slots, on New York's clock (the fallback), and reads open or closed" \
+    "begin; set session_replication_role = replica; update public.businesses set timezone = 'Mars/Olympus' where id = '${B}7'; set session_replication_role = origin;
+     select (select string_agg(to_char(slot_start at time zone 'America/New_York', 'HH24:MI'), ' ' order by slot_start) from public.zella_available_slots('${B}7', timestamptz '${D6} 03:00+00', timestamptz '${D6} 08:00+00', 30, null, 30, 20))
+            || ' | ' || (public.zella_business_open('${B}7', timestamptz '${D6} 05:00+00') ->> 'open') || ' ' || (public.zella_business_open('${B}7', timestamptz '${D6} 08:00+00') ->> 'reason')
+            || ' | ' || (not isempty(public.zella_open_ranges('${B}7', date '${D5}', date '${D6}')))::text; rollback" \
+    "23:00 23:30 00:00 00:30 01:00 01:30 | true closed_hours | true"
   t "[$1] F6: a slot search past 400 days still finds the first opening (every day in the window is read)" \
     "begin; insert into public.business_hours (business_id, weekday, opens, closes) values ('${B}1', 1, '09:00', '10:00');
      insert into public.business_closures (business_id, starts_on, ends_on, label) values ('${B}1', date '$Y-01-01', date '$Y1-03-01', 'Long closure');
@@ -349,6 +383,20 @@ behavior() {   # $1 = the session TimeZone for every psql call of this pass
        ('${B}3', 'in_dt_spring', 'open', false, timestamptz '2027-03-01 08:00Z', timestamptz '2027-04-01 07:00Z');
      select string_agg(data ->> 'period', ' | ' order by dedupe_key) from public.billing_email_intents where business_id = '${B}3' and code = 'C1'; rollback" \
     "Dec 31, 2026 to Jan 31, 2027 | Mar 1 to Apr 1, 2027"
+  # F3: a pack paid at 03:30 UTC on 1 Jan 2027 was paid on Dec 31 in Los Angeles; the intent carries that date and the
+  # receipt the email catalogue renders from it shows it (web/supabase/functions/_shared/businessEmails.js, F3)
+  PACK=$(q "begin; set session_replication_role = replica;
+     insert into public.billing_periods (id, business_id, business_plan_id, period_start, period_end)
+       values ('df100000-0000-0000-0000-000000000003', '${B}3', gen_random_uuid(), timestamptz '2026-12-01 08:00+00', timestamptz '2027-01-01 08:00+00');
+     insert into public.pack_purchases (id, business_id, pack_code, resource, quantity, price_cents, status, source, reason, period_id, idempotency_key, purchased_at)
+       values ('df000000-0000-0000-0000-000000000003', '${B}3', 'minutes_100', 'minutes', 100, 2900, 'pending', 'owner_purchase', 'Pack date test', 'df100000-0000-0000-0000-000000000003', 'pack-date-test', timestamptz '2027-01-01 03:00+00');
+     set session_replication_role = origin;
+     update public.pack_purchases set status = 'granted', settled_at = timestamptz '2027-01-01 03:30+00' where id = 'df000000-0000-0000-0000-000000000003';
+     select data::text from public.billing_email_intents where business_id = '${B}3' and code = 'F3' and dedupe_key like '%df000000-0000-0000-0000-000000000003%'; rollback")
+  t "[$1] F3: a pack paid at 03:30 UTC on 1 Jan 2027 has the date Dec 31, 2026 (Los Angeles), not the UTC date" "select '$PACK'::jsonb ->> 'date'" "Dec 31, 2026"
+  RECEIPT=$(cd "$REPO/web" && node --input-type=module -e "import { renderEmail } from './supabase/functions/_shared/businessEmails.js';
+    const d = JSON.parse(process.argv[1]); console.log(/Date: Dec 31, 2026/.test(renderEmail('F3', { ...d, card: '4242' }, { strict: true }).text))" "$PACK" 2>&1)
+  [ "$RECEIPT" = true ] && ok "[$1] F3: the receipt rendered from that intent shows 'Date: Dec 31, 2026'" || bad "[$1] F3 receipt render: $RECEIPT"
   for f in zella_billing_email_invoice_trg zella_billing_email_pack_trg zella_stripe_on_customer_subscription_trial_will_end zella_stripe_on_payment_intent_succeeded; do
     t "[$1] F3: $f writes its dates on the business's clock, American style (no UTC date left)" \
       "select count(*) from pg_proc where proname = '$f' and prosrc ~ 'zella_when_words' and prosrc !~ 'at time zone ''UTC''' and prosrc !~ 'FMDD Mon'" 1

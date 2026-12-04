@@ -1,5 +1,6 @@
 -- Undoes sql/zella_calendar_all_day.sql: puts back zella_replace_calendar_busy exactly as it was, and drops the trigger
--- zella_business_timezone_calendar and its function (connections already marked due stay due). Refuses
+-- zella_business_timezone_calendar and its function (connections already marked due stay due; blocks already moved to
+-- a new zone stay there, which is that zone's day). Refuses
 -- (ROLLBACK_DRIFT) when it has changed since. Busy times already stored stay as they are (DB-4); roll back
 -- n8n/src/calendar-pull-map.js first, so the old function gets the old shape. Safe to run twice.
 begin;
@@ -11,7 +12,7 @@ declare s text; v text; n_after int := 0; n_before int := 0; n_added int := 0;
     "public.zella_replace_calendar_busy(uuid,jsonb)": "9e725ecae924947e7943a63bc9b97ace"
 }';
   added constant jsonb := '{
-    "public.zella_calendar_timezone_refresh_trg()": "1f59e1dd770a20d15ff69585c88c0c55"
+    "public.zella_calendar_timezone_refresh_trg()": "e6c5f5eaaf0f8031ada6031f05a3a571"
 }';
 begin
   for s in select jsonb_object_keys(replaced) loop

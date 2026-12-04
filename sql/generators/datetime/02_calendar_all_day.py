@@ -7,9 +7,12 @@ HEADER = r"""
 -- ("2027-03-15" to "2027-03-16"); the database turns them into the business's midnights with zella_business_moment
 -- (zella_subject_time_zone, the one zone lookup): 23 hours on 14 Mar 2027, 25 hours on 7 Nov 2027. An event in the
 -- old shape (all_day with UTC midnights, from an n8n not yet updated) is read as its day the same way.
--- A business's all-day blocks are its old zone's midnights until its calendars are read again, so when the business's
--- time zone changes, the trigger zella_business_timezone_calendar marks its active calendar connections due for a
--- refresh at once (zella_calendar_changed, as a calendar change does); the next pull writes the new zone's midnights.
+-- When the business's time zone changes, the trigger zella_business_timezone_calendar moves its calendar all-day
+-- blocks (all_day, from a connection) from the old zone's midnights to the new zone's in the same transaction, so
+-- availability is right at once, before any pull and whether or not the next pull succeeds; timed events are
+-- instants and stay as they are. It also marks the active connections due (zella_calendar_changed), so the next pull
+-- confirms the blocks from the calendar itself. The old zone is read with the fallback zella_subject_time_zone uses
+-- (missing or unknown: America/New_York).
 --   zella_calendar_timezone_refresh_trg()   that trigger's function, server only (SEC-7). A reapply stops
 --                                           (VERSION_MISMATCH) when a different trigger of that name is there.
 -- Replaced (must be exactly the version of sql/zella_review_sql_fixes.sql, or this file's; else VERSION_MISMATCH
@@ -38,7 +41,17 @@ begin
 end $$;
 create or replace function public.zella_calendar_timezone_refresh_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare v_old text := nullif(trim(coalesce(old.timezone, '')), ''); v_new text := public.zella_subject_time_zone(new.id, null);
 begin
+  -- the zone the stored midnights were read in: the same fallback zella_subject_time_zone gives the old value
+  if v_old is null then v_old := 'America/New_York'; end if;
+  begin perform now() at time zone v_old; exception when others then v_old := 'America/New_York'; end;
+  if v_old is distinct from v_new then
+    -- the same wall-clock midnights on the new zone's clock (23 and 25 hour days exact); timed events are untouched
+    update public.blocked_times b
+       set start_time = (b.start_time at time zone v_old) at time zone v_new, end_time = (b.end_time at time zone v_old) at time zone v_new
+     where b.business_id = new.id and b.all_day and b.connection_id is not null;
+  end if;
   perform public.zella_calendar_changed(c.id) from public.calendar_connections c where c.business_id = new.id and c.status = 'active';
   return null;
 end $$;
@@ -65,7 +78,8 @@ REPLACED = [
 ]
 ROLLBACK_HEADER = r"""
 -- Undoes sql/zella_calendar_all_day.sql: puts back zella_replace_calendar_busy exactly as it was, and drops the trigger
--- zella_business_timezone_calendar and its function (connections already marked due stay due). Refuses
+-- zella_business_timezone_calendar and its function (connections already marked due stay due; blocks already moved to
+-- a new zone stay there, which is that zone's day). Refuses
 -- (ROLLBACK_DRIFT) when it has changed since. Busy times already stored stay as they are (DB-4); roll back
 -- n8n/src/calendar-pull-map.js first, so the old function gets the old shape. Safe to run twice.
 """
