@@ -515,7 +515,18 @@ most often needed:
   of truth for extra numbers and locations, AA24's extra lines (`ARC-7`); billing history never deleted by a cascade,
   only the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase. Still open:
   D-64 (downgrade and a paid add-on), D-65 (spend cap and add-on fees), D-67 (skipping the step), D-68 (counsel), D-69
-  (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view).
+  (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view). **Later the same day
+  (rounds 1 and 2) the owner closed D-64, D-65, D-67, D-69, D-70 and D-71:** extra call lines, synced calendars and CRM
+  contacts get their limits built now, then are sold; a downgrade that loses a paid add-on stops it at the change
+  unless the owner ticks "Keep as a paid add-on"; the spend cap counts only extra usage, not fixed add-on fees; the
+  add-ons step can be skipped ("Continue without add-ons"); Nova has no cap on single automations (Core keeps 2 packs
+  or 4 singles); the same plans and prices for all 28 industries, the business's own industry pack comes with its plan
+  and an extra industry pack is another industry's; the profit view includes add-on costs, for the owner and the
+  partner only; a Zella Voice admin can add an add-on to a live business: a bill on its Billing page valid 48 hours, an
+  email with the invoice and Pay now (only while email is live, `ARC-8`, `NN-3`), and the add-on switches on only after
+  payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel) and D-72 (who sees costs: the
+  decision says the owner and the partner only; the plan step on `claude/plan-step-ui` shows them to every approver,
+  `zella_can_approve`).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
