@@ -3,11 +3,13 @@
 // the live total is the server's draft quote (business_addons_quote); the discount applies to the plan fee only. Pure
 // rules in src/wizard/addonsRules.js.
 //   cd web && node --test tests/addonsStep.test.mjs
+// The dates below are written for UTC; pin it so the test reads the same on every machine.
+process.env.TZ = "UTC";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { priceCatalog } from "./fixtures/priceCatalog.mjs";
-import { addonGroups, addonRefusal, changeLines, numbersNeeded, noticeLines, quoteView, saveText, selectionList, stepLimit, withNumbers } from "../src/wizard/addonsRules.js";
+import { addonGroups, addonRefusal, cardChanges, changeLines, numbersNeeded, noticeLines, quoteView, saveText, searchRows, selectionList, stepLimit, withNumbers } from "../src/wizard/addonsRules.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const item = (groups, code) => groups.flatMap((g) => g.items).find((i) => i.code === code);
@@ -146,4 +148,160 @@ test("the quote's notices in words, above the totals, as records only", () => {
     "Something new.",
   ]);
   assert.deepEqual(quoteView({ notices: [{ kind: "pack_waiting_for_period", code: "minutes_250", detail: {} }] }, names).notices, ["250 minutes waits for the business's first billing period before it's given."]);
+});
+
+test("a scheduled reduction can be cancelled: the card sends the quantity it has now", () => {
+  const lines = [{ code: "extra_user", quantity: 4, stop_at: "2027-01-01T05:00:00Z", quantity_after_stop: 1 }, { code: "call_intelligence", quantity: 1 }];
+  // the same quantity as now is still left out when nothing is scheduled, or when the admin didn't ask to keep it
+  assert.deepEqual(cardChanges(lines, { extra_user: 4, call_intelligence: 1 }, []), []);
+  assert.deepEqual(cardChanges(lines, {}, ["extra_user"]), [{ code: "extra_user", quantity: 4 }]);
+  // keeping a line with nothing scheduled sends nothing
+  assert.deepEqual(cardChanges(lines, {}, ["call_intelligence"]), []);
+  // a new quantity wins over keeping
+  assert.deepEqual(cardChanges(lines, { extra_user: 2 }, ["extra_user"]), [{ code: "extra_user", quantity: 2 }]);
+  const said = changeLines({ changes: [{ code: "extra_user", from: 4, to: 4, effective: "now", cancelled_stop_at: "2027-01-01T05:00:00Z" }] }, { extra_user: "Extra user" });
+  assert.deepEqual(said, ["Extra user: the change set for Jan 1, 2027 is cancelled. It stays at 4."]);
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /Cancel scheduled change/);
+  assert.match(c, /cardChanges\(/);
+});
+
+test("a discount waiting for approval shows the amount before it, and the lower amount as pending", () => {
+  const v = quoteView(quote({ discount: { percent_bp: 1500, status: "waiting_for_approval" } }));
+  assert.equal(v.pending, true);
+  assert.equal(v.before, "$554.00");
+  assert.equal(quoteView(quote()).pending, false);
+  const c = src("admin/BusinessAddons.jsx");
+  assert.match(c, /v\.pending/);
+  assert.match(c, /pending approval/);
+  assert.match(c, /v\.waiting/);
+});
+
+test("nothing can be edited while an add ons save is on its way", () => {
+  const step = src("wizard/AddonsStep.jsx");
+  assert.match(step, /export function Stepper\(\{[^}]*disabled/);
+  assert.match(step, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(step, /className="po-add"[^\n]*disabled=\{busy \|\|/);
+  assert.match(step, /<NumberPicker[^\n]*disabled=\{busy\}/);
+  const card = src("admin/BusinessAddons.jsx");
+  assert.match(card, /<Stepper[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<NumberPicker[^\n]*disabled=\{busy\}/);
+  assert.match(card, /<input value=\{reason\}[^\n]*disabled=\{busy\}/);
+  const pick = src("wizard/NumberPicker.jsx");
+  assert.match(pick, /export default function NumberPicker\(\{[^}]*disabled/);
+});
+
+test("a number search without a rows list is an error, never 'no numbers found'", () => {
+  assert.deepEqual(searchRows({ rows: [] }), []);
+  assert.deepEqual(searchRows({ rows: [{ e164: "+15555550100" }] }), [{ e164: "+15555550100" }]);
+  assert.equal(searchRows({}), null);
+  assert.equal(searchRows({ rows: "x" }), null);
+  assert.equal(searchRows(null), null);
+  const pick = src("wizard/NumberPicker.jsx");
+  assert.match(pick, /searchRows\(r\)/);
+  assert.doesNotMatch(pick, /Array\.isArray\(r\?\.rows\) \? r\.rows : \[\]/);
+});
+
+import { numberOrderLines, readQuote, replacementChange, saveReceipt } from "../src/wizard/addonsRules.js";
+
+test("a yearly plan's first month carries the year's plan fee, after its discount; the monthly line has only add ons", () => {
+  const y = quote({ plan: { tier: "nova", name: "Nova", billing_interval: "yearly" },
+    totals: { currency: "USD", complete: true,
+      monthly: { plan_fee_minor: 0, addons_minor: 5500, before_discount_minor: 5500, discount_minor: 0, after_discount_minor: 5500 },
+      first_month: { plan_fee_minor: 499000, addons_minor: 5500, packs_minor: 7000, setup_fee_minor: 34900, before_discount_minor: 546400, discount_minor: 49900, after_discount_minor: 496500 } } });
+  const v = quoteView(y);
+  // 499000 - 49900 + 5500 = 454600: plan fee and add ons after the discount; setup fee and packs on their own lines
+  assert.deepEqual(v.firstLines[0], ["First month's fees", "$4,546.00"]);
+  assert.equal(v.first, "$4,965.00");
+  // a monthly plan's first month line is still the monthly total
+  assert.deepEqual(quoteView(quote()).firstLines[0], ["First month's fees", "$504.10"]);
+});
+
+test("an incomplete quote is unavailable, never an empty list; a valid one with no add ons is the empty case", () => {
+  assert.equal(readQuote({ available: true }), null);
+  assert.equal(readQuote({ ...quote(), monthly_addons: undefined }), null);
+  assert.equal(readQuote({ ...quote(), totals: { complete: true } }), null);
+  assert.equal(readQuote(null), null);
+  const empty = quote({ monthly_addons: [] });
+  assert.equal(readQuote(empty), empty);
+  const a = src("admin/BusinessAddons.jsx"), s = src("wizard/AddonsStep.jsx");
+  assert.match(a, /readQuote\(q\)/);
+  assert.match(s, /readQuote\(q\)/);
+});
+
+test("a save is reported only on a recognized result with a valid saved quote; otherwise the draft and key stay", () => {
+  const sq = quote({ source: "saved" });
+  assert.deepEqual(saveReceipt({ result: "saved", quote: sq }), { text: "Add ons saved.", quote: sq });
+  assert.deepEqual(saveReceipt({ result: "unchanged", quote: sq }), { text: "No changes to save.", quote: sq });
+  assert.equal(saveReceipt({ result: "duplicate", quote: sq }).text, "Add ons saved.");
+  assert.equal(saveReceipt({}), null);
+  assert.equal(saveReceipt({ result: "saved" }), null);
+  assert.equal(saveReceipt({ result: "saved", quote: { available: true } }), null);
+  assert.equal(saveReceipt({ result: "maybe", quote: sq }), null);
+  const a = src("admin/BusinessAddons.jsx"), s = src("wizard/AddonsStep.jsx");
+  assert.doesNotMatch(s, /saveText\(a\) \|\| "Add ons saved\."/);
+  assert.match(s, /const got = saveReceipt\(a\);\s*if \(!got\) \{/);
+  assert.match(a, /const got = saveReceipt\(a\);\s*if \(!got\) \{/);
+});
+
+test("readQuote rejects empty or missing totals, and a missing first-month amount (a yearly fee could drop out)", () => {
+  assert.equal(readQuote(quote({ totals: { currency: "USD", complete: true, monthly: {}, first_month: {} } })), null);
+  const t = quote().totals;
+  assert.equal(readQuote(quote({ totals: { ...t, first_month: { ...t.first_month, plan_fee_minor: undefined } } })), null);
+  assert.equal(readQuote(quote({ totals: { ...t, first_month: { ...t.first_month, discount_minor: "x" } } })), null);
+  assert.equal(readQuote(quote({ totals: { ...t, monthly: { ...t.monthly, after_discount_minor: null } } })), null);
+  assert.equal(readQuote(quote({ plan: {} })), null);
+  assert.equal(readQuote(quote({ one_off_packs: undefined })), null);
+  assert.equal(readQuote(quote({ monthly_addons: [{ name: "No code" }] })), null);
+  assert.ok(readQuote(quote()));
+});
+
+test("a save receipt needs a saved-source quote that can restore the selection", () => {
+  const saved = quote({ source: "saved" });
+  assert.equal(saveReceipt({ result: "saved", changes: [], quote: saved }).quote, saved);
+  // the example from the review: no source, no packs, no plan, no amounts
+  assert.equal(saveReceipt({ result: "saved", changes: [], quote: { plan: {}, monthly_addons: [], totals: { monthly: {}, first_month: {} } } }), null);
+  assert.equal(saveReceipt({ result: "saved", quote: quote({ source: "draft" }) }), null);
+  assert.equal(saveReceipt({ result: "saved", quote: quote() }), null);   // no source at all
+});
+
+test("the quote names an offer it takes off, and a discount still waiting is never in the total", () => {
+  const o = quoteView(quote({ discount: { source: "offer", offer_name: "Spring", percent_bp: 500, status: "applies" } }));
+  assert.equal(o.monthlyLines[1][0], "Offer Spring on the plan fee, 5%");
+  const w = quoteView(quote({ discount: { source: "setup", percent_bp: 1000, status: "applies" }, pending_discount: { percent_bp: 2000, status: "waiting_for_approval" } }));
+  assert.equal(w.pending, true);
+  assert.equal(w.waiting, "A 20% discount waits for approval. It isn't in this total until it's approved.");
+  assert.equal(w.monthly, "$504.10");
+});
+
+test("the extra numbers' orders: a failed one can be replaced from Add ons while a slot is open", () => {
+  const q = quote({ number_orders: { open_slots: 1, orders: [{ id: "o1", e164: "+15555550101", status: "failed" }, { id: "o2", e164: "+15555550102", status: "approved" }] } });
+  assert.deepEqual(numberOrderLines(q), [
+    { id: "o1", text: "+15555550101: the order failed.", retry: true },
+    { id: "o2", text: "+15555550102: approved, not placed yet.", retry: false },
+  ]);
+  assert.deepEqual(numberOrderLines(quote({ number_orders: { open_slots: 0, orders: [{ id: "o1", e164: "+15555550101", status: "failed" }] } }))[0].retry, false);
+  assert.deepEqual(numberOrderLines(quote()), []);
+  assert.deepEqual(replacementChange(2, "+15555550109"), [{ code: "extra_phone_number", quantity: 2, numbers: ["+15555550109"] }]);
+  const a = src("admin/BusinessAddons.jsx");
+  assert.match(a, /Ask for a replacement number/);
+  assert.match(a, /replacementChange\(/);
+});
+
+test("a save that cancels number orders or asks for a replacement says so", () => {
+  const names = { extra_phone_number: "Extra phone number" };
+  assert.deepEqual(changeLines({ changes: [{ code: "extra_phone_number", from: 2, to: 0, effective: "now",
+    number_orders_cancelled: [{ id: "o1", e164: "+15555550101", status: "cancelled", was: "approved" }] }] }, names),
+    ["Extra phone number: 2 to 0. Changed now. 1 number order not placed yet was canceled, so it can't be bought."]);
+  assert.deepEqual(changeLines({ changes: [{ code: "extra_phone_number", from: 2, to: 2, effective: "now", number_orders: [{ id: "o3", e164: "+15555550109", status: "requested" }] }] }, names),
+    ["Extra phone number: replacement number requested (+15555550109). Nothing is bought until another owner approves it."]);
+});
+
+test("a discount waiting with nothing taken off yet says it isn't in the total; the business card shows the real monthly total", () => {
+  const t = quote().totals;
+  const v = quoteView(quote({ discount: { source: "setup", percent_bp: 1500, status: "waiting_for_approval" },
+    totals: { ...t, monthly: { ...t.monthly, discount_minor: 0, after_discount_minor: 55400 } } }));
+  assert.equal(v.waiting, "A 15% discount waits for approval. It isn't in this total until it's approved.");
+  assert.equal(v.waitingInTotal, false);
+  assert.match(src("admin/BusinessAddons.jsx"), /v\.pending && v\.waitingInTotal/);
 });

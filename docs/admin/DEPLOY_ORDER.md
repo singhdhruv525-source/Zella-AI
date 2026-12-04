@@ -86,6 +86,15 @@ In reverse order: redeploy the previous web build, then the previous edge functi
 `sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
 (`ROLLBACK_WOULD_LOSE_EDITS`).
 
+## Texting sender (owner decisions D1 and D8, separate from the steps above)
+
+Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
+`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`. Each refuses to
+run before the one it needs (`VERSION_MISMATCH`). Before step 2, record the registration of every business that may
+text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
+approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
+of order. Details: `docs/admin/TEXTING_SENDER.md`.
+
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
 Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof
@@ -108,8 +117,9 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
 Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
 and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
 
-Before step 5, the owner grants `approvals.decide` to at least one other admin (step 5's `approver_grant`), or every
-request the owner makes waits: nobody approves their own request (R1).
+Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount above 10% or claims an
+offer that needs approval, the owner grants `approvals.decide` to at least one other admin, or every request the owner
+makes waits: nobody approves their own request (R1).
 
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).

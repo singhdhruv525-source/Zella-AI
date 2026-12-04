@@ -64,7 +64,12 @@ test("Approve and Decline show only where the server allows: never on my own req
 
 test("a decision is described only from the server's answer, in the past tense (UX-2)", () => {
   const card = waitingCards({ rows: [discount()] })[0];
-  assert.equal(decideText({ status: "approved" }, card), "Approved. 15% comes off Bright Smile Dental's plan fee. Payments are off, so nothing is charged yet.");
+  // neither a setup discount nor an offer reaches a Stripe charge yet (docs/admin/OFFERS_BACKEND_MAP.md section 5), so
+  // the one message for both says so, and never names an invoice
+  assert.equal(decideText({ status: "approved" }, card), "Approved. The 15% discount on Bright Smile Dental's plan fee is recorded but is not currently taken off Stripe charges.");
+  const offer = waitingCards({ rows: [discount({ detail: { source: "offer", percent_bp: 2000, currency: "USD" } })] })[0];
+  assert.equal(decideText({ status: "approved" }, offer), "Approved. The 20% discount on Bright Smile Dental's plan fee is recorded but is not currently taken off Stripe charges.");
+  assert.doesNotMatch(decideText({ status: "approved" }, offer) + decideText({ status: "approved" }, card), /invoice|pending/);
   assert.equal(decideText({ status: "declined" }, card), "Declined. Bright Smile Dental's plan fee stays at list price.");
   const cc = waitingCards({ rows: [custom()] })[0];
   assert.equal(decideText({ status: "approved", version: 2 }, cc), "Approved. Harbor Law Group's Custom price is saved as plan version 2.");
@@ -77,6 +82,7 @@ test("refusals in words: a second person, not an approver, already decided, a lo
   assert.equal(decideRefusal({ status: 403, message: "APPROVER_ONLY" }), "Only an approver can decide this. Nothing was changed.");
   assert.equal(decideRefusal({ status: 403, message: "Not allowed" }), "Your role can't decide this. Nothing was changed.");
   assert.equal(decideRefusal({ status: 409, message: "NOT_PENDING" }), "This was already decided or has expired. Nothing was changed.");
+  assert.equal(decideRefusal({ status: 409, message: "APPROVAL_EXPIRED" }), "This request passed its deadline, so it can't be approved. It can still be declined. Nothing was changed.");
   assert.equal(decideRefusal({ status: 503, message: "NOT_INSTALLED" }), "Approvals aren't on this server yet. Nothing was changed.");
   assert.match(decideRefusal(new TypeError("Failed to fetch")), /may or may not have been saved/);
 });
@@ -145,7 +151,8 @@ test("Approvers: owners approve as owners, granted admins are listed, others can
   assert.equal(rows[2].state, "Not an approver");
   assert.equal(rows[2].action, "grant");
   assert.equal(rows[3].state, "Not shown by this server");
-  assert.equal(rows[3].action, "grant");
+  // unknown is never offered as a grant (admin permissions fail closed)
+  assert.equal(rows[3].action, null);
   assert.equal(grantText({ result: "saved", approver: true }, "dana@example.com"), "dana@example.com can now approve.");
   assert.equal(grantText({ result: "saved", approver: false }, "dana@example.com"), "dana@example.com can no longer approve.");
   assert.equal(grantText({ result: "unchanged", approver: true }, "dana@example.com"), "Nothing changed: dana@example.com could already approve.");
@@ -153,8 +160,144 @@ test("Approvers: owners approve as owners, granted admins are listed, others can
 
 test("the home reads the approvers' queue and decides with the two decide actions", () => {
   const s = src("admin/PlansHome.jsx");
-  assert.match(s, /maybe\("approvals_page", \{ page: 0, size: 25 \}\)/);
+  // the first page is page 0; later pages are reached with Next page
+  assert.match(s, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
+  assert.match(s, /const \[qPage, setQPage\] = useState\(0\)/);
   assert.match(s, /callOwnerFunction\(item\.type === "custom_plan" \? "custom_plan_decide" : "discount_decide"/);
   assert.match(s, /callOwnerFunction\("approver_grant"/);
   assert.doesNotMatch(s, /estimate|margin/);
+});
+
+// PR 177 review fixes
+import { approverCount, nextWaiting, readPlanBusinesses } from "../src/admin/plansHome.js";
+
+test("approvers: the count is unknown while any admin's status is unknown, never zero", () => {
+  const known = approverRows({ admins: [{ user_id: "u1", role: "zella_owner" }, { user_id: "u2", role: "billing", approver: true }, { user_id: "u3", role: "billing", approver: false }] });
+  // another active owner approves as an owner, so it counts; you never count for your own request
+  assert.equal(approverCount(known), 2);
+  const some = approverRows({ admins: [{ user_id: "u2", role: "billing", approver: false }, { user_id: "u3", role: "billing" }] });
+  assert.equal(approverCount(some), null);
+  assert.equal(approverCount(null), null);
+  // a valid list always holds the signed-in owner: an empty one (an answer without admins) is unknown, never zero
+  assert.equal(approverCount([]), null);
+  assert.equal(approverCount(approverRows({})), null);
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /approverCount\(/);
+});
+
+test("plans overview: a malformed price list answer is an error in its own place; the queue and the rest still show", () => {
+  const h = src("admin/PlansHome.jsx");
+  // the catalog is read inside its own try, after the other states are set
+  assert.match(h, /try \{ cat = val\(c\) \? readPriceList\(val\(c\)\) : null; \} catch \(e\) \{ catError = /);
+  assert.match(h, /setError\(failed \? failed\.reason\?\.message \|\| "Plans didn't load\. Try again\." : catError\)/);
+  // and is never shown as "not on this server"; an admins list with nobody in it is shown as not loaded
+  assert.match(h, /error \? null : <p className="po-note" role="status">The price list isn't on this server yet/);
+  assert.match(h, /const rows = all\.length \? all : null;/);
+});
+
+test("a yearly fee says a year", () => {
+  const rows = planBusinessRows([{ business_id: "b1", business_name: "Nova Yearly", pricing: { amount_minor: 499000, currency: "USD", billing_interval: "yearly" } },
+    { business_id: "b2", business_name: "Nova Monthly", pricing: { amount_minor: 49900, currency: "USD", billing_interval: "monthly" } }]);
+  assert.equal(rows[0].fee, "$4,990.00 a year");
+  assert.equal(rows[1].fee, "$499.00 a month");
+});
+
+test("the plan's businesses: an answer without a rows list is an error; pages go past 25", () => {
+  assert.throws(() => readPlanBusinesses({ total: 3 }), /didn't load/);
+  assert.throws(() => readPlanBusinesses(null), /didn't load/);
+  assert.deepEqual(readPlanBusinesses({ rows: [], total: 0, page: 0, size: 25 }), { rows: [], total: 0, page: 0, size: 25 });
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /readPlanBusinesses\(/);
+  assert.match(h, /maybe\("plans_page", \{ view: "business", page: bizPage, size: 25, tier \}\)/);
+});
+
+test("waiting for you: the next card is found by request id, skipped and decided ones are passed", () => {
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(nextWaiting(items, []), { item: items[0], index: 0 });
+  assert.deepEqual(nextWaiting(items, ["a"]), { item: items[1], index: 1 });
+  assert.deepEqual(nextWaiting(items, ["a", "b", "c"]), { item: null, index: -1 });
+  const h = src("admin/PlansHome.jsx");
+  // the queue is read on its own, so a refused pricing read doesn't hide it; and it pages
+  assert.match(h, /Promise\.allSettled/);
+  assert.match(h, /maybe\("approvals_page", \{ page: qPage, size: 25 \}\)/);
+  // a decision refreshes the queue; a refusal offers Refresh
+  assert.match(h, /onDecided\(\);\s*\} catch/);
+  assert.match(h, /Next page/);
+  // the reason is cleared when the confirmation's target changes, and row actions wait while one runs
+  assert.match(h, /setNote\(""\)[^\n]*setAsk\(\{ row: r/);
+  assert.match(h, /disabled=\{busy\}>\{r\.action === "grant"/);
+});
+
+test("approvers: another owner counts as an approver for your request; you and inactive owners don't", () => {
+  const rows = approverRows({ admins: [
+    { user_id: "u1", role: "zella_owner", isYou: true },
+    { user_id: "u2", role: "zella_owner" },
+    { user_id: "u3", role: "zella_owner", is_active: false },
+    { user_id: "u4", role: "billing", approver: false },
+  ] });
+  assert.equal(approverCount(rows), 1);
+  const alone = approverRows({ admins: [{ user_id: "u1", role: "zella_owner", isYou: true }, { user_id: "u4", role: "billing", approver: false }] });
+  assert.equal(approverCount(alone), 0);
+  // the owner's own request waits for that other owner, so it never says nobody can approve it
+  const mine = waitingCards({ rows: [discount({ mine: true, can_decide: false })] }, { isOwner: true, approvers: approverCount(rows) })[0];
+  assert.notEqual(mine.note, APPROVERS_MISSING);
+  const none = waitingCards({ rows: [discount({ mine: true, can_decide: false })] }, { isOwner: true, approvers: approverCount(alone) })[0];
+  assert.equal(none.note, APPROVERS_MISSING);
+});
+
+import { staleApprovers } from "../src/admin/plansHome.js";
+
+test("approvers: when the list doesn't refresh after a change, status is shown as not known and nothing is offered", () => {
+  const list = { admins: [
+    { user_id: "u1", email: "owner@example.com", role: "zella_owner", isYou: true },
+    { user_id: "u2", email: "dana@example.com", role: "billing", approver: true },
+    { user_id: "u3", email: "sam@example.com", role: "billing", approver: false },
+  ] };
+  const rows = approverRows(staleApprovers(list));
+  assert.equal(rows[0].state, "Approves as an owner");
+  assert.deepEqual(rows.slice(1).map((r) => [r.state, r.action]), [["Not known: the list didn't refresh", null], ["Not known: the list didn't refresh", null]]);
+  assert.equal(approverCount(rows), null);
+  assert.equal(staleApprovers(null), null);
+  const h = src("admin/PlansHome.jsx");
+  // a refresh that fails after a grant or revoke marks the list stale, never keeps the old status
+  assert.match(h, /refreshAdmins\(\(\) => callOwnerFunction\("admins_list"\), setAdmins\)/);
+  assert.match(h, /list\?\.stale && !list\?\.checking/);
+});
+
+import { approversRefresher } from "../src/admin/plansHome.js";
+
+test("approvers: while the refresh after a change is on its way, status is checking and nothing is offered; only a reply restores it", async () => {
+  const before = { admins: [
+    { user_id: "u1", email: "owner@example.com", role: "zella_owner", isYou: true },
+    { user_id: "u3", email: "sam@example.com", role: "billing", approver: false },
+  ] };
+  const after = { admins: [before.admins[0], { ...before.admins[1], approver: true }] };
+  let list = before;
+  const set = (v) => { list = typeof v === "function" ? v(list) : v; };
+  const refresh = approversRefresher();
+  let answer;
+  const slow = refresh(() => new Promise((r) => { answer = r; }), set);
+  // the refresh has started, not finished: the old status, action and count are not shown
+  let rows = approverRows(list);
+  assert.deepEqual([rows[1].state, rows[1].action], ["Checking…", null]);
+  assert.equal(approverCount(rows), null);
+  answer(after);
+  assert.equal(await slow, true);
+  rows = approverRows(list);
+  assert.deepEqual([rows[1].state, rows[1].action], ["Approver", "revoke"]);
+  assert.equal(approverCount(rows), 1);
+  // a failed refresh leaves it stale, never the old status
+  assert.equal(await refresh(async () => { throw new Error("down"); }, set), false);
+  assert.equal(approverRows(list)[1].state, "Not known: the list didn't refresh");
+  // an earlier refresh answering after a newer one started changes nothing
+  let old;
+  const first = refresh(() => new Promise((r) => { old = r; }), set);
+  const second = refresh(async () => after, set);
+  await second;
+  old(before);
+  assert.equal(await first, false);
+  assert.equal(approverRows(list)[1].state, "Approver");
+  const h = src("admin/PlansHome.jsx");
+  assert.match(h, /useState\(approversRefresher\)/);
+  assert.match(h, /await onChanged\(\)/);
 });

@@ -8,7 +8,6 @@ import { callOwnerFunction } from "./CreateBusinessWizard";
 import { setupDone, stageLabel, timeAgo, formatDate } from "./ownerFormat";
 import { nextStepNote, resumeFor } from "./businessList";
 import { attentionAnswer, needsYouRows, needsYouTotal } from "./admin/needsYou";
-import { humanize } from "./copy/labels";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
 // The one KPI card shared by every admin page (docs/DESIGN_SYSTEM.md).
@@ -43,11 +42,9 @@ function Panel({ id, title, description, action, children }) {
   );
 }
 
-export function Pill({ tone = "neutral", children }) {
-  // Sentence case for plain status words ("past_due" -> "Past due"); anything else is shown as given.
-  const text = typeof children === "string" ? humanize(children) : children;
-  return <span className={`op-pill op-pill-${tone}`}>{text}</span>;
-}
+// Pill lives in admin/OpPill.jsx so admin/adminOps can use it without importing this page back.
+import { Pill } from "./admin/OpPill";
+export { Pill };
 
 const loadOverview = () => callOwnerFunction("overview_data");
 // decided by the database: what is waiting for a person (sql/zella_admin_attention.sql), each industry's numbers and

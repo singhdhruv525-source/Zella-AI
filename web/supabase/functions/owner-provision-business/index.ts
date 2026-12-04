@@ -27,6 +27,7 @@ import { supportHours, ticketTiming } from "./access.ts";
 import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
 
 const corsHeaders = {
@@ -1780,10 +1781,12 @@ async function adminsList(admin: SupabaseClient, userId: string) {
     const { data: u } = await admin.auth.admin.getUserById(r.user_id);
     lastSignIn[r.user_id] = u?.user?.last_sign_in_at ?? null;
   }));
+  // each admin's approver status from the database's own rule; unknown (undefined) when it can't be read
+  const approvers = await approverStatus(admin);
 
   return {
     me: { userId, role: await callerRole(admin, userId) },
-    admins: rows.map((r) => ({
+    admins: withApprover(rows, approvers).map((r) => ({
       ...r,
       email: emails[r.user_id] ?? null,
       added_by: r.created_by ? emails[r.created_by] ?? null : null,

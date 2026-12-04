@@ -21,7 +21,12 @@ snap() { q "select md5(string_agg(x, '|' order by x)) from (
     select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), '') as x
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
     union all select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relkind = 'r'
-    union all select 'archive:' || migration || signature from public.zella_function_archive) s"; }
+    union all select 'archive:' || migration || signature from public.zella_function_archive) s" || echo "snapshot-failed-$RANDOM$RANDOM"; }
+# a failed snapshot never compares equal to anything (the random tail), and the baseline ones must be digests
+digest() { [[ "$1" =~ ^[0-9a-f]{32}$ ]]; }
+# waits (at most 10 s) until the background session named $1 is inside its transaction, sleeping
+bgwait() { local i; for i in $(seq 1 100); do
+  [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event = 'PgSleep'")" = 1 ] && return 0; sleep 0.1; done; return 1; }
 
 BEFORE=$(snap)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
@@ -30,6 +35,31 @@ AFTER=$(snap)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback restores everything exactly: functions, grants, tables, archive (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(snap)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(snap)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+digest "$BEFORE" && digest "$AFTER" && [ "$BEFORE" != "$AFTER" ] && ok "the schema snapshots are real digests" || bad "snapshot failed: $BEFORE / $AFTER"
+# a function this file owns that changed after it was applied is never overwritten by a re-run, nor dropped by the rollback
+DRIFT=$(mktemp); cat > "$DRIFT" <<'SQL'
+do $$ begin execute replace(pg_get_functiondef('public.zella_admin_discount_decide(uuid,text,text)'::regprocedure),
+  E'AS $function$\n', E'AS $function$\n-- changed after the migration\n'); end $$;
+SQL
+"${P[@]}" -f "$DRIFT" > /dev/null 2>&1 || bad "drift setup"
+DR_APPLY=$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH); DR_RB=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_DRIFT)
+[ "$DR_APPLY" = 1 ] && [ "$DR_RB" = 1 ] && [ "$(q "select position('changed after the migration' in pg_get_functiondef('public.zella_admin_discount_decide(uuid,text,text)'::regprocedure)) > 0")" = t ] \
+  && ok "a changed owned function: the re-run refuses (VERSION_MISMATCH), the rollback refuses (ROLLBACK_DRIFT), and it is kept" || bad "owned drift: apply=$DR_APPLY rollback=$DR_RB"
+cat > "$DRIFT" <<'SQL'
+do $$ begin execute replace(pg_get_functiondef('public.zella_admin_discount_decide(uuid,text,text)'::regprocedure), E'-- changed after the migration\n', ''); end $$;
+SQL
+"${P[@]}" -f "$DRIFT" > /dev/null 2>&1; rm -f "$DRIFT"
+[ "$(snap)" = "$AFTER" ] && ok "(the drifted function put back)" || bad "drift restore"
+# the rollback locks the approval and grant tables before it checks them: a grant committed while it runs blocks it (DB-4)
+q "insert into auth.users (id, email, invited_at) values ('c9100000-0000-0000-0000-000000000009', 'race@disc.test', now());
+   insert into public.platform_admins (user_id, role) values ('c9100000-0000-0000-0000-000000000009', 'billing_admin')" > /dev/null
+( PGAPPNAME=zt_pdr_rb "${P[@]}" -c "begin; insert into public.platform_admin_grants (user_id, grant_key, granted_by)
+    values ('c9100000-0000-0000-0000-000000000009', 'approvals.decide', 'c9100000-0000-0000-0000-000000000009'); select pg_sleep(3); commit;" > /dev/null 2>&1 ) & BG=$!
+bgwait zt_pdr_rb || bad "rollback race setup: the background save never started"
+RACE=$("${P[@]}" -f "$RB" 2>&1 | grep -c ROLLBACK_WOULD_LOSE_DATA); wait $BG
+[ "$RACE" = 1 ] && [ "$(q "select count(*) from public.platform_admin_grants where user_id = 'c9100000-0000-0000-0000-000000000009'")" = 1 ] \
+  && ok "a grant committed while the rollback runs blocks it (table lock); the grant is kept" || bad "rollback race: blocked=$RACE"
+q "delete from public.platform_admins where user_id = 'c9100000-0000-0000-0000-000000000009'" > /dev/null
 
 # people: 1 Zella Voice owner, 3 billing admin (view + manage), 4 owner of business A, 5 read only admin (billing.view),
 # 6 support admin (no billing)
@@ -65,7 +95,7 @@ appr() { q "select id from public.discount_approvals where business_id = '$1' an
 [ "$(as 3 "select public.zella_admin_plan_pricing('$BB') #>> '{discount}'")" = "" ] && ok "P3's own read doesn't show the waiting discount as in force" || bad "plan_pricing shows the pending discount"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_approval_requested' and business_id = '$BB' and new_data ->> 'status' = 'pending'")" = 1 ] \
   && ok "the request is audited" || bad "request audit"
-[ "$(q "select count(*) from public.platform_alerts where business_id = '$BB' and kind = 'discount_approval_needed'" 2>/dev/null || echo 1)" -ge 1 ] && ok "the owner is alerted" || bad "alert"
+[ "$(q "select count(*) from public.platform_alerts where business_id = '$BB' and kind = 'discount_approval_needed'")" -ge 1 ] && ok "the owner is alerted" || bad "alert"
 AP=$(appr "$BB")
 [ "$(as 3 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = APPROVER_ONLY ] && ok "a plain admin can't approve (APPROVER_ONLY)" || bad "billing admin approved"
 [ "$(as 4 "select public.zella_admin_discount_decide('$AP', 'approve', null)")" = NOT_ALLOWED ] && ok "a business owner can't approve" || bad "member approved"
@@ -85,6 +115,11 @@ AP=$(appr "$BB")
 [ "$(as 1 "select public.zella_admin_approver_grant('${U}7', true, 'Fake: finance lead') ->> 'result'")" = saved ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_granted' and entity_id = '${U}7' and user_id = '${U}1' and old_data ->> 'approver' = 'false'")" = 1 ] \
   && ok "R1: the owner grants an admin the right to approve, audited before and after" || bad "grant"
+APS() { q "select string_agg(x ->> 'user_id' || '=' || (x ->> 'approver') || ':' || coalesce(x ->> 'via', '-'), ',' order by x ->> 'user_id')
+           from jsonb_array_elements(public.zella_admin_approver_status() -> 'admins') x"; }
+[ "$(APS)" = "${U}1=true:owner,${U}3=false:-,${U}5=false:-,${U}6=false:-,${U}7=true:grant" ] \
+  && ok "R1: the approver status per admin comes from the rule the decisions use (owner, or a grant)" || bad "approver status: $(APS)"
+[ "$(as 1 "select public.zella_admin_approver_status()")" = permission ] && ok "the approver status read is server only (the edge's admins list reads it)" || bad "status grant"
 [ "$(set_disc 1 "$BC" 2000 c1)" = saved ] && [ "$(eff "$BC" amount_minor)" = 49900 ] && ok "20% entered by the owner waits too: the owner doesn't approve their own request" || bad "owner entry: $(eff "$BC" amount_minor)"
 APC=$(appr "$BC")
 [ "$(as 1 "select public.zella_admin_discount_decide('$APC', 'approve', null)")" = SECOND_PERSON_REQUIRED ] && ok "R1: the owner can't approve the owner's own request (SECOND_PERSON_REQUIRED)" || bad "owner self approve"
@@ -98,10 +133,45 @@ as 1 "select public.zella_admin_approver_grant('${U}7', false, null)" > /dev/nul
 BAR=$(mk 'Test Disc Revoked'); plan "$BAR"; set_disc 3 "$BAR" 1500 ar1 > /dev/null
 [ "$(as 7 "select public.zella_admin_discount_decide('$(appr "$BAR")', 'approve', null)")" = APPROVER_ONLY ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'admins.approver_revoked' and entity_id = '${U}7'")" = 1 ] && ok "R1: once revoked (audited), the admin can't approve" || bad "revoke"
+[ "$(APS | tr ',' '\n' | grep "^${U}7=")" = "${U}7=false:-" ] && ok "R1: after the revoke the status says not an approver" || bad "status after revoke: $(APS)"
 # a newer entry withdraws a waiting one
 set_disc 3 "$BE" 3000 e1 > /dev/null; set_disc 3 "$BE" 500 e2 > /dev/null
 [ "$(q "select string_agg(status, ',') from public.discount_approvals where business_id = '$BE'")" = withdrawn ] && [ "$(eff "$BE" amount_minor)" = 47405 ] \
   && ok "a newer setup discount withdraws the one waiting, and applies (5%)" || bad "withdraw: $(eff "$BE" amount_minor)"
+
+# a decision waits for the business lock a save holds before it locks the request, so a save that withdraws the request
+# meanwhile never deadlocks with it: the decision then sees it withdrawn (NOT_PENDING)
+BK=$(mk 'Test Disc Kilo'); plan "$BK"; set_disc 7 "$BK" 1500 k1 > /dev/null; APK=$(appr "$BK"); LO=$(mktemp)
+( PGAPPNAME=zt_pdr_dec "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || '$BK', 0)); select pg_sleep(2);
+    update public.discount_approvals set status = 'withdrawn', note = 'A newer discount was entered' where id = '$APK'; commit;" > "$LO" 2>&1 ) & BG=$!
+bgwait zt_pdr_dec || bad "lock order setup: the background save never started"
+DEC=$(as 1 "select public.zella_admin_discount_decide('$APK', 'approve', null) ->> 'status'"); wait $BG
+DL=$(grep -c deadlock "$LO"); rm -f "$LO"
+[ -n "$APK" ] && [ "$DL" = 0 ] && [ "$DEC" = NOT_PENDING ] && [ "$(q "select status from public.discount_approvals where id = '$APK'")" = withdrawn ] \
+  && ok "a decision waits for a save holding the business lock, then sees the request withdrawn (NOT_PENDING); no deadlock" || bad "lock order: deadlocks=$DL decide=$DEC"
+# past its deadline a request can't be approved; it stays pending for the sweep to expire
+BN=$(mk 'Test Disc November'); plan "$BN"; set_disc 7 "$BN" 1500 n1 > /dev/null; APN=$(appr "$BN")
+q "update public.discount_approvals set expires_at = now() - interval '1 minute' where id = '$APN'" > /dev/null
+[ -n "$APN" ] && [ "$(as 1 "select public.zella_admin_discount_decide('$APN', 'approve', null)")" = APPROVAL_EXPIRED ] \
+  && [ "$(q "select status from public.discount_approvals where id = '$APN'")" = pending ] && [ "$(eff "$BN" amount_minor)" = 49900 ] \
+  && ok "approving after the request's deadline is refused (APPROVAL_EXPIRED); the price stays 49900" || bad "approve after deadline: $APN"
+# a decision that starts before the deadline but waits for the business lock past it is refused: the deadline is checked
+# against the clock after the locks, never the transaction's start time
+BO=$(mk 'Test Disc Oscar'); plan "$BO"; set_disc 7 "$BO" 1500 o1 > /dev/null; APO=$(appr "$BO")
+q "update public.discount_approvals set expires_at = clock_timestamp() + interval '2 seconds' where id = '$APO'" > /dev/null
+( PGAPPNAME=zt_pdr_dl "${P[@]}" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_offer_business:' || '$BO', 0)); select pg_sleep(4); commit;" > /dev/null 2>&1 ) & BG=$!
+bgwait zt_pdr_dl || bad "deadline race setup: the background session never held the lock"
+DLD=$(as 1 "select public.zella_admin_discount_decide('$APO', 'approve', null) ->> 'status'"); wait $BG
+[ -n "$APO" ] && [ "$DLD" = APPROVAL_EXPIRED ] && [ "$(q "select status from public.discount_approvals where id = '$APO'")" = pending ] \
+  && ok "a decision whose lock wait crosses the deadline is refused (APPROVAL_EXPIRED); the request stays pending" || bad "deadline crossed in a lock wait: $DLD"
+# the same percent asked again after a decline: a new request, not "unchanged"; the same key still answers duplicate
+BS=$(mk 'Test Disc Sierra'); plan "$BS"; set_disc 7 "$BS" 2000 s1 > /dev/null
+as 1 "select public.zella_admin_discount_decide('$(appr "$BS")', 'decline', null)" > /dev/null
+[ "$(set_disc 7 "$BS" 2000 s2)" = saved ] && [ -n "$(appr "$BS")" ] && [ "$(q "select count(*) from public.discount_approvals where business_id = '$BS'")" = 2 ] \
+  && ok "after a decline, the same percent with a new key asks again (saved, a new pending request)" || bad "same percent after decline: $(q "select string_agg(status, ',') from public.discount_approvals where business_id = '$BS'")"
+[ "$(set_disc 7 "$BS" 2000 s2)" = duplicate ] && ok "the same key still answers duplicate" || bad "same key replay"
+[ "$(set_disc 7 "$BS" 2000 s3)" = unchanged ] && [ "$(q "select count(*) from public.discount_approvals where business_id = '$BS'")" = 2 ] \
+  && ok "while it waits, the same percent with a new key is unchanged (no second request)" || bad "same percent while pending"
 
 # ---- O1: offers and the setup discount
 off() { q "insert into public.offers (name, status, discount_kind, percent_off_bp, amount_off_cents, starts_at, ends_at, channels, max_per_business, duration)
@@ -153,6 +223,17 @@ q "insert into public.payments (business_id, amount, amount_minor, currency, sta
 q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
    values ('$BE', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_plan_e', now(), '{\"billing_reason\": \"subscription_create\", \"bound\": true}')" > /dev/null
 [ "$(set_disc 3 "$BE" 700 e4)" = DISCOUNT_LOCKED ] && ok "after the first paid plan invoice the setup discount can't change (DISCOUNT_LOCKED)" || bad "lock"
+# a setup discount waiting for approval when the first plan invoice is paid at list price can't be approved after it
+BL=$(mk 'Test Disc Lima'); plan "$BL"
+[ "$(set_disc 3 "$BL" 1500 l1)" = saved ] || bad "lock setup"
+AL=$(appr "$BL")
+q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+   values ('$BL', 499, 49900, 'usd', 'succeeded', 'stripe', 'pi_test_plan_l', now(), '{\"billing_reason\": \"subscription_create\", \"bound\": true}')" > /dev/null
+[ -n "$AL" ] && [ "$(as 1 "select public.zella_admin_discount_decide('$AL', 'approve', 'Agreed before the invoice')")" = DISCOUNT_LOCKED ] \
+  && [ "$(q "select status from public.discount_approvals where id = '$AL'")" = pending ] && [ "$(eff "$BL" amount_minor)" = 49900 ] \
+  && ok "approving a setup discount after the first paid plan invoice: DISCOUNT_LOCKED; the price stays the list price" || bad "approve after lock: $AL"
+[ "$(as 1 "select public.zella_admin_discount_decide('$AL', 'decline', 'Invoice already paid') ->> 'status'")" = declined ] \
+  && ok "declining it still works" || bad "decline after lock"
 
 # ---- who can read; cross-business
 [ "$(as 5 "select public.zella_admin_effective_plan_price('$BA') ->> 'amount_minor'")" = 44910 ] && ok "billing.view reads the effective price" || bad "reader"
@@ -196,6 +277,15 @@ N=$(q "select count(*) from public.business_plan_discounts where entered_by = '$
 BL=$(mk 'Test Disc Limit'); plan "$BL"
 [ "$N" -ge 2 ] && [ "$(as 3 "select public.zella_admin_plan_discount_set('$BL', 500, 'disc-key-l1')")" = DAILY_LIMIT_REACHED ] && ok "an admin past the daily limit is refused (DAILY_LIMIT_REACHED)" || bad "daily limit ($N)"
 [ "$(set_disc 1 "$BL" 500 l2)" = saved ] && ok "the owner isn't held to the admin limit" || bad "owner limit"
+# the limit counts across businesses even when two saves by one admin overlap: the second waits and sees the first
+N7=$(q "select count(*) from public.business_plan_discounts where entered_by = '${U}7' and percent_bp > 0 and entered_at > now() - interval '24 hours'")
+as 1 "select public.zella_admin_discount_policy_save('{\"admin_daily_discount_limit\": $((N7 + 1))}')" > /dev/null
+BP1=$(mk 'Test Disc Papa One'); BP2=$(mk 'Test Disc Papa Two')
+( PGAPPNAME=zt_pdr_lim as 7 "select public.zella_admin_plan_discount_set('$BP1', 500, 'disc-key-p1'); select pg_sleep(2)" > /dev/null 2>&1 ) & BG=$!
+bgwait zt_pdr_lim || bad "limit race setup: the background save never started"
+LIM=$(as 7 "select public.zella_admin_plan_discount_set('$BP2', 500, 'disc-key-p2') ->> 'result'"); wait $BG
+[ "$LIM" = DAILY_LIMIT_REACHED ] && [ "$(q "select count(*) from public.business_plan_discounts where entered_by = '${U}7' and percent_bp > 0 and entered_at > now() - interval '24 hours'")" = $((N7 + 1)) ] \
+  && ok "two overlapping saves by one admin for different businesses can't pass the daily limit together" || bad "limit race: $LIM"
 as 1 "select public.zella_admin_discount_policy_save('{\"admin_daily_discount_limit\": 10}')" > /dev/null
 # expiry and reminders
 BX=$(mk 'Test Disc Expire'); plan "$BX"; set_disc 3 "$BX" 1500 x1 > /dev/null
@@ -203,6 +293,8 @@ q "update public.discount_approvals set expires_at = now() - interval '1 minute'
 [ "$(q "select public.zella_discount_approvals_sweep() ->> 'expired'")" -ge 1 ] && [ "$(q "select status from public.discount_approvals where business_id = '$BX'")" = expired ] \
   && [ "$(eff "$BX" amount_minor)" = 49900 ] && ok "a request not approved in time expires; the discount never comes into force" || bad "expiry"
 [ "$(q "select count(*) from public.audit_logs where action = 'billing.discount_approval_expired' and business_id = '$BX'")" = 1 ] && ok "the expiry is audited" || bad "expiry audit"
+[ "$(q "select status from public.discount_approvals where id = '$APN'")" = expired ] && ok "the overdue request refused above is expired by the sweep" || bad "overdue not expired"
+[ "$(set_disc 7 "$BX" 1500 x2)" = saved ] && [ -n "$(appr "$BX")" ] && ok "after an expiry, the same percent with a new key asks again" || bad "same percent after expiry"
 BW=$(mk 'Test Disc Waiting'); plan "$BW"; set_disc 3 "$BW" 1500 w1 > /dev/null
 [ "$(q "select (public.zella_discount_approvals_sweep() ->> 'waiting')::int > 0")" = t ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'discount_approvals_waiting'")" = 1 ] \
   && ok "while anything waits, a daily reminder record is kept (an alert, no message)" || bad "reminder"

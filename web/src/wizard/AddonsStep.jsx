@@ -11,19 +11,19 @@ import "../admin/plansOffers.css";
 import { callOwnerFunction } from "./api";
 import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "../admin/priceList.js";
-import { addonGroups, addonRefusal, numbersNeeded, quoteView, saveText, selectionList, stepLimit, withNumbers } from "./addonsRules.js";
+import { SAVE_UNCONFIRMED, addonGroups, addonRefusal, numbersNeeded, quoteView, readQuote, saveReceipt, selectionList, stepLimit, withNumbers } from "./addonsRules.js";
 import NumberPicker from "./NumberPicker";
 
 const newKey = () => `addons-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 const fromQuote = (q) => Object.fromEntries([...(q?.monthly_addons ?? []), ...(q?.one_off_packs ?? [])].filter((l) => !l.included_in_plan).map((l) => [l.code, l.quantity]));
 
-export function Stepper({ name, value, max, room, onChange }) {
+export function Stepper({ name, value, max, room, onChange, disabled = false }) {
   const more = room === null ? max === null || value < max : room > 0;
   return (
     <span className="po-step">
-      <button type="button" aria-label={`One fewer ${name}`} disabled={value <= 0} onClick={() => onChange(value - 1)}>-</button>
+      <button type="button" aria-label={`One fewer ${name}`} disabled={disabled || value <= 0} onClick={() => onChange(value - 1)}>-</button>
       <output aria-label={`${name}, quantity`}>{value}</output>
-      <button type="button" aria-label={`One more ${name}`} disabled={!more} onClick={() => onChange(value + 1)}>+</button>
+      <button type="button" aria-label={`One more ${name}`} disabled={disabled || !more} onClick={() => onChange(value + 1)}>+</button>
       {max !== null && <small>up to {max}</small>}
     </span>
   );
@@ -81,6 +81,8 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
       const [c, q] = await Promise.all([callOwnerFunction("pricing_catalog"), callOwnerFunction("business_addons_quote", { businessId })]);
       setCatalog(c?.available === false ? null : readPriceList(c));
       if (q?.available === false) { setSaved(null); return; }
+      // an incomplete answer is an error, never an empty list of add ons
+      if (!readQuote(q)) { setLoadError("The add ons answer was incomplete."); setSaved(false); return; }
       setSaved(q); setSel(fromQuote(q)); setQuote(q); setQState("ready");
     } catch (e) {
       if (isUnknownAction(e) || e?.status === 503) { setSaved(null); return; }
@@ -105,7 +107,8 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
       setQState("loading");
       try {
         const q = await callOwnerFunction("business_addons_quote", { businessId, addons: list });
-        if (mine === ask.current) { setQuote(q); setQState("ready"); }
+        if (mine !== ask.current) return;
+        if (readQuote(q)) { setQuote(q); setQState("ready"); } else { setQuote("The total didn't come back complete, so it can't be worked out."); setQState("error"); }
       } catch (e) {
         if (mine === ask.current) { setQuote(addonRefusal(e, Object.fromEntries((catalog?.addons ?? []).map((a) => [a.code, a.name]))).replace(" Nothing was changed.", " The total can't be worked out.")); setQState("error"); }
       }
@@ -117,6 +120,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   const names = useMemo(() => Object.fromEntries((catalog?.addons ?? []).map((a) => [a.code, a.name])), [catalog]);
   const setQ = (code, q) => { setMsg({ text: "", bad: false }); setSel((s) => ({ ...s, [code]: Math.max(0, q) })); };
 
+  // while a save is on its way every control is disabled, so the saved answer can't replace a newer edit
   async function save() {
     if (busy) return;
     const need = numbersNeeded(fromQuote(saved), sel);
@@ -127,8 +131,11 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
     setBusy(true); setMsg({ text: "", bad: false });
     try {
       const a = await callOwnerFunction("setup_save_addons", { businessId, addons: body, idempotencyKey: key.current.key });
-      setMsg({ text: saveText(a) || "Add ons saved.", bad: false });
-      if (a?.quote) { setSaved(a.quote); setQuote(a.quote); setSel(fromQuote(a.quote)); setQState("ready"); }
+      // success only on a recognized answer with a valid saved quote; otherwise the draft, numbers and key stay
+      const got = saveReceipt(a);
+      if (!got) { setMsg({ text: SAVE_UNCONFIRMED, bad: true }); return; }
+      setMsg({ text: got.text, bad: false });
+      setSaved(got.quote); setQuote(got.quote); setSel(fromQuote(got.quote)); setQState("ready");
       key.current = null; setNumbers([]);
       onSaved?.(a);
     } catch (e) {
@@ -161,11 +168,11 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
                 <div className={`po-aitem${i.pickable ? "" : " is-off"}`}>
                   <span><b>{i.name}</b><span className="po-pr">{i.pickable ? i.price : i.note ?? ""}</span></span>
                   {!i.pickable ? <span className={`po-pill${/^Included/.test(i.state) ? " is-inc" : ""}`}>{i.state}</span>
-                    : i.stepper ? <Stepper name={i.name} value={q} max={i.max} room={stepLimit(catalog, tier, sel, i.code)} onChange={(n) => setQ(i.code, n)} />
-                      : <button type="button" className="po-add" aria-pressed={q > 0} disabled={q === 0 && stepLimit(catalog, tier, sel, i.code) === 0}
+                    : i.stepper ? <Stepper name={i.name} value={q} max={i.max} room={stepLimit(catalog, tier, sel, i.code)} onChange={(n) => setQ(i.code, n)} disabled={busy} />
+                      : <button type="button" className="po-add" aria-pressed={q > 0} disabled={busy || (q === 0 && stepLimit(catalog, tier, sel, i.code) === 0)}
                         aria-label={`${q ? "Remove" : "Add"} ${i.name}`} onClick={() => setQ(i.code, q ? 0 : 1)}>{q ? "Added" : "Add"}</button>}
                 </div>
-                {i.code === "extra_phone_number" && <NumberPicker need={need} chosen={numbers.slice(0, need)} onChange={(n) => { setNumbers(n); setMsg({ text: "", bad: false }); }} />}
+                {i.code === "extra_phone_number" && <NumberPicker need={need} chosen={numbers.slice(0, need)} disabled={busy} onChange={(n) => { setNumbers(n); setMsg({ text: "", bad: false }); }} />}
                 </Fragment>
               );
             })}

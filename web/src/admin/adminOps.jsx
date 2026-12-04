@@ -7,7 +7,7 @@ import { Icon } from "../BusinessUI";
 import { IconRow, IconRows } from "../ui/PopupParts";
 import { InPopup } from "../ui/popupContext.js";
 import { factIcon } from "../ui/popupLogic.js";
-import { Pill } from "../OwnerOverview";
+import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
