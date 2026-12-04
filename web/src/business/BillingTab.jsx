@@ -22,7 +22,7 @@ import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
 import { PAYMENTS_OFF, usdCents } from "../lib/extraLines.js";
 import {
-  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extraRow, extrasPageArgs, extrasPaging, invoiceRow, nextBillView, packRows,
+  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extrasPageArgs, extrasPaging, extrasRows, invoiceRow, nextBillView, packRows,
   planInfoView, reminderText, rolloverText, spendView, standingView, timelineRow, usageView,
 } from "./billingTab.js";
 
@@ -142,7 +142,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
       </div>
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="bt-two">
-        <Extras bill={bill} businessId={businessId} zone={zone} narrow={narrow} />
+        <Extras bill={bill} businessId={businessId} zone={zone} narrow={narrow} onDecide={setDeciding} paymentsOff={paymentsOff} />
         <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
       </div>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
@@ -402,7 +402,7 @@ function Payments({ businessId, zone, narrow }) {
 }
 
 // ---------- extras: open and closed, paged by the server; decisions are in Needs attention ----------
-function Extras({ bill, businessId, zone, narrow }) {
+function Extras({ bill, businessId, zone, narrow, onDecide, paymentsOff }) {
   const b = bill.data;
   // later pages of each list, added below the first; a fresh bill starts again from its own first page
   const [added, setAdded] = useState({ open: [], closed: [] });
@@ -419,11 +419,15 @@ function Extras({ bill, businessId, zone, narrow }) {
       setPaging({ busy: "", error: "" });
     } catch { setPaging({ busy: "", error: "More extras didn't load. Nothing changed. Try again." }); }
   }
-  const open = Array.isArray(b?.extras_open?.items) ? [...b.extras_open.items, ...added.open].map((x) => extraRow(x, zone)) : [];
-  const closed = Array.isArray(b?.extras_closed?.items) ? [...b.extras_closed.items, ...added.closed].map((x) => extraRow(x, zone)) : [];
+  // every row of both lists, later pages included; a requested extra carries its own decision (any page)
+  const { open, closed } = extrasRows(b, added, zone);
   const row = (x) => (
     <div key={x.key} className="bt-xrow"><span className="bt-ii"><Icon name={x.kind === "extra_location" ? "location_on" : "call"} /></span>
-      <b>{x.what}</b><small>{x.next}</small><Tag tone={x.tone}>{x.label}</Tag></div>
+      <b>{x.what}</b><small>{x.next}</small><Tag tone={x.tone}>{x.label}</Tag>
+      {x.decide && <span className="bt-na">{x.decide.canDecide ? <>
+        <button type="button" className="bt-btn ghost sm" onClick={() => onDecide({ row: x.decide.row, approve: false })}>Decline</button>
+        <button type="button" className="bt-btn sm" onClick={() => onDecide({ row: x.decide.row, approve: true })}>{paymentsOff ? "Approve as dry run" : "Approve"}</button>
+      </> : <span className="bt-muted">{x.decide.who}</span>}</span>}</div>
   );
   const pg = extrasPaging(b, added);
   const more = (which) => pg[which].more && <div className="bt-pg"><span>{pg[which].shown} of {pg[which].total}</span><div>
@@ -431,7 +435,7 @@ function Extras({ bill, businessId, zone, narrow }) {
   return (
     <Section icon="add_location_alt" title="Extra locations and numbers" collapsible narrow={narrow}>
       {bill.loading && !b ? <Skeleton rows={3} /> : bill.error && !b ? <Failed what="Extra locations and numbers didn't load." onRetry={bill.reload} /> : <>
-        <div className="bt-xh"><span>Open {pg.open.total}</span><span>Decisions are in Needs attention</span></div>
+        <div className="bt-xh"><span>Open {pg.open.total}</span><span>Requests can be decided here or in Needs attention</span></div>
         {open.length ? open.map(row) : <span className="bt-muted">Nothing open.</span>}
         {more("open")}
         <div className="bt-xh"><span>Closed {pg.closed.total}</span></div>

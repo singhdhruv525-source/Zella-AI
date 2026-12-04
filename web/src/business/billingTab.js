@@ -199,7 +199,19 @@ export function invoiceRow(x, zone) {
 // ---------- extras ----------
 export function extraRow(r, zone) {
   const v = adminRequestView(r, zone);
-  return { key: r.line_id ?? r.request_id, kind: r.kind, what: v.what, next: v.next, label: v.label, tone: v.tone };
+  return { key: r.line_id ?? r.request_id, kind: r.kind, what: v.what, next: v.next, label: v.label, tone: v.tone, decide: extraDecision(r) };
+}
+// a requested extra carries its own decision, so one on any page can be decided where it shows (the server checks it
+// again); the row the Decide popup takes, as Needs attention builds it
+export function extraDecision(r) {
+  if (r?.state !== "requested") return null;
+  const raw = { ...r, status: "requested" };
+  return { canDecide: canDecide(raw), who: whoMayAct(raw), row: { kind: r.kind === "extra_location" && !r.line_id ? "location" : "number", raw, view: { what: r.what } } };
+}
+// every row of both lists: the first page with the bill, then the pages added below it
+export function extrasRows(b, added = {}, zone) {
+  const rows = (x, more) => [...(Array.isArray(x?.items) ? x.items : []), ...(Array.isArray(more) ? more : [])].map((r) => extraRow(r, zone));
+  return { open: rows(b?.extras_open, added.open), closed: rows(b?.extras_closed, added.closed) };
 }
 
 // ---------- the billing timeline: what happened in words, who acted as a role (B4) ----------

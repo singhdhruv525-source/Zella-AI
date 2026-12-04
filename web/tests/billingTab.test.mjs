@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   standingView, attentionView, billView, nextBillView, usageView, invoiceRow, extraRow, timelineRow, reminderText, costRows,
   SECTION_ERROR, PAYMENT_FILTERS, packRows, rolloverText, spendView, autoReloadText,
-  planInfoView, extrasPaging, extrasPageArgs,
+  planInfoView, extrasPaging, extrasPageArgs, extrasRows,
 } from "../src/business/billingTab.js";
 
 const Z = "America/New_York";
@@ -211,4 +211,21 @@ test("extras pages beyond the first: each list asks for its next page by offset 
   assert.deepEqual(extrasPaging(b, { open: Array(80).fill({}) }).open, { shown: 100, total: 106, more: true });
   assert.deepEqual(extrasPaging(b, { open: Array(86).fill({}) }).open, { shown: 106, total: 106, more: false });
   assert.deepEqual(extrasPageArgs("b1", "closed", b, {}), { p_business_id: "b1", p_limit: 100, p_offset: 2 });
+});
+
+test("a requested extra on a later page can be decided where it shows: beyond the first 20 and beyond 100 (review of #188)", () => {
+  const req = (n, can) => ({ kind: "extra_phone_number", line_id: `l${n}`, what: `Extra number ${n}`, state: "requested", price_minor: 1500,
+    requested_at: "2026-12-01T15:00:00Z", requested_as: "business_owner", can_decide: can });
+  const other = (n) => ({ kind: "extra_phone_number", line_id: `l${n}`, what: `Extra number ${n}`, state: "added", price_minor: 1500 });
+  const first = Array.from({ length: 20 }, (_, i) => other(i));
+  const later = Array.from({ length: 86 }, (_, i) => (i + 20 === 25 ? req(25, true) : i + 20 === 105 ? req(105, false) : other(i + 20)));
+  const b = { extras_open: { total: 106, items: first }, extras_closed: { total: 0, items: [] } };
+  const { open } = extrasRows(b, { open: later }, "America/Chicago");
+  assert.equal(open.length, 106);
+  const r25 = open.find((r) => r.key === "l25"), r105 = open.find((r) => r.key === "l105");
+  assert.equal(r25.decide.canDecide, true);
+  assert.deepEqual(r25.decide.row, { kind: "number", raw: { ...later[5], status: "requested" }, view: { what: "Extra number 25" } });
+  assert.equal(r105.decide.canDecide, false);
+  assert.equal(r105.decide.who, "Only the owner or the partner decides this.");
+  assert.equal(open.find((r) => r.key === "l3").decide, null);
 });
