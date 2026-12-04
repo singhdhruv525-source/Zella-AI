@@ -65,7 +65,7 @@ const popup = (p) => p.getByRole("dialog", { name: "Your export has been mailed.
     await popup(p).waitFor({ timeout: 8000 }).catch(() => null);
     check(`${w} owner, email queued and live: the pop-up shows`, (await popup(p).count()) === 1);
     const text = (await popup(p).innerText().catch(() => ""));
-    check(`${w} pop-up names where it went and how long it works`, text.includes("owner@glow.test") && /Only you can open it/.test(text), text.replace(/\s+/g, " "));
+    check(`${w} pop-up names where it went and how long it works`, text.includes("owner@glow.test") && /It downloads your export until/.test(text), text.replace(/\s+/g, " "));
     // touch targets of at least 44 px on a phone (UX-19); desktop keeps the design system's 36 px buttons
     if (w < 500) check(`${w} pop-up: one action of at least 44 px`, await p.getByRole("button", { name: "OK" }).evaluate((e) => e.getBoundingClientRect().height >= 44).catch(() => false));
     else check(`${w} pop-up: one action`, (await popup(p).getByRole("button").filter({ hasNotText: "close" }).count()) >= 1);

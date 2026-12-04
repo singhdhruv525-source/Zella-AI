@@ -30,7 +30,7 @@ export default function ExportMailedNotice({ workspace }) {
     <Modal title="Your export has been mailed." icon="mark_email_read" onClose={close} busy={busy}
       footer={<button type="button" className="ba-btn primary" onClick={close} disabled={busy}>OK</button>}>
       <div className="ba-modal-body">
-        <p>We sent a link to {job.email_to ?? "your email address"}. Only you can open it, signed in, until {when(job.expires_at)}.</p>
+        <p>We sent a link to {job.email_to ?? "your email address"}. It downloads your export until {when(job.expires_at)}. Please don't forward that email.</p>
         <p className="ba-muted">You can also open it from Settings, Data management.</p>
       </div>
     </Modal>

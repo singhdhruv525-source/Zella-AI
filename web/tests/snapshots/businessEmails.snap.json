@@ -301,9 +301,9 @@
  },
  "V6": {
   "subject": "Your data export is ready",
-  "preheader": "The export you asked for is ready. Sign in to Zella Voice to open it from Data management. Only you can open it, for 7 days.",
-  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready. Sign in to Zella Voice to open it from Data management. Only you can open it, for 7 days.\n\nOpen Data management: https://app.example.com/app/settings/security/data\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "6ad7d952ceb5b2d37dcf8b55812c9bd45d6725780b9c4d838e84a7307dd003e5"
+  "preheader": "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.",
+  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.\n\nDownload your export: https://app.example.com/app/settings/security/data\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "9932165aa6130b839ceb395b7ca9a0df94789d64b7bb4d1f5adef44bff480f2a"
  },
  "M1": {
   "subject": "Your account is read only until $1,079.00 is paid",

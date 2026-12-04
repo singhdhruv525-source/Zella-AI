@@ -14,6 +14,7 @@ import WaitlistOffer from "./WaitlistOffer";
 import BusinessApp from "./BusinessApp";
 // the document page loads on its own, without the dashboards (UX-22)
 const DocumentPage = lazy(() => import("./DocumentPage"));
+const ExportLinkPage = lazy(() => import("./ExportLinkPage"));
 import { checkEmail, passwordProblems } from "./formValidation";
 import { friendlyAuthError, readEmailLink } from "./authErrors";
 import { finishMfaEnrollment, startMfaEnrollment, verifyMfaCode } from "./mfa";
@@ -51,6 +52,7 @@ export default function App() {
   if (route === "privacy" || route === "terms") return <LegalPage kind={route} />;
   // A receipt or confirmation from a signed link in an email (anyone with the link, not signed in).
   if (route === "documents") return <Suspense fallback={null}><DocumentPage /></Suspense>;
+  if (route === "export") return <Suspense fallback={null}><ExportLinkPage /></Suspense>;
   // Unsubscribe link at the bottom of marketing emails (customers, not signed in).
   if (route === "unsubscribe") return <Unsubscribe />;
   // Waitlist offer button from a text (customers, not signed in).

@@ -241,7 +241,10 @@ is off; turning email on is a separate owner decision.
 3. Deploy `owner-provision-business` (no request action; the approval shows who asked and when).
 4. Deploy `business-export` (mails V6 to the owner who asked; needs `ZELLA_APP_URL` set to the https app address,
    otherwise it mails nothing and says so).
-5. Deploy the web app (the owner's Whole business export card in Data management, the pop-up, the admin card without
-   a request form).
-6. Rollback: `sql/rollback/run.sh sql/rollback/zella_export_owner_delivery_rollback.sql ...` and redeploy the earlier
+5. Deploy `platform-emails` (D-92: it makes the export link as it sends V6 and never stores it; without `ZELLA_APP_URL`
+   as an https address it holds the email as failed, `EXPORT_LINK_UNAVAILABLE`, instead of sending a dead link) and
+   the new public function `export-link` (`--no-verify-jwt`, listed in `web/supabase/config.toml`).
+6. Deploy the web app (the owner's Whole business export card in Data management, the pop-up, the admin card without
+   a request form, and the public `/export` page).
+7. Rollback: `sql/rollback/run.sh sql/rollback/zella_export_owner_delivery_rollback.sql ...` and redeploy the earlier
    function and web app versions. The rollback keeps the two new columns once any export used them.

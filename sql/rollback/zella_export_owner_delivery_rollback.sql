@@ -1,7 +1,8 @@
 -- Rollback of sql/zella_export_owner_delivery.sql (D-88): puts back production's zella_export_request exactly (md5
 -- f47b159a55dbc664012efcc5f31a91d3) from zella_function_archive, and drops the functions and the storage policy the file
--- added. The two columns on business_export_jobs are dropped only while no job uses them; once an owner export was
--- mailed or its pop-up closed they stay (no record is lost; DB-4). Emails already queued stay in the outbox.
+-- added. The two columns on business_export_jobs, and the table of link hashes (business_export_links), are dropped
+-- only while nothing uses them; once an owner export was mailed or its pop-up closed, or a link was made, they stay
+-- (no record is lost; DB-4). Emails already queued stay in the outbox.
 -- After it, no one can open an export's files (the owner download goes; the admin download was removed by PR #258).
 -- Safe to run twice. Refuses on drift (ROLLBACK_DRIFT). Run with sql/rollback/run.sh.
 begin;
@@ -23,7 +24,9 @@ begin
   end if;
   -- check everything before changing anything
   for f in select * from (values
-    ('public.zella_export_mail_owner(uuid,text,text,text)', 'be8c6916e401cf9785fba0a1d553fb51'),
+    ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
+    ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
+    ('public.zella_export_mail_owner(uuid,text,text,text)', '276f1c85c5cee3f9a09bca51c0081697'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
@@ -50,6 +53,12 @@ begin
   drop function if exists public.zella_export_unmailed(integer);
   drop function if exists public.zella_export_object_ok(text);
   drop function if exists public.zella_export_may_open(uuid);
+  drop function if exists public.zella_export_link_open(uuid, text);
+  drop function if exists public.zella_export_link_mint(uuid, text);
+  -- the link hashes: dropped only while there are none (an export link already mailed keeps its record)
+  if to_regclass('public.business_export_links') is not null and not exists (select 1 from public.business_export_links) then
+    drop table public.business_export_links;
+  end if;
   if not exists (select 1 from public.business_export_jobs where owner_email_id is not null or owner_notice_seen_at is not null) then
     alter table public.business_export_jobs drop column if exists owner_email_id, drop column if exists owner_notice_seen_at;
   end if;

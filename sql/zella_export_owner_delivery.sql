@@ -9,16 +9,23 @@
 --     (ARC-8, NN-3).
 --   * When it has been mailed, the owner sees "Your export has been mailed." in the app, only once the email is really
 --     on its way: sent, or queued while email is live (UX-2). Every step is audited.
--- HOW THE LINK IS SAFE (SEC-16, TEN-3): the email's body sits in the platform email outbox, which Zella Voice staff can
--- read for a held email, so a bearer token in it would reach staff. The link therefore only opens the page: the files
--- open for the person who asked, signed in, while they are still an active owner of that business, while the export is
--- ready and not past its 7 days (zella_export_object_ok, used by the storage policy and by zella_owner_export_files).
--- One business, one export, expiring, checked on the server every time.
+-- THE EMAIL LINK (D-92, owner, 4 Dec 2026; SEC-16, SEC-20, D-84): the email carries a link that downloads with no
+-- sign in. It is a 64 character random code made by the sender (platform-emails) at the moment it sends, after the
+-- outbox copy was stored: the database keeps only its SHA-256 (business_export_links, made by zella_export_link_mint),
+-- and the stored copy in the outbox holds only a dead placeholder (https://export-link.zella-voice.invalid/), so no
+-- stored email, log or admin view holds a working link. The link opens a Zella Voice page with one "Download your
+-- export" button; the files are handed out only when the button is pressed (a POST to the export-link function, which
+-- calls zella_export_link_open), so a mail scanner that opens the link downloads nothing. One export of one business;
+-- 7 days from the send (the export is kept at least that long); it stops when the export is gone or the owner who
+-- asked is no longer an owner. Each download is audited with its time, never the code or its hash.
+-- In the app, the owner who asked can also open the files signed in (zella_owner_export_files, storage policy).
 -- WHAT CHANGES:
 --   * business_export_jobs: owner_email_id (the V6 email) and owner_notice_seen_at (the pop-up was closed).
 --   * zella_export_request (the admin path): replaced so it refuses everyone (OWNER_ONLY). Archived first.
 --   * New, for the signed-in owner: zella_owner_export_request, zella_owner_exports, zella_owner_export_seen,
---     zella_owner_export_files. New, server only: zella_export_unmailed, zella_export_mail_owner (the export worker).
+--     zella_owner_export_files. New, server only: zella_export_unmailed, zella_export_mail_owner (the export worker),
+--     zella_export_link_mint (the email sender), zella_export_link_open (the export-link function).
+--   * New table business_export_links (hashes only; server only: row security on, no policies, no grants).
 --     zella_export_object_ok (the storage check). Storage policy business_exports_owner_select (read only, the bucket's
 --     only signed-in policy).
 -- DEPENDS ON: sql/zella_business_export.sql and sql/zella_platform_emails.sql (both applied).
@@ -58,7 +65,9 @@ do $$
 declare f record; d text;
 begin
   for f in select * from (values
-    ('public.zella_export_mail_owner(uuid,text,text,text)', 'be8c6916e401cf9785fba0a1d553fb51'),
+    ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
+    ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
+    ('public.zella_export_mail_owner(uuid,text,text,text)', '276f1c85c5cee3f9a09bca51c0081697'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
@@ -239,6 +248,11 @@ begin
     raise exception 'NOT_AN_OWNER';
   end if;
   if coalesce(btrim(p_subject), '') = '' or coalesce(btrim(p_html), '') = '' or coalesce(btrim(p_text), '') = '' then raise exception 'INVALID_INPUT'; end if;
+  -- D-92/D-84: the stored copy holds only the placeholder; the sender puts the real link in when it sends
+  if position('https://export-link.zella-voice.invalid/' in p_html) = 0 or position('https://export-link.zella-voice.invalid/' in p_text) = 0
+     or p_html ~ '/export\?' or p_text ~ '/export\?' then
+    raise exception 'LINK_PLACEHOLDER_REQUIRED';
+  end if;
   select lower(btrim(email)) into v_to from auth.users where id = j.requested_by;
   if v_to is null or v_to = '' then raise exception 'NO_ADDRESS'; end if;
   v_email := public.zella_queue_platform_email(j.business_id, 'V6', 'email:V6:' || j.id::text, v_to, left(p_subject, 300), p_html, p_text, true, j.requested_by);
@@ -249,4 +263,66 @@ begin
 end $$;
 revoke execute on function public.zella_export_mail_owner(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.zella_export_mail_owner(uuid, text, text, text) to service_role;
+-- D-92: the email links, as hashes only (server only: row security on, no policies, no grants)
+create table if not exists public.business_export_links (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  job_id uuid not null references public.business_export_jobs(id) on delete cascade,
+  token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists business_export_links_job_idx on public.business_export_links (job_id);
+create index if not exists business_export_links_business_idx on public.business_export_links (business_id);
+alter table public.business_export_links enable row level security;
+revoke all on public.business_export_links from public, anon, authenticated;
+comment on table public.business_export_links is 'D-92: the export email links, SHA-256 only (the code is never stored). Server only.';
+
+-- server only (the email sender, at send time): a link for the export a V6 email is about, given the code's SHA-256;
+-- 7 days from now, and the export is kept at least that long
+create or replace function public.zella_export_link_mint(p_email uuid, p_hash text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare e platform_emails; j business_export_jobs; v_until timestamptz := now() + interval '7 days';
+begin
+  if p_email is null or coalesce(p_hash, '') !~ '^[0-9a-f]{64}$' then raise exception 'INVALID_INPUT'; end if;
+  select * into e from platform_emails where id = p_email;
+  if e.id is null or e.code <> 'V6' or e.dedupe_key !~ '^email:V6:[0-9a-f-]{36}$' then raise exception 'NOT_FOUND'; end if;
+  select * into j from business_export_jobs where id = split_part(e.dedupe_key, ':', 3)::uuid and business_id = e.business_id and owner_email_id = e.id for update;
+  if j.id is null then raise exception 'NOT_FOUND'; end if;
+  if j.status <> 'ready' or j.expires_at <= now() or not exists (select 1 from business_members m where m.business_id = j.business_id
+       and m.user_id = j.requested_by and m.status = 'active' and m.role = 'owner') then
+    raise exception 'NOT_READY';
+  end if;
+  insert into business_export_links (business_id, job_id, token_hash, expires_at) values (j.business_id, j.id, p_hash, v_until);
+  update business_export_jobs set expires_at = greatest(expires_at, v_until) where id = j.id;
+  return jsonb_build_object('job', j.id, 'business', j.business_id, 'expires_at', v_until);
+end $$;
+revoke execute on function public.zella_export_link_mint(uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_export_link_mint(uuid, text) to service_role;
+
+-- server only (the export-link function, after the button is pressed): the files of the export a link was made for.
+-- Unknown, another export's or another business's code, a gone export, or a former owner: LINK_INVALID (one answer)
+create or replace function public.zella_export_link_open(p_job uuid, p_hash text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare k business_export_links; j business_export_jobs; v_paths jsonb;
+begin
+  if p_job is null or coalesce(p_hash, '') !~ '^[0-9a-f]{64}$' then raise exception 'LINK_INVALID'; end if;
+  select * into k from business_export_links where token_hash = p_hash and job_id = p_job;
+  if k.id is null then raise exception 'LINK_INVALID'; end if;
+  select * into j from business_export_jobs where id = k.job_id and business_id = k.business_id;
+  if j.id is null or j.status <> 'ready' or j.expires_at is null or j.expires_at <= now()
+     or not exists (select 1 from business_members m where m.business_id = j.business_id and m.user_id = j.requested_by
+                      and m.status = 'active' and m.role = 'owner') then
+    raise exception 'LINK_INVALID';
+  end if;
+  if k.expires_at <= now() then raise exception 'LINK_EXPIRED'; end if;
+  select coalesce(jsonb_agg(p order by p), '[]'::jsonb) into v_paths from (
+    select distinct p from (select j.manifest_path p union all select jsonb_array_elements_text(coalesce(j.progress -> 'parts', '[]'))) x
+     where p like j.id::text || '/%') y;
+  insert into audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (j.business_id, 'export.downloaded', 'business_export', j.id, jsonb_build_object('via', 'email_link', 'files', jsonb_array_length(v_paths)));
+  return jsonb_build_object('business', j.business_name, 'expires_at', k.expires_at, 'paths', v_paths);
+end $$;
+revoke execute on function public.zella_export_link_open(uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_export_link_open(uuid, text) to service_role;
 commit;

@@ -21,6 +21,7 @@ state() { "${P[@]}" -c "select md5(string_agg(x, '|' order by x)) from (
    where p.pronamespace = 'public'::regnamespace and (p.proname like 'zella_export%' or p.proname like 'zella_owner_export%')
   union all select 'pol:' || polname || coalesce(pg_get_expr(polqual, polrelid), '') from pg_policy where polrelid = 'storage.objects'::regclass
   union all select 'col:' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_export_jobs'
+  union all select 'linkcol:' || column_name || data_type from information_schema.columns where table_schema = 'public' and table_name = 'business_export_links'
   union all select 'arch:' || migration || signature from public.zella_function_archive where migration = 'zella_export_owner_delivery') s"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
@@ -63,7 +64,7 @@ ok "the file refuses a changed zella_export_request and a different function und
 ok "the file applies twice with the same result; the worker's functions are server only and the owner's need a sign in"
 
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null
-ok "cases: only the owner asks (admin, manager, staff, viewer, another business, Zella Voice owner and super admin refused; the admin path says OWNER_ONLY); a Zella Voice owner approves; one V6 email to the owner who asked, audited; mailed only when sent or queued with email live, never a dry run; only that owner closes the pop-up; only that owner opens the files (never a Zella Voice owner, another business, the other owner, an admin or staff), audited; an expired export and a former owner fail"
+ok "cases: (D-92) the email link: stored copy has no usable code, a hash only, server only, opens with no sign in and is audited without the code, a wrong or another business's code fails, an expired link fails, it stops for a gone export or a former owner; only the owner asks (admin, manager, staff, viewer, another business, Zella Voice owner and super admin refused; the admin path says OWNER_ONLY); a Zella Voice owner approves; one V6 email to the owner who asked, audited; mailed only when sent or queued with email live, never a dry run; only that owner closes the pop-up; only that owner opens the files (never a Zella Voice owner, another business, the other owner, an admin or staff), audited; an expired export and a former owner fail"
 
 "${P[@]}" -c "alter function public.zella_owner_exports(uuid) volatile" > /dev/null
 drift=$(state)

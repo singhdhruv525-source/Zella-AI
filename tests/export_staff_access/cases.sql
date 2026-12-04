@@ -39,6 +39,7 @@ begin
         'select count(*) from public.business_export_rows',
         'select count(*) from public.business_export_tables',
         'select count(*) from public.business_export_jobs',
+        'select count(*) from public.business_export_links',
         'select count(*) from storage.objects where bucket_id = ''business-exports''',
         'select count(*) from (select public.zella_export_rows(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid(), ''calls'', null, 10)) x',
         'select count(*) from (select public.zella_export_files(''e3000000-0000-4000-8000-000000000001'', gen_random_uuid())) x'] loop
@@ -47,6 +48,7 @@ begin
         outcome := case when n = 0 then 'none' else 'READ ' || n end;
       exception when insufficient_privilege then outcome := 'refused';
                 when undefined_function then outcome := 'refused';
+                when undefined_table then outcome := 'none';   -- the link table exists only once D-92 is applied
       end;
       insert into probe values (u.who, t, outcome);
     end loop;
@@ -60,7 +62,7 @@ begin
   for p in select * from probe where outcome not in ('refused', 'none') loop
     raise exception '% reached export content: % -> %', p.who, p.what, p.outcome;
   end loop;
-  assert (select count(*) from probe) = 30, 'not every probe ran';
+  assert (select count(*) from probe) = 35, 'not every probe ran';
 end $$;
 
 -- what the probes rest on: no signed-in or anonymous grant on the export tables or functions, and no storage policy

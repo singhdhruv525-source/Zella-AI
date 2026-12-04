@@ -6,7 +6,7 @@
 // Progress is saved after each page, each table and every 20 files, so a run that stops resumes where it left off. Out
 // of time, the job is paused (not a failed try); a failure hands it back (approved), and it ends failed after 3 tries.
 
-import { renderEmail } from "../_shared/businessEmails.js";
+import { EXPORT_LINK_PLACEHOLDER, renderEmail } from "../_shared/businessEmails.js";
 
 type Json = Record<string, unknown>;
 type Rpc = (fn: string, args: Json) => Promise<{ data: unknown; error: { message?: string } | null }>;
@@ -42,7 +42,8 @@ export async function mailOwners(rpc: Rpc, appUrl: string): Promise<{ mailed: nu
   let mailed = 0, failed = 0;
   for (const job of list) {
     try {
-      const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl } as unknown as Parameters<typeof renderEmail>[1],
+      // the stored copy gets the placeholder, never a link: the sender puts the one-time link in as it sends (D-92, D-84)
+      const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl, exportLink: EXPORT_LINK_PLACEHOLDER } as unknown as Parameters<typeof renderEmail>[1],
         { strict: true }) as { subject: string; html: string; text: string };
       const r = await rpc("zella_export_mail_owner", { p_id: String(job.id), p_subject: m.subject, p_html: m.html, p_text: m.text });
       if (r.error) failed++; else mailed++;

@@ -113,6 +113,8 @@ Deno.test("the worker answers only the server key", async () => {
 // D-88 (owner, 4 Dec 2026): a ready export an owner asked for is mailed to that owner (V6), every run until it is
 // queued; the database picks the address and keeps it to one email per export; the worker only renders the words.
 import { mailOwners } from "./logic.ts";
+// @ts-ignore: plain JavaScript module shared with the web app
+import { EXPORT_LINK_PLACEHOLDER } from "../_shared/businessEmails.js";
 Deno.test("mailOwners: each ready export gets the V6 email, rendered here, queued by the database; a failure is retried next run", async () => {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   let failFirst = true;
@@ -132,7 +134,10 @@ Deno.test("mailOwners: each ready export gets the V6 email, rendered here, queue
   assertEquals(mails.map((m) => m.args.p_id), ["job1", "job2"]);
   const m = mails[0].args as Record<string, string>;
   assertEquals(m.p_subject, "Your data export is ready");
-  assertEquals(m.p_html.includes("https://app.example.com/app/settings/security/data") && m.p_text.includes("https://app.example.com/app/settings/security/data"), true);
+  // D-92/D-84: the stored copy holds only the placeholder; the sender puts the real link in when it sends
+  assertEquals(m.p_html.includes(EXPORT_LINK_PLACEHOLDER) && m.p_text.includes(EXPORT_LINK_PLACEHOLDER), true);
+  assertEquals(/\/export\?|[0-9a-f]{64}/.test(m.p_html + m.p_text), false, "a usable link in the stored copy");
+  assertEquals(m.p_html.includes("Download your export"), true);
   // the worker never names a recipient: the database picks the owner who asked
   assertEquals(Object.keys(m).sort(), ["p_html", "p_id", "p_subject", "p_text"]);
   // no app address: nothing is queued (a link that goes nowhere is never mailed)

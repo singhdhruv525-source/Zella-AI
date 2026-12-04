@@ -85,8 +85,11 @@ declare j uuid := (select v::uuid from t where k = 'job'); e1 uuid; e2 uuid; u j
 begin
   u := public.zella_export_unmailed(10);
   assert u @> jsonb_build_array(jsonb_build_object('id', j)), format('the ready export is not listed for mailing: %s', u);
-  e1 := public.zella_export_mail_owner(j, 'Your data export is ready', '<p>Ready</p>', 'Ready');
-  e2 := public.zella_export_mail_owner(j, 'Your data export is ready', '<p>Ready</p>', 'Ready');
+  -- D-92/D-84: the outbox copy holds only the placeholder; a body with no placeholder is refused
+  assert pg_temp.try(format($q$select public.zella_export_mail_owner(%L, 'Your data export is ready', '<a href="https://app.example.com/export?t=abc">x</a>', 'x')::text$q$, j)) = 'LINK_PLACEHOLDER_REQUIRED',
+    'a body without the placeholder was queued';
+  e1 := public.zella_export_mail_owner(j, 'Your data export is ready', '<a href="https://export-link.zella-voice.invalid/">Download your export</a>', 'Download your export: https://export-link.zella-voice.invalid/');
+  e2 := public.zella_export_mail_owner(j, 'Your data export is ready', '<a href="https://export-link.zella-voice.invalid/">Download your export</a>', 'Download your export: https://export-link.zella-voice.invalid/');
   assert e1 = e2, 'a second email for the same export';
   assert (select to_email = 'owner-a@example.com' and code = 'V6' and status = 'queued' and mandatory from public.platform_emails where id = e1),
     'the email is not the V6 email to the owner who asked';
@@ -175,5 +178,60 @@ begin
   r := pg_temp.try(format('select public.zella_owner_export_files(%L)::text', j));
   reset role;
   assert r = 'NOT_ALLOWED', format('a former owner opened it: %s', left(r, 80));
+end $$;
+
+-- 6. D-92: the email link. Only a hash is kept; the sender mints it at send time; it opens with no sign in, for one
+-- export of one business, 7 days from the send; it stops when the export is gone or the asker is no longer an owner.
+do $$
+declare j uuid := (select v::uuid from t where k = 'job'); e uuid := (select v::uuid from t where k = 'email');
+  tok constant text := repeat('ab', 32); h text := encode(sha256(convert_to(repeat('ab', 32), 'UTF8')), 'hex');
+  r jsonb; m jsonb; other_job uuid := gen_random_uuid(); other_h text := encode(sha256(convert_to(repeat('cd', 32), 'UTF8')), 'hex'); who text;
+begin
+  update public.business_members set role = 'owner' where user_id = 'd1000000-0000-4000-8000-000000000001';
+  update public.business_export_jobs set status = 'ready', expires_at = now() + interval '2 days' where id = j;
+  -- the stored email copy never holds a usable code: only the placeholder, no 64 character code, no export page link
+  assert (select html not like '%/export?%' and text_body not like '%/export?%' and html !~ '[0-9a-f]{64}' and html like '%export-link.zella-voice.invalid%'
+            from public.platform_emails where id = e), 'the stored email copy holds a link';
+  -- signed-in people (staff, owners, Zella Voice) can't mint or open: server only
+  for who in select unnest(array['d1000000-0000-4000-8000-000000000021', 'd1000000-0000-4000-8000-000000000001', 'd1000000-0000-4000-8000-000000000004']) loop
+    perform pg_temp.as_user(who::uuid); set local role authenticated;
+    assert pg_temp.try(format('select public.zella_export_link_mint(%L, %L)::text', e, h)) like '%permission denied%', format('%s minted a link', who);
+    assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) like '%permission denied%', format('%s opened a link', who);
+    reset role;
+  end loop;
+  -- the sender mints with the hash only; the link lasts 7 days from now and the export is kept at least that long
+  m := public.zella_export_link_mint(e, h);
+  assert m ->> 'job' = j::text and m ->> 'business' = 'd2000000-0000-4000-8000-000000000001', format('mint: %s', m);
+  assert (select count(*) = 1 and bool_and(token_hash = h) and bool_and(expires_at between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute')
+            from public.business_export_links where job_id = j), 'the link is not stored as a hash for 7 days';
+  assert (select expires_at >= now() + interval '6 days 23 hours' from public.business_export_jobs where id = j), 'the export would end before its link';
+  assert not exists (select 1 from public.business_export_links where token_hash = tok), 'the code itself is stored';
+  assert pg_temp.try(format('select public.zella_export_link_mint(gen_random_uuid(), %L)::text', h)) = 'NOT_FOUND', 'minted for an unknown email';
+  assert pg_temp.try($q$select public.zella_export_link_mint(gen_random_uuid(), 'nothex')::text$q$) = 'INVALID_INPUT', 'minted a bad hash';
+  -- the right link opens with no sign in; the download is audited with its time, never the code or its hash
+  r := public.zella_export_link_open(j, h);
+  assert r::text like '%' || j || '/manifest.json%' and r::text not like '%elsewhere%', format('open: %s', r);
+  assert exists (select 1 from public.audit_logs where entity_id = j and action = 'export.downloaded' and new_data ->> 'via' = 'email_link'
+                   and created_at is not null and new_data::text not like '%' || h || '%' and new_data::text not like '%' || tok || '%'), 'the download is not audited, or the audit holds the code';
+  -- a wrong code, and another export's (another business's) code, both fail the same way
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, other_h)) = 'LINK_INVALID', 'a wrong code opened';
+  insert into public.business_export_jobs (id, business_id, business_name, status, requested_by, request_reason, expires_at)
+  values (other_job, 'd2000000-0000-4000-8000-000000000002', 'Delivery B', 'ready', 'd1000000-0000-4000-8000-000000000011', 'Asked by the business owner', now() + interval '7 days');
+  insert into public.business_export_links (business_id, job_id, token_hash, expires_at) values ('d2000000-0000-4000-8000-000000000002', other_job, other_h, now() + interval '7 days');
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, other_h)) = 'LINK_INVALID', 'another business''s code opened this export';
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', other_job, h)) = 'LINK_INVALID', 'this code opened another business''s export';
+  -- an expired link fails
+  update public.business_export_links set expires_at = now() - interval '1 minute' where job_id = j;
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_EXPIRED', 'an expired link opened';
+  update public.business_export_links set expires_at = now() + interval '1 day' where job_id = j;
+  -- the asker is no longer an owner: it stops
+  update public.business_members set role = 'admin' where user_id = 'd1000000-0000-4000-8000-000000000001';
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_INVALID', 'opened for a former owner';
+  update public.business_members set role = 'owner' where user_id = 'd1000000-0000-4000-8000-000000000001';
+  -- the export is gone (expired, or deleted): it stops
+  update public.business_export_jobs set status = 'expired' where id = j;
+  assert pg_temp.try(format('select public.zella_export_link_open(%L, %L)::text', j, h)) = 'LINK_INVALID', 'opened a gone export';
+  update public.business_export_jobs set status = 'ready' where id = j;
+  assert pg_temp.try($q$select public.zella_export_link_open(gen_random_uuid(), 'zz')::text$q$) = 'LINK_INVALID', 'a malformed code was looked up';
 end $$;
 rollback;

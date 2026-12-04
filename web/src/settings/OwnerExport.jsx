@@ -39,7 +39,7 @@ export default function OwnerExport({ w }) {
   }
 
   return (
-    <Card title="Whole business export" sub="Everything your business has in Zella Voice, as one file per table plus your stored files. Zella Voice approves that it runs but never sees what's in it. It's mailed to you, and only you can open it, signed in, for 7 days.">
+    <Card title="Whole business export" sub="Everything your business has in Zella Voice, as one file per table plus your stored files. Zella Voice approves that it runs but never sees what's in it. You get an email with a link that downloads it for 7 days, and you can open it here too.">
       <Banner tone="success">{msg.text}</Banner><Banner tone="error">{msg.error}</Banner>
       {!owner ? <p className="zs-muted">Only the owner can ask for a whole business export.</p> : (
         <LoadState state={state}>{(list) => (

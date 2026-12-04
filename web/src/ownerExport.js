@@ -16,7 +16,7 @@ export function exportWords(j) {
     case "failed": return "It couldn't be made. You can ask again.";
     case "expired": return "Its 7 days are over. Ask again if you need a new one.";
     case "ready":
-      if (j.email === "sent" || j.email === "queued") return `Ready. A link was mailed to ${j.email_to ?? "you"}. Only you can open it, signed in, for 7 days.`;
+      if (j.email === "sent" || j.email === "queued") return `Ready. A link that downloads it for 7 days was mailed to ${j.email_to ?? "you"}. You can also open it here.`;
       if (j.email === "not_sent_email_off") return "Ready. Email is switched off, so no email went out. You can open it here, signed in, for 7 days.";
       return "Ready. No email has gone out yet. You can open it here, signed in, for 7 days.";
     default: return "";
