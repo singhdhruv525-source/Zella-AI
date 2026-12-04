@@ -1831,6 +1831,13 @@ Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
    urgent alert, all on by default; a stored per person choice is honoured, but no screen writes one, since there is
    no notification preferences page (§28); one person's notification to that person, the rest to owners and admins) are written as email N1 in strict mode (a missing fact stops the email, never a sample value) and queued in
    the platform outbox (`platform_emails`) under `email:N1:<notification>:<person>`, unique per business.
+   An emergency (`emergency_call`) is the exception (owner decisions, 4 Dec 2026; `sql/zella_emergency_alert_email.sql`,
+   built, not applied, needs #235 first): it is always emailed to the owners and admins, whatever their preferences,
+   as email N2 ("Emergency reported on a call at <time>. Open the CRM to see it.", the time on the business's clock,
+   `DB-10`; a button that opens the call, `/app/calls?call=<id>`; no caller details, `PRV-3`, `COM-5`), keyed
+   `email:N2:<notification>:<person>`. The notification names its call (`entity_id`), and the CRM call view reads the
+   real outbox state of those emails through `zella_call_alert_email(call)` (members only): waiting, queued, emailed,
+   not sent (dry run while email is off), or could not be sent (`UX-2`). An emergency is never texted (#246).
 3. Due outbox emails are sent through Resend with `<business_id>:<key>` as the idempotency key and finished with the
    claim token they came with; after 5 failed tries an email is held for a person with an admin alert.
 Nothing leaves while `email_live` is off, without a sender address, or without the provider key. While it is off, each

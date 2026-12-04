@@ -161,3 +161,18 @@ step 2 (AI-15).
    does (open screens after a reload or when their window comes back into view). The web app can stay; no data needs
    changing either way.
 
+## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
+
+Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
+merged before this pull request. Its own approval (`NN-4`):
+
+1. Deploy the `platform-emails` edge function with the new N2 email (it still writes every other notification as N1).
+   Until step 2, no notification carries the facts N2 needs, so nothing changes.
+2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
+   it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
+   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())
+   from public.businesses limit 1;` returns a time with the zone named.
+3. Deploy the web app (the call view's "Emergency email" section and the link that opens a call). Before step 2 the
+   section shows nothing.
+4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
+   and the edge function can stay.

@@ -41,6 +41,33 @@ Deno.test("a notification is written from the catalogue and queued once per pers
   assertEquals(w.calls.filter((c) => c.fn === "zella_finish_owner_email").map((c) => c.args.p_result), ["sent"]);
 });
 
+Deno.test("an emergency is written as N2: always sent, the time on the business's clock, a link to the call, no caller details", async () => {
+  const B = "0b000000-0000-4000-8000-000000000001", CALL = "0c000000-0000-4000-8000-000000000001";
+  const em = (over: Json = {}) => note({ business_id: B, kind: "emergency_call", severity: "urgent", page_key: "calls", title: "Emergency call",
+    body: "Taylor Brooks: water through the ceiling", call_id: CALL, reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time", ...over });
+  const w = world({ claimed: [em(), em({ user_id: "u2", to: "admin@example.com", role: "admin" })] });
+  const st = await runOnce(w.deps);
+  assertEquals(st.queued, 2);
+  const q = w.calls.filter((c) => c.fn === "zella_queue_platform_email");
+  assertEquals(q.map((c) => [c.args.p_code, c.args.p_dedupe_key, c.args.p_mandatory]), [["N2", "email:N2:n1:u1", true], ["N2", "email:N2:n1:u2", true]]);
+  assertEquals(q[0].args.p_subject, "Emergency reported on a call");
+  assertMatch(String(q[0].args.p_text), /Emergency reported on a call at Dec 4, 2026 at 8:05 AM, Chicago time\. Open the CRM to see it\./);
+  assertMatch(String(q[0].args.p_html), new RegExp(`https://app\\.example\\.com/app/calls\\?business=${B}&amp;call=${CALL}`));
+  assertEquals(/Taylor|ceiling/.test(String(q[0].args.p_text) + String(q[0].args.p_html)), false);
+  assertEquals(w.calls.filter((c) => c.fn === "zella_finish_owner_email").map((c) => c.args.p_result), ["sent"]);
+});
+
+Deno.test("an emergency without a call of its own still goes, linking to the calls list", () => {
+  const m = notificationEmail(note({ business_id: "0b000000-0000-4000-8000-000000000001", kind: "emergency_call", severity: "urgent", call_id: null,
+    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }), "https://app.example.com", null);
+  assertEquals(m.code, "N2");
+  assertMatch(m.html, /https:\/\/app\.example\.com\/app\/calls\?business=0b000000-0000-4000-8000-000000000001"/);
+  // a call id that isn't a plain id is never put in the link
+  const bad = notificationEmail(note({ business_id: "0b000000-0000-4000-8000-000000000001", kind: "emergency_call", severity: "urgent", call_id: "x&y",
+    reported_at: "Dec 4, 2026 at 8:05 AM, Chicago time" }), "https://app.example.com", null);
+  assertEquals(/x&amp;y|call=x/.test(bad.html), false);
+});
+
 Deno.test("a queue failure leaves the notification claimed for a retry", async () => {
   const w = world({ claimed: [note()], queueFails: true });
   const st = await runOnce(w.deps);
