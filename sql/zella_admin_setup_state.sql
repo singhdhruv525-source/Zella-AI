@@ -36,9 +36,11 @@
 --                       checked only when setup is finished.
 --     Refusals (DB-12): NOT_ALLOWED, MFA_REQUIRED, NOT_FOUND.
 -- Who: signed in platform admins with businesses.view (the permission of setup_load) and a two step sign in
--- (zella_admin_require, zella_mfa_satisfied; SEC-5, SEC-9). Not callable signed out. Business members never get it.
--- Needs zella_business_readiness (sql/zella_readiness.sql), zella_admin_require and zella_mfa_satisfied as
--- sql/zella_admin_mfa.sql defines it (admins always need a verified second step; checked below). Nothing
+-- (zella_admin_require, and a session verified with a code checked here itself; SEC-5, SEC-9). Not callable signed out.
+-- Business members never get it.
+-- Needs zella_business_readiness (sql/zella_readiness.sql) and zella_admin_require. It checks the two step sign in
+-- from the session itself (aal2 for every admin, as sql/zella_admin_mfa.sql requires), so it stays strict whatever
+-- version of zella_mfa_satisfied is installed, including the older one a rollback of zella_admin_mfa.sql puts back. Nothing
 -- existing is replaced; setup_load keeps working (DB-6). The function must be absent or exactly this file's version,
 -- otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Speed: every lookup is one business's rows through an existing index (business_id); tests/admin_setup_state/run.sh
@@ -49,17 +51,11 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_setup_state(uuid)": "37f9edc86234ecdc1631504ee77a1b6c"
+  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e"
 }';
 begin
-  if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
-     or to_regprocedure('public.zella_business_readiness(uuid)') is null then
-    raise exception 'VERSION_MISMATCH: zella_admin_require, zella_mfa_satisfied or zella_business_readiness is missing';
-  end if;
-  -- the two step sign in helper must be sql/zella_admin_mfa.sql's: every active platform admin needs a session verified
-  -- with a code. The older one (sql/zella_mfa_enforcement.sql) lets an admin with no authenticator through at aal1.
-  if position('platform_admins' in (select prosrc from pg_proc where oid = 'public.zella_mfa_satisfied()'::regprocedure)) = 0 then
-    raise exception 'VERSION_MISMATCH: zella_mfa_satisfied does not require a verified second step for admins (needs sql/zella_admin_mfa.sql)';
+  if to_regprocedure('public.zella_admin_require(text)') is null or to_regprocedure('public.zella_business_readiness(uuid)') is null then
+    raise exception 'VERSION_MISMATCH: zella_admin_require or zella_business_readiness is missing';
   end if;
   if to_regclass('public.business_verification_documents') is null or to_regclass('public.provisioning_steps') is null
      or to_regclass('public.business_plans') is null or to_regclass('public.spam_settings') is null
@@ -92,7 +88,8 @@ declare
   v_checks jsonb;
 begin
   perform public.zella_admin_require('businesses.view');
-  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  -- every admin needs a session verified with a code: checked here, never through a helper a rollback can weaken
+  if coalesce(auth.jwt() ->> 'aal', 'aal1') <> 'aal2' then raise exception 'MFA_REQUIRED'; end if;
   select * into b from public.businesses where id = p_business_id;
   if b.id is null then raise exception 'NOT_FOUND'; end if;
   select * into v_industry from public.industries where id = b.industry_id;

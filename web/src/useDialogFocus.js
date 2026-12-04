@@ -6,6 +6,11 @@ import { createLayers } from "./ui/popupLogic.js";
 // control that opened it when it closes. Returns the ref for the dialog element.
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// A control Tab may land on: not disabled by itself or by a disabled fieldset around it (the attribute selectors above
+// can't see the fieldset), and shown, unless it already has focus.
+export const focusable = (el, doc = typeof document !== "undefined" ? document : null) =>
+  !el.matches?.(":disabled") && (el.offsetParent !== null || el === doc?.activeElement);
+
 // Open dialogs, newest last: only the topmost one handles Tab and Escape, so a confirmation opened over a drawer
 // keeps the keyboard and the drawer underneath doesn't pull focus back out of it. Shared with every Popup (ui/).
 const OPEN = createLayers();
@@ -16,7 +21,7 @@ export function companionControls(doc = typeof document !== "undefined" ? docume
   if (!doc) return [];
   return [...doc.querySelectorAll("[data-dialog-companion]")]
     .flatMap((el) => [...el.querySelectorAll(FOCUSABLE)])
-    .filter((el) => el.offsetParent !== null || el === doc.activeElement);
+    .filter((el) => focusable(el, doc));
 }
 
 // Tab and Shift+Tab inside a dialog: through its own controls `list`, then the companion controls, then back round.
@@ -47,7 +52,7 @@ export function useDialogFocus(onClose, busy = false, { initial = null } = {}) {
   useEffect(() => {
     const opener = openerRef.current;
     const box = ref.current;
-    const items = () => [...(box?.querySelectorAll(FOCUSABLE) ?? [])].filter((el) => el.offsetParent !== null || el === document.activeElement);
+    const items = () => [...(box?.querySelectorAll(FOCUSABLE) ?? [])].filter((el) => focusable(el));
     ((pick.current ? pick.current(box, items()) : null) ?? box?.querySelector("[data-autofocus]") ?? items()[0] ?? box)?.focus?.();
 
     const me = {};

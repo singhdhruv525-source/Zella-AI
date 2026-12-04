@@ -10,16 +10,20 @@ true: "Saved" after the save returns, "Passed" after the test call is recorded, 
 
 ## Setup groups
 
-Six groups. Each holds today's steps, so no field moves to a new place on the server.
+Five groups, as the builder has them (`SETUP_GROUPS` in `web/src/wizard/groups.js`), over the twelve steps of
+`WIZARD_STEPS` in their journey order (Locations shows only when the business can have more than one location). No field moves to a new place on the server.
 
 | Group | Holds today's steps | One line help |
 |---|---|---|
-| Business | Business, Hours and services, Team, CRM setup | Who the business is, when it's open and what it offers. |
-| Owner | Owner and verification, Plan and pricing | Who runs the business, their documents and their plan. |
-| Phone | Phone and integrations, Spam protection | How callers reach the AI receptionist and where calls go when it can't answer. |
-| AI receptionist | AI receptionist, Automations | What callers hear, what it can do and what follows each call. |
-| Test call | (new) | Call the business's Zella Voice number and check the AI receptionist answers as set up. |
-| Live | Review | Check everything, send the owner's invitation and switch the business on. |
+| Business | Business | Who the business is. |
+| Owner | Owner and verification | Who runs the business and their documents. |
+| Phone number | Phone and integrations (spam protection included) | How callers reach the AI receptionist and where calls go when it can't answer. |
+| AI receptionist | AI receptionist, Hours and services, Team | What callers hear, when the business is open and who works there. |
+| Before calls | Automations, CRM setup, Plan and pricing, Add ons, Locations, Review | What follows each call, the CRM, the plan and its add ons, other locations, then a last check and the owner's invitation. |
+
+Test call (proposed, not built): a group to call the business's Zella Voice number and check the AI receptionist
+answers as set up. Go live (proposed, not built): switching the business on from the builder. Their words below are
+for when they are built; today's builder has neither.
 
 Group headings in the side list use the group name alone. The page heading for a group is the name too, with the
 one line help under it.
@@ -43,7 +47,7 @@ one line help under it.
 | FAQs | Questions callers often ask, with the business's own answers. |
 | Hand over to a person | When the AI receptionist transfers the call, and to whom. |
 | Automations | They start only when the business goes live. Each one can be switched off. |
-| Test call | Call the number below from any phone. Nothing is sent to customers during the test. |
+| Test call (proposed, not built) | Call the number below from any phone. Nothing is sent to customers during the test. |
 | Review | Required items must be complete. Everything else can be finished later by you or the owner. |
 
 ### Greeting example
@@ -78,9 +82,9 @@ The panel beside the form that shows how the business will look and sound. Nothi
 
 | Where | Words |
 |---|---|
-| Overall, some done | 3 of 6 done |
-| Overall, none done | 0 of 6 done |
-| Overall, all done | All 6 done |
+| Overall, some done | 3 of 12 done |
+| Overall, none done | 0 of 12 done |
+| Overall, all done | 12 of 12 done |
 | Group state: nothing saved | Not started |
 | Group state: some saved | In progress |
 | Group state: all required saved | Done |

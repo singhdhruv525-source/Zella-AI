@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WIZARD_STEPS, visibleSteps } from "../src/wizardProgress.js";
-import { SETUP_GROUPS, agreedRows, doneCount, finishBlockers, railGroups, railLabel, saveProblem, savedWords, setupTitle }
+import { SETUP_GROUPS, agreedRows, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle }
   from "../src/wizard/groups.js";
 import { callPreview, goLiveCount, previewStatus } from "../src/wizard/preview.js";
 
@@ -147,7 +147,7 @@ test("a save whose answer never came back says it isn't confirmed, never Not sav
     `Part of this step was saved, and the rest isn't confirmed. Your changes are still here. ${lost}`);
   assert.equal(saveProblem("Enter the business name.", { checked: true, unconfirmed: true }), "Enter the business name. Nothing was saved.");
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /unconfirmed: !err\?\.status/, "no HTTP answer from the server: the outcome is unknown");
+  assert.match(wiz, /const outcome = saveOutcome\(err, wrote\.current\);/, "the outcome decides the words and the header");
 });
 
 // ---------------------------------------------------------------- header
@@ -261,10 +261,11 @@ test("a save error sits by the action, takes focus, keeps the unsaved notice and
   assert.match(wiz, /errorRef\.current\?\.focus\(\)/);
   assert.match(wiz, /<p className="wiz-footer-error">\{error\}<\/p>/);
   assert.match(wiz, /\{dirty && <div className="wiz-unsaved" role="status">/, "the notice stays after a failed save");
-  assert.match(wiz, /saveFailed \? "Not saved"/);
+  assert.match(wiz, /saveFailed \? savedHeader\(saveFailed\)/);
+  assert.equal(savedHeader("refused"), "Not saved", "a confirmed refusal still says Not saved");
   // a lost answer may hide a save that went through: the header says so, never "Not saved" (UX-1, UX-2; #182 thread 4790248552)
-  assert.match(wiz, /setSaveFailed\(err\?\.status \? "refused" : "unconfirmed"\);/);
-  assert.match(wiz, /const headerSaved = saving \? "Saving…" : saveFailed === "unconfirmed" \? "Save not confirmed" : saveFailed \? "Not saved" : savedWords\(savedAt, now\);/);
+  assert.match(wiz, /setSaveFailed\(outcome\);/);
+  assert.match(wiz, /const headerSaved = saving \? "Saving…" : saveFailed \? savedHeader\(saveFailed\) : savedWords\(savedAt, now\);/);
   // fields the step files mark point at the message
   assert.match(src("wizard/BusinessStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
   assert.match(src("wizard/OwnerStep.jsx"), /aria-describedby=\{showErrors && !value\.name\.trim\(\) \? "wiz-error" : undefined\}/);
@@ -383,7 +384,20 @@ test("a loaded draft picks its step only after the saved-plan check answers, and
 
 test("each setup save is all or nothing on the server, so a refused save of one call is Not saved, never partly", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current, unconfirmed: !err\?\.status \}\)\);/);
+  assert.match(wiz, /setError\(saveProblem\(friendlyError\(err\), \{ partly: wrote\.current, unconfirmed: !refusedAnswer\(err\) \}\)\);/);
   assert.doesNotMatch(wiz, /step_not_recorded/, "the server never answers a saved step it couldn't mark (sql/zella_setup_saves.sql)");
   assert.equal(saveProblem("Business not found", {}), "Not saved. Your changes are still here. Business not found");
 });
+
+test("only a refusal the server answered is Not saved; a gateway error or a lost answer is Save not confirmed; part saved is its own state (#167 4794547322, #182 4794560466)", () => {
+  // a 4xx answer from the function, or NOT_INSTALLED, guarantees that save wrote nothing; anything else may have committed
+  assert.equal(saveOutcome({ status: 409, code: "INVITE_ELSEWHERE" }, false), "refused");
+  assert.equal(saveOutcome({ status: 503, code: "NOT_INSTALLED" }, false), "refused");
+  for (const err of [{ status: 504 }, { status: 502 }, { status: 500 }, { status: 503 }, {}, undefined]) assert.equal(saveOutcome(err, false), "unconfirmed", JSON.stringify(err));
+  assert.equal(saveOutcome({ status: 409 }, true), "partial", "an earlier write of the step went through");
+  assert.equal(saveOutcome({ status: 504 }, true), "partial");
+  assert.deepEqual(["refused", "unconfirmed", "partial"].map(savedHeader), ["Not saved", "Save not confirmed", "Partly saved"]);
+  assert.equal(refusedAnswer({ status: 400 }), true);
+  assert.equal(refusedAnswer({ status: 504 }), false);
+});
+
