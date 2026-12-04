@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SheetGrip } from "./navigation/SheetGrip";
-import { trapTab } from "./useDialogFocus";
-import { createPortal } from "react-dom";
+import { Popup, Saving } from "./ui/Popup";
+import { Alert, BeforeAfter, CheckRow, Field, Fill, IconRow, IconRows, Tag, What } from "./ui/PopupParts";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
@@ -10,7 +9,7 @@ import { Icon } from "./BusinessUI";
 import { humanize } from "./copy/labels";
 import { friendlyError } from "./admin/adminOps";
 import MissingDocuments from "./MissingDocuments";
-import { CHECKS, checksComplete, decideError } from "./admin/verification.js";
+import { CHECKS, checksComplete, decideError, listOutdated } from "./admin/verification.js";
 
 // Every business's verification documents in one place: the business registration and the owner's photo ID
 // collected in the Create Business wizard. Files are private; "View" asks the server for a link that works for one
@@ -50,23 +49,12 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
   const inFlight = useRef(false);
   const returnFocus = useRef(null);
   const heading = useRef(null);
-  const dialog = useRef(null);
   const openDialog = (setter, doc) => { returnFocus.current = document.activeElement; setDialogError(""); setChecks({}); setter(doc); };
   const closeDialog = useCallback(() => {
     setVerifying(null); setRejecting(null); setDialogError("");
     const el = returnFocus.current; returnFocus.current = null;
     if (el && typeof el.focus === "function") setTimeout(() => el.focus(), 0);
   }, []);
-  useEffect(() => {
-    if (!verifying && !rejecting) return undefined;
-    const onKey = (e) => {
-      if (e.key === "Escape" && !inFlight.current) closeDialog();
-      if (e.key !== "Tab" || !dialog.current) return;
-      trapTab(e, dialog.current, [...dialog.current.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex="0"]')]);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [verifying, rejecting, closeDialog]);
 
   const request = useRef(0);
   const [refreshes, setRefreshes] = useState(0);   // Refresh also reloads the Missing documents list
@@ -118,7 +106,15 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
       closeDialog();
       await load();
     } catch (err) {
-      // the dialog stays open with the reason; the document's status is whatever the server still has
+      // The document changed under the admin (decided by someone else, replaced, deleted): reload the list and close
+      // the dialog, so a retry never sends the same stale expectedStatus. Otherwise the dialog stays open with the reason.
+      if (listOutdated(err)) {
+        const words = decideError(err);
+        setReason(""); returnFocus.current = heading.current; closeDialog();
+        await load();
+        setError((cur) => (cur ? `${words} ${cur}` : words));
+        return;
+      }
       setDialogError(err?.code ? decideError(err) : friendlyError(err));
     } finally {
       inFlight.current = false;
@@ -232,66 +228,55 @@ export default function VerificationQueue({ onOpenBusiness, onOpenSetup }) {
         </>
       )}
 
-      {rejecting && createPortal(
-        <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeDialog()}>
-          <div className="bd-confirm owner-modal danger" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Reject document">
-            <SheetGrip />
-            <div className="zs-dialog-head">
-              <span className="zs-dialog-icon"><Icon name="gpp_bad" /></span>
-              <h3>Reject {KIND[rejecting.kind] ?? "document"}?</h3>
-            </div>
-            <p>{rejecting.business_name} can't finish setup until a new copy is uploaded. Say what's wrong so it can be fixed.</p>
-            {dialogError && <div className="owner-form-error" role="alert">{dialogError}</div>}
-            <label className="owner-field">
-              <span>Reason (shown in setup, kept in the audit log)</span>
-              <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="For example, the name doesn't match the business" autoFocus />
-            </label>
-            <p className="op-muted">10 to 500 characters. The owner sees it.</p>
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={closeDialog} disabled={Boolean(busy)}>Go back</button>
-              <button type="button" className="bd-danger-button" disabled={reason.trim().length < 10 || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
-                {busy ? "Rejecting…" : "Reject document"}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {/* the pop-up system (Popup): focus, Tab, Escape and the scrim; nothing closes while a review is saving */}
+      {rejecting && (
+        <Popup size="dialog" tint="danger" icon="gpp_bad" title={`Reject ${KIND[rejecting.kind] ?? "document"}?`} label="Reject document"
+          eyebrow={<Tag tone="d">Setup waits for a new copy</Tag>} busy={Boolean(busy)} dirty={Boolean(reason.trim())} onClose={closeDialog}
+          footer={<>
+            <button type="button" className="zp-btn ghost" data-safe onClick={closeDialog} disabled={Boolean(busy)}>Go back</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn danger" disabled={reason.trim().length < 10 || Boolean(busy)} onClick={() => review(rejecting, "rejected", reason.trim())}>
+              {busy ? <Saving>Rejecting</Saving> : "Reject document"}
+            </button>
+          </>}>
+          <What danger items={[["storefront", `${rejecting.business_name} can't finish setup until a new copy is uploaded`], ["chat", "Say what's wrong so it can be fixed"]]} />
+          {dialogError && <Alert tone="d" title="Not rejected">{dialogError}</Alert>}
+          <Field label="Reason" icon="chat" hint="10 to 500 characters. The owner sees it in setup. Kept in the audit log.">
+            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="For example, the name doesn't match the business" />
+          </Field>
+        </Popup>
       )}
 
-      {verifying && createPortal(
-        <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeDialog()}>
-          <div className="bd-confirm owner-modal" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="vq-verify-title" aria-describedby="vq-verify-body" data-dialog="verify">
-            <SheetGrip />
-            <div className="zs-dialog-head">
-              <span className="zs-dialog-icon"><Icon name="verified" /></span>
-              <h3 id="vq-verify-title">Mark this document verified?</h3>
-            </div>
-            <div id="vq-verify-body">
-              <dl className="vq-confirm-facts">
-                <dt>Business</dt><dd>{verifying.business_name}</dd>
-                <dt>Document</dt><dd>{KIND[verifying.kind] ?? verifying.kind}</dd>
-                <dt>File</dt><dd>{verifying.file_name}</dd>
-                <dt>Action</dt><dd>Mark as verified{verifying.status === "rejected" ? " (replaces the earlier rejection)" : ""}</dd>
-              </dl>
-              <p className="op-muted">Only confirm after opening the file and checking it. This is recorded in the audit log.</p>
-              <fieldset className="sp-doc-checks">
-                <legend>Before you verify</legend>
-                {CHECKS.map((c) => (
-                  <label key={c.key}><input type="checkbox" checked={checks[c.key] === true} disabled={Boolean(busy)}
-                    onChange={(e) => setChecks((x) => ({ ...x, [c.key]: e.target.checked }))} /> {c.label}</label>
-                ))}
-              </fieldset>
-            </div>
-            {dialogError && <div className="owner-form-error" role="alert">{dialogError}</div>}
-            <div className="ic-actions">
-              <button type="button" className="owner-secondary-button" onClick={closeDialog} disabled={Boolean(busy)} autoFocus>Cancel</button>
-              <button type="button" className="owner-primary-button" disabled={Boolean(busy) || !checksComplete(checks)} onClick={() => review(verifying, "verified")}>
-                {busy ? "Verifying…" : "Confirm: mark verified"}
-              </button>
-            </div>
+      {verifying && (
+        <Popup size="dialog" tint="cust" icon="verified" title="Mark this document verified?" describedBy="vq-verify-body" dialogKey="verify" busy={Boolean(busy)} onClose={closeDialog}
+          footer={<>
+            <button type="button" className="zp-btn ghost" data-autofocus onClick={closeDialog} disabled={Boolean(busy)}>Cancel</button>
+            <span className="zp-sp" />
+            <button type="button" className="zp-btn" disabled={Boolean(busy) || !checksComplete(checks)} onClick={() => review(verifying, "verified")}>
+              {busy ? <Saving>Verifying</Saving> : "Confirm: mark verified"}
+            </button>
+          </>}>
+          <div id="vq-verify-body" className="zp-fg">
+            <IconRows>
+              <IconRow icon="storefront" label="Business" value={verifying.business_name} />
+              <IconRow icon="description" label="Document" value={KIND[verifying.kind] ?? verifying.kind} />
+              <IconRow icon="attach_file" label="File" value={verifying.file_name} />
+              <IconRow icon="task_alt" label="Action" value={`Mark as verified${verifying.status === "rejected" ? " (replaces the earlier rejection)" : ""}`} />
+            </IconRows>
+            <BeforeAfter label="Status" now={verifying.status === "rejected" ? "Rejected" : "Waiting for review"} after="Verified" />
+            <p className="zp-muted">Only confirm after opening the file and checking it. This is recorded in the audit log.</p>
+            {/* the checklist the server requires before a verify (document_review refuses one without all three) */}
+            <Fill label="Before you verify" value={`${CHECKS.filter((c) => checks[c.key] === true).length} of ${CHECKS.length} checks`}
+              part={CHECKS.filter((c) => checks[c.key] === true).length / CHECKS.length} />
+            <fieldset className="zp-fg" style={{ gap: "var(--zella-space-2)" }}>
+              <legend className="zp-sr">Before you verify</legend>
+              {CHECKS.map((c) => (
+                <CheckRow key={c.key} checked={checks[c.key] === true} disabled={Boolean(busy)} onChange={(v) => setChecks((x) => ({ ...x, [c.key]: v }))}>{c.label}</CheckRow>
+              ))}
+            </fieldset>
+            {dialogError && <Alert tone="d" title="Not verified">{dialogError}</Alert>}
           </div>
-        </div>,
-        document.body
+        </Popup>
       )}
     </section>
   );

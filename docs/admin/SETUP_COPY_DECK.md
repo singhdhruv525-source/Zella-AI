@@ -10,8 +10,8 @@ true: "Saved" after the save returns, "Passed" after the test call is recorded, 
 
 ## Setup groups
 
-Five groups, as the builder has them (`SETUP_GROUPS` in `web/src/wizard/groups.js`), over the ten steps of
-`WIZARD_STEPS` in their journey order. No field moves to a new place on the server.
+Five groups, as the builder has them (`SETUP_GROUPS` in `web/src/wizard/groups.js`), over the twelve steps of
+`WIZARD_STEPS` in their journey order (Locations shows only when the business can have more than one location). No field moves to a new place on the server.
 
 | Group | Holds today's steps | One line help |
 |---|---|---|
@@ -19,7 +19,7 @@ Five groups, as the builder has them (`SETUP_GROUPS` in `web/src/wizard/groups.j
 | Owner | Owner and verification | Who runs the business and their documents. |
 | Phone number | Phone and integrations (spam protection included) | How callers reach the AI receptionist and where calls go when it can't answer. |
 | AI receptionist | AI receptionist, Hours and services, Team | What callers hear, when the business is open and who works there. |
-| Before calls | Automations, CRM setup, Plan and pricing, Review | What follows each call, the CRM, the plan, then a last check and the owner's invitation. |
+| Before calls | Automations, CRM setup, Plan and pricing, Add ons, Locations, Review | What follows each call, the CRM, the plan and its add ons, other locations, then a last check and the owner's invitation. |
 
 Test call (proposed, not built): a group to call the business's Zella Voice number and check the AI receptionist
 answers as set up. Go live (proposed, not built): switching the business on from the builder. Their words below are
@@ -82,9 +82,9 @@ The panel beside the form that shows how the business will look and sound. Nothi
 
 | Where | Words |
 |---|---|
-| Overall, some done | 3 of 10 done |
-| Overall, none done | 0 of 10 done |
-| Overall, all done | 10 of 10 done |
+| Overall, some done | 3 of 12 done |
+| Overall, none done | 0 of 12 done |
+| Overall, all done | 12 of 12 done |
 | Group state: nothing saved | Not started |
 | Group state: some saved | In progress |
 | Group state: all required saved | Done |

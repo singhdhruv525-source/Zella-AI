@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { WIZARD_STEPS } from "../src/wizardProgress.js";
+import { WIZARD_STEPS, visibleSteps } from "../src/wizardProgress.js";
 import { SETUP_GROUPS, agreedRows, liveUpdateWords, doneCount, finishBlockers, railGroups, railLabel, refusedAnswer, saveOutcome, saveProblem, savedHeader, savedWords, setupTitle }
   from "../src/wizard/groups.js";
 import { callPreview, goLiveCount, previewStatus } from "../src/wizard/preview.js";
@@ -15,18 +15,20 @@ const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu
 const hoursOf = (spec) => Object.fromEntries(DAYS.map(([d]) => [d, spec[d] ?? { closed: false, open: "", close: "" }]));
 
 // ---------------------------------------------------------------- rail groups
-test("the ten steps are grouped by the business journey, each real step exactly once", () => {
+test("the steps are grouped by the business journey, each real step exactly once (Add ons and Locations after Plan)", () => {
   assert.deepEqual(SETUP_GROUPS.map((g) => g.name), ["Business", "Owner", "Phone number", "AI receptionist", "Before calls"]);
   assert.deepEqual(SETUP_GROUPS.map((g) => g.steps), [["business"], ["owner"], ["integrations"],
-    ["receptionist", "operations", "team"], ["automations", "crm", "plan", "review"]]);
+    ["receptionist", "operations", "team"], ["automations", "crm", "plan", "addons", "locations", "review"]]);
   const all = SETUP_GROUPS.flatMap((g) => g.steps).sort();
   assert.deepEqual(all, WIZARD_STEPS.map((s) => s.key).sort());
 });
 
 test("rail labels say and, never an ampersand", () => {
-  const labels = railGroups(WIZARD_STEPS, {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
+  const labels = railGroups(visibleSteps(WIZARD_STEPS), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
   assert.deepEqual(labels, ["Business", "Owner and verification", "Phone and integrations", "AI receptionist",
-    "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Review"]);
+    "Hours and services", "Team", "Automations", "CRM setup", "Plan and pricing", "Add ons", "Review"]);
+  const withLocations = railGroups(visibleSteps(WIZARD_STEPS, { locations: true }), {}, 0, true).flatMap((g) => g.items.map((i) => i.label));
+  assert.deepEqual(withLocations.slice(-4), ["Plan and pricing", "Add ons", "Locations", "Review"]);
   assert.equal(railLabel({ label: "Plan & pricing" }), "Plan and pricing");
 });
 
@@ -73,8 +75,9 @@ test("before the first save only the first step can be opened", () => {
 
 // ---------------------------------------------------------------- one source for the rail and Review
 test("progress says how many steps are done, never the position on screen", () => {
-  assert.equal(doneCount(WIZARD_STEPS, { business: "done", owner: "done", team: "optional" }), "2 of 10 done");
-  assert.equal(doneCount(WIZARD_STEPS, {}), "0 of 10 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), { business: "done", owner: "done", team: "optional" }), "2 of 11 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS), {}), "0 of 11 done");
+  assert.equal(doneCount(visibleSteps(WIZARD_STEPS, { locations: true }), {}), "0 of 12 done", "Locations only when the plan allows more than one");
 });
 
 test("Review rows agree with the rail: a step whose data is fine but not saved yet is Not yet on both", () => {
@@ -227,9 +230,12 @@ test("the status pill reads the real onboarding status", () => {
 });
 
 // ---------------------------------------------------------------- the screen
-test("the builder has the rail, the live preview and exactly one primary action in its footer", () => {
+test("the builder has the steps across the top, the live preview and exactly one primary action in its footer", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /<nav className="wiz-rail" aria-label="Setup steps" ref=\{railRef\}>/);
+  // the rail moved to the top tabs shell's stepper (owner decision MA6): a nav named Setup steps
+  assert.match(wiz, /<TopTabs\s+tint="ind"/);
+  assert.match(wiz, /steps=\{\{\s*label: "Setup steps"/);
+  assert.match(src("ui/TopTabs.jsx"), /<nav className=\{`zt-steps-wrap zt-row\$\{fadeClass\(fade\)\}`\} aria-label=\{label\}>/);
   assert.match(wiz, /<aside className=\{`wiz-live\$\{previewOpen \? " is-open" : ""\}`\} aria-label="Live preview">/);
   assert.match(wiz, /railGroups\(STEPS, progress, step, Boolean\(businessId\), failedSteps\)/);
   assert.match(wiz, /reviewRows\(persisted, industries, persistedConfig, docsReady\)\.rows/);
@@ -310,18 +316,21 @@ test("selected states are a soft tint, never a midnight fill or ring", () => {
   }
 });
 
-test("the rail's current step is a soft tint, never a midnight fill", () => {
-  const css = src("CreateBusinessWizard.css");
-  const rule = css.match(/\.wiz-rail-item\.is-current \{[^}]*\}/)?.[0] ?? "";
+test("the stepper's current step is a soft tint, never a midnight fill", () => {
+  const css = src("ui/topTabs.css");
+  const rule = css.match(/\.zt-step\[aria-current="step"\] \{[^}]*\}/)?.[0] ?? "";
   assert.match(rule, /var\(--zella-primary-soft\)/);
   assert.match(rule, /var\(--zella-primary-border\)/);
   assert.doesNotMatch(rule, /background: var\(--(text-primary|color-primary)\)|midnight/);
 });
 
-test("on narrow screens the rail scrolls the current step into view, without moving the page", () => {
-  const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /<nav className="wiz-rail" aria-label="Setup steps" ref=\{railRef\}>/);
-  assert.match(wiz, /rail\.scrollLeft = /);
+test("on narrow screens the stepper scrolls the current step into view, without moving the page", () => {
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /useRow\('\[aria-current="step"\]'/);
+  assert.match(shell, /const to = rowScrollTarget\(/);
+  // only the row scrolls (its own scrollTo or scrollLeft), never scrollIntoView, which would move the page too
+  assert.match(shell, /el\.scrollTo\(\{ left: to/);
+  assert.doesNotMatch(shell, /scrollIntoView/);
 });
 
 test("saved steps come from the server, and a draft reopens at the first step not done in the journey order", () => {
@@ -330,7 +339,9 @@ test("saved steps come from the server, and a draft reopens at the first step no
   const wiz = src("CreateBusinessWizard.jsx");
   assert.match(wiz, /persisted\.onboardingStatus, savedKeys, persisted\.savedSteps, persisted\.savedStepsFrom, persisted\.liveSyncPending\)/);
   assert.match(data, /setup\.savedStepsFrom = typeof setupData\.saved_steps_from === "string" \? setupData\.saved_steps_from : null;/, "an older draft keeps its ladder baseline");
-  assert.match(wiz, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeOf\(next\)\]\) \?\? 0\)/);
+  // an Edit button's step first, a finished setup at Review, else the first step not done (after the plan check answers)
+  assert.match(wiz, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wiz, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}\n[\s\S]{0,200}setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
   assert.doesNotMatch(src("wizard/groups.js"), /Save and continue still follows/, "the rail and the buttons agree now");
 });
 
@@ -339,16 +350,37 @@ test("the preview's next step is the step the wizard opens at, not the status la
   // a finished setup keeps its own words
   assert.deepEqual(previewStatus("active", true, "Review"), { label: "Workspace active", tone: "success" });
   assert.match(readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8"),
-    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeOf\(persisted, savedKeys\)\]\]\?\.label\)/);
+    /previewStatus\(persisted\.onboardingStatus, Boolean\(businessId\), STEPS\[STEP\[resumeOf\(persisted, planStatus, savedKeys\)\]\]\?\.label\)/);
+});
+
+// review 6167018733: a saved draft reopens at its first step not done, and the Plan step's state comes from the saved
+// plan check. The resume step is chosen only after that check for this business has answered (the first render's
+// planStatus is still null, which would count Plan as to do). An Edit button's step (startStep) still wins first.
+// After #167's merge the wait is the opening effect (planSettled), checked in the next test.
+test("a reopened draft picks its resume step only after the plan check for that business answers", () => {
+  const w = src("CreateBusinessWizard.jsx");
+  assert.match(w, /const planCheck = \(id\) => supabase\.rpc\("zella_setup_plan_saved", \{ p_business_id: id \}\)/);
+  assert.equal((w.match(/zella_setup_plan_saved/g) ?? []).length, 1, "one plan check, used by both");
+  const reload = w.slice(w.indexOf("async function reload(id, jump"), w.indexOf("const loadRequest"));
+  assert.ok(w.indexOf("async function reload(id, jump") > 0, "reload is found");
+  assert.match(reload, /if \(startStep\) setWantStep\(startStep\);/);
+  const wait = reload.indexOf("const plan = await planCheck(id);");
+  assert.ok(wait > 0, "waits for the plan check");
+  assert.ok(wait < reload.indexOf("resumeOf(next, plan)"), "chooses the step from the answered check");
+  // the resume step is counted with the plan check it waited for (resumeOf's plan, savedResume)
+  assert.match(w, /const resumeOf = \(s, plan = planStatus, keys = new Set\(\)\) => savedResume\(/);
+  // the resume step (savedResume, owner decision 4 Dec 2026) takes the plan from the check it waited for, through
+  // resumeInputs (wizardProgress.test.mjs checks that it makes planSaved)
+  assert.match(w, /const resumeOf = \(s, plan = planStatus, keys = new Set\(\)\) => savedResume\(STEPS, resumeInputs\(s, keys, plan\)\);/);
 });
 
 test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  // the step is chosen in an effect that reads the current plan check, not the mount-time closure
-  assert.match(wiz, /if \(jump\) setOpening\(next\);/);
-  assert.match(wiz, /if \(STEP\[startStep\] === undefined && !finished && !planSettled\(planStatus\)\) return;/, "an Edit button's step and a finished setup don't wait");
-  assert.match(wiz, /\}, \[opening, planStatus\]\);/);
-  assert.match(wiz, /if \(loading \|\| opening\) \{/, "the loading state stays until the step is chosen (UX-1)");
+  // on this branch a named step opens through wantStep (namedStep) and resume awaits the plan check inside reload
+  // (resumeTo), so the loading state stays until the step is chosen (UX-1)
+  assert.match(wiz, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wiz, /const plan = await planCheck\(id\);\n\s+if \(pid === planRequest\.current\) setPlanStatus\(plan\);\n\s+setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
+  assert.match(wiz, /\.finally\(\(\) => id === loadRequest\.current && setLoading\(false\)\);/);
   // a superseded load commits nothing (StrictMode starts two setup_load calls on mount)
   assert.match(wiz, /async function reload\(id, jump, current = \(\) => true\) \{\n {4}const data = await callOwnerFunction\("setup_load", \{ businessId: id \}\);\n {4}if \(!current\(\)\) return null;/);
   assert.match(wiz, /reload\(initialBusinessId, true, \(\) => id === loadRequest\.current\)/);
@@ -375,7 +407,8 @@ test("only a refusal the server answered is Not saved; a gateway error or a lost
 
 test("the wizard opens where the Businesses card says, and says when the live receptionist update isn't confirmed (owner decision, 4 Dec 2026)", () => {
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.match(wiz, /const resumeOf = \(s, keys = new Set\(\)\) => savedResume\(STEPS, resumeInputs\(s, keys, planStatus\)\);/);
+  // (on this branch resumeOf also takes the plan check resumeTo waited for; the current one otherwise)
+  assert.match(wiz, /const resumeOf = \(s, plan = planStatus, keys = new Set\(\)\) => savedResume\(STEPS, resumeInputs\(s, keys, plan\)\);/);
   // one Phone save writes the choices and the spam settings together; no separate spam call
   assert.match(wiz, /await write\("setup_save_integrations", \{ businessId, integrations: setup\.integrations, \.\.\.\(setup\.spamAvailable \? \{ spam: setup\.spam \} : \{\}\) \}\)/);
   assert.doesNotMatch(wiz, /write\("setup_save_spam"/);

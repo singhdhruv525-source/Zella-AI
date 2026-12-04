@@ -46,7 +46,10 @@ test("the wizard reads its steps and resume points from wizardProgress.js", () =
   assert.match(options, /export const STEPS = WIZARD_STEPS;/);
   assert.match(options, /Object\.entries\(RESUME_AT\)/);
   const wizard = readFileSync(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
-  assert.match(wizard, /import \{ DAYS, RESUME_STEP, STEP, STEPS \} from "\.\/wizard\/options";/);
+  // the steps shown are worked out in the wizard from the same list (Locations only when the plan allows more, 2 Dec 2026)
+  assert.match(wizard, /import \{ DAYS, STEPS as ALL_STEPS \} from "\.\/wizard\/options";/);
+  assert.match(wizard, /visibleSteps\(ALL_STEPS, \{ locations: locationsOn \}\)/);
+  assert.match(wizard, /Object\.entries\(RESUME_AT\)/);
   for (const f of [wizard, options]) assert.doesNotMatch(f, /owner_setup: STEP\./, "no second copy of the resume map");
 });
 

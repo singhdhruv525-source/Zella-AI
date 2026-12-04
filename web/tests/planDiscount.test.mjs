@@ -1,0 +1,107 @@
+// The discount at creation (owner decision P3): a percent on the plan fee only, entered by the admin creating the
+// business. It is saved in basis points with plan_discount_save and read back with business_plan_pricing
+// (docs/admin/PRICING_BUILD.md section 7); every amount shown is the server's (NN-6). Pure rules in
+// src/admin/planDiscount.js.
+//   cd web && node --test tests/planDiscount.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DISCOUNT_NOTE, bpText, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "../src/admin/planDiscount.js";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const pricing = {
+  available: true, business_id: "b1", currency: "USD", rounding: "half_up_cents",
+  plan: { id: "p1", version: 1, tier: "nova", billing_interval: "monthly" },
+  plan_fee: { list_minor: 49900, discount_minor: 4990, amount_minor: 44910, currency: "USD", interval: "monthly" },
+  setup_fee: { amount_minor: 34900, currency: "USD" },
+  discount: { percent_bp: 1000, applies_to: "plan_fee", entered_at: "2026-12-02T15:00:00Z", entered_by: { id: "u1", email: "admin@example.com" } },
+};
+
+test("the percent typed becomes basis points by text, never floating point: 10% = 1000, 12.5% = 1250", () => {
+  assert.deepEqual(percentToBp(""), { bp: 0, error: "" });
+  assert.deepEqual(percentToBp(" 10 "), { bp: 1000, error: "" });
+  assert.deepEqual(percentToBp("12.5"), { bp: 1250, error: "" });
+  assert.deepEqual(percentToBp("0.01"), { bp: 1, error: "" });
+  assert.deepEqual(percentToBp("33.33"), { bp: 3333, error: "" });
+  assert.deepEqual(percentToBp("100"), { bp: 10000, error: "" });
+  for (const bad of ["101", "-5", "abc", "10.125", "1e2", "100.01"]) assert.deepEqual(percentToBp(bad), { bp: null, error: "Enter a percent from 0 to 100." }, bad);
+  assert.equal(bpText(1000), "10%");
+  assert.equal(bpText(1250), "12.5%");
+  assert.equal(bpText(1), "0.01%");
+  assert.equal(bpText(0), "None");
+  assert.equal(bpText(null), "Not set");
+});
+
+test("business_plan_pricing: unavailable is null; a malformed answer is an error, never no discount", () => {
+  assert.equal(readPlanPricing({ available: false }), null);
+  assert.throws(() => readPlanPricing(null), /didn't load/);
+  assert.throws(() => readPlanPricing({ available: true, plan_fee: "x" }), /didn't load/);
+  assert.equal(readPlanPricing(pricing).discount.percent_bp, 1000);
+  assert.equal(readPlanPricing({ ...pricing, plan: null, plan_fee: null, setup_fee: null, discount: null }).discount, null);
+  // a missing field is an error, never "None" or "No plan saved yet"; only an explicit null means none
+  assert.throws(() => readPlanPricing({ available: true }), /didn't load/);
+  for (const k of ["plan", "plan_fee", "setup_fee", "discount"]) {
+    const { [k]: _gone, ...rest } = pricing;
+    assert.throws(() => readPlanPricing(rest), /didn't load/, k);
+  }
+});
+
+test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", () => {
+  const rows = Object.fromEntries(discountLines(readPlanPricing(pricing)));
+  assert.equal(rows["Plan fee before the discount"], "$499.00 a month");
+  assert.equal(rows["Discount on the plan fee"], "10%, $49.90 off");
+  assert.equal(rows["Plan fee after the discount"], "$449.10 a month");
+  assert.equal(rows["Setup fee"], "$349.00, not discounted");
+  assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
+  assert.equal(DISCOUNT_NOTE, "The discount applies to the plan fee only, never the setup fee, usage, packs or add ons.");
+});
+
+test("no plan saved, no discount entered: each says so in words", () => {
+  const none = Object.fromEntries(discountLines(readPlanPricing({ ...pricing, plan: null, plan_fee: null, setup_fee: null, discount: null })));
+  assert.equal(none["Plan fee before the discount"], "No plan saved yet");
+  assert.equal(none["Plan fee after the discount"], "No plan saved yet");
+  assert.equal(none["Discount on the plan fee"], "None");
+  assert.equal(none["Entered by"], undefined);
+  const yearly = Object.fromEntries(discountLines(readPlanPricing({ ...pricing, plan_fee: { ...pricing.plan_fee, interval: "yearly" } })));
+  assert.equal(yearly["Plan fee after the discount"], "$449.10 a year");
+});
+
+test("the save's answer in words: only saved says saved", () => {
+  assert.equal(discountSaveText({ result: "saved" }), "Discount saved.");
+  assert.equal(discountSaveText({ result: "duplicate" }), "That discount was already saved.");
+  assert.equal(discountSaveText({ result: "unchanged" }), "That discount was already set.");
+  assert.equal(discountSaveText({}), "");
+});
+
+test("the idempotency key is made once per form and percent: a new percent gets a new key", () => {
+  const made = [];
+  const next = () => { made.push(`k${made.length}abcdefgh`); return made.at(-1); };
+  let held = discountKey(null, 1000, next);
+  assert.match(held.key, /^[A-Za-z0-9._:-]{8,100}$/);
+  assert.equal(discountKey(held, 1000, next), held);
+  held = discountKey(held, 1500, next);
+  assert.equal(held.bp, 1500);
+  assert.equal(made.length, 2);
+});
+
+test("the plan step saves with plan_discount_save in basis points and reads business_plan_pricing; no guessed field", () => {
+  const s = src("PlanStep.jsx");
+  assert.match(s, /"plan_discount_save"/);
+  assert.match(s, /discountBp/);
+  assert.match(s, /idempotencyKey/);
+  assert.match(s, /"business_plan_pricing"/);
+  assert.match(s, /DISCOUNT_NOTE/);
+  assert.doesNotMatch(s, /discount_percent/);
+  // one primary button: Review changes is secondary (the wizard footer's Save and continue is the primary)
+  assert.doesNotMatch(s, /className="bp-primary"/);
+});
+
+test("the plan review: warning reasons wait while the plan saves, so the audit gets the text shown (review of PR 182)", () => {
+  const s = src("PlanStep.jsx");
+  const dialog = s.slice(s.indexOf("function ReviewDialog"), s.indexOf("</Popup>", s.indexOf("function ReviewDialog")));
+  const boxes = dialog.match(/<textarea [^>]*>/g) ?? [];
+  assert.equal(boxes.length, 1, "one reason box per warning");
+  for (const box of boxes) assert.match(box, /disabled=\{busy\}/, "the reason can't change after it was sent");
+  // busy comes back off after a failed save (finally), so the reasons are editable again for a retry
+  assert.match(dialog, /setBusy\(true\); try \{ await onConfirm\(\); \} finally \{ setBusy\(false\); \}/);
+});

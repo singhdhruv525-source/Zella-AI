@@ -30,8 +30,12 @@ test("the shell reads the step from the address and the wizard opens at it", () 
   assert.match(dash, /startStep=\{wizard\.step\}/);
   assert.match(dash, /onOpenSetup=\{\(id, step\) => setWizard\(\{ businessId: id, step \}\)\}/);
   const wizard = src("CreateBusinessWizard.jsx");
-  // the Edit button's step wins; otherwise a draft reopens where its saved steps say (journey order, 1 Dec 2026)
-  assert.match(wizard, /setStep\(STEP\[startStep\] \?\? \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\) \? RESUME_STEP\[next\.onboardingStatus\] : STEP\[resumeOf\(next\)\]\) \?\? 0\)/);
+  // the Edit button's (or the address's) step wins and opens once it is listed (namedStep); resume applies only when no
+  // step is named; otherwise a draft reopens at savedResume, the step the Businesses list names (owner decision 4 Dec 2026)
+  assert.match(wizard, /if \(startStep\) setWantStep\(startStep\);[^\n]*\n\s+else await resumeTo\(next, id\);/);
+  assert.match(wizard, /const i = namedStep\(STEPS, want, locationsKnown\);/);
+  assert.match(wizard, /if \(\["testing", "ready", "active"\]\.includes\(next\.onboardingStatus\)\) \{ setStep\(RESUME_STEP\[next\.onboardingStatus\] \?\? 0\); return; \}/);
+  assert.match(wizard, /setStep\(STEP\[resumeOf\(next, plan\)\] \?\? 0\);/);
 });
 
 test("Edit buttons: only with businesses.manage, once setup is finished, never on a canceled business; a live one confirms first", () => {
@@ -53,16 +57,24 @@ test("Manage menu: lifecycle actions in the header, only with businesses.lifecyc
   const page = src("BusinessDetails.jsx");
   assert.match(page, /const manageItems = !isCancelled && canLifecycle \? \[/);
   for (const k of ["reactivate", "suspend", "undo", "cancel"]) assert.match(page, new RegExp(`run: \\(\\) => setPending\\("${k}"\\)`), k);
-  assert.match(page, /<ManageMenu items=\{manageItems\} disabled=\{busy\} \/>/);
+  // Manage sits in the top tabs header band (owner decision MA6); compact or on a phone it also holds Edit setup and Refresh
+  assert.match(page, /menu=\{\{ items: manageItems, disabled: busy \}\}/);
+  const shell = src("ui/TopTabs.jsx");
+  assert.match(shell, /const menuItems = \[\.\.\.folded\.menu, \.\.\.\(menu\?\.items \?\? \[\]\)\];/);
+  assert.match(shell, /<ManageMenu items=\{menuItems\} disabled=\{menu\?\.disabled\}/);
   assert.doesNotMatch(src("business/OverviewTab.jsx"), /Manage business/);
   const menu = src("business/ManageMenu.jsx");
   for (const attr of ['aria-haspopup="menu"', "aria-expanded={open}", 'role="menu"', 'role="menuitem"', '"Escape"', "ArrowDown", "Home", "End"]) assert.ok(menu.includes(attr), attr);
 });
 
 test("Billing tab: invoices filtered to this business on the server, shown only with billing.view", () => {
+  // the redesigned tab (owner decision MA5): one invoices and payments list, read from the server for this business
   const tab = src("business/BillingTab.jsx");
-  assert.match(tab, /can\?\.\("billing\.view"\) \? <Invoices businessId=\{businessId\} \/>/);
-  assert.match(tab, /can\?\.\("billing\.manage"\) && <GrantPack/);
+  assert.match(tab, /const viewer = Boolean\(can\?\.\("billing\.view"\)\);/);
+  assert.match(tab, /if \(!viewer\) return <div className="bt"><Empty>Billing is shown to admins who can see billing\.<\/Empty><\/div>;/);
+  assert.match(tab, /rpc\("zella_admin_billing_payments", \{ p_business_id: businessId, p_state: state, p_limit: PAGE, p_offset: offset \}\)/);
+  assert.match(tab, /const manager = Boolean\(can\?\.\("billing\.manage"\)\);/);
+  assert.match(tab, /action=\{manager && <GrantPack/);
   const records = src("admin/BillingRecords.jsx");
   assert.match(records, /p_business_id: businessId/);
 });
@@ -91,4 +103,32 @@ test("an automation's Set up opens the Automations step only once setup is finis
 
 test("a setup address with another step opens that step (the wizard is keyed by business and step)", () => {
   assert.match(src("OwnerDashboard.jsx"), /key=\{`\$\{wizard\.businessId \?\? "new"\}:\$\{wizard\.step \?\? ""\}`\}/);
+});
+
+test("the suspend confirm shows the business's real state now: a draft is Not live, never Live", () => {
+  const page = src("BusinessDetails.jsx");
+  assert.doesNotMatch(page, /before: \["Business", "Live", "Suspended"\]/);
+  assert.match(page, /before: \["Business", stateNow, "Suspended"\]/);
+  assert.match(page, /const stateNow = isCancelled \? "Canceled" : isSuspended \? "Suspended" : isLive \? "Live" : "Not live";/);
+});
+
+// review 6176095590: Go back in a business action's side panel closes the way Escape and Close do, so a typed reason
+// opens the unsaved guard first; a clean panel still closes at once
+test("a business action's Go back goes through the unsaved guard and waits while saving", () => {
+  const s = src("BusinessDetails.jsx");
+  assert.match(s, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
+  assert.doesNotMatch(s, /onClick=\{\(\) => \{ setPending\(null\); setReason\(""\); \}\} disabled=\{busy\}>Go back/);
+});
+
+test("a business action that fails says so inside its pop-up, and the reason waits while it saves (review of PR 182)", () => {
+  const page = src("BusinessDetails.jsx");
+  // the failure goes to the pop-up's own error, not the page error under the open pop-up
+  const run = page.slice(page.indexOf("async function runAction"), page.indexOf("if (loading && !data)"));
+  assert.match(run, /setActionError\(""\);/, "a new try clears the last failure");
+  assert.match(run, /catch \(err\) \{\s*setActionError\(friendlyError\(err\)\);\s*\}/, "a failure is shown in the pop-up");
+  assert.doesNotMatch(run, /setError\(friendlyError\(err\)\)/, "the failure is no longer shown only behind the pop-up");
+  const popup = page.slice(page.indexOf("{action && ("), page.indexOf("</Popup>", page.indexOf("{action && (")));
+  assert.match(popup, /\{actionError && <Alert tone="d" title="Not done">\{actionError\}<\/Alert>\}/, "the error is inside the open pop-up");
+  assert.match(popup, /onClose=\{\(\) => \{ setPending\(null\); setReason\(""\); setActionError\(""\); \}\}/, "closing it clears the failure");
+  assert.match(popup, /<textarea rows=\{2\} value=\{reason\} disabled=\{busy\}/, "the reason can't change after it was sent");
 });

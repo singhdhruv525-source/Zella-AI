@@ -22,7 +22,7 @@ begin;
 
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_businesses_page(jsonb)": "5512f07a4e2ca2faf69108c2ba595f38"
+  "public.zella_admin_businesses_page(jsonb)": "f3e985fec5d510ab19d1549ec26484f7"
 }';
 begin
   if to_regprocedure('public.zella_admin_require(text)') is null then
@@ -47,7 +47,7 @@ declare
   v_digits text;
   v_ind uuid;
   v_stage text := case when p ->> 'stage' in ('draft','complete','live','paused','failed','cancelling','suspended','cancelled') then p ->> 'stage' end;
-  v_plan text := case when p ->> 'plan' in ('base','pro','none') then p ->> 'plan' end;
+  v_plan text := case when p ->> 'plan' in ('core','nova','apex','custom','base','pro','none') then p ->> 'plan' end;
   v_problem boolean := coalesce(p ->> 'problem', '') = 'true';
   v_sort text := case when p ->> 'sort' in ('newest','oldest','name','problems') then p ->> 'sort' else 'newest' end;
   v_size int := case when p ->> 'size' in ('25','50','100') then (p ->> 'size')::int else 25 end;

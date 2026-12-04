@@ -7,6 +7,7 @@
 import { businessState, setupDone, formatDate, formatDateTime, stageLabel } from "./ownerFormat.js";
 import { WIZARD_STEPS, resumeStep, savedResume } from "./wizardProgress.js";
 import { humanize } from "./copy/labels.js";
+import { TIERS, tierLabel } from "./lib/tiers.js";
 
 export const STAGE_OPTIONS = [
   ["draft", "Draft"],
@@ -18,7 +19,7 @@ export const STAGE_OPTIONS = [
   ["suspended", "Suspended"],
   ["cancelled", "Canceled"],
 ];
-export const PLAN_OPTIONS = [["pro", "Pro"], ["base", "Base"], ["none", "No plan"]];
+export const PLAN_OPTIONS = [...TIERS, ["none", "No plan"]];
 export const SORT_OPTIONS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name, A to Z"], ["problems", "Most problems"]];
 export const PAGE_SIZE = 25;
 export const EMPTY_FILTERS = { industryId: "", stage: "", plan: "", problem: false, sort: "newest" };
@@ -109,13 +110,12 @@ export function legacyList(data, search, f, page) {
   };
 }
 
-const TIER = { base: "Base", pro: "Pro" };
 
 // "Pro, v2" or "No plan". undefined means the plan couldn't be looked up.
 export function planLabel(plan) {
   if (plan === undefined) return "Not available";
   if (!plan) return "No plan";
-  const tier = TIER[plan.tier] ?? humanize(plan.tier);
+  const tier = tierLabel(plan.tier) || humanize(plan.tier);
   return plan.version ? `${tier}, v${plan.version}` : tier;
 }
 

@@ -10,7 +10,9 @@ import { WIZARD_STEPS } from "../src/wizardProgress.js";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const WIZARD = ["CreateBusinessWizard.jsx", ...["AutomationsStep.jsx", "BusinessStep.jsx", "CrmSetupStep.jsx", "IntegrationsStep.jsx",
   "ModulesStep.jsx", "OperationsStep.jsx", "OwnerStep.jsx", "ReceptionistStep.jsx", "ReviewStep.jsx", "TeamStep.jsx",
-  "TerminologyStep.jsx", "UnsavedDialog.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`)];
+  "TerminologyStep.jsx", "api.js", "fields.jsx", "options.js", "setupData.js"].map((f) => `wizard/${f}`),
+  // the unsaved changes question moved to the pop-up system (UnsavedConfirm), so its words are checked there
+  "ui/ConfirmPopup.jsx"];
 // Text people read: the source with comments, hover tips (title="...") and regex literals taken out.
 const shown = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "")
   .replace(/title="[^"]*"/g, "").replace(/\/[^/\n]+\/[gimsuy]*\.test\(/g, "");
@@ -68,7 +70,10 @@ test("errors say what happened, whether anything was saved and what to do next (
   assert.match(wiz, /"The plan has unsaved changes\. Select Review changes to save them, or discard them\."/);
 
   assert.doesNotMatch(src("wizard/api.js"), /"That didn't work\. Check your connection and try again\."/, "says nothing about what was saved");
+  // a lost answer may hide a saved draft: retrying in the open wizard reuses its creation key (the server returns the
+  // business already made), while a reload starts a new key, so the words never send the admin to reload (review 6167018733)
   assert.match(src("wizard/api.js"), /const fallback = "That didn't work, and it isn't clear whether anything was saved\. Try again on this page without reloading it\.";/);
+  assert.doesNotMatch(src("wizard/api.js"), /Reload the page/);
 
   const owner = src("wizard/OwnerStep.jsx");
   assert.match(owner, /"This file type can't be uploaded\. Nothing was saved\. Upload a PDF, JPG, PNG, WEBP or HEIC file\."/);
