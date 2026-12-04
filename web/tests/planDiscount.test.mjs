@@ -54,7 +54,7 @@ test("the lines are the server's numbers: list, discount, fee after it, setup fe
   assert.equal(rows["Setup fee"], "$349.00, not discounted");
   assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
   // owner decision, 4 Dec 2026: every discount needs an approver (zella_can_approve), and the card says so
-  assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (the Zella Voice owner or an admin the owner chose).");
+  assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (a Zella Voice owner or an admin the owners chose).");
 });
 
 test("no plan saved, no discount entered: each says so in words", () => {
@@ -73,7 +73,7 @@ test("the save's answer in words: only saved says saved", () => {
   assert.equal(discountSaveText({ result: "unchanged" }), "That discount was already set.");
   assert.equal(discountSaveText({}), "");
   // above 0% it waits for approval: never "Discount saved."
-  assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once an approver (the Zella Voice owner or an admin the owner chose) approves it.");
+  assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it.");
 });
 
 test("the idempotency key is made once per form and percent: a new percent gets a new key", () => {

@@ -320,7 +320,7 @@ async function barChecks(page, label) {
           check(`${label}: Nova from the price list, $848.00 due at signup`, /\$499\/month/.test(text) && /\$848\.00/.test(text) && /Due at signup/.test(text));
           check(`${label}: no casual billing words`, !/\ba (month|year)\b|, once\b|Each month/.test(text));
           check(`${label}: tax line under the total`, /Plus applicable sales tax\./.test(text));
-          check(`${label}: the owner sees the profit check (D-72)`, /Profit check/.test(text) && /Visible only to the Zella Voice owner and the partner\./.test(text) && /Estimated margin 68%/.test(text));
+          check(`${label}: the owner sees the profit check (D-72)`, /Profit check/.test(text) && /Visible only to the two owners\./.test(text) && /Estimated margin 68%/.test(text));
           check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
         }
         if (name === "yearly") {
@@ -365,7 +365,7 @@ async function barChecks(page, label) {
         if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
         if (name === "noprofit") {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
-          check(`${label}: trial read only with the reason`, /Only an approver \(the Zella Voice owner or an admin the owner chose\) can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
+          check(`${label}: trial read only with the reason`, /Only an approver \(a Zella Voice owner or an admin the owners chose\) can give a free trial\./.test(text) && (await page.getByRole("switch").isDisabled()));
         }
         if (name === "approver" || name === "costsomitted") {
           check(`${label}: no profit check, margin, cost or "No revenue" (D-72)`, !/Profit check|margin|No revenue|cost/i.test(text), text.match(/.{0,40}(?:Profit check|margin|No revenue|cost).{0,40}/i)?.[0]);
@@ -405,7 +405,7 @@ async function barChecks(page, label) {
           continue;
         }
         if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
-        if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only an approver \(the Zella Voice owner or an admin the owner chose\) can give a free trial\. Nothing was saved\./.test(text));
+        if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only an approver \(a Zella Voice owner or an admin the owners chose\) can give a free trial\. Nothing was saved\./.test(text));
         if (name === "wizard") check(`${label}: the step renders inside the real wizard`, /Choose a plan/.test(text) && /Due at signup/.test(text) && (await page.locator(".wiz").count()) > 0);
         if (name === "wizard") await barChecks(page, label);
         if (name === "ready" && !phone) check(`${label}: wide step keeps the summary's action, no pinned bar`, await page.locator(".ps-summary .ps-act").isVisible() && !(await page.locator(".ps-bar").isVisible()));

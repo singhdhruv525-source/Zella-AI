@@ -149,7 +149,7 @@ export const PRICING_ERRORS: Record<string, [string, number]> = {
   CONFIRM_MISMATCH: ["Type the version exactly to confirm. Nothing was changed.", 400],
   REVIEW_STALE: ["The draft changed after this review. Review it again before publishing. Nothing was changed.", 409],
   PENDING_REQUEST_EXISTS: ["A Custom price is already waiting for approval. Confirm that the new one replaces it. Nothing was changed.", 409],
-  APPROVER_ONLY: ["Only the owner or an admin the owner chose can approve this. Nothing was changed.", 403],
+  APPROVER_ONLY: ["Only an approver (a Zella Voice owner or an admin the owners chose) can approve this. Nothing was changed.", 403],
   SECOND_PERSON_REQUIRED: ["You asked for this, so someone else must approve it. Nothing was changed.", 403],
   // approving a Custom price (sql/zella_plan_step_guard.sql)
   CUSTOM_REASON_REQUIRED: ["These terms are now below the Custom minimum, so approving them needs a written reason (at least 5 characters). Nothing was changed.", 409],

@@ -51,7 +51,7 @@ function Profit({ m }) {
   return (
     <div className="ps-sec" aria-live="polite">
       <div className="ps-profit-head"><h3>Profit check</h3><Icon name="lock" /></div>
-      <p className="ps-small is-tight">Visible only to the Zella Voice owner and the partner.</p>
+      <p className="ps-small is-tight">Visible only to the two owners.</p>
       <div className="ps-profit">
         <Badge tone={BADGE[m.tone] ?? "neutral"}>{m.word}</Badge>
         {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small is-flush">{m.note}</span>}
