@@ -424,10 +424,10 @@ flow. The look is decided later (D-58), and how the app is built is D-59.
 
 | Part | What the person does | Status |
 |---|---|---|
-| Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password (other sign-in methods: D-60); "Remember this device", forgot password, two step sign-in | Planned |
-| Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, bought at once after payment and the ID check with no separate approval, owner 4 Dec 2026; or forwarding the existing number) | Planned. Regulated industries are created by the team until their legal review |
+| Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign-in | Planned |
+| Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, bought at once after payment and the ID check with no separate approval, owner 4 Dec 2026; or forwarding the existing number) | Planned. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
-| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial if the Zella Voice owner or the partner gave the business one (whether self sign-up offers a trial is D-62) | Planned; the server side of identity and payment exists (built, not applied) |
+| Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial only if the Zella Voice owner or the partner gave the business one (a self sign-up never starts a trial on its own, owner 4 Dec 2026). Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
 | Activate | Sees the go live checklist; the receptionist goes live only when every check passes | Planned |
 | Daily work | Today, calls handled (summaries and recordings where allowed), missed calls to call back, customers and their history, calendar and check-ins, notifications | Planned; same data as the web CRM |
 | Settings | Automations, plan and billing (change plan or add-ons: upgrades at once with a prorated charge, downgrades next period, Custom by approval), security and devices, integrations (email, calendar), help, legal | Planned |
@@ -892,7 +892,7 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 
 | Item | Waiting on |
 |---|---|
-| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look), D-59 (how it is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details) |
+| Self sign-up and the Zella Voice app (owner, 4 Dec 2026) | Planned (§8.10); decisions D-58 (look), D-59 (how it is built), D-61 (store accounts). D-60 and D-62 decided 4 Dec 2026: email and password plus Apple and Google; all 28 industries may sign up (the regulated six after their legal review, `BIZ-8`); no automatic trial; documents reviewed by hand first |
 | Plan and pricing step: pick Core, Nova or Apex, Custom by request (owner, 4 Dec 2026) | Built on `claude/plan-step-ui` (PR #227, with `sql/zella_plan_step_guard.sql`), not merged or applied; main's step is locked and still asks for typed values |
 | Failed payment: when answering pauses (5 days in the architecture, 10 in the price list) | Owner (D-63) |
 | Owner changes plan or add-ons in the CRM, prorated upgrades, downgrades next period (owner, 4 Dec 2026) | Build, after the plan step |

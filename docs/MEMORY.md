@@ -542,6 +542,11 @@ most often needed:
   payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks
   to the business; nothing is cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the
   owner's approval; screens aim for 60%.
+- **Round 5 (owner, 4 Dec 2026):** document checks at sign-up are by hand by the Zella Voice team first; an ID service
+  (such as Persona) later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`). Self sign-up, when
+  that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
+  review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
+  Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
