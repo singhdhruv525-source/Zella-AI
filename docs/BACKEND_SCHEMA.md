@@ -15,7 +15,7 @@ It reads the catalog only, never rows.
 |---|---|
 | Tables (schema `public`) | 231 |
 | Tables with row security on | 231 of 231 |
-| Row security policies | 356 |
+| Row security policies | 357 |
 | Columns | 2634 |
 | Views | 1 |
 | Functions | 1267 (1173 security definer, 30 callable by `anon`) |
@@ -4539,7 +4539,7 @@ Payments reported by the payment provider (no card data).
 - Primary key: `id`.
 - `business_id` → `public.businesses` (on delete cascade).
 - `subscription_id` → `public.subscriptions` (on delete set null).
-- Row security: on; policies: zella_mfa_required (all).
+- Row security: on; policies: business members can view payments (select), zella_mfa_required (all).
 - Triggers: `zella_offer_payment_trg`.
 
 ### `billing_events`
