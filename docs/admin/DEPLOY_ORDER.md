@@ -95,6 +95,37 @@ text (`zella_admin_set_texting_registration`): from step 2 on, a business withou
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
 
+## Billing: card payment at sign-up, then packs last 90 days (owner decision, 4 Dec 2026)
+
+Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof
+after (`NN-4`, `DEC-1`). `sql/zella_stripe_owner_pay.sql` and `sql/zella_pack_90_days.sql` both change
+`zella_stripe_on_payment_intent_succeeded`; owner-pay goes first and `zella_pack_90_days.sql` builds on owner-pay's
+version of it (md5 `aa9d3e91…`), keeping owner-pay's change (a pack payment with no link to its purchase is held) and
+adding the 90-day end. Each file refuses to run on the wrong state (`VERSION_MISMATCH`), so the order is enforced.
+
+1. `sql/zella_stripe_embedded_checkout.sql` (owner-pay needs it).
+2. `sql/zella_stripe_owner_pay.sql` (card payment at sign-up).
+3. `sql/zella_rollover_minutes_cap.sql` (independent of steps 1 and 2; any time before step 4).
+4. `sql/zella_pack_90_days.sql` (packs last 90 days). Before step 2 it refuses with
+   `VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first`; before step 3 with
+   `... (apply sql/zella_rollover_minutes_cap.sql first)`.
+5. `sql/zella_onboarding_pack_90_days.sql` (pull request #230: add-on packs bought at sign-up last 90 days), after both.
+
+Then the `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
+`sql/zella_business_addons.sql` comes after step 4 (`docs/admin/ADDONS_BACKEND.md`).
+
+Not resolved here, separate from this decision: `sql/zella_billing_email_fixes.sql` and `sql/zella_money_dates.sql`
+each replace `zella_billing_email_invoice_trg` from production's version, which owner-pay also changes. Whichever is
+applied after the other refuses (`VERSION_MISMATCH`), so once either of them is applied, neither owner-pay nor step 4
+can be. That order needs its own owner decision.
+
+Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 5 was applied),
+`sql/rollback/zella_pack_90_days_rollback.sql` (restores owner-pay's version of the shared function byte for byte),
+`sql/rollback/zella_rollover_minutes_cap_rollback.sql`, `sql/rollback/zella_stripe_owner_pay_rollback.sql`,
+`sql/rollback/zella_stripe_embedded_checkout_rollback.sql`. Owner-pay's rollback refuses while step 4 is applied
+(`ROLLBACK_DRIFT`), and re-running owner-pay after step 4 refuses (`VERSION_MISMATCH`); both change nothing. Proof:
+`tests/billing_migration_order/run.sh`.
+
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
 Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof

@@ -6,7 +6,8 @@ with Pricing P1 to P9, L1 to L6, O1 to O6, E8 and the owner's answers AD1 to AD4
 
 **State: built, not applied.** `sql/zella_business_addons.sql` needs the owner's approval before production (NN-4),
 after `sql/zella_admin_plans_page.sql` and `sql/zella_pricing_v11.sql` (it refuses to run without the catalog), and after
-`sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days. Until it
+`sql/zella_pack_90_days.sql` so a granted pack carries from month to month for its 90 days (that file itself comes after
+`sql/zella_stripe_owner_pay.sql`, `docs/admin/DEPLOY_ORDER.md`). Until it
 is applied the quote answers `{ "available": false }` and the two saves answer `NOT_INSTALLED` (HTTP 503). Nothing here
 calls Stripe or charges anyone: every quote says `"charging": "not_charged"`.
 
