@@ -151,7 +151,7 @@ step 2 (AI-15).
 2. Apply `sql/zella_tool_policy_shared.sql`. From then on emergencies are always recorded and alerted; the screens ask
    the server, show "always urgent", and the editor stops writing `emergency_enabled` (a stored value is kept as it is).
    Screens already open update after a reload, or when their window comes back into view (they ask again at most every
-   30 seconds); the editor also asks right before every save and writes the setting only if the server still uses it,
+   30 seconds; a window that comes back sooner asks once when the 30 seconds end); the editor also asks right before every save and writes the setting only if the server still uses it,
    so a screen opened before the migration never saves the old switch afterwards. An emergency never overrides a
    switched off "pass calls to a person" (owner, 4 Dec 2026): it is recorded and alerted, and nobody is connected.
    Verify: `select public.zella_emergencies_always_on();` returns true, and

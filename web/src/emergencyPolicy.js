@@ -39,3 +39,11 @@ export function handoverEmergencyNote(policy) {
 export function recheckDue(lastAskedAt, now, minGapMs = 30000) {
   return lastAskedAt === null || lastAskedAt === undefined || now - lastAskedAt >= minGapMs;
 }
+
+// What to do when the window comes back: ask now when the last answer is at least minGapMs old; otherwise ask once
+// when that time ends (a check coming back inside the window is never dropped), unless a check is already waiting.
+export function focusRecheckPlan(lastAskedAt, now, timerPending, minGapMs = 30000) {
+  if (recheckDue(lastAskedAt, now, minGapMs)) return { check: true };
+  if (timerPending) return {};
+  return { waitMs: minGapMs - (now - lastAskedAt) };
+}

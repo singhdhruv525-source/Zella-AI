@@ -147,7 +147,13 @@ async function openAcrossTheMigration(browser) {
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.getByText("Always on: flags the call", { exact: false }).waitFor({ timeout: 10000 }).catch(() => {});
   k.check("summary open across the migration: after the window comes back it says Always on", (await p.locator("body").innerText()).includes("Always on: flags the call"));
+  // rolled back, and the window comes back within 30 seconds of that last check: the check is not dropped, it runs
+  // once the 30 seconds end, without the window having to come back again
   file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.waitForTimeout(33000);
+  k.check("summary open across the rollback: coming back within 30 seconds still catches up (says Off, not Always on)",
+    !(await p.locator("body").innerText()).includes("Always on") && (await p.locator("body").innerText()).includes("Off"));
   k.check("open across the migration: no page errors", p.errors.length === 0, p.errors.join(" | "));
   await ctx.close();
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emergencyFact, emergencyPolicyFrom, handoverEmergencyNote, recheckDue } from "./emergencyPolicy.js";
+import { emergencyFact, emergencyPolicyFrom, focusRecheckPlan, handoverEmergencyNote, recheckDue } from "./emergencyPolicy.js";
 
 // The screens say what the server does (UX-1, NN-11): with sql/zella_tool_policy_shared.sql applied the server answers
 // zella_emergencies_always_on() = true; before it is applied (or after its rollback) the function doesn't exist and the
@@ -43,4 +43,11 @@ test("the screens ask again when the window comes back, at most every 30 seconds
   assert.equal(recheckDue(1000, 20000), false);        // asked 19 s ago
   assert.equal(recheckDue(1000, 31000), true);         // asked 30 s ago
   assert.equal(recheckDue(1000, 31000, 60000), false); // a longer gap when asked for
+});
+test("coming back within 30 seconds schedules one check for when the 30 seconds end", () => {
+  assert.deepEqual(focusRecheckPlan(null, 1000, false), { check: true });            // never asked: ask now
+  assert.deepEqual(focusRecheckPlan(1000, 31000, true), { check: true });            // due: ask now (any waiting check is replaced)
+  assert.deepEqual(focusRecheckPlan(1000, 11000, false), { waitMs: 20000 });         // asked 10 s ago: ask when the 30 s end
+  assert.deepEqual(focusRecheckPlan(1000, 11000, true), {});                         // a check is already waiting: no second timer
+  assert.deepEqual(focusRecheckPlan(1000, 11000, false, 60000), { waitMs: 50000 });  // a longer gap when asked for
 });
