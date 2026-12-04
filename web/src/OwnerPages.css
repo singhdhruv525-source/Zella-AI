@@ -123,6 +123,9 @@
   align-items: flex-start;
   gap: 4px;
 }
+/* a row's own button keeps its words on one line; the text beside it wraps instead ("Continue setup" was cut off on
+   Overview at 1280 wide, found by the page crawl on 29 Nov 2026) */
+.op-list li > button { flex: none; white-space: nowrap; }
 
 .op-list strong {
   font-size: 13px;
@@ -144,63 +147,8 @@
   text-align: center;
 }
 
-/* Funnel */
-.op-funnel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-}
-
-.op-funnel-row {
-  display: grid;
-  grid-template-columns: 120px 1fr 40px;
-  gap: 12px;
-  align-items: center;
-  font-size: 12px;
-}
-
-.op-funnel-row span { color: var(--text-secondary); }
-.op-funnel-row strong { text-align: right; font-variant-numeric: tabular-nums; }
-
 /* dates and counts in admin tables line up digit for digit */
 .owner-page .owner-table td { font-variant-numeric: tabular-nums; }
-
-/* The one chart on the Overview: every stage in a quiet neutral step, only Live in the theme's accent (mocha in
-   Classic, copper in Glass; coral in the Zella Voice theme, zella-theme.css), so the eye lands on how many clients
-   are answering calls. The Live row also carries the selected-item mark from the sidebar. */
-.op-funnel-bar {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--zella-subtle);
-}
-
-.op-funnel-bar div {
-  height: 100%;
-  min-width: 2px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--zella-text) 28%, transparent);
-}
-
-.op-funnel-row[data-stage="Live"] { --op-live: var(--zella-primary); }
-.op-funnel-row[data-stage="Live"] .op-funnel-bar div { background: var(--op-live); }
-.op-funnel-row[data-stage="Live"] > span {
-  position: relative;
-  padding-left: 9px;
-  color: var(--zella-text);
-}
-.op-funnel-row[data-stage="Live"] > span::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 16px;
-  margin-top: -8px;
-  border-radius: 2px;
-  background: var(--op-live);
-}
 
 /* Tabs */
 .op-tabs {
@@ -421,7 +369,6 @@
   .op-card-body { padding: 16px; }
   .op-card-body > .owner-table-wrap { margin: -16px; }
   .op-filters { grid-template-columns: 1fr; }
-  .op-funnel-row { grid-template-columns: 90px 1fr 30px; }
 }
 
 .op-row-link {
@@ -1261,3 +1208,94 @@
 
 /* Buttons side by side in a panel heading, a table row or a field (Voice & numbers > Providers) */
 .ao-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
+   and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */
+/* stays one row on phones too, where other lists stack (the count and Open stay at the row's right edge) */
+.op-list.op-needs li { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+.op-needs li > div { flex: 1 1 auto; }
+.op-needs-end { flex: none; display: flex; align-items: center; gap: 16px; }
+.op-needs-end > .op-needs-count {
+  min-width: 24px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.op-list strong .op-pill { margin-right: 8px; vertical-align: 1px; }
+.op-heading-count {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 2px;
+}
+.op-panel-foot {
+  margin: 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* Overview: five key numbers in one row on wide screens; two columns below 1200px (OwnerDashboard.css), where the
+   fifth card takes the whole row instead of sitting alone */
+.owner-stat-grid.owner-stat-grid--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .owner-stat-grid.owner-stat-grid--five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-stat-grid--five > :last-child { grid-column: 1 / -1; }
+}
+
+/* A business's "Go-live readiness" panel (30 Nov 2026): full width, three groups side by side, progress in the
+   heading. Tokens only. */
+.op-grid > .op-wide { grid-column: 1 / -1; }
+.bd-golive-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
+.bd-golive-progress strong { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.bd-progress { width: 180px; height: 8px; border-radius: 999px; background: var(--border-subtle); overflow: hidden; }
+.bd-progress > div { height: 100%; border-radius: inherit; background: var(--status-success); }
+.bd-golive-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; }
+.bd-golive-group h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--text-primary); display: flex; justify-content: space-between; }
+.bd-golive-group h3 span { font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.bd-golive-foot { padding: 0 24px 16px; margin: 0; }
+@media (max-width: 1100px) {
+  .bd-golive-groups { grid-template-columns: 1fr; gap: 16px; }
+}
+@media (max-width: 600px) {
+  .bd-golive .owner-panel-heading { flex-direction: column; align-items: flex-start; }
+  .bd-golive-progress { align-items: flex-start; width: 100%; }
+  .bd-progress { width: 100%; }
+}
+
+/* A business's hero (30 Nov 2026 redesign): one card with the badge, name, status and actions, and five vital tiles.
+   Zella Voice theme: white card, midnight badge, status colours only where they carry meaning. Tokens only. */
+.bd-hero { padding: 24px; margin-bottom: 24px; }
+.bd-hero > .bd-hero-top { margin: 0 0 20px; padding: 0; border: 0; }
+.bd-hero-id { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.bd-hero-id h1 { margin: 2px 0 8px; }
+.bd-badge {
+  flex: none; display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 16px;
+  background: var(--zella-primary); color: var(--zella-on-primary);
+  font-size: 20px; font-weight: 600; letter-spacing: 0.02em;
+}
+.bd-vitals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.bd-vital { margin: 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface-alt); min-width: 0; }
+.bd-vital dt { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
+.bd-vital dd { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bd-vital strong { font-size: 18px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-vital-note { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-vital--warning { border-color: var(--status-warning-bg); }
+.bd-vital--warning dt::after { content: " · needs action"; color: var(--status-warning); }
+.bd-vital-bar { display: block; height: 6px; border-radius: 999px; background: var(--border-subtle); overflow: hidden; }
+.bd-vital-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--status-success); }
+@media (max-width: 1200px) { .bd-vitals { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .bd-hero { padding: 16px; }
+  .bd-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bd-badge { width: 44px; height: 44px; font-size: 16px; border-radius: 12px; }
+}

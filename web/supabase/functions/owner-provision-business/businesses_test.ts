@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { businessesList, type ListKit, parseQuery, problemsOf, setupDone, stageOf } from "./businesses.ts";
+import { businessesList, currentOwners, type ListKit, latestOwners, parseQuery, problemsOf, setupDone, stageOf } from "./businesses.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit: ListKit = {
@@ -96,7 +96,9 @@ Deno.test("the last call is looked up for the page's businesses only", async () 
   assertEquals(log.filter((q) => q.table === "calls").length, 25);
   assertEquals(out.rows[0].lastCallAt, "2026-11-16T09:00:00Z");
   assertEquals(out.rows[1].lastCallAt, null);
-  assert(!log.some((q) => q.table === "business_members"), "members are never read");
+  // BIZ-29 removed an unused read of every member; since 30 Nov 2026 the list reads only active owners (the Owner column)
+  assert(log.filter((q) => q.table === "business_members").every((q) => q.filters.includes("eq role") && q.filters.includes("eq status")),
+    "members are read only as active owners, never all of them");
 });
 
 Deno.test("an empty result makes no per business lookups", async () => {
@@ -215,4 +217,45 @@ Deno.test("stage and setup done follow onboarding_status, cancellation and suspe
   assertEquals(stageOf({ onboarding_status: null }), "draft");
   for (const s of ["testing", "ready", "active", "paused"]) assertEquals(setupDone(s), true);
   for (const s of ["started", "automation_setup", "failed", null]) assertEquals(setupDone(s), false);
+});
+
+// Admin dashboard review, 30 Nov 2026: a business whose owner is an active member but has no owner invitation on
+// record (production had one) showed "No owner invited yet".
+Deno.test("the active owner member wins over invitations, keeps the invited name for the same email, and isn't a problem", () => {
+  const invited = latestOwners([
+    { business_id: "b1", email: "Owner@Example.test", owner_name: "Ana", status: "failed", created_at: "2026-11-01" },
+    { business_id: "b2", email: "new@example.test", owner_name: "Bo", status: "sent", expires_at: "2026-12-01", created_at: "2026-11-01" },
+  ], NOW);
+  const members = [
+    { business_id: "b1", user_id: "u1", created_at: "2026-11-02" },
+    { business_id: "b3", user_id: "u3", created_at: "2026-11-02" },
+    { business_id: "b3", user_id: "u4", created_at: "2026-11-05" },
+  ];
+  const owners = currentOwners(invited, members, { u1: "owner@example.test", u3: "first@example.test", u4: "second@example.test" });
+  assertEquals(owners.get("b1"), { name: "Ana", email: "owner@example.test", status: "accepted", expired: false });
+  assertEquals(owners.get("b2")?.status, "sent");                      // no member yet: the invitation still shows
+  assertEquals(owners.get("b3"), { name: null, email: "first@example.test", status: "accepted", expired: false });
+  assertEquals(problemsOf({ id: "b1" }, owners.get("b1"), [], []), []);  // the old failed invitation isn't a problem once an owner is in
+  // an email that couldn't be read still shows an owner, never "no owner"
+  assertEquals(currentOwners(new Map(), [{ business_id: "b9", user_id: "u9" }], {}).get("b9"), { name: null, email: null, status: "accepted", expired: false });
+});
+
+Deno.test("the list reads only active owner members, and shows them without an invitation", async () => {
+  const w = world(5);
+  // deno-lint-ignore no-explicit-any
+  (w as any).business_members = [
+    { id: "m1", business_id: uuid(1), user_id: "u1", role: "owner", status: "active", created_at: "2026-11-01" },
+    { id: "m2", business_id: uuid(2), user_id: "u2", role: "owner", status: "removed", created_at: "2026-11-01" },
+    { id: "m3", business_id: uuid(3), user_id: "u3", role: "staff", status: "active", created_at: "2026-11-01" },
+  ];
+  const { admin, log } = fake(w);
+  // deno-lint-ignore no-explicit-any
+  (admin as any).auth = { admin: { getUserById: (id: string) => Promise.resolve({ data: { user: { email: `${id}@example.test` } } }) } };
+  const rows = (await businessesList(admin, { size: 100 }, kit, NOW)).rows;
+  const byId = (n: number) => rows.find((r) => r.id === uuid(n));
+  assertEquals(byId(1)?.owner, { name: null, email: "u1@example.test", status: "accepted", expired: false });
+  assertEquals(byId(2)?.owner, null);
+  assertEquals(byId(3)?.owner, null);
+  const q = log.find((l) => l.table === "business_members");
+  assertEquals(q?.filters.sort(), ["eq role", "eq status"]);
 });

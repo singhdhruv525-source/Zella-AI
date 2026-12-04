@@ -101,6 +101,8 @@
 }
 
 .owner-nav-item {
+  box-sizing: border-box;
+  text-decoration: none;   /* the sections are links (a), drawn like the old buttons */
   width: 100%;
   min-height: 42px;
   display: flex;

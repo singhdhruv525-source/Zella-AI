@@ -33,6 +33,11 @@ export const RESUME_AT = {
   ready: "review",
   active: "review",
 };
+// A step key from an address (/businesses/<id>/setup/<step>), or null when it isn't one: the Edit buttons on a
+// business's page open the step that card belongs to.
+export const wizardStepFromPath = (key) => (WIZARD_STEPS.some((s) => s.key === key) ? key : null);
+// The address that opens setup for a business, at one step when given (an unknown step opens where setup resumes).
+export const setupPath = (businessId, step) => `/businesses/${businessId}/setup${wizardStepFromPath(step) ? `/${step}` : ""}`;
 export const resumeStep = (status) => WIZARD_STEPS.find((s) => s.key === (RESUME_AT[status] ?? WIZARD_STEPS[0].key));
 
 const rank = (status) => Math.max(0, STATUS_ORDER.indexOf(status));

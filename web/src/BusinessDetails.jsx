@@ -6,6 +6,7 @@ import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
 import { Pill } from "./OwnerOverview";
+import { initials, vitalTiles } from "./business/vitals";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
 import { friendlyError } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
@@ -18,10 +19,13 @@ import PhoneTab from "./business/PhoneTab";
 import AutomationsTab from "./business/AutomationsTab";
 import CallsTab from "./business/CallsTab";
 import ActivityTab from "./business/ActivityTab";
+import BillingTab from "./business/BillingTab";
+import SupportTab from "./business/SupportTab";
+import ManageMenu from "./business/ManageMenu";
 import "./business/businessDetail.css";
 
 const TAB_COMPONENTS = {
-  overview: OverviewTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
+  overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
   phone: PhoneTab, automations: AutomationsTab, calls: CallsTab, activity: ActivityTab,
 };
 
@@ -49,6 +53,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -164,7 +169,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       title: "Edit a live business?",
       body: "This business is live. What you save in setup, including the AI receptionist, applies from its next call.",
       button: "Open setup",
-      run: () => { setPending(null); onOpenSetup(b.id); },
+      run: () => { setPending(null); onOpenSetup(b.id, setupStep); },
     },
     resend: {
       title: "Resend the owner invitation?",
@@ -191,25 +196,48 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const tabs = DETAIL_TABS.filter((t) => t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true));
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
-  // every way into setup from this page asks first for a live business (the header and the tabs alike)
-  const openSetup = (id = b.id) => (isLive ? setPending("editLive") : onOpenSetup(id));
+  // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
+  // step: the wizard step to open (wizardProgress.js), or none for where setup resumes
+  const openSetup = (id = b.id, step = null) => {
+    setSetupStep(step);
+    if (isLive) setPending("editLive"); else onOpenSetup(id, step);
+  };
+  // An Edit button for a card: it opens that card's setup step. Only once setup is finished (before that, Continue setup
+  // in the header walks through the steps in order), never on a canceled business, and only with businesses.manage.
+  const edit = (step, text = "Edit") => (canManage && !isCancelled && setupDone
+    ? <button type="button" className="owner-secondary-button op-small" onClick={() => openSetup(b.id, step)}>{text}</button>
+    : null);
+  // The header's Manage menu (businesses.lifecycle): the same confirm dialogs as before, now at the top of the page.
+  const manageItems = !isCancelled && canLifecycle ? [
+    isSuspended
+      ? { key: "reactivate", label: "Reactivate", detail: "Start everything that was running before the suspension.", run: () => setPending("reactivate") }
+      : { key: "suspend", label: "Suspend now", detail: "Stops the workspace, AI receptionist and automations at once, for example after a payment problem.", danger: true, run: () => setPending("suspend") },
+    b.cancel_at
+      ? { key: "undo", label: "Undo cancellation", detail: `Currently cancels on ${formatDate(b.cancel_at)}.`, run: () => setPending("undo") }
+      : { key: "cancel", label: "Cancel at end of month", detail: "Keeps working until the end of their current month, then stops.", danger: true, run: () => setPending("cancel") },
+  ] : [];
   const panelProps = {
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
-    isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can,
+    isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
   };
 
   return (
     <section className="owner-page">
       <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Businesses</button>
 
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">{data.industryName}</div>
+      {/* the business's hero (30 Nov 2026 redesign): badge, name and status, actions, then its vital tiles */}
+      <section className="owner-panel bd-hero" aria-label={`${b.name} at a glance`}>
+      <div className="owner-page-heading bd-hero-top">
+        <div className="bd-hero-id">
+          <span className="bd-badge" aria-hidden="true">{initials(b.name)}</span>
+          <div>
+          <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
           <h1>{b.name}</h1>
           <div className="op-header-pills">
             <Pill tone={state.tone}>{state.label}</Pill>
             <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
             <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
+          </div>
           </div>
         </div>
         <div className="op-heading-actions">
@@ -225,8 +253,26 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
               {setupDone ? "Edit setup" : "Continue setup"}
             </button>
           )}
+          <ManageMenu items={manageItems} disabled={busy} />
         </div>
       </div>
+      <dl className="bd-vitals">
+        {vitalTiles(data).map((t) => (
+          <div key={t.label} className={`bd-vital${t.tone ? ` bd-vital--${t.tone}` : ""}`}>
+            <dt>{t.label}</dt>
+            <dd>
+              <strong>{t.value}</strong>
+              {typeof t.progress === "number" && (
+                <span className="bd-vital-bar" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(t.progress * 100)}>
+                  <span style={{ width: `${Math.round(t.progress * 100)}%` }} />
+                </span>
+              )}
+              {t.note && <span className="bd-vital-note">{t.note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      </section>
       {!isCancelled && canManage && isSuspended && !setupDone && (
         <p className="op-muted bd-hint">Continue setup is off while this business is suspended. Reactivate it first.</p>
       )}
@@ -238,7 +284,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         <div className="ic-warning op-gap">
           <span>
             Suspended {formatDateTime(b.suspended_at)}{b.suspension_reason ? `: ${b.suspension_reason}` : ""}.
-            The workspace, receptionist and automations are stopped.
+            The workspace, AI receptionist and automations are stopped.
           </span>
           {canLifecycle && (
             <div>
@@ -267,7 +313,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       {isCancelled && (
         <div className="wiz-note op-gap">
           Canceled on {formatDate(b.cancelled_at)}{b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}.
-          This business's data is kept, but its workspace, receptionist and automations are off.
+          This business's data is kept, but its workspace, AI receptionist and automations are off.
         </div>
       )}
 
