@@ -576,6 +576,7 @@ two things: cross-business access is rejected, and legitimate independent operat
 | Acceptance criterion | Proven by |
 |---|---|
 | Row security on every table, with a membership policy on every tenant table | CI schema test |
+| The two step sign in policy `zella_mfa_required` (RESTRICTIVE, to `authenticated`, `zella_mfa_satisfied()`) on every table with row security, including tables added later | `tests/mfa_policy_gap/run.sh` guard (fails on any table without it unless listed with a reason); `docs/admin/MFA_POLICY_GAP.md` |
 | Every security-definer function authorizes the caller first (membership and role; or the §6.3 non-member check for server, link and API-key functions; or the platform permission for audited admin functions; or the reviewed public list) | CI static test |
 | Every tenant relationship uses a composite foreign key with `business_id` | CI schema test |
 | Every uniqueness rule on business data includes `business_id` | CI schema test |
