@@ -14,6 +14,8 @@ import { formatDate } from "./ownerFormat";
 import { Facts, PAGE, can, friendlyError, rpc } from "./admin/adminOps";
 import BillingRecords from "./admin/BillingRecords";
 import PriceList from "./admin/PriceList";
+import PlansHome from "./admin/PlansHome";
+import PriceDraft from "./admin/PriceDraft";
 import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
@@ -32,12 +34,12 @@ function EmptyValue({ label = "Not set" }) {
 }
 
 // The two views of the Plans area: each business's plan, and the owner's price list (read only)
-const VIEWS = [["businesses", "Businesses"], ["prices", "Price list"]];
+const VIEWS = [["home", "Overview"], ["businesses", "Businesses"], ["prices", "Price list"]];
 
 export default function PlansPage({ onOpenBusiness }) {
   const wide = useMedia(WIDE);
   // a link to a price list section (/plans#limits) opens the Price list tab there
-  const [view, setView] = useState(() => { try { return SECTION_KEYS.includes(window.location.hash.slice(1)) ? "prices" : "businesses"; } catch { return "businesses"; } });
+  const [view, setView] = useState(() => { try { return SECTION_KEYS.includes(window.location.hash.slice(1)) ? "prices" : "home"; } catch { return "home"; } });
   const viewKeys = (e) => {
     const to = chipMove(VIEWS.findIndex(([k]) => k === view), VIEWS.length, e.key);
     if (to === null) return;
@@ -45,8 +47,12 @@ export default function PlansPage({ onOpenBusiness }) {
     setView(VIEWS[to][0]);
     e.currentTarget.querySelectorAll('[role="tab"]')[to]?.focus();
   };
-  const prices = view === "prices";
+  const prices = view !== "businesses";   // the head's count, Refresh and payments line belong to the Businesses view
+  const [draftOf, setDraftOf] = useState(null);   // { catalog, counts } while the owner edits the price list (O5)
+  const [homeKey, setHomeKey] = useState(0);
+  const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
+  const keepDraft = Boolean(draftOf) && me?.role === "zella_owner";
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
   useEffect(() => {
@@ -226,7 +232,16 @@ export default function PlansPage({ onOpenBusiness }) {
         ))}
       </div>
 
-      {prices ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
+      {/* a price list draft stays mounted (hidden) while another tab shows: it keeps its catalog and saved state and is
+          never reopened on an older catalog; leaving it still asks first (its own leave guard) */}
+      {(view === "home" || keepDraft) && <div id={view === "home" ? "pd-view" : undefined} role="tabpanel" aria-labelledby="pd-view-home" hidden={view !== "home"}>
+        {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
+        {keepDraft
+          ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
+          : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
+            onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
+      </div>}
+      {view === "home" ? null : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">

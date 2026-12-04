@@ -87,4 +87,21 @@
   --zella-shadow-pop: 0 18px 40px -12px rgba(37, 35, 33, 0.18);
   --zella-overlay: rgba(37, 35, 33, 0.42);
   --zella-focus: 0 0 0 3px var(--zella-primary-ring);
+
+  /* Plan identities (Plans and offers mock-up, owner approved 2 Dec 2026): each plan's soft tint, its deeper mark and
+     its ink, the way each industry has one. Ink on tint is at least 7:1. */
+  --zella-plan-core-tint: #E6F0FA;
+  --zella-plan-core-deep: #9CC0E6;
+  --zella-plan-core-ink: #1F3A5C;
+  --zella-plan-nova-tint: #EEE8FA;
+  --zella-plan-nova-deep: #B7A3E6;
+  --zella-plan-nova-ink: #3B2A66;
+  --zella-plan-apex-tint: #FCEBDC;
+  --zella-plan-apex-deep: #F0B98C;
+  --zella-plan-apex-ink: #6A3413;
+  --zella-plan-custom-tint: #E7ECE2;
+  --zella-plan-custom-deep: #A9BC98;
+  --zella-plan-custom-ink: #2E3B26;
+  --zella-text-hero: 40px;        /* the money in big type on plan and offer cards */
+  --zella-text-display: 56px;     /* one offer's value at the top of its page */
 }

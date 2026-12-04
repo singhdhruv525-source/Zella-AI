@@ -469,23 +469,19 @@ test("after a failed refresh, payments are not known on every tab, never the las
   assert.equal(paymentsState(false, { stale: false }), "off");
   const o = src("OffersPage.jsx");
   assert.match(o, /const payments = paymentsState\(caps\.billing, \{ stale: Boolean\(error\) \}\);/);
-  // one state for the payments line, Reports and the offer's apply copy
+  // one state for the payments line, Reports and the offer's charges note
   assert.match(o, /<ReportsTab payments=\{payments\} \/>/);
-  assert.match(o, /payments=\{payments\}\n\s*lookups=\{lookups\}/);
+  assert.match(o, /canManage=\{canManageBilling\} payments=\{payments\}/);
   assert.doesNotMatch(o, /paymentsState\(caps\?\.billing\)/);
 });
 
-// review fixes, third pass (PR #172): the apply result's payments words follow the current payments state
-import { APPLIED, appliedText } from "../src/admin/plans.js";
-
-test("an apply that worked, then a failed refresh: the result no longer says payments are off", () => {
-  // the apply succeeded while payments were off
-  assert.equal(appliedText(paymentsState(false)), "Applied and recorded. Payments aren't connected, so nothing is charged yet.");
-  assert.equal(appliedText(paymentsState(true)), "Applied and recorded. It waits for the business's next payment.");
-  // the next refresh failed: the state is unknown and the words claim nothing about payments
-  assert.equal(appliedText(paymentsState(false, { stale: true })), APPLIED);
+// owner decision on PR #177 (3 Dec 2026): discounts are only recorded today, so giving an offer always says so,
+// whatever the payments state; the button says Give, not Apply
+test("an offer that was given says it was recorded and taken off no charge, whatever the payments state", () => {
   const o = src("OffersPage.jsx");
-  // the stored result holds no payments words; they are worked out from the current state when shown
-  assert.doesNotMatch(o, /const later = /);
-  assert.match(o, /applied \? appliedText\(payments\) : result/);
+  assert.match(o, /setResult\(res\.repeat \? "This was already given\. Nothing new was recorded\." : "Given and recorded\. No offer is taken off any charge yet\."\)/);
+  assert.match(o, /"Yes, give the offer"/);
+  assert.doesNotMatch(o, /appliedText|It waits for the business's next payment|Yes, apply it/);
+  // the result is stored once; no payments words are worked out from a state that may change or be unknown
+  assert.doesNotMatch(o, /setApplied/);
 });
