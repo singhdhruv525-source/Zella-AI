@@ -59,7 +59,7 @@ begin
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
       ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037']),
-      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', 'ea16f0befd94d9982e3ee57f47ae5d51']),
+      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', '59b390ecb5d43481bbb28947bef846f6']),
       ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
       ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', 'a2aeb2397fbdf18a06be5a34c411848a']),
       ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
@@ -582,7 +582,7 @@ begin
   return v;
 end $function$
 $d$),
-  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', 'ea16f0befd94d9982e3ee57f47ae5d51', $d$
+  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', '59b390ecb5d43481bbb28947bef846f6', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_posts(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -602,7 +602,7 @@ begin
                      where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'))
                      order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
     returning r.id, r.business_id, r.external_id, r.reply)
-  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply)), '[]'::jsonb) into v
+  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'business_id', c.business_id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply)), '[]'::jsonb) into v
     from c join public.review_sources s on s.business_id = c.business_id;
   return v;
 end $function$
