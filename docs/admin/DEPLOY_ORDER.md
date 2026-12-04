@@ -214,3 +214,20 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## Export call summaries (pull request replacing #224)
+
+`sql/zella_export_summary_privacy.sql` is built, not applied. It changes only which columns `zella_export_rows` leaves
+out for a sensitive industry. Each step needs the owner's approval on its own, with a backup before and proof after
+(`NN-4`, `DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));`
+   must be `4adac74824a52691f0c50d87b4109dbb`. Then count the export files made before the fix that may hold these
+   summaries:
+   `select status, count(*) from public.business_export_jobs j where public.zella_sensitive_industry(j.business_id) and status in ('running', 'approved', 'ready') group by status;`
+   A running or resumable export makes the file refuse (`EXPORT_IN_PROGRESS`); let it finish or fail first. For a
+   ready one, the owner decides whether to let it expire (7 days) or end it early; the fix doesn't change files
+   already made.
+2. Apply `sql/zella_export_summary_privacy.sql`. Verify: the md5 query returns `578292c0dbec2ae13022a3f15cbc452b`.
+   No edge function, workflow or web change goes with it.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_export_summary_privacy_rollback.sql ...` (refuses if the
+   function changed since or a sensitive export is in progress; brings the gap back, so keep the export job off).
