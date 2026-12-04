@@ -150,7 +150,11 @@ Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql
 `zella_stripe_embedded_checkout_rollback.sql`, then, if `sql/zella_email_must.sql` was applied (it changes step 1's
 `zella_billing_usage_email_trg`), `zella_email_must_rollback.sql` once no Must or usage email (an `M` or `U` code) is in
 `billing_email_intents` (with one queued it refuses, `ROLLBACK_BLOCKED`: roll forward instead, and step 1 stays), then
-`zella_billing_email_fixes_rollback.sql` (it refuses while email_must is applied, `ROLLBACK_DRIFT`), then step 0's in reverse
+`zella_billing_email_fixes_rollback.sql` (it refuses while email_must is applied, `ROLLBACK_DRIFT`), then step 0's in reverse.
+In step 0's reverse, **before** `zella_email_intents_one_queue_rollback.sql`, redeploy the billing worker and
+`platform-emails` from the revision deployed before step 0: that rollback moves the location intents back into
+`location_email_intents`, which only the earlier workers claim (the new ones claim the one queue through
+`zella_billing_email_claim` only). Then run that rollback and the rest of step 0's
 (those keep their request tables with every row: `live_switch_*`, `platform_access_requests`, `platform_partner`).
 A rollback out of order refuses (`ROLLBACK_DRIFT`), and re-running an earlier file over a later one refuses
 (`VERSION_MISMATCH`); both change nothing. No balance, pack, email or customer row is touched (`DB-4`).
@@ -161,7 +165,10 @@ works: it takes only owner-pay's two changes out of `zella_stripe_on_customer_su
 own version on `zella_location_number_billing`'s (`3e960066…`, R4 kept), and points step 3a's saved starting version at
 `zella_location_number_billing`'s, so step 3a's rollback restores exactly once a person has decided about the history.
 No row is touched. Without such history, owner-pay's rollback refuses until step 3a is rolled back (`ROLLBACK_DRIFT`).
-After this path, applying owner-pay again needs step 3a rolled back first. Proof: `tests/billing_migration_order/run.sh`.
+The way back (owner ruling, 4 Dec 2026): applying owner-pay again accepts step 3a's retained handler (`3e960066…`), puts
+both changes back (`e6430626…`, md5 checked) and restores both saved versions, which is exactly the state before the
+selective rollback, history kept. A retry of step 3a's rollback after it has restored location_number_billing's
+handler changes nothing. Proof: `tests/billing_migration_order/run.sh`.
 
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
