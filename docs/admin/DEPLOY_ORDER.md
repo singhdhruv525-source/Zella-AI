@@ -123,3 +123,21 @@ makes waits: nobody approves their own request (R1).
 
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
+
+## Resolution notes left by earlier erasures (branch `claude/erased-notes-cleanup`, 4 Dec 2026)
+
+Built, not applied. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
+`DEC-1`). Owner approved building it on 4 Dec 2026.
+
+1. `sql/zella_erase_customer_resolution_note.sql` (PR #215): future erasures scrub `customer_requests.resolution_note`.
+2. `sql/zella_erased_notes_cleanup.sql`: the owner only dry run and clean up for customers erased before step 1. It
+   refuses to run until step 1 is applied (`VERSION_MISMATCH`); it works with or without
+   `sql/zella_customer_erasure_hold.sql` (PR #223). Applying it changes no data.
+3. A separate owner action, not a deploy: signed in as a Zella Voice owner, run
+   `zella_admin_erased_notes_dry_run()`, take the backup of the affected column written in the file's header (it holds
+   the notes, so it goes only to the owner's encrypted backup store), then run
+   `zella_admin_erased_notes_clear('<the confirmation the dry run gave>')`. Clearing **cannot be undone** except from
+   that backup.
+
+Rollback: `sql/rollback/zella_erased_notes_cleanup_rollback.sql` (drops the four functions only; cleared notes stay
+cleared), then #215's rollback if needed.
