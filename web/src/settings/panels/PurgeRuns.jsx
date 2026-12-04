@@ -19,7 +19,7 @@ export default function PurgeRuns({ me, policies, purgeEnabled, you }) {
   const ctx = { you, owner: isPlatformOwner(me), manage, purgeEnabled };
   return (
     <LoadState state={state}>{(runs) => (
-      <Card title="Purge runs" sub="Each run removes exactly the rows listed when it was asked for. A Zella Voice owner who didn't ask for it approves it: one owner asks, the other approves."
+      <Card title="Purge runs" sub="Each run removes exactly the rows listed when it was asked for. An admin asks for it, and one Zella Voice owner who didn't ask approves it."
         actions={manage && <button type="button" className="zs-btn sm" disabled={!approved.length} title={approved.length ? undefined : "No kind of data has legal approval yet"}
           onClick={() => setDialog({ ask: approved[0].data_class })}>Ask for a run</button>}>
         {!approved.length && <p className="zs-muted">No kind of data has legal approval yet, so no run can be asked for.</p>}

@@ -81,14 +81,14 @@ export default function DataRetention({ me }) {
               <Field label="Legal review"><select value={dialog.legalStatus} onChange={(e) => setDialog({ ...dialog, legalStatus: e.target.value })}>
                 <option value="pending_legal_review">Pending legal review</option><option value="approved">Approved by legal</option></select></Field>
             </div>
-            {dialog.legalStatus === "approved" && <Banner tone="warn">Only after counsel has approved this period. A manual purge run of an approved kind still needs two people to approve it; while purges are switched on, the daily job also removes approved recordings and transcripts past their period, and approving the canceled business period lets it purge confirmed account deletions that are due.</Banner>}
+            {dialog.legalStatus === "approved" && <Banner tone="warn">Only after counsel has approved this period. A manual purge run of an approved kind is still approved by one Zella Voice owner who didn't ask for it; while purges are switched on, the daily job also removes approved recordings and transcripts past their period, and approving the canceled business period lets it purge confirmed account deletions that are due.</Banner>}
           </Confirm>
         )}
         {dialog && "switchOn" in dialog && (
           <Confirm title={dialog.switchOn ? "Switch purges on?" : "Switch purges off?"} reason danger={dialog.switchOn} word={dialog.switchOn ? "ENABLE PURGES" : undefined}
             confirmLabel={dialog.switchOn ? "Switch on" : "Switch off"} onClose={() => setDialog(null)}
             onConfirm={async (reason) => { await call("retention_switch_set", { on: dialog.switchOn, reason, confirm: "ENABLE PURGES" }); state.reload(); }}>
-            <p>{dialog.switchOn ? "Manual purge runs still need legal approval of the period and two people to approve each run. The daily job will also remove recordings and transcripts past 90 days and purge confirmed account deletions past their 30 days, for kinds that are legally approved." : "No purge can run until it is switched on again."}</p>
+            <p>{dialog.switchOn ? "Manual purge runs still need legal approval of the period and one Zella Voice owner who didn't ask for it to approve each run. The daily job will also remove recordings and transcripts past 90 days and purge confirmed account deletions past their 30 days, for kinds that are legally approved." : "No purge can run until it is switched on again."}</p>
           </Confirm>
         )}
         {dialog && "hold" in dialog && (

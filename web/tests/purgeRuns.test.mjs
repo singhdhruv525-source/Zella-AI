@@ -15,9 +15,12 @@ test("one owner asks, the other owner approves; the asker and admins who aren't 
   // nothing is offered once approved, or without security.manage on the page
   assert.equal(runActions(run({ requested_by: "x", status: "approved", owner_approved_by: "p" }), { you: "o", owner: true, manage: true }).approve, false);
   assert.equal(runActions(run({ requested_by: "x" }), { you: "o", owner: true, manage: false }).approve, false);
-  // a run an owner half approved under the earlier rule: the other owner completes it, the same owner can't again
+  // a run an owner half approved under the earlier rule: the other owner completes it, and (review 6194759454) the same
+  // owner, who didn't ask, may confirm their recorded yes, which the server now accepts as the one approval
   assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "p" }), { you: "o", owner: true, manage: true }).approve, true);
-  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, false);
+  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, true);
+  // someone already in the second place is never offered it again (the server answers ALREADY_APPROVED)
+  assert.equal(runActions(run({ requested_by: "x", owner_approved_by: "p", second_approved_by: "o" }), { you: "o", owner: true, manage: true }).approve, false);
   assert.equal(RUN_STATUS.approved[0], "Approved by an owner");
 });
 
@@ -42,4 +45,15 @@ test("a stopped file removal is offered again to the person who ran it or an app
 
 test("every state has words without dashes", () => {
   for (const [k, [w]] of Object.entries(RUN_STATUS)) assert.doesNotMatch(w, /[-–—]/, k);
+});
+
+// review 6194759454: the screens say the one approval rule (owner decision, 4 Dec 2026) and nothing older
+import { readFileSync } from "node:fs";
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+test("purge screens: an admin asks, one Zella Voice owner who didn't ask approves; never two people", () => {
+  const runs = src("settings/panels/PurgeRuns.jsx"), retention = src("settings/panels/DataRetention.jsx");
+  assert.match(runs, /sub="Each run removes exactly the rows listed when it was asked for\. An admin asks for it, and one Zella Voice owner who didn't ask approves it\."/);
+  assert.doesNotMatch(runs, /one owner asks/);
+  for (const [name, s] of [["PurgeRuns", runs], ["DataRetention", retention]]) assert.doesNotMatch(s, /two people|second person|two approvals/i, name);
+  assert.equal((retention.match(/one Zella Voice owner who didn't ask for it/g) ?? []).length, 2);   // the policy dialog and the switch on dialog
 });

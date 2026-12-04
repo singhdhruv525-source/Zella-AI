@@ -90,8 +90,14 @@ async function context(browser, width, height = 900) {
     k.check("the partner's request about themselves is saved and says nothing changed yet", asked
       && k.sql(`select count(*) from public.platform_access_requests where kind = 'owner_change' and status = 'requested' and target_role = 'clear_partner'`) === "1"
       && k.sql(`select count(*) from public.platform_partner`) === "1");
-    const mine = await p.locator("text=Remove partner@zella.test as a Zella Voice owner (they keep their admin role)").first().locator("xpath=ancestor::*[.//button or .//span][2]").innerText().catch(() => "");
-    k.check("the partner can't approve their own request", !/\bApprove\b/.test(mine), mine.replace(/\s+/g, " ").slice(0, 160));
+    // review 6194759454: the request's own row must be there (a missing row fails), and it is theirs to cancel, not approve
+    const mineRow = p.locator("li.sp-request", { hasText: "Remove partner@zella.test as a Zella Voice owner (they keep their admin role)" });
+    await mineRow.waitFor({ state: "visible", timeout: 8000 });
+    const mine = await mineRow.innerText();
+    const approveButtons = await mineRow.getByRole("button", { name: "Approve" }).count();
+    const cancelButtons = await mineRow.getByRole("button", { name: "Cancel request" }).count();
+    k.check("the partner can't approve their own request (their row shows Cancel request, no Approve)", (await mineRow.count()) === 1 && approveButtons === 0 && cancelButtons === 1,
+      `${approveButtons}/${cancelButtons} ${mine.replace(/\s+/g, " ").slice(0, 160)}`);
     await p.screenshot({ path: path.join(SHOTS, "partner-asked-to-step-down.png"), fullPage: true });
     k.check("no page errors", p.errors.length === 0, p.errors.slice(0, 2).join(" | "));
   } finally {

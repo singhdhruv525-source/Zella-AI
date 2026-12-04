@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, useAsync } from "../settings/SettingsKit";
 import { describeAccessRequest } from "../copy/adminRoles";
-import { failureNote, listOrNull } from "../copy/secondPerson";
+import { accessDecideNotice, failureNote, listOrNull } from "../copy/secondPerson";
 import RequestList from "./RequestList";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
@@ -38,7 +38,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
           confirmLabel={dialog.approve ? "Approve and apply" : "Reject"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("access_request_decide", { id: dialog.r.id, approve: dialog.approve, reason });
-            setNotice({ text: r?.status === "applied" ? "Approved and applied." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.", tone: "success" });
+            setNotice(accessDecideNotice(r));
             state.reload(); onChanged?.();
           }}>
           <p>{describeAccessRequest(dialog.r, catalog)}.</p>

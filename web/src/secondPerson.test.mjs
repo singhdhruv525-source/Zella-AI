@@ -1,6 +1,6 @@
 // node web/src/secondPerson.test.mjs: the words for requests that wait for a second person.
 import assert from "node:assert/strict";
-import { EVAL_STATE, REQUEST_STATUS, aiDecideOutcome, decideOutcome, evalState, failureNote, listOrNull, requestStatus, whyNotYou } from "./copy/secondPerson.js";
+import { EVAL_STATE, REQUEST_STATUS, accessDecideNotice, aiDecideOutcome, decideOutcome, evalState, failureNote, listOrNull, requestStatus, whyNotYou } from "./copy/secondPerson.js";
 
 for (const s of ["requested", "applied", "rejected", "cancelled", "expired"]) assert.ok(REQUEST_STATUS[s].text, s);
 assert.equal(requestStatus("requested").text, "Waiting for a second person");
@@ -44,3 +44,13 @@ assert.match(aiDecideOutcome({ status: "expired" }), /expired/);
 assert.doesNotMatch(aiDecideOutcome({}), /reject/i);
 assert.doesNotMatch(aiDecideOutcome({ status: "something_new" }), /reject/i);
 console.log("secondPerson: all checks passed");
+// review 6194759454: an access decision that applied but couldn't sign the person out says so (UX-1), keeps "applied",
+// and points to Sign out everywhere, never to approving again; an answer this page doesn't know is never a rejection
+const WARN = "The change is saved, but their devices could not be signed out. Use Sign out everywhere on Users and access.";
+assert.deepEqual(accessDecideNotice({ status: "applied" }), { text: "Approved and applied.", tone: "success" });
+assert.deepEqual(accessDecideNotice({ status: "applied", sessionsWarning: WARN }), { text: `Approved and applied. ${WARN}`, tone: "warn" });
+assert.doesNotMatch(accessDecideNotice({ status: "applied", sessionsWarning: WARN }).text, /approve (it )?again/i);
+assert.deepEqual(accessDecideNotice({ status: "expired" }), { text: "That request had expired. Nothing was changed.", tone: "success" });
+assert.deepEqual(accessDecideNotice({ status: "rejected" }), { text: "Rejected. Nothing was changed.", tone: "success" });
+assert.deepEqual(accessDecideNotice({ status: "something new" }), { text: "Sent. Refresh the page to see where the request stands.", tone: "" });
+assert.deepEqual(accessDecideNotice(null), { text: "Sent. Refresh the page to see where the request stands.", tone: "" });

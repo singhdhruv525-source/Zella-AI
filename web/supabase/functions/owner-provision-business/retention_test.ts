@@ -227,3 +227,16 @@ Deno.test("purge approval (owner decision, 4 Dec 2026): the asker and admins who
     assertEquals(/second person/.test(err.message), false, code);   // the two-approver rule is gone
   }
 });
+
+Deno.test("running a purge (review 6194759454): the refusals describe the one approval rule, never two people", async () => {
+  for (const [code, status, words] of [["APPROVER_REQUIRED", 403, /Only a person who approved this run can run it/], ["NOT_APPROVED", 409, /one Zella Voice owner who didn't ask for it/]] as const) {
+    for (const action of ["retention_run_execute", "business_purge_execute"] as const) {
+      const d = db(() => ({ error: `${code}` }));
+      const fields = action === "retention_run_execute" ? { id: "c3000000-0000-0000-0000-000000000003", confirm: "PURGE 1" } : { id: "c3000000-0000-0000-0000-000000000009", confirmName: "Closed Test Salon" };
+      const err = await assertRejects(() => run(d, action, fields, "zella_owner"), InputError) as InputError;
+      assertEquals(err.status, status, `${action} ${code}`);
+      assertEquals(words.test(err.message), true, `${action} ${code}: ${err.message}`);
+      assertEquals(/two (different )?people/.test(err.message), false, `${action} ${code}`);
+    }
+  }
+});

@@ -356,7 +356,7 @@ export default function UsersAccess() {
         </div>
         <div className="owner-panel-footer">
           <span>{data ? `${data.admins?.filter((a) => a.is_active).length ?? 0} active admins` : loading ? "Loading admins…" : "Admins didn't load. Try again"}</span>
-          <span>Zella Voice always keeps at least one active owner. Removing or changing an owner needs the two owners, and nobody can change their own access.</span>
+          <span>Zella Voice always keeps at least one active owner. Removing or changing an owner needs the two owners. You can ask to step down, but you can't approve that request or change your own access yourself.</span>
         </div>
       </section>
 
