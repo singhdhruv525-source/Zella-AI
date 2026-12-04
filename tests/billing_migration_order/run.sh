@@ -24,24 +24,33 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO/tests/stripe_pipeline/lib.sh"            # q, as_user, zf_* helpers, the isolated guard
 . "$REPO/tests/billing_migration_order/flows.sh"
 BASE=${ZT_DB:-zbmo_$$}; TPL=${ZPG_TEMPLATE:-zlive}
-NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_op" "${BASE}_x" "${BASE}_u")
-CREATED=()
+NAMES=("$BASE" "${BASE}_w" "${BASE}_r" "${BASE}_d" "${BASE}_d2" "${BASE}_op" "${BASE}_x" "${BASE}_u")
+CREATED=(); declare -A OIDS=()
 passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }
 # ownership first, before anything is dropped or disconnected: the names must be test names, none the template, none
-# reserved by another run (a lock file per name, held until this run ends, so two runs never share a name), none there yet
+# reserved (the lock file per name that tests/lib/build_live.sh takes too, held until this run ends, so neither another
+# run nor another suite's build can use a name of this run), none there yet
 RLOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RLOCKS" || exit 1
 for d in "${NAMES[@]}"; do
   zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" || exit 1
   [ "$d" != "$TPL" ] || { echo "REFUSED: $d is the template database ($TPL); choose another ZT_DB" >&2; exit 1; }
-  exec {rfd}> "$RLOCKS/billing_migration_order.$d.lock" && flock -n "$rfd" || { echo "REFUSED: database name $d is reserved by another run" >&2; exit 1; }
+  exec {rfd}> "$RLOCKS/$d.lock" && flock -n "$rfd" || { echo "REFUSED: database name $d is reserved by another run" >&2; exit 1; }
   [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$d'")" ] || { echo "REFUSED: database $d already exists; this run only uses databases it creates" >&2; exit 1; }
 done
 owned() { local c; for c in "${CREATED[@]}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
-dropdb_() { owned "$1" || return 0; "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
+dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+made() { OIDS[$1]=$(dboid "$1"); CREATED+=("$1"); }   # records the database this run created, by its identity
+# drops a database only when it is the very one this run created (same oid), then forgets it
+dropdb_() { owned "$1" || return 0; local o; o=$(dboid "$1")
+  if [ -n "$o" ] && [ "$o" = "${OIDS[$1]:-}" ]; then
+    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
+    "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1
+  fi
+  local c k=(); for c in "${CREATED[@]}"; do [ "$c" = "$1" ] || k+=("$c"); done; CREATED=("${k[@]}"); unset 'OIDS[$1]'; }
 finish() { local d; for d in "${CREATED[@]}"; do dropdb_ "$d"; done; }
 trap finish EXIT
 clone() { [ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] || owned "$1" || { echo "REFUSED: $1 exists and is not this run's" >&2; exit 1; }
-  dropdb_ "$1"; "${P[@]}" -d postgres -c "create database \"$1\" template \"$2\"" > /dev/null || { echo "FAIL copy $2 to $1"; exit 1; }; CREATED+=("$1"); }
+  dropdb_ "$1"; "${P[@]}" -d postgres -c "create database \"$1\" template \"$2\"" > /dev/null || { echo "FAIL copy $2 to $1"; exit 1; }; made "$1"; }
 
 S=$REPO/sql; R=$REPO/sql/rollback
 PRE=(zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers zella_locations zella_location_reservations
@@ -99,8 +108,14 @@ kept_tables() { q "select coalesce(string_agg(relname, ',' order by relname), ''
 
 # ---------------------------------------------------------------- production, then email_fixes' prerequisites
 DB=$BASE
-"$REPO/tests/lib/build_live.sh" "$BASE" || { bad "build production's state"; exit 1; }
-CREATED+=("$BASE")
+# production's state: the template is built or refreshed by tests/lib/build_live.sh (under its own lock), then copied to
+# this run's database under the template's lock, as build_live.sh copies it
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
+"$REPO/tests/lib/build_live.sh" "$TPL" || { bad "build production's state"; exit 1; }
+exec {tfd}> "$RLOCKS/$TPL.lock" && flock "$tfd" || { bad "lock the template"; exit 1; }
+"${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
+"${P[@]}" -d postgres -c "create database \"$BASE\" template \"$TPL\"" > /dev/null || { bad "copy the template"; exit 1; }
+made "$BASE"; exec {tfd}>&-
 [ "$(md5f "$PIS")|$(md5f "$INV")|$(md5f "$CSU")" = "$PIS_PROD|$INV_PROD|$CSU_PROD" ] && ok "production's state: the three shared functions are production's versions" || bad "production's functions"
 PROD=$(fp); PROD_K=$(fp_kept)
 for f in "${PRE[@]}"; do run "$S/$f.sql" > /dev/null || { bad "prerequisite $f: $(run "$S/$f.sql" | grep -m1 ERROR)"; exit 1; }; done
@@ -145,7 +160,8 @@ D=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
   && [[ "$D" == *"'collection_method', case when o ->> 'collection_method' in ('charge_automatically', 'send_invoice') then o ->> 'collection_method' end"* ]] \
   && [ "$(grep -o "'collection_method'," <<< "$D" | wc -l)" = 1 ] && [[ "$D" == *"update public.billing_extra_lines set stripe_item"* ]] \
   && ok "customer.subscription.updated keeps owner-pay's Auto pay facts and check and location_number_billing's changes, with one collection_method, validated as extra_line_money_rules does (R4)" || bad "combined handler with extra lines"
-[ "$(errof "$OP")" = VERSION_MISMATCH ] && [ "$(errof "$OP_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$S_XL" ] && ok "owner-pay re-run or rolled back over extra_line_money_rules is refused; nothing changed" || bad "owner-pay over extra_line"
+run "$OP" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "re-running owner-pay over extra_line_money_rules changes nothing (safe to run twice)" || bad "owner-pay rerun over extra_line: $(run "$OP" | grep -m1 ERROR)"
+[ "$(errof "$OP_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$S_XL" ] && ok "owner-pay's rollback over extra_line_money_rules (no paid-extra history) is refused; nothing changed" || bad "owner-pay rollback over extra_line"
 clone "${BASE}_op" "$BASE"   # the chain without the cap and pack_90_days, for the behavior comparison below
 run "$CAP" > /dev/null && ok "4. zella_rollover_minutes_cap.sql applies" || bad "cap: $(run "$CAP" | grep -m1 ERROR)"
 S_CAP=$(fp); run "$CAP" > /dev/null && [ "$(fp)" = "$S_CAP" ] && ok "the cap applied twice changes nothing" || bad "cap twice"
@@ -188,10 +204,20 @@ for ((i = ${#PRE[@]} - 1; i >= 0; i--)); do run "$R/${PRE[$i]}_rollback.sql" > /
 dropdb_ "${BASE}_r"
 
 # ---------------------------------------------------------------- drift in a shared function (on a copy)
+# the invoice trigger: from owner-pay as the newest file (no extra_line, cap or pack_90_days), where owner-pay's apply and
+# rollback both work, so the changed trigger alone is what makes them refuse
 clone "${BASE}_d" "$BASE"; DB=${BASE}_d
+run "$PK_RB" > /dev/null; run "$CAP_RB" > /dev/null; run "$XL_RB" > /dev/null
+[ "$(fp)" = "$S_OP" ] && run "$OP" > /dev/null && [ "$(fp)" = "$S_OP" ] && ok "drift setup: owner-pay is the newest file and re-applies with no change" || bad "drift setup"
+clone "${BASE}_d2" "${BASE}_d"; DB=${BASE}_d2
+run "$OP_RB" > /dev/null && [ "$(fp)" = "$S_EMB" ] && ok "unchanged, owner-pay's rollback works there (on a copy)" || bad "drift setup rollback: $(run "$OP_RB" | grep -m1 ERROR)"
+dropdb_ "${BASE}_d2"; DB=${BASE}_d
 q "do \$\$ begin execute replace(pg_get_functiondef('$INV'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$\$" > /dev/null
 DR=$(fp)
-[ "$(errof "$OP")" = VERSION_MISMATCH ] && [ "$(errof "$OP_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$DR" ] && ok "a changed invoice trigger: owner-pay refuses (VERSION_MISMATCH), its rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "invoice drift"
+[ "$(errof "$OP")" = VERSION_MISMATCH ] && [ "$(errof "$OP_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$DR" ] && ok "a changed invoice trigger alone: owner-pay refuses (VERSION_MISMATCH), its rollback refuses (ROLLBACK_DRIFT), nothing changed" || bad "invoice drift"
+dropdb_ "${BASE}_d"
+# payment_intent_succeeded: on the whole chain, where pack_90_days re-applies and rolls back
+clone "${BASE}_d" "$BASE"; DB=${BASE}_d
 q "do \$\$ begin execute replace(pg_get_functiondef('$PIS'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$\$" > /dev/null
 DR=$(fp)
 [ "$(errof "$PK")" = VERSION_MISMATCH ] && [ "$(errof "$PK_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$DR" ] && ok "a changed payment_intent_succeeded: pack_90_days refuses, its rollback refuses, nothing changed" || bad "payment drift"
@@ -259,9 +285,16 @@ run "$OP_RB" > /dev/null && [ "$(md5f "$CSU")" = 3e960066d55e1f48c43fab6edc3e5a9
   && [ -z "$(q "select to_regprocedure('public.zella_owner_autopay_set(uuid,boolean,text)')")" ] \
   && ok "owner-pay's rollback still works: customer.subscription.updated becomes extra_line_money_rules' own version (3e960066, R4 kept), the rest of owner-pay goes, every paid-extra row and function is unchanged" || bad "owner-pay rollback under extra lines: $(run "$OP_RB" | grep -m1 ERROR)"
 run "$OP_RB" > /dev/null && [ "$(md5f "$CSU")" = 3e960066d55e1f48c43fab6edc3e5a98 ] && ok "and runs twice" || bad "owner-pay rollback twice under extra lines"
+# the way back (owner ruling, 4 Dec 2026): owner-pay applies again on extra_line_money_rules' retained handler
+run "$OP" > /dev/null && [ "$(md5f "$CSU")" = $CSU_XL ] && [ "$(fp)" = "$S_XL" ] \
+  && [ "$(q "select md5(string_agg(x::text, ',' order by x::text)) from public.billing_extra_lines x")" = "$ROWS" ] \
+  && ok "owner-pay applies again on extra_line_money_rules' retained handler: exactly the state before the selective rollback (handler $CSU_XL, archive included), every paid-extra row unchanged" || bad "owner-pay reapply after recovery: $(run "$OP" | grep -m1 ERROR)"
+run "$OP" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "and applies twice with no change" || bad "owner-pay reapply twice"
+run "$OP_RB" > /dev/null && [ "$(md5f "$CSU")" = 3e960066d55e1f48c43fab6edc3e5a98 ] && ok "and the selective rollback works again after it" || bad "second selective rollback: $(run "$OP_RB" | grep -m1 ERROR)"
 q "delete from public.billing_extra_lines where business_id = '$XB'; delete from public.businesses where id = '$XB'" > /dev/null   # the test's own fixture
 run "$XL_RB" > /dev/null && [ "$(md5f "$CSU")" = $CSU_LNB ] && [ "$(fp)" = "$S_EMB" ] \
   && ok "once a person clears the history, extra_line_money_rules' rollback restores location_number_billing's handler and the state before owner-pay exactly" || bad "extra_line rollback after owner-pay's: $(run "$XL_RB" | grep -m1 ERROR)"
+run "$XL_RB" > /dev/null && [ "$(md5f "$CSU")" = $CSU_LNB ] && [ "$(fp)" = "$S_EMB" ] && ok "and a retry of that rollback changes nothing (safe to run twice)" || bad "extra_line rollback retry: $(run "$XL_RB" | grep -m1 ERROR)"
 dropdb_ "${BASE}_u"
 
 # ---------------------------------------------------------------- behavior: the sign-up payment

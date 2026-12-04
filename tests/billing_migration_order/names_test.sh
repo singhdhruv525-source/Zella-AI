@@ -40,9 +40,10 @@ out=$(ZT_DB="${T}c" ZPG_TEMPLATE="${T}c" "$REPO/tests/billing_migration_order/ru
   && ok "a run on the template's name is refused before anything: the template is untouched" || bad "template: rc $rc, $out"
 kill $HOLD 2>/dev/null; wait 2>/dev/null
 
-# another run holds the name (its lock file) although its database does not exist yet: refused, nothing created
+# another run or another suite's build (tests/lib/build_live.sh) holds the name's lock file although its database does
+# not exist yet: refused, nothing created
 RL=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$RL"
-flock -n "$RL/billing_migration_order.${T}d.lock" sleep 20 & HOLDER=$!; sleep 0.5
+flock -n "$RL/${T}d.lock" sleep 20 & HOLDER=$!; sleep 0.5   # the lock file tests/lib/build_live.sh takes for that name
 out=$(ZT_DB="${T}d" ZPG_TEMPLATE=zlive "$REPO/tests/billing_migration_order/run.sh" 2>&1); rc=$?
 [ $rc -ne 0 ] && [[ "$out" == *"REFUSED: database name ${T}d is reserved by another run"* ]] && ! exists "${T}d" \
   && ok "a run whose name another run has reserved is refused before anything, and creates nothing" || bad "reserved name: rc $rc, $out"
