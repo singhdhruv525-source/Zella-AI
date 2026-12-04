@@ -76,6 +76,8 @@ export function ownerLineView(item, ctx = {}) {
     id: item.line_id, what: item.what || (item.kind === "extra_location" ? "Extra location" : "Extra number"),
     confirm: false, label: "Status not known", tone: "", next: "",
     amountToday: usdCents(item.amount_today_minor),
+    // the quote the owner sees (R3): sent back with the confirm, so a changed amount is refused, never charged
+    quoteId: item.quote_id ?? null,
     monthly: `${usdCents(item.monthly_price_minor)} a month on each bill`,
     newTotal: total === null ? NOT_AVAILABLE : `${usdCents(total)} a month`,
     confirmBy: zonedText(item.confirm_by, zone, { time: true }) || NOT_AVAILABLE,
@@ -158,6 +160,8 @@ export function invoiceDocuments(inv) {
 const REFUSED = {
   PAYMENTS_NOT_LIVE: PAYMENTS_OFF,
   PREVIEW_EXPIRED: "The amount expired. Get a new amount, then confirm.",
+  QUOTE_CHANGED: "The amount changed since this page loaded. Reload to see the new amount, then confirm.",
+  AUTO_DEBIT_OFF: "Turn on automatic payment to add an extra.",
   REQUEST_EXPIRED: "The time to pay for this has passed. Ask for it again.",
   PLAN_CHANGE_OPEN: "A plan change is waiting. Finish or cancel it first.",
   LINE_CHANGE_OPEN: "Another extra is waiting for payment. Finish or cancel it first.",

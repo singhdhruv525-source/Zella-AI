@@ -225,3 +225,12 @@ test("documents: our own documents' kinds read with the shared labels (BRD-4)", 
   assert.equal(documentTitle({ kind: "receipt", ref: "RC 2026 0002" }), "Receipt RC 2026 0002");
   assert.equal(documentTitle({ kind: "x", ref: "Z" }), "Document Z");
 });
+
+test("the owner's line carries the quote it shows, sent back with the confirm (R3, review of #188)", async () => {
+  const { refusalWords } = await import("../src/lib/extraLines.js");
+  const v = ownerLineView({ line_id: "l1", stage: "waiting_for_payment", status: "previewed", amount_today_minor: 2768, quote_id: 1764700000, can_confirm: true }, {});
+  assert.equal(v.quoteId, 1764700000);
+  assert.equal(ownerLineView({ line_id: "l2", stage: "waiting_for_approval" }, {}).quoteId, null);
+  assert.equal(refusalWords("QUOTE_CHANGED"), "The amount changed since this page loaded. Reload to see the new amount, then confirm. Nothing changed.");
+  assert.equal(refusalWords("AUTO_DEBIT_OFF"), "Turn on automatic payment to add an extra. Nothing changed.");
+});

@@ -243,5 +243,6 @@ process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n"));
   }
   await b.close();
   fs.writeFileSync(`${OUT}/checks-billing-tab-${WHICH}.txt`, out.join("\n") + "\n");
+  if (out.some((l) => l.startsWith("FAIL"))) process.exitCode = 1;   // a failed check fails the run
   console.log(out.filter((l) => l.startsWith("FAIL")).join("\n")); console.log(`${out.filter((l) => l.startsWith("FAIL")).length} failed of ${out.length}; ${shots.length} screenshots`);
 })();

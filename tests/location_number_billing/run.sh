@@ -290,5 +290,11 @@ L3=$(as "${U}07" "select public.zella_location_request_decide('$R3', true, 'Cust
 [ -n "$(as "${U}01" "select public.zella_extra_line_begin('$L3')" | grep -i 'permission denied')" ] && ok "signed in users can't run the server steps" || bad "grants"
 [ "$(q "select count(*) from pg_class where relname = 'billing_extra_lines' and relrowsecurity")" = 1 ] && [ -n "$(as "${U}01" "select count(*) from public.billing_extra_lines" | grep -i 'permission denied')" ] \
   && ok "row security on, no client can read the table" || bad "rls"
+# an archived original that is not the version this file replaced: refused before anything changes, the archive kept
+SIG=$(q "select signature from public.zella_function_archive where migration = '$M' order by signature limit 1")
+q "update public.zella_function_archive set definition = definition || ' ' where migration = '$M' and signature = '$SIG'" > /dev/null
+[ "$(rollback_try $M)" = ROLLBACK_DRIFT ] && [ "$(q "select count(*) from public.zella_function_archive where migration = '$M' and signature = '$SIG'")" = 1 ] \
+  && ok "the rollback checks each archived original before changing anything (ROLLBACK_DRIFT, archive kept)" || bad "archive check: $(rollback_err $M)"
+q "update public.zella_function_archive set definition = left(definition, length(definition) - 1) where migration = '$M' and signature = '$SIG'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while lines exist (DB-4)" || bad "rollback data: $(rollback_err $M)"
 loc_done

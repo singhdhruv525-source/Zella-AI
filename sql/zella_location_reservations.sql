@@ -52,7 +52,7 @@ begin
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want
-       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = 'b1b4c59382c31ecd1908e0d22c3f9653') then   -- AA17's version
+       and not (f.sig = 'public.zella_reservation_sync()' and md5(pg_get_functiondef(f.sig::regprocedure)) = '2fa1c008ed42fcf3e8d4c07ae8829fe9') then   -- AA17's version
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
   end loop;
@@ -129,7 +129,7 @@ create policy resource_reservations_member_read on public.resource_reservations 
 -- created here unless sql/zella_location_book_anyway.sql already replaced it (running this file again keeps that version)
 do $outer$ begin
   if to_regprocedure('public.zella_reservation_sync()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = 'b1b4c59382c31ecd1908e0d22c3f9653' then return; end if;
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reservation_sync()'))) = '2fa1c008ed42fcf3e8d4c07ae8829fe9' then return; end if;
   execute $sql$
 create or replace function public.zella_reservation_sync()
 returns trigger language plpgsql security definer set search_path = public as $fn$
@@ -176,13 +176,14 @@ create trigger zella_reservation_sync after insert or update of business_id, sta
 -- existing future bookings, once; an overlap that already exists is kept and marked, never changed
 insert into public.resource_reservations (business_id, appointment_id, location_id, staff_id, resource_id, period, exclusive, overlap_allowed, hold_expires_at)
 select x.business_id, x.id, x.location_id, x.staff_id, x.resource_id, x.period, x.exclusive,
-       x.conflict_note is not null or exists (
+       -- only an exclusive holder is grandfathered: a shared resource within its capacity is a valid booking, not an overlap
+       x.exclusive and (x.conflict_note is not null or exists (
          select 1 from public.appointments o
           where o.business_id = x.business_id and (o.created_at, o.id) < (x.created_at, x.id)
             and public.zella_appointment_holds_time(o.status, o.booking_state, o.hold_expires_at) and o.end_time > now()
             and tstzrange(o.start_time, o.end_time, '[)') && x.period
             and ((x.staff_id is not null and (o.staff_id = x.staff_id or x.staff_id = any (coalesce(o.crew_staff_ids, '{}'))))
-              or (x.resource_id is not null and x.resource_id = any (coalesce(o.resource_ids, '{}'))))),
+              or (x.resource_id is not null and x.resource_id = any (coalesce(o.resource_ids, '{}')))))),
        x.hold_expires_at
   from (
     select a.business_id, a.id, a.created_at, a.location_id, a.conflict_note, h.staff_id, h.resource_id,

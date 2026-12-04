@@ -23,7 +23,7 @@ begin;
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "8d84e708e05ad339b6226648ea62381d",
+    "public.zella_admin_billing_payments(uuid,text,integer,integer)": "0f41e0aa81016474f21a4930fce99b35",
     "public.zella_admin_billing_reader()": "d28481a22e9f2b9ce3660b6b001c01a9",
     "public.zella_admin_business_billing(uuid)": "194614ee9eacc2f3c4a429e4054efc33",
     "public.zella_extra_line_state(billing_extra_lines)": "90e9e5b7feddb8a33679677a839e032d",
@@ -120,7 +120,10 @@ begin
                'what', public.zella_extra_line_label(x.ln), 'state', x.st, 'reason_code', (x.ln).failure_code,
                'total_minor', coalesce((x.ln).preview_total_minor, (x.ln).price_cents), 'monthly_minor', (x.ln).price_cents,
                'currency', 'usd', 'pay_by', (x.ln).pay_by, 'at', (x.ln).updated_at), x.st
-        from (select y as ln, case when y.status in ('approved', 'preparing', 'previewed', 'confirmed', 'payment_failed') then 'waiting_for_payment'
+        -- a waiting line whose invoice (this business's) is in the list already is that invoice, never also a row of its own
+        from (select y as ln, case when y.status in ('approved', 'preparing', 'previewed', 'confirmed', 'payment_failed')
+                                    and not exists (select 1 from public.billing_invoices bi where bi.stripe_invoice_id = y.stripe_invoice_id
+                                                      and bi.business_id = y.business_id and bi.status <> 'deleted') then 'waiting_for_payment'
                                when y.status = 'cancelled' and y.failure_code in ('NOT_PAID', 'LATE_PAYMENT_REFUNDED') then 'expired_nothing_added' end st
                 from public.billing_extra_lines y where p_business_id is null or y.business_id = p_business_id) x
        where x.st is not null),

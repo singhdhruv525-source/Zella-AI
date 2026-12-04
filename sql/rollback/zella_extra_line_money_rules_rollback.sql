@@ -1,4 +1,4 @@
--- Rollback of sql/zella_extra_line_money_rules.sql: puts the thirteen replaced functions back exactly (from the archive),
+-- Rollback of sql/zella_extra_line_money_rules.sql: puts the fourteen replaced functions back exactly (from the archive),
 -- gives the business owner's two argument confirm back (with its grants), drops the new functions, the attempt key
 -- columns and their index, and puts the reason codes back without VOID_FAILED.
 -- Exact: refuses (ROLLBACK_DRIFT) if a function that file made or replaced is neither its version nor the one it
@@ -10,7 +10,7 @@ do $$
 declare s text; d text; v_has boolean;
   known constant jsonb := '{
     "public.zella_extra_line_begin(uuid)": ["2f04981582edfc0397c520e6ef19fcb4", "3fbf1b0438b2f4b34453d211c676b8b8"],
-    "public.zella_owner_extra_lines(uuid)": ["5874e40d83783f223efe3c3e0c5ce619", "a62c558ff9e0eae9abffd3628cb5a592"],
+    "public.zella_owner_extra_lines(uuid)": ["5874e40d83783f223efe3c3e0c5ce619", "cf5d80069bbab6fc7920d5c3963f141e"],
     "public.zella_owner_extra_line_refresh(uuid,uuid)": ["6954a03643c8493d506cf566add47f4e", "1170573cf178d920a5a28c024d48cdd6"],
     "public.zella_stripe_after_extra_update(billing_outbox)": ["8168dc9ccd1c45119e0a342e6418ee3b", "68cc835f35c305ef2bce824e20a83bc3"],
     "public.zella_stripe_after_extra_void(billing_outbox)": ["21e2c7371b530b45f94c617ab5c13396", "f148ea9afca1930880d9af9dee14f6c9"],
@@ -20,8 +20,9 @@ declare s text; d text; v_has boolean;
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["a20c53a31d29fd9a6c5562e1936f0edf", "79fba1e1a20dfa10a25a6243421722f8"],
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": ["ea433b09813c3176bb3b408dba00794f", "34d69f1abca531e6b669a6ef86e656ab"],
     "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"],
-    "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "e6bace4786ce9cce02e806684aed6476"],
-    "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"]
+    "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "29f33d6cc100414429503af11ba3072d"],
+    "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"],
+    "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "ec54bc30a96f3eb27d1eeab838706de5"]
   }';
   owned constant jsonb := '{
     "public.zella_extra_auto_debit_on(uuid)": "a278b9bfd02cf1e80cef37cb0159db4c",
@@ -30,7 +31,7 @@ declare s text; d text; v_has boolean;
     "public.zella_extra_line_invoice_problem(jsonb,text)": "9d1e5cb376370a14ddbf18d9eb7bd94e",
     "public.zella_extra_line_refund_payment(uuid,jsonb,jsonb,text,text)": "d2f3fdb42944e7403e6f986efb865798",
     "public.zella_extra_schedule_phases(billing_plan_changes)": "bc72e3c0db99da7539faef3717897249",
-    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "305c68b5610775faaaf7b2433835cb4b",
+    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "9bd772d2e29d395e956b450bbfdfacd0",
     "public.zella_stripe_failed_extra_void(billing_outbox)": "6ee5653e2567d45b68af05efd3f3d669",
     "public.zella_stripe_failed_extra_schedule(billing_outbox)": "2e06eb4b28250b3eacbe60c34bb079ad"
   }';

@@ -77,6 +77,13 @@ pay() { as "$1" "select public.zella_admin_billing_payments($2" aal2; }
   && [ "$(as "${U}12" "select jsonb_array_length(public.zella_admin_billing_payments('$BA', null, 3, 3) -> 'items')" aal2)" = 1 ] \
   && [ "$(as "${U}12" "select public.zella_admin_billing_payments('$BA', null, 10000, 0) ->> 'limit'" aal2)" = 200 ] && ok "paginated: 3 a page, the last page has 1; at most 200 a page (SCL-1)" || bad "pages"
 [ "$(as "${U}12" "select (public.zella_admin_billing_payments('$BA', null, 50, 0) -> 'items' @? '\$[*] ? (@.business_id == \"$BB\")')::text" aal2)" = false ] && ok "one business's list never shows another's" || bad "cross list"
+# a line bound to its own business's invoice is that invoice in the list, never also a waiting row (review of #188)
+q "update public.billing_extra_lines set stripe_invoice_id = 'in_2' where id = '$L_FAIL'" > /dev/null
+[ "$(pay "${U}12" "'$BA', null, 50, 0) ->> 'total'")/$(pay "${U}12" "'$BA', 'waiting_for_payment', 50, 0) ->> 'total'")/$(pay "${U}12" "'$BA', 'payment_failed', 50, 0) -> 'items' -> 0 ->> 'number'")" = "3/0/ZV 2" ] \
+  && ok "a waiting line with its invoice in the list shows once, as that invoice" || bad "bound line twice: $(pay "${U}12" "'$BA', null, 50, 0) ->> 'total'")"
+q "update public.billing_extra_lines set stripe_invoice_id = 'in_3' where id = '$L_FAIL'" > /dev/null
+[ "$(pay "${U}12" "'$BA', 'waiting_for_payment', 50, 0) ->> 'total'")" = 1 ] && ok "an invoice of another business never stands in for the line" || bad "cross bind"
+q "update public.billing_extra_lines set stripe_invoice_id = null where id = '$L_FAIL'" > /dev/null
 [ "$(pay "${U}12" "null, 'paid', 50, 0) ->> 'total'")" = 2 ] && ok "all businesses together, for a billing admin" || bad "all"
 q "insert into public.billing_invoices (business_id, stripe_invoice_id, kind, status, billing_reason, number, total_minor, amount_due_minor, amount_paid_minor, lines, livemode, stripe_created_at)
    select '$BC', 'in_tie_' || n, 'renewal', 'open', 'subscription_cycle', 'ZV T' || n, 100, 100, 0, '[]', false, '2026-11-01 12:00Z' from generate_series(1, 5) n" > /dev/null
@@ -91,7 +98,8 @@ PP=""; for o in 0 1 2 3 4; do PP="$PP,$(as "${U}12" "select public.zella_admin_b
 [ "$(as "${U}06" "select public.zella_owner_billing_card('$BB') ->> 'words'" aal2)/$(as "${U}06" "select (public.zella_owner_billing_card('$BB') ? 'last4')::text" aal2)" = "No card on file/false" ] && ok "no card: \"No card on file\", nothing made up" || bad "no card"
 [ "$(as "${U}02" "select public.zella_owner_billing_card('$BA')" aal2)" = NOT_ALLOWED ] && [ "$(as "${U}06" "select public.zella_owner_billing_card('$BA')" aal2)" = NOT_ALLOWED ] \
   && ok "a business admin or another business's owner can't read it" || bad "card who"
-[ -n "$(as "${U}12" "select public.zella_extra_line_state(null::public.billing_extra_lines)" aal2 | grep -i 'permission denied for function zella_extra_line_state')" ] \
+[ "$(q "select has_function_privilege('authenticated', 'public.zella_extra_line_state(public.billing_extra_lines)', 'execute')")" = f ] \
+  && [ -n "$(as "${U}12" "select public.zella_extra_line_state(null::public.billing_extra_lines)" aal2 | grep -i 'permission denied for function zella_extra_line_state')" ] \
   && [ -n "$(as "${U}12" "select public.zella_admin_billing_reader()" aal2 | grep -i 'permission denied for function zella_admin_billing_reader')" ] \
   && ok "the helpers are server only (the function itself is refused, not a table)" || bad "helpers"
 loc_done

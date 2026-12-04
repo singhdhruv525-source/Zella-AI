@@ -15,7 +15,7 @@ do $$
 declare f record; t text; v boolean;
   owned constant jsonb := '{
     "public.zella_location_main(uuid)": "b9ea22ed67fc0f6ce62667f7615e7a6e",
-    "public.zella_location_new_business_trg()": "f1f0d2879e94d8e6b963b130f70e320e",
+    "public.zella_location_new_business_trg()": "cef39290b63b944f1d4cd38a80f70e19",
     "public.zella_location_fill_trg()": "6d4ed52443d1e0f790c13430aa96107d",
     "public.zella_location_actor(uuid,text[],text,text)": "e10abb28c0dd24099420ac29375599b0",
     "public.zella_location_visible(uuid)": "304255751260490057c3a6828378eb6c",
@@ -51,8 +51,9 @@ begin
   if exists (select 1 from public.locations where not is_main) then raise exception 'ROLLBACK_BLOCKED: a business has a location other than its main'; end if;
   if exists (select 1 from public.location_settings) then raise exception 'ROLLBACK_BLOCKED: a setting is changed for a location'; end if;
   if exists (select 1 from public.member_locations) then raise exception 'ROLLBACK_BLOCKED: a member is limited to locations'; end if;
-  if exists (select 1 from public.locations l join public.businesses b on b.id = l.business_id
-              where l.name <> coalesce(nullif(btrim(left(btrim(b.name), 80)), ''), 'Main')) then
+  -- against the name each main was seeded with (seed_name), not the business's name today: a business renamed since
+  -- leaves its untouched main droppable, and a main renamed since (or one with no seed name) is never dropped
+  if exists (select 1 from public.locations l where l.name is distinct from l.seed_name) then
     raise exception 'ROLLBACK_BLOCKED: a main location was renamed';
   end if;
   foreach t in array array['appointments', 'calls', 'callbacks', 'resources', 'business_phone_numbers'] loop

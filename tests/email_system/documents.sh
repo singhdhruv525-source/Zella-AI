@@ -52,6 +52,9 @@ LC=$(q "insert into public.locations (business_id, name, status, closed_at, clos
 q "with n as (insert into public.business_phone_numbers (business_id, e164) values ('$BA', '+15555550100'), ('$BA', '+15555550101') returning id, e164)
    insert into public.location_number_holds (business_id, location_id, number_id, held_until)
    select '$BA', '$LC', n.id, case when n.e164 = '+15555550100' then now() + interval '30 days' else now() + interval '10 days' end from n" > /dev/null
+# its fee: the extra location's line, never a higher extra number line of the same location (review of #188)
+q "insert into public.billing_extra_lines (business_id, kind, location_id, catalog_version, price_cents, status, reason, requested_by, requested_as, stripe_price, stripe_item, activated_at)
+   values ('$BA', 'extra_phone_number', '$LC', 'v-test', 5000, 'active', 'Test fixture line', '${U}01', 'business_owner', 'price_XN', 'si_XN', now())" > /dev/null
 q "select public.zella_location_email('$BA', 'P7', '$LC', '{\"location\":\"Westside\",\"moved\":0,\"cancelled\":0}', public.zella_email_people('$BA', array['owner']))" > /dev/null
 U7=$(q "select data ->> 'documentUrl' from public.billing_email_intents where dedupe_key = 'email:P7:$LC'")
 [[ "$U7" =~ \?d=([0-9a-f-]{36})\&t=([0-9a-f]{64})$ ]] && D2=${BASH_REMATCH[1]} T2=${BASH_REMATCH[2]} && [ "$(open_doc "$D2" "$T2")" = location_change ] \
@@ -63,6 +66,7 @@ HD=$(q "select (facts ->> 'phone' = public.zella_location_phone_text('+155555501
             jsonb_build_object('phone', public.zella_location_phone_text('+15555550100'), 'holdUntil', public.zella_business_time_text('$BA', now() + interval '30 days', false))))::text
         from public.business_documents where source = 'location_closed:$LC'")
 [ "$HD" = true ] && ok "P7: each held number shows its own date, one line per number" || bad "holds $(q "select facts from public.business_documents where source = 'location_closed:$LC'")"
+[ "$(q "select coalesce(facts ->> 'monthlyEndingCents', 'none') from public.business_documents where source = 'location_closed:$LC'")" = none ] && ok "P7: an extra number line at the location is never shown as the location's fee that ends" || bad "P7 fee $(q "select facts ->> 'monthlyEndingCents' from public.business_documents where source = 'location_closed:$LC'")"
 
 # ---- opening: exactly this document, not expired; one answer for everything else
 R=$(srv "select public.zella_document_open('$D1', '$T1')")

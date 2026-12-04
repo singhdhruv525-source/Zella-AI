@@ -50,7 +50,7 @@ declare s text; d text; v_args text; v_new text;
   }';
   -- name: [renamed to, [starting md5s], [renamed md5s, paired with the starting ones], md5 of this file's wrapper]
   renamed constant jsonb := '{
-    "zella_admin_billing_payments(uuid,text,integer,integer)": ["zella_admin_billing_payments_v1", ["8d84e708e05ad339b6226648ea62381d"], ["b16144c37af754bc37242069611bd1d6"], "2469323b4367c5e1881befebf75e9e4e"],
+    "zella_admin_billing_payments(uuid,text,integer,integer)": ["zella_admin_billing_payments_v1", ["0f41e0aa81016474f21a4930fce99b35"], ["e2b799be38e665709132b6b24294050f"], "2469323b4367c5e1881befebf75e9e4e"],
     "zella_billing_overview(uuid)": ["zella_billing_overview_v1", ["60ff47ecb6c23b6bd7b82f0009096b34", "60ace1d47f5cf0701d64447deef81b87"], ["0e78b95288b7580650f14fc542509f9f", "dc9219c92f0ca789f53315f0b3733035"], "a6c2afce919ccd54ecd678ba663e287e"]
   }';
   owned constant jsonb := '{
@@ -64,7 +64,7 @@ declare s text; d text; v_args text; v_new text;
     "public.zella_admin_extras_page(uuid,boolean,integer,integer,uuid,boolean)": "1ef0868a1ef8b213722e7ab2722ba8bd",
     "public.zella_billing_actor_role(uuid,uuid)": "36204062b31908aa0d102b6c41ecdb18",
     "public.zella_billing_next_bill_store(uuid,jsonb)": "3da4256e1af14c6edd7cb628790233c8",
-    "public.zella_owner_billing_costs(uuid,integer)": "1f9b2ed240118e19ffc39f3e02386305"
+    "public.zella_owner_billing_costs(uuid,integer)": "5493923893ccc9faea6165e4f9093870"
   }';
 begin
   if to_regprocedure('public.zella_admin_billing_reader()') is null or to_regclass('public.business_documents') is null then
@@ -431,7 +431,9 @@ begin
       from (select per.period_start, per.period_end, c.mins, c.texts, c.emails,
                    coalesce((select sum(i.amount_paid_minor) from public.billing_invoices i where i.business_id = p_business_id and i.status = 'paid'
                               and i.paid_at >= per.period_start and i.paid_at < per.period_end), 0) as paid,
-                   round(coalesce(c.mins * v_voice, 0) + coalesce(c.texts * (u ->> 'sms_part')::numeric, 0) + coalesce(c.emails * (u ->> 'email')::numeric, 0))::bigint as cost
+                   -- a period that used something whose cost isn't set has no cost (and so no margin): never a total of part of the costs
+                   case when (c.mins > 0 and v_voice is null) or (c.texts > 0 and u ->> 'sms_part' is null) or (c.emails > 0 and u ->> 'email' is null) then null
+                        else round(coalesce(c.mins * v_voice, 0) + coalesce(c.texts * (u ->> 'sms_part')::numeric, 0) + coalesce(c.emails * (u ->> 'email')::numeric, 0))::bigint end as cost
               from (select * from public.billing_periods where business_id = p_business_id order by period_start desc limit greatest(1, least(coalesce(p_periods, 6), 24))) per
               cross join lateral (select coalesce(sum(quantity) filter (where resource = 'minutes'), 0) mins, coalesce(sum(quantity) filter (where resource = 'texts'), 0) texts,
                                          coalesce(sum(quantity) filter (where resource = 'emails'), 0) emails

@@ -88,7 +88,8 @@ export async function runOnce(d: Deps): Promise<Stats> {
       if (r.error) throw new Error(fn === "zella_queue_platform_email" ? "QUEUE_FAILED" : "RPC_FAILED");
       return r.data;
     });
-    st.intentsQueued = c.queued ?? 0; st.intentsHeld = c.held ?? 0;
+    // pending: a failure that will be tried again (a missing fact is held instead)
+    st.intentsQueued = c.queued ?? 0; st.intentsHeld = c.held ?? 0; st.intentsFailed = c.pending ?? 0;
   } catch { st.intentsFailed = 1; }
 
   // 1c. the data deletion notice (M18, owner decision AA29): queued by the purge itself just before the business is

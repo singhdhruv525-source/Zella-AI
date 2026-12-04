@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   standingView, attentionView, billView, nextBillView, usageView, invoiceRow, extraRow, timelineRow, reminderText, costRows,
   SECTION_ERROR, PAYMENT_FILTERS, packRows, rolloverText, spendView, autoReloadText,
+  planInfoView, extrasPaging,
 } from "../src/business/billingTab.js";
 
 const Z = "America/New_York";
@@ -186,4 +187,20 @@ test("owner only costs: paid, cost and margin per period from the server; unset 
 
 test("a failed section says so without server text", () => {
   assert.equal(SECTION_ERROR, "This part didn't load. Nothing changed.");
+});
+
+test("the plan box: a plan read that failed says so with a retry; unknown permissions show nothing (review of #188)", () => {
+  assert.deepEqual(planInfoView({ unavailable: true }), { kind: "unavailable" });
+  assert.deepEqual(planInfoView(null), { kind: "loading" });
+  assert.deepEqual(planInfoView({ denied: true }), { kind: "hidden" });
+  assert.deepEqual(planInfoView({ stripe_managed: true }), { kind: "stripe" });
+  assert.deepEqual(planInfoView({ can_edit: true }), { kind: "hidden" });
+  assert.deepEqual(planInfoView({ stripe_managed: false, can_edit: true }), { kind: "edit" });
+  assert.deepEqual(planInfoView({ stripe_managed: false, can_edit: false }), { kind: "hidden" });
+});
+
+test("extras paging: open and closed each offer more when the server has more (review of #188)", () => {
+  const b = { extras_open: { total: 25, items: Array(20).fill({}) }, extras_closed: { total: 3, items: Array(3).fill({}) } };
+  assert.deepEqual(extrasPaging(b), { open: { shown: 20, total: 25, more: true }, closed: { shown: 3, total: 3, more: false } });
+  assert.deepEqual(extrasPaging({}), { open: { shown: 0, total: 0, more: false }, closed: { shown: 0, total: 0, more: false } });
 });

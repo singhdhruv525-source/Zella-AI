@@ -214,9 +214,9 @@ async function ownerRpc(name, args) {
 const refused = (err) => refusalWords(err?.message) ?? `${friendly(err)} Nothing changed.`;
 
 function useOwnerExtras(w) {
-  // not built on this database yet: there can be no extra lines, so nothing is shown
+  // not built on this database yet: said as unavailable, never shown as an empty list
   return useAsync(() => ownerRpc("zella_owner_extra_lines", { p_business_id: w.id }).catch((err) => {
-    if (missingFn(err)) return { missing: true, items: [] };
+    if (missingFn(err)) return { missing: true };
     if (ownerOnly(err)) return { notOwner: true, items: [] };
     throw new Error(friendly(err));
   }), [w.id]);
@@ -287,7 +287,8 @@ function ConfirmCharge({ w, v, zone, o, onDone }) {
     if (busy) return;
     setBusy(true); setMsg({ tone: "", text: "" });
     try {
-      await ownerRpc("zella_owner_extra_line_confirm", { p_business_id: w.id, p_line_id: v.id });
+      // the quote shown here (R3): a changed amount is refused (QUOTE_CHANGED) and nothing is charged
+      await ownerRpc("zella_owner_extra_line_confirm", { p_business_id: w.id, p_line_id: v.id, p_quote: v.quoteId });
       setMsg({ tone: "success", text: "Confirmed. We'll add it when the payment goes through." });
       onDone?.();
     } catch (err) { setMsg({ tone: "error", text: refused(err) }); }
@@ -333,7 +334,8 @@ function ExtrasCard({ w, extras }) {
   const x = extras.data;
   const [ask, setAsk] = useState(null);
   if (extras.error && !x) return <Card title="Extra locations and numbers"><LoadState state={extras}>{() => null}</LoadState></Card>;
-  if (!x || x.missing || x.notOwner) return null;
+  if (x?.missing) return <Card title="Extra locations and numbers"><Banner>Extra locations and numbers can&apos;t be shown yet: this part of billing is still being set up.</Banner></Card>;
+  if (!x || x.notOwner) return null;
   const rows = views(x, w).filter(({ v, it }) => !v.confirm && !needsOwner(v) && it.stage !== "active");
   if (!rows.length && !extras.error) return null;
   async function cancel() {
@@ -382,8 +384,9 @@ function DocumentsCard({ w, extras }) {
   const ours = useAsync(async () => {
     const { data, error } = await supabase.from("business_documents").select("id, kind, ref, created_at, facts").eq("business_id", w.id)
       .order("created_at", { ascending: false }).limit(50);
-    if (error) { if (missingFn(error)) return []; throw new Error(friendly(error)); }
-    return Array.isArray(data) ? data : [];
+    if (error) { if (missingFn(error)) return { missing: true }; throw new Error(friendly(error)); }
+    if (!Array.isArray(data)) throw new Error("Our receipts and confirmations didn't load.");
+    return data;
   }, [w.id]);
   const docs = useAsync(() => ownerRpc("zella_owner_invoices", { p_business_id: w.id }).then((v) => {
     if (!Array.isArray(v)) throw new Error("The list didn't load. Try again.");
@@ -393,8 +396,10 @@ function DocumentsCard({ w, extras }) {
     throw new Error(err?.message === "The list didn't load. Try again." ? err.message : friendly(err));
   }), [w.id]);
   const zone = extrasCtx(extras, w).zone;
+  // our documents only once their read has answered: loading or failed is never shown as none (a failure has its banner)
   const own = Array.isArray(ours.data) ? ours.data : [];
-  const invoices = Array.isArray(docs.data) ? docs.data : null;
+  const ownSettled = Array.isArray(ours.data) || Boolean(ours.data?.missing) || Boolean(ours.error);
+  const invoices = Array.isArray(docs.data) && ownSettled ? docs.data : null;
   // each invoice with its confirmation when one was made for it; our other documents as their own rows
   const forInvoice = (n) => own.find((d) => n && d.facts?.invoice === n);
   const rows = invoices && [...invoices.map((d) => ({ type: "invoice", d, doc: forInvoice(d.number) })),
@@ -403,9 +408,9 @@ function DocumentsCard({ w, extras }) {
   return (
     <Card title="Documents" sub="Your invoices from our payment provider, Stripe, with their PDFs, and the receipts and confirmations from Zella Voice. A confirmation opens as a printable page; its link works for 7 days.">
       {extras?.payments_live === false && <Banner>{PAYMENTS_OFF}</Banner>}
-      {docs.data?.missing ? <Banner>Invoices aren&apos;t available yet. Nothing is charged from Zella Voice today.</Banner>
+      {docs.data?.missing ? <Banner>Invoices can&apos;t be shown here yet.</Banner>
         : docs.error && !rows ? <LoadState state={docs}>{() => null}</LoadState>
-        : !rows ? <LoadState state={docs}>{() => null}</LoadState>
+        : !rows ? <LoadState state={ownSettled ? docs : ours}>{() => null}</LoadState>
         : <>
           {docs.error && <Banner tone="warn">Couldn&apos;t refresh the documents, so they may be out of date. <button type="button" className="zs-link" onClick={docs.reload}>Try again</button></Banner>}
           {ours.error && <Banner tone="warn">Our receipts and confirmations didn&apos;t load. <button type="button" className="zs-link" onClick={ours.reload}>Try again</button></Banner>}

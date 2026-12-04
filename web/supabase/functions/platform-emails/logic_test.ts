@@ -203,3 +203,12 @@ Deno.test("a missing fact or a provider failure finishes the purge notice as a f
     assert(!String(f.p_error).includes("@"), "no address in the error");
   }
 });
+
+Deno.test("an intent that will be tried again is counted as failed in the run's statistics (review of #188)", async () => {
+  const w = locWorld([intent()]);
+  const base = w.deps.rpc;
+  w.deps.rpc = (fn, args) => fn === "zella_queue_platform_email" ? (w.calls.push({ fn, args }), Promise.resolve({ data: null, error: { message: "down" } })) : base(fn, args);
+  const st = await runOnce(w.deps);
+  assertEquals([st.intentsQueued, st.intentsHeld, st.intentsFailed], [0, 0, 1]);
+  assertEquals(w.calls.find((c) => c.fn === "zella_billing_email_done")!.args.p_status, "pending");
+});

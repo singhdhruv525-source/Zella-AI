@@ -22,12 +22,13 @@ import { rpc, useLoad } from "../admin/adminOps";
 import { ConfirmPopup } from "../ui/ConfirmPopup";
 import { PAYMENTS_OFF, usdCents } from "../lib/extraLines.js";
 import {
-  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extraRow, invoiceRow, nextBillView, packRows, reminderText,
-  rolloverText, spendView, standingView, timelineRow, usageView,
+  PAYMENT_FILTERS, SECTION_ERROR, attentionView, autoReloadText, billView, costRows, extraRow, extrasPaging, invoiceRow, nextBillView, packRows,
+  planInfoView, reminderText, rolloverText, spendView, standingView, timelineRow, usageView,
 } from "./billingTab.js";
 
 function PlanAction({ businessId, edit }) {
   const [info, setInfo] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     loadPlanInfo(businessId).then(
@@ -35,12 +36,15 @@ function PlanAction({ businessId, edit }) {
       () => { if (current) setInfo({ unavailable: true }); },
     );
     return () => { current = false; };
-  }, [businessId]);
+  }, [businessId, attempt]);
 
-  if (!info || info.denied) return null;
-  if (info.stripe_managed) return <span className="bt-muted">Managed through Stripe</span>;
-  if (info.stripe_managed !== false) return null;
-  return info.can_edit ? edit("plan", "Change plan") : null;
+  // a failed read is said with a retry; an unknown permission shows nothing (fail closed)
+  const view = planInfoView(info);
+  if (view.kind === "unavailable") {
+    return <span className="bt-muted">Plan details didn&apos;t load. <button type="button" className="bt-link" onClick={() => { setInfo(null); setAttempt((n) => n + 1); }}>Try again</button></span>;
+  }
+  if (view.kind === "stripe") return <span className="bt-muted">Managed through Stripe</span>;
+  return view.kind === "edit" ? edit("plan", "Change plan") : null;
 }
 
 // phones: the sections below the band and Needs attention are collapsible (MA5)
@@ -118,7 +122,9 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
   const open = useLoad(() => rpc("zella_admin_billing_payments", { p_business_id: businessId, p_state: "open", p_limit: 20, p_offset: 0 }), [businessId]);
   const [deciding, setDeciding] = useState(null);
   const paymentsOff = live.data === false || bill.data?.payments_live === false;
-  const reloadAll = () => { ov.reload(); bill.reload(); failed.reload(); open.reload(); disputes.reload(); };
+  // a decision also refreshes the timeline, where it is recorded
+  const [timelineRefresh, setTimelineRefresh] = useState(0);
+  const reloadAll = () => { ov.reload(); bill.reload(); failed.reload(); open.reload(); disputes.reload(); setTimelineRefresh((n) => n + 1); };
   return (
     <div className="bt">
       <Standing bill={bill} next={next} zone={zone} businessId={businessId} />
@@ -137,7 +143,7 @@ function BillingPage({ businessId, zone, manager, can, load, edit, narrow }) {
       <Payments businessId={businessId} zone={zone} narrow={narrow} />
       <div className="bt-two">
         <Extras bill={bill} zone={zone} narrow={narrow} onMore={() => setExtrasLimit((n) => n + 20)} />
-        <Timeline businessId={businessId} zone={zone} narrow={narrow} />
+        <Timeline businessId={businessId} zone={zone} narrow={narrow} refresh={timelineRefresh} />
       </div>
       {deciding && <Decide row={deciding.row} approve={deciding.approve} paymentsLive={paymentsOff ? false : live.data === true ? true : null}
         onClose={() => setDeciding(null)} onDone={() => { setDeciding(null); reloadAll(); }} />}
@@ -404,24 +410,26 @@ function Extras({ bill, zone, narrow, onMore }) {
     <div key={x.key} className="bt-xrow"><span className="bt-ii"><Icon name={x.kind === "extra_location" ? "location_on" : "call"} /></span>
       <b>{x.what}</b><small>{x.next}</small><Tag tone={x.tone}>{x.label}</Tag></div>
   );
-  const closedTotal = Number(b?.extras_closed?.total ?? closed.length);
+  const pg = extrasPaging(b);
+  const more = (p) => p.more && <div className="bt-pg"><span>{p.shown} of {p.total}</span><div><button type="button" onClick={onMore}>Show more</button></div></div>;
   return (
     <Section icon="add_location_alt" title="Extra locations and numbers" collapsible narrow={narrow}>
       {bill.loading && !b ? <Skeleton rows={3} /> : bill.error && !b ? <Failed what="Extra locations and numbers didn't load." onRetry={bill.reload} /> : <>
-        <div className="bt-xh"><span>Open {b.extras_open?.total ?? open.length}</span><span>Decisions are in Needs attention</span></div>
+        <div className="bt-xh"><span>Open {pg.open.total}</span><span>Decisions are in Needs attention</span></div>
         {open.length ? open.map(row) : <span className="bt-muted">Nothing open.</span>}
-        <div className="bt-xh"><span>Closed {closedTotal}</span></div>
+        {more(pg.open)}
+        <div className="bt-xh"><span>Closed {pg.closed.total}</span></div>
         {closed.length ? closed.map(row) : <span className="bt-muted">Nothing closed yet.</span>}
-        {closedTotal > closed.length && <div className="bt-pg"><span>{closed.length} of {closedTotal}</span><div><button type="button" onClick={onMore}>Show more</button></div></div>}
+        {more(pg.closed)}
       </>}
     </Section>
   );
 }
 
 // ---------- the billing timeline: newest first, who acted as a role (B4) ----------
-function Timeline({ businessId, zone, narrow }) {
+function Timeline({ businessId, zone, narrow, refresh = 0 }) {
   const [limit, setLimit] = useState(6);
-  const t = useLoad(() => rpc("zella_admin_billing_timeline", { p_business_id: businessId, p_limit: limit, p_offset: 0 }), [businessId, limit]);
+  const t = useLoad(() => rpc("zella_admin_billing_timeline", { p_business_id: businessId, p_limit: limit, p_offset: 0 }), [businessId, limit, refresh]);
   const items = Array.isArray(t.data?.items) ? t.data.items : null;
   const total = Number(t.data?.total ?? 0);
   return (
