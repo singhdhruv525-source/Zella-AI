@@ -230,7 +230,8 @@ else bad "prerequisite missing: the pinned read only stage file (git blob $RO_BL
 md() { q "select md5(pg_get_functiondef('$1'::regprocedure))"; }
 q "delete from public.billing_next_bill_previews" > /dev/null
 rollback $M && [ "$(md 'public.zella_billing_overview(uuid)')" = 60ff47ecb6c23b6bd7b82f0009096b34 ] && ok "rolled back to the first starting version of the overview" || bad "rollback to A: $(rollback_err $M)"
-for f in zella_rollover_minutes_cap zella_pack_90_days; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+# zella_pack_90_days.sql comes after sql/zella_stripe_owner_pay.sql (owner decision, 4 Dec 2026), which needs the embedded checkout
+for f in zella_stripe_embedded_checkout zella_stripe_owner_pay zella_rollover_minutes_cap zella_pack_90_days; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 [ "$(md 'public.zella_billing_overview(uuid)')" = 60ace1d47f5cf0701d64447deef81b87 ] && ok "the overview is now the second starting version" || bad "version B $(md 'public.zella_billing_overview(uuid)')"
 apply_cycle $M
 [ "$(md 'public.zella_billing_overview_v1(uuid)')/$(ov "${U}01" "-> 'rollover' ? 'cap'")" = "dc9219c92f0ca789f53315f0b3733035/t" ] && ok "from the second version: renamed with its own md5, and the wrapper reads through it" || bad "version B renamed"

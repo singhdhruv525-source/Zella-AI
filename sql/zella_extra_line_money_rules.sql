@@ -37,7 +37,13 @@
 -- Verify: tests/extra_line_money_rules/run.sh (with the fake Stripe flow, tests/extra_line_money_rules/fake_flow_test.ts).
 -- Rollback: sql/rollback/zella_extra_line_money_rules_rollback.sql (exact; refuses once a line has used an attempt key
 -- or a VOID_FAILED reason, DB-4). Needs the owner's approval before production (NN-4). Nothing here calls Stripe.
+-- Order (4 Dec 2026, following the owner's rule that owner-pay comes first): after sql/zella_stripe_owner_pay.sql.
+-- zella_stripe_on_customer_subscription_updated is replaced from owner-pay's version (9042c946…): owner-pay's Auto pay
+-- facts (days_until_due) and check stay, and collection_method is kept once, validated as R4 says. On
+-- sql/zella_location_number_billing.sql's version (owner-pay not applied yet) it refuses with "apply
+-- sql/zella_stripe_owner_pay.sql first". Takes the billing chain lock first (docs/admin/DEPLOY_ORDER.md).
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;
@@ -52,7 +58,7 @@ declare s text; d text;
     "public.zella_extra_line_invoice_trg()": ["b59ca9cc3b0210275641764de0a9767f", "b00b2095e3726cf67b92321084389364"],
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": ["a20c53a31d29fd9a6c5562e1936f0edf", "79fba1e1a20dfa10a25a6243421722f8"],
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": ["ea433b09813c3176bb3b408dba00794f", "34d69f1abca531e6b669a6ef86e656ab"],
-    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["2fb9b5068310359f6e63b2188a26b961", "3e960066d55e1f48c43fab6edc3e5a98"],
+    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": ["9042c946437586ef1d83865854cb3221", "e64306267ea6a37c57961973e2575d95"],
     "public.zella_extra_line_end(uuid,text)": ["d539c9d572e4e5e1d2494cb4650f71cc", "29f33d6cc100414429503af11ba3072d"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["fb36544d84d2ebdba043712a3d506212", "7d2aa47f22bcdcac52cb4f524782d9fd"],
     "public.zella_extra_line_expire_due()": ["1f40db5171934fe4b4ccf2891ffcebdd", "67edec3cd15d5c80a55bc5b03b62bd94"]
@@ -75,6 +81,10 @@ begin
   if to_regclass('public.billing_extra_lines') is null or to_regprocedure('public.zella_extra_line_withdraw(uuid,text)') is null
      or to_regprocedure('public.zella_stripe_payment_problem(billing_events,jsonb,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_number_billing.sql first';
+  end if;
+  -- the order (4 Dec 2026): owner-pay first; this file builds on its customer.subscription.updated
+  if md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = '2fb9b5068310359f6e63b2188a26b961' then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first (this file builds on its zella_stripe_on_customer_subscription_updated)';
   end if;
   for s in select jsonb_object_keys(known) loop
     d := pg_get_functiondef(s::regprocedure);
@@ -624,7 +634,8 @@ begin
   end if;
 end $$;
 
--- zella_stripe_on_customer_subscription_updated: as before, and Stripe's collection_method is kept (R4).
+-- zella_stripe_on_customer_subscription_updated: as owner-pay makes it, and Stripe's collection_method is kept (R4): once,
+-- only charge_automatically or send_invoice (owner-pay recorded it unchecked); days_until_due and the Auto pay check stay.
 create or replace function public.zella_stripe_on_customer_subscription_updated(e public.billing_events, o jsonb) returns text
 language plpgsql security definer set search_path = public as $$
 declare l public.billing_stripe_links := public.zella_stripe_link(o ->> 'id', 'subscription'); s public.subscriptions; v_to text; v_plan jsonb; i jsonb;
@@ -646,7 +657,7 @@ begin
   update public.subscriptions set metadata = metadata || jsonb_strip_nulls(jsonb_build_object('stripe_status', o ->> 'status',
            'cancel_at_period_end', (o ->> 'cancel_at_period_end')::boolean, 'stripe_trial_end', o ->> 'trial_end',
            'default_payment_method', coalesce(o #>> '{default_payment_method,id}', o ->> 'default_payment_method'),
-           'stripe_item', v_plan ->> 'id', 'stripe_price', coalesce(v_plan #>> '{price,id}', v_plan ->> 'price'),
+           'days_until_due', (o ->> 'days_until_due')::int, 'stripe_item', v_plan ->> 'id', 'stripe_price', coalesce(v_plan #>> '{price,id}', v_plan ->> 'price'),
            -- R4: automatic payment on or off, as Stripe has it
            'collection_method', case when o ->> 'collection_method' in ('charge_automatically', 'send_invoice') then o ->> 'collection_method' end)),
          billing_event_at = greatest(coalesce(billing_event_at, e.event_created_at), e.event_created_at), updated_at = now()
@@ -660,6 +671,7 @@ begin
     update public.subscriptions set status = v_to, past_due_since = coalesce(past_due_since, now()) where id = s.id;
   end if;
   perform public.zella_stripe_cancel_check(e, o);   -- the owner's latest cancel choice against Stripe's
+  perform public.zella_stripe_autopay_check(e, o);   -- the owner's latest Auto pay choice against Stripe's
   -- a scheduled downgrade has taken effect once Stripe bills its lower Price: it is finished, and no longer blocks a change
   update public.billing_plan_changes c set status = 'applied', updated_at = now()
    where c.subscription_id = s.id and c.status = 'scheduled'
@@ -702,7 +714,7 @@ declare s text; known constant jsonb := '{
     "public.zella_extra_line_invoice_trg()": "b00b2095e3726cf67b92321084389364",
     "public.zella_stripe_on_invoice_payment_action_required(billing_events,jsonb)": "79fba1e1a20dfa10a25a6243421722f8",
     "public.zella_stripe_on_invoice_payment_failed(billing_events,jsonb)": "34d69f1abca531e6b669a6ef86e656ab",
-    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "3e960066d55e1f48c43fab6edc3e5a98",
+    "public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)": "e64306267ea6a37c57961973e2575d95",
     "public.zella_extra_line_end(uuid,text)": "29f33d6cc100414429503af11ba3072d",
     "public.zella_stripe_after_schedule(billing_outbox)": "7d2aa47f22bcdcac52cb4f524782d9fd",
     "public.zella_extra_line_expire_due()": "67edec3cd15d5c80a55bc5b03b62bd94",

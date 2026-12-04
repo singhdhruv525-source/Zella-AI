@@ -1,7 +1,14 @@
 // The whole Stripe journey end to end, locally, through the fake Stripe (never Stripe, never production):
 //   tests/stripe_pipeline/flow.sh tests/stripe_e2e/journey_test.ts zella_owner_onboarding zella_stripe_checkout zella_stripe_embedded_checkout \
 //     zella_stripe_renewals zella_stripe_packs zella_stripe_refunds zella_stripe_cancel zella_stripe_invoices \
-//     zella_stripe_disputes zella_stripe_emails zella_stripe_reconcile zella_stripe_owner_pay
+//     zella_stripe_disputes zella_stripe_emails zella_stripe_reconcile \
+//     zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_live_switches zella_platform_approvers \
+//     zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle zella_location_go_live \
+//     zella_location_book_anyway zella_location_time_zone zella_location_screens zella_location_close_choices \
+//     zella_location_numbers zella_location_emails zella_location_number_billing zella_email_intents_one_queue \
+//     zella_billing_email_fixes zella_stripe_owner_pay zella_extra_line_money_rules zella_rollover_minutes_cap zella_pack_90_days
+// (the billing chain in the owner's order, 4 Dec 2026: email_fixes on its prerequisites, then owner-pay and the files
+// built on it; docs/admin/DEPLOY_ORDER.md)
 // plan saved -> Checkout (billing-api, the owner's own token) -> signed webhook -> payment confirmed -> go live gate
 // passes; then a renewal, a failed payment and the 5 day pause, recovery, a pack on the saved card, a refund approved by
 // the Zella Voice owner, invoice rows, billing emails held in the outbox, and a reconciliation with no differences.
