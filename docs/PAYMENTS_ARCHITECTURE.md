@@ -515,7 +515,7 @@ is offered a paid plan instead.
 
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
-subscription past due**, so our 5-day rule decides the pause (open: the price list v11 says 10 days, D-63 in `docs/ARCHITECTURE.md` §23.2). Our worker never charges a renewal itself; it only sends
+subscription past due**, so our rule decides the pause. **Owner, 4 Dec 2026 (D-63, `BIL-6`):** everything stops at the first failed plan payment, the AI answering included, and resumes as soon as a payment succeeds; the built 5-day rule must change. Our worker never charges a renewal itself; it only sends
 the owner our in-app notice and email on each failure event.
 
 ```mermaid
@@ -538,12 +538,12 @@ sequenceDiagram
   end
   alt owner updates the card (Customer Portal)
     RZ->>WH: open invoice paid → invoice.paid → active
-  else 5 days overdue
-    DB->>DB: AI receptionist paused · calls to fallback number · data kept 30 days
+  else payment failed (owner, 4 Dec 2026: at once; built: 5 days overdue)
+    DB->>DB: everything stops, AI receptionist included · what callers hear is D-76 · data kept
   end
 ```
 
-**Built (lane F, switched off, `sql/zella_stripe_renewals.sql`):** the renewal grant checks every line (our plan Price at its amount, or an invoice item we created at its stored amount) and that they add up to the paid total, then opens the new period (fresh balances, 20% rollover, unchanged `zella_billing_open_period`); an older period's invoice is recorded only. Failures set past due once and notify the owner; a failure fetched after the invoice was paid changes nothing. The worker runs `zella_billing_nonpayment_sweep` each minute: 5 days past due (`billing_rules.pause_after_days`) is `paused_nonpayment`, which the call gate already treats as inactive (forwarding needs `usage_enforcement.calls`); 30 days unpaid raises an alert for a person and nothing is cancelled automatically.
+**Built (lane F, switched off, `sql/zella_stripe_renewals.sql`):** the renewal grant checks every line (our plan Price at its amount, or an invoice item we created at its stored amount) and that they add up to the paid total, then opens the new period (fresh balances, 20% rollover, unchanged `zella_billing_open_period`); an older period's invoice is recorded only. Failures set past due once and notify the owner; a failure fetched after the invoice was paid changes nothing. The worker runs `zella_billing_nonpayment_sweep` each minute: 5 days past due (`billing_rules.pause_after_days`; the owner decided on 4 Dec 2026 that it is at once, so this must change) is `paused_nonpayment`, which the call gate already treats as inactive (forwarding needs `usage_enforcement.calls`); 30 days unpaid raises an alert for a person and nothing is cancelled automatically.
 
 `invoice.payment_action_required` (the bank asks for 3-D Secure on a renewal) sends the owner a link to Stripe's page
 to confirm the payment. Which unpaid invoices must be settled before a `past_due` subscription returns to `active` is
@@ -1303,7 +1303,7 @@ stateDiagram-v2
   trialing --> past_due: trial-end charge failed
   active --> past_due: renewal failed
   past_due --> active: paid
-  past_due --> paused_nonpayment: 5 days overdue
+  past_due --> paused_nonpayment: at once (owner, 4 Dec 2026; built: 5 days overdue)
   paused_nonpayment --> active: balance paid
   paused_nonpayment --> cancelled: 30 days unpaid
   active --> cancel_scheduled: owner cancels (cancel_at_period_end = true)
@@ -1701,7 +1701,8 @@ production or real money (`NN-3`, `NN-4`).
 | D-54 | ~~Variable charges in USD~~ **closed 13 Nov 2026:** with Stripe, auto-reload and yearly pay as you go are off-session charges on the saved card, and monthly pay as you go is an invoice item on the renewal invoice (§6.4, §6.9) | — |
 | D-50 | Tax rules for a US LLC (US state sales tax on software; Stripe Tax can calculate and collect it) | invoices with tax |
 | D-45…D-48 | fair-use multiple, annual allowances, founding customers and the 12-month price hold, trial limits | step 1 |
-| D-63 | when answering pauses after a failed payment: 5 days (REQ-BIL-33, built) or 10 days (price list v11) | before payments go live |
+| D-63 | decided 4 Dec 2026: everything stops at the first failed plan payment, back on when a payment succeeds; the built 5-day `pause_after_days` and the 3-day read only stage must change | before payments go live |
+| D-76 | what callers hear while service is stopped for a failed plan payment | before payments go live |
 | open | refund rules to the 24 hours of 4 Dec 2026 (`sql/zella_stripe_refunds.sql` still has the 30 day guarantee and 48 hours) | before payments go live |
 | open | add-ons (owner, 4 Dec 2026): on yearly plans billed monthly at the monthly price; on an upgrade an included add-on credited at once on the prorated charge; every add-on is paid first and starts only once paid, a failed payment starts nothing (round 3; Core recordings hidden until recording is approved) | before add-ons are charged |
 | — | Event names, endpoints and limits: **checked against Stripe's docs on 13 Nov 2026** (§16); check again at build time and pin the API version | step 3 |
