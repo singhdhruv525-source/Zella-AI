@@ -130,7 +130,7 @@ erDiagram
 
 | Table | New or existing | Purpose | Key rules |
 |---|---|---|---|
-| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**: tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets | append a new version per change, never edit; `effective_from`; integer cents |
+| `business_plans` | new (built, step 2, not applied) | The business's own plan, **versioned**. **Built model (step 2):** tier label (Base or Pro), interval, price, setup fee, allowances, languages, caps, trial on/off; every value entered per business, no presets. **Planned model, changed by the owner on 4 Dec 2026** (`docs/ARCHITECTURE.md` REQ-BIL-01): a version is now a ready plan (Core, Nova or Apex, values from the price list) or an approved Custom plan; the owner changes it from the CRM, upgrades prorated at once, downgrades next period | append a new version per change, never edit; `effective_from`; integer cents |
 | `plans` | existing | stays for compatibility; prices move to integer cents (`BIL-7`) | its "anyone can view active plans" policy must not expose per-business prices |
 | `subscriptions` | existing | state machine (§7) | one per business (existing unique key); state changes only through functions |
 | `invoices`, `invoice_lines` | new | what was charged and why: plan, setup fee, pack, overage, proration, credit, tax | immutable once `issued`; corrections are credit notes |
@@ -267,7 +267,7 @@ sequenceDiagram
   participant WH as billing-webhook
   participant WK as billing-worker
 
-  ZO->>ADM: Plan & pricing step: label Base or Pro, price, setup fee, caps, trial on/off
+  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026); trial on/off (only an approver with billing.manage, D-79)
   ADM->>DB: margin and limit checks (REQ-BIL-55, 56) → warnings acknowledged with a reason
   ZO->>ADM: review screen → confirm (REQ-BIL-57)
   ADM->>DB: zella_admin_plan_save (audited) → business_plans v1
@@ -468,6 +468,12 @@ applied twice.
 
 ### 6.2 Trial: card at the start, charged at the end (`REQ-BIL-11`, `REQ-BIL-12`)
 
+Owner, 4 Dec 2026: no plan includes a trial; only an approver (either of the two Zella Voice owners or an admin an owner chose,
+with `billing.manage`; D-79) turns one on, per business and on
+any plan. The owner adds a card on the setup link, nothing is charged during the 5 days, and the setup fee and first
+payment are charged when it ends unless the owner cancelled. Which invoice carries the setup fee is still proven in the
+sandbox (§15).
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -500,8 +506,9 @@ sequenceDiagram
 **Trial dates stay aligned:** the local `trial_end_at` is always Stripe's stored `trial_end`, so the trial end and
 the first charge are the same moment. A Checkout Session that is never completed expires and charges nothing; a new
 one is created when the owner returns. **Setup fee during a trial:** a one-time item on a trial subscription goes on
-its first invoice; whether that is the $0 invoice at the start (charged now) or the first paid one is confirmed in the
-sandbox before the trial ships, and the owner decides which is wanted (§15).
+its first invoice. **The owner decided on 4 Dec 2026** that the setup fee is charged when the trial ends, with the first
+payment, never at the start; what is still proven in the sandbox before the trial ships is which invoice carries it, so
+that the $0 invoice at the start never charges it (§15).
 
 Trial abuse guard (D-48, proposed): one trial per business, per phone number and per owner email domain. **No
 card-derived identifier is used** (not even a fingerprint), because full card numbers are never collected (`NN-9`); the card brand and last 4 digits kept for billing notices (R59) are not used for it either. A repeat
@@ -511,7 +518,7 @@ is offered a paid plan instead.
 
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
-subscription past due**, so our 5-day rule decides the pause. Our worker never charges a renewal itself; it only sends
+subscription past due**, so our rule decides the pause. **Owner, 4 Dec 2026 (D-63, `BIL-6`):** everything stops at the first failed plan payment, the AI answering included, and resumes as soon as the current period's invoice is paid (an older period's paid invoice is recorded only); the built 5-day rule must change. Our worker never charges a renewal itself; it only sends
 the owner our in-app notice and email on each failure event.
 
 ```mermaid
@@ -525,21 +532,20 @@ sequenceDiagram
   RZ->>WH: invoice.created (draft, about 1 hour before it is charged)
   WH->>DB: add pay-as-you-go minutes of the closing period as an invoice item (§6.9) · 200
   RZ->>WH: invoice.paid
-  WH->>DB: binding check (§6.0a) · billing_reason subscription_cycle → invoice paid · new period · reset monthly buckets · rollover bucket (up to 20% of plan minutes + up to 20% of each minutes pack, expires next period)
+  WH->>DB: binding check (§6.0a) · billing_reason subscription_cycle → invoice paid · new period · reset monthly buckets · rollover bucket (up to 20% of plan minutes, expires next period; packs never roll over since P9)
   RZ->>WH: invoice.payment_failed · customer.subscription.updated (past_due)
   WH->>DB: subscription past_due (past_due_since set) · notice + email
-  loop Stripe retries on days 2, 3 and 4
-    RZ->>WH: invoice.paid → active (same grant as above, once per invoice)
-    RZ->>WH: or invoice.payment_failed again → notice + email
+  DB->>DB: everything stops at once, AI receptionist included (BIL-6, owner 4 Dec 2026; built: after 5 days) · what callers hear is D-76 · data kept
+  loop Stripe retries on days 2, 3 and 4, while service is stopped
+    RZ->>WH: invoice.paid for the current period → active, service back on (same grant as above, once per invoice)
+    RZ->>WH: or invoice.payment_failed again → notice + email, still stopped
   end
-  alt owner updates the card (Customer Portal)
-    RZ->>WH: open invoice paid → invoice.paid → active
-  else 5 days overdue
-    DB->>DB: AI receptionist paused · calls to fallback number · data kept 30 days
+  alt owner updates the card (Customer Portal) or pays now
+    RZ->>WH: current period's open invoice paid → invoice.paid → active, service back on (an older period's invoice is recorded only)
   end
 ```
 
-**Built (lane F, switched off, `sql/zella_stripe_renewals.sql`):** the renewal grant checks every line (our plan Price at its amount, or an invoice item we created at its stored amount) and that they add up to the paid total, then opens the new period (fresh balances, 20% rollover, unchanged `zella_billing_open_period`); an older period's invoice is recorded only. Failures set past due once and notify the owner; a failure fetched after the invoice was paid changes nothing. The worker runs `zella_billing_nonpayment_sweep` each minute: 5 days past due (`billing_rules.pause_after_days`) is `paused_nonpayment`, which the call gate already treats as inactive (forwarding needs `usage_enforcement.calls`); 30 days unpaid raises an alert for a person and nothing is cancelled automatically.
+**Built (lane F, switched off, `sql/zella_stripe_renewals.sql`):** the renewal grant checks every line (our plan Price at its amount, or an invoice item we created at its stored amount) and that they add up to the paid total, then opens the new period (fresh balances, 20% rollover, unchanged `zella_billing_open_period`); an older period's invoice is recorded only. Failures set past due once and notify the owner; a failure fetched after the invoice was paid changes nothing. The worker runs `zella_billing_nonpayment_sweep` each minute: 5 days past due (`billing_rules.pause_after_days`; the owner decided on 4 Dec 2026 that it is at once, so this must change) is `paused_nonpayment`, which the call gate already treats as inactive (forwarding needs `usage_enforcement.calls`); 30 days unpaid raises an alert for a person and nothing is cancelled automatically.
 
 `invoice.payment_action_required` (the bank asks for 3-D Secure on a renewal) sends the owner a link to Stripe's page
 to confirm the payment. Which unpaid invoices must be settled before a `past_due` subscription returns to `active` is
@@ -651,7 +657,7 @@ Custom) and "Extra number" ($15 a month; a location's own number is included). P
 ```mermaid
 sequenceDiagram
   autonumber
-  actor A as Owner or partner (AA1)
+  actor A as Either owner (AA1)
   actor BO as Business owner (TEN-9)
   participant DB as Postgres
   participant WK as billing-worker
@@ -727,9 +733,9 @@ the whole account (BIL-6); a live call is never cut (BIL-5).
 
 **Admin and Payments reads (`sql/zella_billing_admin_reads.sql`).** `zella_admin_business_billing(business)` gives one
 business's plan, extra lines (kind, unit price, quantity, ending), monthly total, card and every paid extra request with
-its state (`requested` = waiting for the owner or the partner, `waiting_for_confirm` = the business owner,
+its state (`requested` = waiting for either of the two owners, `waiting_for_confirm` = the business owner,
 `waiting_for_payment`, `failed` + reason code, `added`, `expired` = not paid in 7 days, nothing added, `declined`,
-`cancelled`, `dry_run`) and `can_decide` (the owner or the partner, never on their own request).
+`cancelled`, `dry_run`) and `can_decide` (an owner (either of the two owners), never on their own request).
 `zella_admin_billing_payments(business, state, limit, offset)` is the Payments list: invoices with their lines, plus
 `waiting_for_payment` and `expired_nothing_added`, newest first, at most 200 a page. `zella_owner_billing_card(business)`
 gives the business owner's card for the confirm card: "Visa ending 4242", or "No card on file" (brand and last 4 only).
@@ -813,7 +819,7 @@ uncertain refunds all count against the payment, so concurrent requests can neve
 `charge.refunded`. It is recorded against the payment (unique refund id), matched to an approved request if one exists,
 and otherwise raises a platform alert and an audit entry, so no refund goes unnoticed or bypasses `REQ-BIL-45` silently.
 
-**Built (lane F, switched off, `sql/zella_stripe_refunds.sql`):** `zella_refund_options` decides eligibility (the guarantee covers the plan fee of the first payment only, so the setup fee is its own 48 hour option); a request locks the payment row and reserves the amount; only the Zella Voice owner (`zella_admin_role() = 'zella_owner'`) approves, with a reason, and approval re-checks the rules with the request itself set aside; `refund.created` / `refund.updated` / `refund.failed` settle it and post `refund:<stripe id>` once. Not built: the owner's Refund button on the CRM Billing page and the admin approval screen (the functions and `billing-api` `refund_options` / `refund_request` exist).
+**Built (lane F, switched off, `sql/zella_stripe_refunds.sql`):** `zella_refund_options` decides eligibility (the guarantee covers the plan fee of the first payment only, so the setup fee is its own 48 hour option; **the owner changed the policy on 4 Dec 2026**: the plan fee within 24 hours of payment, the setup fee and unused packs within the same 24 hours if no work has started, usage never, no 30 day guarantee, so these rules must change before payments go live, REQ-BIL-38 to 42); a request locks the payment row and reserves the amount; only the Zella Voice owner (`zella_admin_role() = 'zella_owner'`) approves, with a reason, and approval re-checks the rules with the request itself set aside; `refund.created` / `refund.updated` / `refund.failed` settle it and post `refund:<stripe id>` once. Not built: the owner's Refund button on the CRM Billing page and the admin approval screen (the functions and `billing-api` `refund_options` / `refund_request` exist).
 
 ### 6.9 Pay as you go (D-44), billed with the next renewal
 
@@ -1299,7 +1305,7 @@ stateDiagram-v2
   trialing --> past_due: trial-end charge failed
   active --> past_due: renewal failed
   past_due --> active: paid
-  past_due --> paused_nonpayment: 5 days overdue
+  past_due --> paused_nonpayment: at once (owner, 4 Dec 2026; built: 5 days overdue)
   paused_nonpayment --> active: balance paid
   paused_nonpayment --> cancelled: 30 days unpaid
   active --> cancel_scheduled: owner cancels (cancel_at_period_end = true)
@@ -1693,10 +1699,14 @@ production or real money (`NN-3`, `NN-4`).
 | # | Point | Needed for |
 |---|---|---|
 | D-51 | Stripe account for the Wyoming LLC: account verified (EIN, the owner's identity, a US bank account for USD payouts), Billing enabled, sandbox keys made; then the sandbox proofs in §16.8 | step 3 |
-| — | Setup fee for a trial business: charged at the start of the trial or with the first paid invoice (owner), then proven in the sandbox (§6.2) | before the trial ships |
+| open | Setup fee for a trial business: charged at the trial's end with the first payment (owner, 4 Dec 2026); still to prove in the sandbox which Stripe invoice carries it (§6.2) | before the trial ships |
 | D-54 | ~~Variable charges in USD~~ **closed 13 Nov 2026:** with Stripe, auto-reload and yearly pay as you go are off-session charges on the saved card, and monthly pay as you go is an invoice item on the renewal invoice (§6.4, §6.9) | — |
 | D-50 | Tax rules for a US LLC (US state sales tax on software; Stripe Tax can calculate and collect it) | invoices with tax |
-| D-45…D-48 | fair-use multiple, annual allowances, founding customers, trial limits | step 1 |
+| D-45…D-48 | fair-use multiple, annual allowances, founding customers and the 12-month price hold, trial limits | step 1 |
+| D-63 | decided 4 Dec 2026: everything stops at the first failed plan payment, back on when a payment succeeds; the built 5-day `pause_after_days` and the 3-day read only stage must change | before payments go live |
+| D-76 | what callers hear while service is stopped for a failed plan payment | before payments go live |
+| open | refund rules to the 24 hours of 4 Dec 2026 (`sql/zella_stripe_refunds.sql` still has the 30 day guarantee and 48 hours) | before payments go live |
+| open | add-ons (owner, 4 Dec 2026): on yearly plans billed monthly at the monthly price; on an upgrade an included add-on credited at once on the prorated charge; every add-on is paid first and starts only once paid, a failed payment starts nothing (round 3; Core recordings hidden until recording is approved) | before add-ons are charged |
 | — | Event names, endpoints and limits: **checked against Stripe's docs on 13 Nov 2026** (§16); check again at build time and pin the API version | step 3 |
 
 ---
@@ -1864,8 +1874,11 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 
 ### 16.7 The owner's account checklist (needs the owner; nothing here is done by Claude)
 
-**Apply order (review 5):** the migrations first (`zella_stripe_embedded_checkout.sql`, then `zella_stripe_owner_pay.sql`,
-after the files they name), then the `billing-api` edge function, then the web app. billing-api refuses a checkout
+**Apply order (review 5):** the migrations first (`zella_billing_email_fixes.sql` on its prerequisites, then
+`zella_stripe_embedded_checkout.sql`, then `zella_stripe_owner_pay.sql`, which builds on email_fixes' invoice email
+trigger; then `zella_rollover_minutes_cap.sql` and `zella_pack_90_days.sql`, which builds on owner-pay's
+`zella_stripe_on_payment_intent_succeeded`; each refuses to run before the one it builds on, owner decisions 4 Dec 2026,
+steps and the shared chain lock in `docs/admin/DEPLOY_ORDER.md`), then the `billing-api` edge function, then the web app. billing-api refuses a checkout
 (`PAYMENTS_MISCONFIGURED`, urgent alert `billing_migration_missing`) while the checkout migration isn't applied, so no
 session is ever made that the database can't use.
 
