@@ -732,7 +732,7 @@ the whole account (BIL-6); a live call is never cut (BIL-5).
 
 **Admin and Payments reads (`sql/zella_billing_admin_reads.sql`).** `zella_admin_business_billing(business)` gives one
 business's plan, extra lines (kind, unit price, quantity, ending), monthly total, card and every paid extra request with
-its state (`requested` = waiting for an owner (either of the two owners), `waiting_for_confirm` = the business owner,
+its state (`requested` = waiting for either of the two owners, `waiting_for_confirm` = the business owner,
 `waiting_for_payment`, `failed` + reason code, `added`, `expired` = not paid in 7 days, nothing added, `declined`,
 `cancelled`, `dry_run`) and `can_decide` (an owner (either of the two owners), never on their own request).
 `zella_admin_billing_payments(business, state, limit, offset)` is the Payments list: invoices with their lines, plus
