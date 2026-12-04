@@ -5,6 +5,7 @@
 -- that file's version nor the original, and changes nothing then. No balance, bucket or pack is touched (DB-4): a pack
 -- granted while the file was applied keeps the 90-day end recorded on its own row. Safe to run twice.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;

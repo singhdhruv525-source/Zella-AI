@@ -28,6 +28,7 @@
 -- owner-pay made it; no balance is touched).
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 create or replace function pg_temp.zella_pack_90_swap(p_sig text, p_old text, p_new text, p_n integer) returns void
 language plpgsql as $$

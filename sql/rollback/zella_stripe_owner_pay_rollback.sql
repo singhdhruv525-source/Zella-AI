@@ -9,8 +9,12 @@
 -- ons is still in progress; with ROLLBACK_DRIFT if anything differs from what the file made. Data is untouched: a pack
 -- an owner reopened stays as it is; the owners' agreements (billing_payment_consents) and the add ons sold
 -- (billing_checkout_addons) are kept when they hold rows, and the pack source constraint keeps checkout_addon while
--- such packs exist. Safe to run twice.
+-- such packs exist. Safe to run twice. zella_billing_email_invoice_trg and zella_stripe_on_customer_subscription_updated
+-- go back to the versions owner-pay was applied on (sql/zella_billing_email_fixes.sql's and
+-- sql/zella_location_number_billing.sql's, owner decision 4 Dec 2026). Run it after sql/zella_pack_90_days.sql's
+-- rollback; takes the billing chain lock first.
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 -- a write barrier first (review): no Auto pay change, card command or checkout start can run between the checks below and
 -- the column removal. Taken in the order zella_owner_autopay_set takes them (the subscription, then the outbox), so the
@@ -77,8 +81,8 @@ begin
   for r in select * from (values
       ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2', 'aa9d3e91554cb0a8286017c849a982c1'),
       ('public.zella_owner_pack_buy(uuid,text,text)', 'ce968b09b251a2192c48fefd2de0cb52', 'd10a9c769091f776da0989ecff14ccde'),
-      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', 'c9b70ddd6dfdf324e93d3f2aa79d7ab4', 'a803f166b2a317d4b061ef01de4a3a04'),
-      ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45', 'e71bf72e22f1e906f1022c5e94f44f5e'),
+      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', '2fb9b5068310359f6e63b2188a26b961', '9042c946437586ef1d83865854cb3221'),
+      ('public.zella_billing_email_invoice_trg()', '99a227f5a5d3ccdb061917bc2e52e4d9', '9ed45258cca4a2d0e85fb4b82d0d6d64'),
       ('public.zella_owner_invoices(uuid)', '60c0659f065c58b03dc279ffb007825c', 'effc5ab4a36f94ac7429909fd534849b'),
       ('public.zella_stripe_grant_subscription_create(jsonb,jsonb)', '617d28551ada05a996984777eae97aa2', '29290a1596d10b6e9bd9a83acc886ef9'),
       ('public.zella_billing_checkout_continue(uuid,boolean)', '9b3ed39a3089059057a2ef7c36a96a19', 'ddb4d65d201aca53f66b55d52180eced'),
@@ -90,8 +94,8 @@ begin
   for r in select * from (values
       ('public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)', 'e7a39b17547fe5eefda25aa12c7fc0d2', 'aa9d3e91554cb0a8286017c849a982c1'),
       ('public.zella_owner_pack_buy(uuid,text,text)', 'ce968b09b251a2192c48fefd2de0cb52', 'd10a9c769091f776da0989ecff14ccde'),
-      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', 'c9b70ddd6dfdf324e93d3f2aa79d7ab4', 'a803f166b2a317d4b061ef01de4a3a04'),
-      ('public.zella_billing_email_invoice_trg()', 'cc75a8987f19e2ae96c066395b79af45', 'e71bf72e22f1e906f1022c5e94f44f5e'),
+      ('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)', '2fb9b5068310359f6e63b2188a26b961', '9042c946437586ef1d83865854cb3221'),
+      ('public.zella_billing_email_invoice_trg()', '99a227f5a5d3ccdb061917bc2e52e4d9', '9ed45258cca4a2d0e85fb4b82d0d6d64'),
       ('public.zella_owner_invoices(uuid)', '60c0659f065c58b03dc279ffb007825c', 'effc5ab4a36f94ac7429909fd534849b'),
       ('public.zella_stripe_grant_subscription_create(jsonb,jsonb)', '617d28551ada05a996984777eae97aa2', '29290a1596d10b6e9bd9a83acc886ef9'),
       ('public.zella_billing_checkout_continue(uuid,boolean)', '9b3ed39a3089059057a2ef7c36a96a19', 'ddb4d65d201aca53f66b55d52180eced'),
