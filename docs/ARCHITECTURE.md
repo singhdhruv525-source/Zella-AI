@@ -1079,6 +1079,22 @@ flowchart LR
 | **10.19 Support and incidents** | REQ-LC-19: in-app support requests, tickets linked to the business, audited support access, incident status page, notification of affected businesses. |
 | **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2d902e3d49ff893080d403c1962e8df0e3eba318cc8ee8ebcab26ce619e40c4d -->
+
+**REQ-LC-04 Admin authenticator changes:** An active platform admin who already has a verified authenticator
+needs a permit to verify another one. `owner-provision-business` (`me_mfa_authorize_add`) asks the database for it
+(`zella_authorize_admin_mfa_add`, server only) only after a code from an existing authenticator entered in the last
+five minutes; the permit (`admin_mfa_permits`, server only) is for that one pending authenticator. The trigger
+`zella_admin_mfa_verify` on `auth.mfa_factors` uses the permit up in the same transaction that verifies the new
+authenticator, and refuses without one (`ADMIN_MFA_ADD_REQUIRES_FRESH_CODE`). `zella_admin_mfa_remove` refuses Supabase
+Auth's own delete of an active admin's verified authenticator (`ADMIN_MFA_REMOVE_REQUIRES_SERVER`); the audited
+server removal keeps the last one. First set up and business members' two step sign in are unchanged.
+See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17; built, not applied).
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 **REQ-RPT-01 Reports:**
 - Daily summary at 08:00 business time: calls, missed, leads, bookings, overdue callbacks.
 - Weekly review.

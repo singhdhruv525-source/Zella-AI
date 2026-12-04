@@ -40,9 +40,11 @@ export function tokenAal(authorization: string): string {
 // ACC-19: granting or changing admin access needs an authenticator code entered in the last few minutes, not just a
 // session that was verified once (it can be hours old). Supabase Auth records when the code was entered in the
 // token's amr claim ({ method: "totp", timestamp }); verifying a code again issues a token with a new timestamp.
+// The factor write guard in sql/zella_admin_mfa_enrollment.sql ensures that a new factor cannot create this proof
+// until an already verified factor has authorized its activation (apart from first setup).
 // Owner decision taken as the recommended default: a fresh code only, no second owner approval.
 export const FRESH_CODE_MAX_AGE_SECONDS = 300;
-export const FRESH_CODE_ACTIONS = ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_remove", "me_password_change",
+export const FRESH_CODE_ACTIONS = ["admin_invite", "admin_update", "admin_sessions_end", "me_mfa_authorize_add", "me_mfa_remove", "me_password_change",
   // safety.ts: asking for or deciding a second person's change, switching something on, changing an AI model
   "admin_owner_request", "roles_request", "access_request_decide", "live_switch_decide", "ai_model_decide",
   // naming or clearing the owner's partner (sql/zella_platform_approvers.sql)
