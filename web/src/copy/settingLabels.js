@@ -19,6 +19,13 @@ export const SETTING_LABELS = {
   setup_incomplete_after_days: "Flag an unfinished setup after (days)",
   trial_notice_days: "Tell the owner before a trial ends (days)",
   draft_abandon_days: "Mark a draft abandoned after (days without changes)",
+  // AI model settings: chosen from the owner's allowed list, applied after a passing evaluation (admin/AiModelGate.jsx)
+  voice_llm_provider: "Phone assistant AI provider",
+  voice_llm_model: "Phone assistant AI model",
+  call_intel_model: "AI model for call summaries",
+  knowledge_ai_model: "AI model for knowledge drafts",
+  review_ai_model: "AI model for review reply drafts",
+  spam_ai_model: "AI model for spam review",
 };
 
 export const settingLabel = (key) => SETTING_LABELS[key] ?? humanize(key);

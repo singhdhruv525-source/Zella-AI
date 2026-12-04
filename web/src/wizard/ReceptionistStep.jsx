@@ -53,8 +53,8 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
             </select>
           </Field>
           <VoiceField value={value} onChange={onChange} voice={voice} />
-          <Field label="Greeting" full hint="The first thing callers hear.">
-            <textarea value={value.greeting} onChange={set("greeting")} />
+          <Field label="Greeting" full hint="The first thing callers hear. Say the business's name and that callers are speaking with its Zella Voice AI receptionist.">
+            <textarea value={value.greeting} onChange={set("greeting")} placeholder="Thanks for calling Sunshine Dental Clinic. You're speaking with the Zella Voice AI receptionist. How can I help?" />
           </Field>
         </div>
         <div className="wiz-choice-row">
@@ -71,7 +71,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           ))}
         </div>
         <Field label="Extra communication instructions" full>
-          <textarea value={value.instructions} onChange={set("instructions")} placeholder="e.g. Always confirm the caller's name before ending the call." />
+          <textarea value={value.instructions} onChange={set("instructions")} placeholder="For example, always confirm the caller's name before ending the call." />
         </Field>
       </Section>
 
@@ -88,7 +88,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           items={value.faqs}
           onChange={(items) => onChange({ ...value, faqs: items })}
           addLabel="Add FAQ"
-          emptyText="No FAQs added yet."
+          emptyText="No FAQs yet. Add the questions callers ask most, with the business's own answers."
           fields={[
             { key: "question", label: "Question", required: true, full: true },
             { key: "answer", label: "Answer", required: true, full: true, multiline: true },
@@ -112,7 +112,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
       <Section title="What the AI receptionist can do">
         <CheckGrid options={CAPABILITIES} values={value.capabilities} onChange={(capabilities) => onChange({ ...value, capabilities })} />
         <Field label={`${termFor(terminology, "appointment")} booking notes`} full>
-          <textarea value={value.bookingNotes} onChange={set("bookingNotes")} placeholder="e.g. New patients need a 60 minute slot." />
+          <textarea value={value.bookingNotes} onChange={set("bookingNotes")} placeholder="For example, new patients need a 60 minute slot." />
         </Field>
       </Section>
 
@@ -153,7 +153,7 @@ export function ReceptionistStep({ value, onChange, terminology, showErrors, faq
           className="wiz-textarea"
           value={value.restrictions}
           onChange={set("restrictions")}
-          placeholder={"e.g. Never give medical advice\nNever promise a same day appointment"}
+          placeholder={"Never give medical advice\nNever promise a same day appointment"}
         />
       </Section>
     </>

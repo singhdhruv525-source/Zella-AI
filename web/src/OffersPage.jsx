@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SheetGrip } from "./navigation/SheetGrip";
 import { Icon } from "./BusinessUI";
-import { useDialogFocus } from "./useDialogFocus";
-import { createPortal } from "react-dom";
+import { CloseButton, FootNote, Popup, Saving } from "./ui/Popup";
+import { Alert, Field, What } from "./ui/PopupParts";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import "./PlansPage.css";
@@ -136,21 +135,14 @@ function newIdempotencyKey(prefix) {
   return `${prefix}-${rand}`;
 }
 
-function Overlay({ title, onClose, busy, children, footer, wide }) {
-  const dialogRef = useDialogFocus(onClose, busy);
-  return createPortal(
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div ref={dialogRef} tabIndex={-1} className={`owner-modal of-modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <SheetGrip />
-        <div className="owner-modal-header of-modal-head">
-          <h2>{title}</h2>
-          <button type="button" className="owner-modal-close" aria-label="Close" onClick={onClose} disabled={busy}><Icon name="close" size="sm" /></button>
-        </div>
-        <div className="owner-modal-body">{children}</div>
-        {footer && <div className="owner-modal-footer">{footer}</div>}
-      </div>
-    </div>,
-    document.body
+// The offer editor in a pop-up (the pop-up system, owner decision MA3): Escape, Close and Cancel ask first when there
+// are unsaved changes; nothing closes while it saves.
+function Overlay({ title, onClose, busy, dirty = false, children, footer, wide }) {
+  return (
+    <Popup size={wide ? "dialog560" : "dialog"} tint="apex" icon="redeem" title={title} eyebrow={<span>Plans and offers</span>} busy={busy} dirty={dirty}
+      guard={{ title: "Leave without saving?", text: "Your changes to this offer will be lost. Nothing was saved." }} onClose={onClose} footer={footer}>
+      {children}
+    </Popup>
   );
 }
 
@@ -459,7 +451,6 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
   const dirtyRef = useRef(false);
   useEffect(() => { dirtyRef.current = dirty; });
   useEffect(() => addLeaveGuard(() => dirtyRef.current), []);
-  const close = () => { if (dirtyRef.current && !window.confirm("You have unsaved changes. Leave them?")) return; onClose(); };
 
   if (!f) {
     return <Overlay title="Edit offer" onClose={onClose}>{error ? <p className="owner-form-error" role="alert">{error} Nothing was changed. Close and open it again.</p> : <p className="op-muted" role="status">Loading…</p>}</Overlay>;
@@ -509,14 +500,15 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
 
   const footer = (
     <>
-      {dirty && !busy && <span className="op-muted pd-unsaved">Unsaved changes</span>}
-      <button type="button" className="owner-secondary-button" onClick={close} disabled={busy}>Cancel</button>
-      <button type="submit" form="offer-form" className="owner-primary-button" disabled={busy || !offerReady(f)}>{busy ? "Saving…" : "Save"}</button>
+      <CloseButton disabled={busy}>Cancel</CloseButton>
+      <span className="zp-sp" />
+      {dirty && !busy && <FootNote>Unsaved changes</FootNote>}
+      <button type="submit" form="offer-form" className="zp-btn" disabled={busy || !offerReady(f)}>{busy ? <Saving /> : "Save"}</button>
     </>
   );
 
   return (
-    <Overlay title={offerId ? "Edit offer" : "New offer"} onClose={close} busy={busy} footer={footer} wide>
+    <Overlay title={offerId ? "Edit offer" : "New offer"} onClose={onClose} busy={busy} dirty={dirty} footer={footer} wide>
       <form id="offer-form" className="of-form" onSubmit={save}>
         {termsLocked && (
           <div className="wiz-note">This offer has been submitted, so only its name, description and internal note can change. Businesses keep the terms they claimed.</div>
@@ -1041,31 +1033,27 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
 function ClaimDialog({ ask, busy, error, onClose, onConfirm }) {
   const [why, setWhy] = useState("");
   const [sure, setSure] = useState(false);
-  const ref = useDialogFocus(onClose, busy);
   const reversal = ask.status === "reversed";
   const title = reversal ? "Record a reversal from Stripe" : "Cancel this claim?";
-  return createPortal(
-    <div className="owner-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bd-confirm owner-modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pd-claim-title">
-        <SheetGrip />
-        <h2 id="pd-claim-title">{title}</h2>
-        <p>{reversal
-          ? `${ask.claim.business}. This records a refund or dispute that already happened at Stripe. It doesn't refund anyone. It isn't tied to a Stripe event, so check Stripe first.`
-          : `${ask.claim.business} no longer gets this offer. Nothing was charged. Give a reason for the audit record.`}</p>
-        <label className="owner-field"><span>Reason</span>
-          <textarea data-autofocus rows={3} maxLength={300} value={why} disabled={sure && busy} onChange={(e) => { setWhy(e.target.value); setSure(false); }} />
-        </label>
-        {sure && <p className="wiz-note" role="status">{reversal ? "Record this reversal? It stays in the audit record." : "Cancel this claim? This can't be undone."}</p>}
-        {error && <p className="owner-form-error" role="alert">{error}</p>}
-        <div className="ic-actions">
-          <button type="button" className="owner-secondary-button" onClick={onClose} disabled={busy}>Go back</button>
-          {sure
-            ? <button type="button" className="owner-primary-button" disabled={busy || !why.trim()} onClick={() => onConfirm(why)}>{busy ? "Saving…" : reversal ? "Yes, record reversal" : "Yes, cancel claim"}</button>
-            : <button type="button" className="owner-secondary-button" disabled={!why.trim()} onClick={() => setSure(true)}>{reversal ? "Record reversal" : "Cancel claim"}</button>}
-        </div>
-      </div>
-    </div>,
-    document.body
+  return (
+    <Popup size="dialog" tint={reversal ? "apex" : "danger"} icon={reversal ? "undo" : "cancel"} title={title} eyebrow={<span>{ask.claim.business}</span>} busy={busy}
+      dirty={Boolean(why.trim())} onClose={onClose}
+      footer={<>
+        <CloseButton disabled={busy}>Go back</CloseButton>
+        <span className="zp-sp" />
+        {sure
+          ? <button type="button" className={reversal ? "zp-btn" : "zp-btn danger"} disabled={busy || !why.trim()} onClick={() => onConfirm(why)}>{busy ? <Saving /> : reversal ? "Yes, record reversal" : "Yes, cancel claim"}</button>
+          : <button type="button" className="zp-btn ghost" disabled={!why.trim()} onClick={() => setSure(true)}>{reversal ? "Record reversal" : "Cancel claim"}</button>}
+      </>}>
+      <What danger={!reversal} items={reversal
+        ? [["receipt_long", "This records a refund or dispute that already happened at Stripe"], ["money_off", "It doesn't refund anyone"], ["fact_check", "It isn't tied to a Stripe event, so check Stripe first"]]
+        : [["redeem", `${ask.claim.business} no longer gets this offer`], ["payments", "Nothing was charged"], ["chat", "Give a reason for the audit record"]]} />
+      <Field label="Reason" icon="chat" hint="Kept in the audit record.">
+        <textarea data-autofocus rows={3} maxLength={300} value={why} disabled={sure && busy} onChange={(e) => { setWhy(e.target.value); setSure(false); }} />
+      </Field>
+      {sure && <Alert tone="w" role="status" title={reversal ? "Record this reversal?" : "Cancel this claim?"}>{reversal ? "It stays in the audit record." : "This can't be undone."}</Alert>}
+      {error && <Alert tone="d" title="Not saved">{error}</Alert>}
+    </Popup>
   );
 }
 

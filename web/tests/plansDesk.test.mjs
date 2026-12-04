@@ -226,7 +226,9 @@ test("M2 (SEC-18): a reversal is recorded in a dialog with a reason and a second
   assert.doesNotMatch(o, /window\.prompt/);
   assert.doesNotMatch(o, /Mark reversed/);
   assert.match(o, /Record a reversal from Stripe/);
-  assert.match(o, /This records a refund or dispute that already happened at Stripe\. It doesn't refund anyone\./);
+  // the pop-up system shows these as a what happens list, one line each
+  assert.match(o, /"This records a refund or dispute that already happened at Stripe"/);
+  assert.match(o, /"It doesn't refund anyone"/);
   assert.match(o, /Cancel this claim\?/);
 });
 
@@ -346,10 +348,12 @@ test("owner only and one discount a year, in words", () => {
 });
 
 test("on a phone the detail takes focus once when it opens, not on every render", () => {
-  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) {
-    assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
-    assert.match(src(f), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/, f);
-  }
+  for (const f of ["PlansPage.jsx", "OffersPage.jsx"]) assert.doesNotMatch(src(f), /\}, \[onBack\]\);/, f);
+  // the offer's own page keeps its title focus; the chosen plan opens in a side panel (the pop-up system), which moves
+  // focus in once when it opens (useDialogFocus runs its effect once, with no dependencies)
+  assert.match(src("OffersPage.jsx"), /useEffect\(\(\) => \{ if \(phone\) titleRef\.current\?\.focus\(\); \}, \[phone\]\);/);
+  assert.match(src("PlansPage.jsx"), /<Popup size="narrow" tint="apex" icon="sell" title=\{row\.name\} onClose=\{onBack\}/);
+  assert.match(src("useDialogFocus.js"), /focus\?\.\(\);\n[\s\S]*?\n {2}\}, \[\]\);/);
 });
 
 test("the payments note says on or off only when the server said so; otherwise it says it isn't known here", () => {
@@ -359,6 +363,12 @@ test("the payments note says on or off only when the server said so; otherwise i
   assert.equal(paymentsNote(null), PAYMENTS_UNKNOWN);
   assert.doesNotMatch(PAYMENTS_UNKNOWN, /off|on\b/i);
   assert.match(readFileSync(new URL("../src/PlansPage.jsx", import.meta.url), "utf8"), /paymentsNote\(answer\?\.payments\)/);
+});
+
+test("a business's saved plan versions keep the server's newest first order: Latest is the newest version", () => {
+  const page = src("PlansPage.jsx");
+  assert.doesNotMatch(page, /\[\.\.\.versions\]\.reverse\(\)/, "zella_admin_plan_get already returns the newest version first");
+  assert.match(page, /\{versions\.map\(\(v, i\) => \(/);
 });
 
 // review fixes (PR #172)
