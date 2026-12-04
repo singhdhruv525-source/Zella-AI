@@ -251,9 +251,16 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     return { preset, sharedWith, fallback: preset ? null : (presets ?? []).find((p) => p.key === "other") ?? null };
   };
 
-  const cleanTypes = (input: unknown) => {
+  const cleanTypes = (input: unknown, previous: unknown) => {
     if (!Array.isArray(input)) throw new InputError("Record types are missing");
     if (input.length > 12) throw new InputError("An industry can have at most 12 record types");
+    // Match by stable keys so stale editors cannot turn a private field into an ordinary one.
+    const previousTypes = new Map((Array.isArray(previous) ? previous : []).map((raw) => {
+      const t = obj(raw);
+      const privateKeys = (Array.isArray(t.fields) ? t.fields : []).map(obj)
+        .filter((f) => f.sensitive === true).map((f) => f.key);
+      return [t.key, new Set(privateKeys)] as const;
+    }));
     const seen = new Set<string>();
     return input.map((raw, n) => {
       const t = obj(raw);
@@ -288,6 +295,7 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
         }
         if (bool(f.required, false)) field.required = true;
         if (bool(f.unique, false)) field.unique = true;
+        if (f.sensitive === true || previousTypes.get(key)?.has(fkey)) field.sensitive = true;
         return field;
       });
 
@@ -331,23 +339,31 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
 
   const industryRecordsSave = async () => {
     const industry = await industryOf(requireId(fields.industryId, "industry"));
-    const types = cleanTypes(fields.types);
-    const { preset } = await presetFor(industry);
-    const now = new Date().toISOString();
+    const { preset, fallback } = await presetFor(industry);
+    const before = obj((preset ?? fallback)?.config).types ?? [];
+    const types = cleanTypes(fields.types, before);
     if (preset) {
-      const before = obj(preset.config).types ?? [];
-      const { error } = await admin.from("industry_crm_presets").update({ config: { ...obj(preset.config), types }, updated_at: now }).eq("key", preset.key);
+      // Advance the version even when two saves happen in the same millisecond.
+      const now = new Date(Math.max(Date.now(), Date.parse(preset.updated_at) + 1)).toISOString();
+      const { data: written, error } = await admin.from("industry_crm_presets")
+        .update({ config: { ...obj(preset.config), types }, updated_at: now })
+        .eq("key", preset.key).eq("updated_at", preset.updated_at).select("key");
       if (error) throw error;
+      if (!written?.length) throw new InputError("Someone changed these record types at the same time. Reload and try again.", 409);
       return { industryId: industry.id, presetKey: preset.key, created: false, before: (before as Json[]).map((t) => t.key), after: types.map((t) => t.key) };
     }
     // This industry used the general set; it now gets its own, matched on its name like every other preset.
     const base = (industry.slug || normalise(industry.name)).replace(/-/g, "_").replace(/[^a-z0-9_]/g, "") || "industry";
-    const { data: taken, error: takenError } = await admin.from("industry_crm_presets").select("key").like("key", `${base}%`);
+    const name = normalise(industry.name);
+    const { data: taken, error: takenError } = await admin.from("industry_crm_presets").select("key, match").like("key", `${base}%`);
     if (takenError) throw takenError;
+    if (taken?.some((r) => r.match.includes(name))) {
+      throw new InputError("Someone changed these record types at the same time. Reload and try again.", 409);
+    }
     const used = new Set((taken ?? []).map((r) => r.key));
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
-    const { error } = await admin.from("industry_crm_presets").insert({ key, match: [normalise(industry.name)], config: { types }, updated_at: now });
+    const { error } = await admin.from("industry_crm_presets").insert({ key, match: [name], config: { types } });
     if (error) throw error;
     return { industryId: industry.id, presetKey: key, created: true, before: [], after: types.map((t) => t.key) };
   };

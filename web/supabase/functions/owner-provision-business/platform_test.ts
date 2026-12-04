@@ -87,3 +87,62 @@ Deno.test("documents queue: an optional business filter narrows the list and the
     assertEquals(out.totals.pending_review, 1);
   }
 });
+
+Deno.test("industry preset saves keep private fields private on updates and general copies", async () => {
+  const type = (key: string, fields: unknown[]) => ({
+    key, singular: "Item", plural: "Items", fields, statuses: [{ key: "open", label: "Open" }],
+  });
+  const field = (key: string, flags = {}) => ({ key, label: "Detail", type: "text", ...flags });
+  const updatedAt = "2026-11-01T00:00:00.000Z";
+  for (const mode of ["update", "copy", "concurrent update", "concurrent copy"]) {
+    const copy = mode.endsWith("copy");
+    const row = {
+      key: copy ? "other" : "test",
+      match: copy ? [] : ["test"],
+      config: { types: [type("items", [field("one", { sensitive: true }), field("two", { sensitive: true })])] },
+      updated_at: updatedAt,
+    };
+    const writes: typeof row.config[] = [];
+    const filters: unknown[][] = [];
+    const admin = {
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { id: "business", name: "Test", slug: "test" } }) }),
+          order: async () => ({ data: [row] }),
+          like: async () => ({ data: mode === "concurrent copy" ? [{ key: "test", match: ["test"] }] : [] }),
+          then: (resolve: (value: unknown) => unknown) => resolve({ data: table === "industries" ? [] : [row] }),
+        }),
+        update: ({ config }: typeof row) => {
+          const query = {
+            eq: (...args: unknown[]) => { filters.push(args); return query; },
+            select: async () => {
+              if (mode === "concurrent update") return { data: [] };
+              writes.push(config);
+              return { data: [{ key: row.key }] };
+            },
+          };
+          return query;
+        },
+        insert: async ({ config }: typeof row) => { writes.push(config); return {}; },
+      }),
+    } as unknown as SupabaseClient;
+    const types = [
+      type("items", [field("one"), field("two", { sensitive: false }), field("three", { sensitive: true })]),
+      type("other_items", [field("one"), field("three", { sensitive: "true" })]),
+    ];
+    const run = platformHandlers(admin, { types }, kit).handlers.industry_records_save;
+    if (mode.startsWith("concurrent")) {
+      assertEquals((await assertRejects(run, InputError)).status, 409);
+      assertEquals(writes, []);
+    } else {
+      const result = await run() as { created: boolean };
+      assertEquals(result.created, copy);
+      assertEquals(writes.length, 1);
+      assertEquals(writes[0].types.map((t) => t.fields), [
+        ["one", "two", "three"].map((key) => field(key, { sensitive: true })),
+        [field("one"), field("three")],
+      ]);
+    }
+    if (!copy) assertEquals(filters, [["key", "test"], ["updated_at", updatedAt]]);
+  }
+});
