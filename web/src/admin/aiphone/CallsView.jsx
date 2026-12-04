@@ -12,10 +12,11 @@ import { Icon } from "../../BusinessUI";
 import { Popup } from "../../ui/Popup";
 import { Alert, Box, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem } from "../../ui/PopupParts";
 import { tagTone } from "../../ui/popupLogic.js";
+import { viewerZone } from "../../lib/time";
 
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
-const at = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
+const at = (v) => (v ? new Date(v).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
 const secs = (s) => (s == null ? "Not recorded" : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
 
 export default function CallsView({ ctx }) {

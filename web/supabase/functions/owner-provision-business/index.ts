@@ -20,13 +20,15 @@ import {
   resendAllowedAt, withBefore,
 } from "./detail.ts";
 import { MODULE_DEPENDENCIES, businessModuleProblems } from "./module_deps.ts";
+import { reminderHours } from "./reminder_times.ts";
 import { mask, maskText } from "./mask.ts";
 import { START_ON_SAVE_SWITCH, startOnSave } from "./live.ts";
 import { BOOKING_MODELS, CONFIG_PERMISSIONS, allRows, cleanAutomationDefaults, missingColumn, configHandlers, connectionCounts, connectionsFor, deliveriesFor, moduleUsage, switchOffCheck, switchOffMessage } from "./config.ts";
 import { supportHours, ticketTiming } from "./access.ts";
-import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, nextAuditCursor, recordRefusal } from "./access.ts";
+import { ACCESS_PERMISSIONS, AUDIT_COLUMNS, AUDIT_EXPORT_ROLES, AUDIT_PAGE, SELF_ACTIONS, accessChangesReady, accessHandlers, applyAuditFilters, auditCursor, auditFilters, endSessionsAfterChange, inviteSaveFailed, nextAuditCursor, recordRefusal } from "./access.ts";
 import { businessesList } from "./businesses.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
+import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
 
 const corsHeaders = {
@@ -146,9 +148,7 @@ const AUTOMATIONS = {
     description: "Reminds customers before their appointment.",
     actions: [{ type: "send_reminder" }],
     settings: (s: Json) => ({
-      hours_before: list(s.hours_before, 7)
-        .map(Number)
-        .filter((n) => [0.25, 0.5, 1, 2, 4, 24, 48].includes(n)),
+      hours_before: reminderHours(s.hours_before, (m) => new InputError(m)),   // at most 3 (reminder_times.ts)
       // by text: AI reminder calls aren't built (a call was never sent; sql/zella_message_settings_fix.sql)
       channel: "sms" as const,
     }),
@@ -1780,10 +1780,12 @@ async function adminsList(admin: SupabaseClient, userId: string) {
     const { data: u } = await admin.auth.admin.getUserById(r.user_id);
     lastSignIn[r.user_id] = u?.user?.last_sign_in_at ?? null;
   }));
+  // each admin's approver status from the database's own rule; unknown (undefined) when it can't be read
+  const approvers = await approverStatus(admin);
 
   return {
     me: { userId, role: await callerRole(admin, userId) },
-    admins: rows.map((r) => ({
+    admins: withApprover(rows, approvers).map((r) => ({
       ...r,
       email: emails[r.user_id] ?? null,
       added_by: r.created_by ? emails[r.created_by] ?? null : null,
@@ -1814,6 +1816,11 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
       "The app address is not set, so the invitation link would not open for the invited person. Add the ZELLA_APP_URL secret (the public address of the Zella Voice app) and try again.",
       503,
     );
+  }
+
+  // the database change for admin access first: no invitation goes out while access can't be saved (fails closed)
+  if (!(await accessChangesReady(admin, userId))) {
+    throw new InputError("Admin access changes need a database update that isn't applied yet. No invitation was sent and nothing was changed.", 503);
   }
 
   let target = await findUserByEmail(admin, email);
@@ -1860,8 +1867,15 @@ async function adminInvite(admin: SupabaseClient, fields: Json, userId: string) 
 
   // the database decides and writes (sql/zella_admin_access_safety.sql): owner only, read only by default, a reason for
   // Super admin, never the owner role
-  const saved = await accessSet(admin, { p_actor: userId, p_target: target.id, p_role: role, p_active: true, p_reason: reason || null,
-    p_can_approve: canApprove, p_expect_role: existing ? existing.role : null, p_expect_active: existing ? existing.is_active : null });
+  let saved: Json;
+  try {
+    saved = await accessSet(admin, { p_actor: userId, p_target: target.id, p_role: role, p_active: true, p_reason: reason || null,
+      p_can_approve: canApprove, p_expect_role: existing ? existing.role : null, p_expect_active: existing ? existing.is_active : null });
+  } catch (e) {
+    // the invitation already went out: say so, never "nothing was changed"
+    if (invited) throw new InputError(inviteSaveFailed(invited, e instanceof Error ? e.message : String(e)), e instanceof InputError ? e.status : 502);
+    throw e;
+  }
 
   return { targetUserId: target.id, email, role, invited, reactivated: Boolean(existing), canApprove, reason: saved.reason ?? null };
 }

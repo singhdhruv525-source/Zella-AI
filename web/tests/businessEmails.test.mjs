@@ -93,3 +93,17 @@ test("strict mode (the sender): a missing fact stops the email instead of using 
   assert.equal(u.mandatory, true);
   assert.match(u.html, /https:\/\/app\.example\.com\/calls/);
 });
+
+test("C1 and B1 say what happens with auto-debit off; F3 shows the business-local purchase date", () => {
+  // owner decision, 4 Dec 2026: the detailed wording stays ("we will charge your Visa ending 4242 ... on <date>",
+  // billingEmails_test.ts); with auto-debit off (send_invoice) no email promises a card charge
+  const off = { business: "Glow Studio", role: "owner", hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false, amount: "$149.00" };
+  for (const [code, f] of [["A2", { trialEnd: "Dec 31, 2026" }], ["A3", { trialEnd: "Dec 31, 2026" }], ["B1", { renewDate: "Dec 31, 2026", plan: "Nova" }],
+    ["C1", { invoice: "ZV 1", total: "$149.00", date: "Dec 1, 2026", period: "Dec 1 to Dec 31, 2026", lines: [["Plan", "$149.00"]] }]]) {
+    const m = renderEmail(code, { ...off, ...f }, { strict: true });
+    for (const t of [m.html, m.text]) assert.doesNotMatch(t, /will charge|We'll charge/, `${code} with auto-debit off`);
+  }
+  // a pack granted at 03:00 UTC on Jan 1 was bought on Dec 31 in Los Angeles: the date the database wrote is shown
+  const f3 = renderEmail("F3", { business: "Glow Studio", role: "owner", packQuantity: "100", packUnit: "minutes", packPrice: "$29.00", hasCard: true, card: "4242", cardBrand: "Visa", addedBy: "you", date: "Dec 31, 2026" }, { strict: true });
+  assert.match(f3.text, /Dec 31, 2026/);
+});

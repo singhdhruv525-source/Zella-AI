@@ -23,6 +23,8 @@ export async function queueBillingEmails(rpc: Rpc, limit = 20): Promise<Record<s
       const copies = it.recipients.map((r) => {
         const data: Record<string, unknown> = { ...it.data };
         if (r.owner !== undefined) data.owner = r.owner;
+        // the business id lets Pay now and Update card open this business's Payments page (an invoice's own page when the data names it)
+        data.businessId = it.business_id;
         // the footer names the reader's real role: a billing intent (no people named) goes to the business's active
         // owners only (zella_billing_email_claim), so those readers are owners; a named person comes with their role
         data.role = r.role ?? (r.owner !== undefined ? "owner" : undefined);

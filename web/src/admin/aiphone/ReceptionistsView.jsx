@@ -18,6 +18,7 @@ import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Popup } from "../../ui/Popup";
 import { Alert, Box, Fill, IconRow, IconRows, Mini, Minis, Tag } from "../../ui/PopupParts";
 import { isDirty, tagTone } from "../../ui/popupLogic.js";
+import { viewerZone } from "../../lib/time";
 
 const PAGE = 25;
 const STATUS_WORD = { proposed: "Waiting for the evaluation and approval", approved_for_pilot: "Approved, choose one pilot business", pilot: "In its pilot", canary: "On 5% for 48 h",
@@ -124,7 +125,7 @@ function Rollout({ r, runner, onAct, who }) {
   return (
     <div className="ap-card" data-rollout={r.id}>
       <div className="ap-sect"><h3>{settingLabel(r.key)}: {r.value}</h3><span className="ap-tag">{STATUS_WORD[r.status] ?? "Unknown"}</span></div>
-      <p className="ap-muted">Proposed by {r.proposed_by_email ?? "a former admin"} on {new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}: {r.reason}</p>
+      <p className="ap-muted">Proposed by {r.proposed_by_email ?? "a former admin"} on {new Date(r.created_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}: {r.reason}</p>
       <Steps steps={rolloutSteps(r)} label="Rollout steps" />
       <p className="ap-muted">Evaluation: {r.evaluation ? `${r.evaluation.passed ? "passed" : "failed"}, ${r.evaluation.failed} of ${r.evaluation.cases} cases failed` : "none recorded"}. The 5% step holds by itself on a regression. Going back needs the evaluation again.</p>
       {r.pilot_business_name && <p className="ap-muted">Pilot: {r.pilot_business_name}.</p>}
@@ -215,7 +216,7 @@ function AgentPanel({ a, available, ctx, asOf, onBack }) {
       </Minis>
       <Fill label="Setup checks" value={`${a.ready} of 5 done`} part={a.ready / 5} />
       <IconRows>
-        <IconRow icon="event" label="Last call" value={a.lastCallAt ? new Date(a.lastCallAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never"} />
+        <IconRow icon="event" label="Last call" value={a.lastCallAt ? new Date(a.lastCallAt).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never"} />
         {d && <IconRow icon="call" label="Calls served, 7 days" value={`${d.served7d ?? 0}, ${d.notReady7d ?? 0} not ready`} />}
         {d && <IconRow icon="sell" label="Version in use" value={d.servedVersion != null ? `Version ${d.servedVersion}` : "Not recorded"}
           right={d.servedVersion != null && d.publishedVersion != null && d.publishedVersion !== d.servedVersion ? <Tag tone="w">{`Version ${d.publishedVersion} published`}</Tag> : null} />}

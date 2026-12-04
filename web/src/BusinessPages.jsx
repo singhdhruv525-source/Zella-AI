@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
-import { dayRange, formatDay, formatLongDate, formatTime, timeAgoLabel, zonedDateTime } from "./businessTime";
+import { dayRange, formatDay, formatLongDate, formatTime, formatTimeYours, timeAgoLabel, zonedDateTime } from "./businessTime";
+import { formatInstant, yourTime } from "./lib/time";
 import {
   APPT_LABEL, APPT_TONE, Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, changed, clock, friendly, loadPeople,
   availabilityAt, findConflict, orThrow, sourceLabel, useLoad,
@@ -266,7 +267,7 @@ function BlockDetail({ block, who, tz, onClose, onChanged, onNotice }) {
     <Modal
       icon="event_busy"
       title={`${block.title}${who ? `, ${who}` : ""}`}
-      description={block.all_day ? `${formatDay(block.start_time, tz)} to ${formatDay(new Date(new Date(block.end_time).getTime() - 60000), tz)}, all day` : `${formatLongDate(block.start_time, tz)}, ${formatTime(block.start_time, tz)} to ${formatTime(block.end_time, tz)}`}
+      description={block.all_day ? `${formatDay(block.start_time, tz)} to ${formatDay(new Date(new Date(block.end_time).getTime() - 60000), tz)}, all day` : `${formatLongDate(block.start_time, tz)}, ${formatTime(block.start_time, tz)} to ${formatTimeYours(block.end_time, tz)}`}
       onClose={onClose}
       busy={busy}
       footer={<button type="button" className="ba-btn danger-outline" disabled={busy} onClick={remove}>Remove block</button>}
@@ -328,7 +329,7 @@ function AgendaList({ days, appts, people, staffName, tz, term, cfg, onOpen }) {
               return (
                 <li key={x.id}>
                   <button type="button" className="cal-agenda-row" onClick={() => onOpen(x)}>
-                    <span className="cal-agenda-time">{formatTime(x.start_time, tz)}{len ? <small>{len} min</small> : null}</span>
+                    <span className="cal-agenda-time">{formatTime(x.start_time, tz)}{len ? <small>{len} min</small> : null}{yourTime(x.start_time, tz) ? <small>{yourTime(x.start_time, tz)}</small> : null}</span>
                     <span className="cal-agenda-main">
                       <strong>{who ?? x.title}</strong>
                       <small>{[who ? x.title : null, x.appointment_type, x.staff_id ? staffName[x.staff_id] : null, cfg.guests && x.party_size ? `${x.party_size} ${term("customers").toLowerCase()}` : null].filter(Boolean).join(", ")}</small>
@@ -480,7 +481,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
         : resourceRefusal({ blocks: again.data, start, end, resourceIds: appt.resource_ids });
       if (refused) { setMoving(false); setPending(null); onNotice(refused); return; }
     }
-    const was = `${new Date(appt.start_time).toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric" })}, ${formatTime(appt.start_time, tz)}`;
+    const was = `${formatInstant(appt.start_time, tz, { style: "monthDay" })}, ${formatTime(appt.start_time, tz)}`;
     const note = `Rescheduled from ${was}.`;
     const { error: updateError } = await changed(supabase.from("appointments").update({
       start_time: start.toISOString(),
@@ -495,7 +496,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
     setPending(null);
     if (updateError) { onNotice(friendly(updateError)); return; }
     const p = personName(people[appt.customer_id]);
-    onNotice(`${appt.title} moved to ${formatDay(start, tz)}, ${formatTime(start, tz)}${p ? ` for ${p}` : ""}.`);
+    onNotice(`${appt.title} moved to ${formatDay(start, tz)}, ${formatTimeYours(start, tz)}${p ? ` for ${p}` : ""}.`);
     reload();
   }
 
@@ -657,7 +658,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
             </>
           }
         >
-          <p className="ba-note">{pending.appt.title} would move to {formatDay(pending.start, tz)}, {formatTime(pending.start, tz)}.</p>
+          <p className="ba-note">{pending.appt.title} would move to {formatDay(pending.start, tz)}, {formatTimeYours(pending.start, tz)}.</p>
         </Modal>
       )}
     </>

@@ -18,12 +18,14 @@ import VerificationQueue from "../VerificationQueue";
 import MissingDocuments from "../MissingDocuments";
 import IndustryBadge from "./spaces/IndustryBadge.jsx";
 import { identityOf } from "./spaces/identity.js";
+import { useMedia } from "./spaces/media.js";
 import { CHECKS, ageTone, ageWords, checksComplete, decideError, deskState, kindLabel, listOutdated, outcomeUnknown, previewKind, sameBusiness } from "./verification.js";
+import { formatInstant, viewerZone } from "../lib/time";
 
 const TABS = [["pending_review", "Waiting"], ["rejected", "Rejected"], ["verified", "Verified"], ["all", "All"], ["missing", "Missing documents"]];
 const STATUS = { pending_review: ["warning", "Waiting for review"], verified: ["success", "Verified"], rejected: ["danger", "Rejected"] };
 const SIZE = 25;
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "");   // the viewer's zone, labelled (AA23)
 const kb = (n) => (typeof n === "number" ? `${Math.max(1, Math.round(n / 1024)).toLocaleString("en-US")} KB` : "");
 
 export default function VerificationDesk({ onOpenBusiness, onOpenSetup }) {

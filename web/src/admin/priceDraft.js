@@ -6,11 +6,12 @@
 
 import { moneyText } from "../lib/money.js";
 import { TIERS, tierLabel } from "../lib/tiers.js";
+import { viewerZone } from "../lib/time.js";
 
 const count = (n) => n.toLocaleString("en-US");
 const day = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", year: "numeric" });
 };
 
 // the fields a draft can change: plan fees and the main plan limits (add ons, packs and overage come later)
@@ -66,12 +67,18 @@ function serverValue(f, text) {
 }
 const valueText = (f, v) => (v === null || v === undefined ? "Blank" : v === "unlimited" ? "Unlimited" : f.money ? moneyText(v, "USD").replace(/\.00$/, "") : count(v));
 
-export function draftErrors(draft) {
+// `stored`: the values the server holds (the price list, the reopened draft, then each save). A blank where a value is
+// stored is refused before save and review: the save would leave the stored value, and the screen would show a blank
+// the server never stored. A blank where nothing is stored stays blank.
+export function draftErrors(draft, stored = null) {
   const bad = [];
   for (const [code, values] of Object.entries(draft ?? {})) {
     for (const f of DRAFT_FIELDS) {
       const t = String(values[f.key] ?? "").trim();
-      if (t === "") continue;
+      if (t === "") {
+        if (String(stored?.[code]?.[f.key] ?? "").trim() !== "") bad.push(`${planName(code)} ${f.label.toLowerCase()}`);
+        continue;
+      }
       const v = serverValue(f, t);
       if (v === null || v === undefined) bad.push(`${planName(code)} ${f.label.toLowerCase()}`);
     }
@@ -86,6 +93,18 @@ export function draftDiff(base, draft) {
       const o = serverValue(f, base[code][f.key]), n = serverValue(f, draft?.[code]?.[f.key]);
       if (n === undefined || o === n) continue;
       out.push({ code, plan: planName(code), key: f.key, label: f.label, from: valueText(f, o), to: valueText(f, n) });
+    }
+  }
+  return out;
+}
+
+// what the server holds after a save: every value that was sent (not blank) replaces the one stored before
+export function keepStored(stored, saved) {
+  const out = structuredClone(stored ?? {});
+  for (const [code, values] of Object.entries(saved ?? {})) {
+    for (const f of DRAFT_FIELDS) {
+      const t = String(values?.[f.key] ?? "").trim();
+      if (t !== "" && out[code]) out[code][f.key] = values[f.key];
     }
   }
   return out;
@@ -137,9 +156,12 @@ export function reviewRows(review, catalog) {
   });
 }
 
-export function publishBody(version, scope, typed) {
+// the publish request: the version typed again (SEC-18) and the review's hash, so what is published is what was reviewed
+// (owner decision, 4 Dec 2026); null when either is missing
+export function publishBody(version, scope, typed, reviewHash) {
   if (String(typed ?? "").trim() !== version) return null;
-  return { version, scope: scope === "move_all" ? "move_all" : "new_only", confirm: version };
+  if (typeof reviewHash !== "string" || !/^[0-9a-f]{32}$/.test(reviewHash)) return null;
+  return { version, scope: scope === "move_all" ? "move_all" : "new_only", confirm: version, reviewHash };
 }
 
 export function publishText(a) {
@@ -155,7 +177,10 @@ export function historyRows(h) {
     const who = v.published_by?.email ?? v.created_by?.email;
     const when = v.published_at ?? v.created_at;
     const verb = v.status === "draft" ? "Started" : v.status === "scheduled" ? "Scheduled" : "Published";
-    const scope = v.status === "draft" ? "" : v.scope === "move_all" ? " Everyone moved." : v.scope === "new_only" ? " New businesses only." : "";
+    // a scheduled move_all version records its notices only when it is published
+    const scope = v.status === "draft" ? "" : v.scope === "move_all"
+      ? (v.status === "scheduled" ? " Price change notices will be recorded when it is published." : " Price change notices recorded.")
+      : v.scope === "new_only" ? " New businesses only." : "";
     return { version: v.version, state, line: `${verb} ${day(when)}${who && v.status !== "draft" ? ` by ${who}` : ""}.${scope}`, restore: state === "Earlier" };
   });
 }
@@ -163,6 +188,7 @@ export function historyRows(h) {
 const REFUSED = {
   OWNER_ONLY: "Only a Zella Voice owner can change the price list.",
   CONFIRM_MISMATCH: "The version typed doesn't match.",
+  REVIEW_STALE: "The draft changed after this review. Review it again before publishing.",
   DRAFT_EXISTS: "A draft already exists. Reload to continue it.",
   NOT_DRAFT: "This version isn't a draft any more. Reload to see it.",
   NOT_INSTALLED: "Price list versions aren't on this server yet.",
@@ -176,4 +202,52 @@ export function draftRefusal(e) {
   if (e?.status === 401 || e?.status === 403 || /NOT_ALLOWED|not allowed/i.test(raw)) return "Your role can't change the price list. Nothing was changed.";
   if (typeof e?.status === "number" && e.status < 500) return `${raw.trim().replace(/\.$/, "") || "That didn't go through"}. Nothing was changed.`;
   return "We couldn't confirm the save. It may or may not have been saved. Refresh and check before trying again.";
+}
+
+// Saves as the owner types, one request at a time: a save asked for while another is on its way waits, and when that
+// one lands only the latest values are sent, so an older save can never land after a newer one. Each edit is counted;
+// a save keeps the count from when it was queued, a queued save that an edit has since made stale is dropped, and a
+// save's answer is shown only when no edit came after it was queued and no newer save is waiting, so an earlier save
+// finishing late never says "Saved in the draft." over a newer edit (such as a blanked field) that wasn't saved
+// (UX-1, UX-2). `onSaved` runs only once the server confirmed a save. `idle()` settles when nothing is on its way or
+// waiting; review waits for it.
+export function draftSaveQueue({ onStatus, onSaved }) {
+  let edits = 0, next = null, running = null;
+  async function drain() {
+    try {
+      while (next) {
+        // the edit count is the one from when the save was queued: an edit since then makes it stale, so it is
+        // dropped (that edit's own save, or its "Not saved yet", stands instead)
+        const { values, send, at } = next;
+        next = null;
+        if (at !== edits) continue;
+        try {
+          await send(values);
+          onSaved?.(values);
+          if (!next && at === edits) onStatus({ text: "Saved in the draft.", bad: false });
+        } catch (e) {
+          if (!next && at === edits) onStatus({ text: `Not saved. ${draftRefusal(e)}`, bad: true });
+        }
+      }
+    } finally {
+      running = null;
+    }
+  }
+  return {
+    edited() { edits += 1; },
+    save(values, send) {
+      next = { values, send, at: edits };
+      if (!running) running = drain();
+      return running;
+    },
+    idle() { return running ?? Promise.resolve(); },
+    pending() { return running !== null || next !== null; },
+  };
+}
+
+// Leaving the draft asks first while anything isn't confirmed saved: a save on its way, values that differ from what
+// the server holds (a change typed back to the price list included), or changes from the price list. Never once done.
+export function draftDirty({ base, stored, draft, step, saving = false }) {
+  if (step === "done") return false;
+  return saving || draftDiff(base, draft).length > 0 || draftDiff(stored ?? base, draft).length > 0;
 }

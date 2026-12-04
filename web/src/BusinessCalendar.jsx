@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "./BusinessUI";
 import { personName } from "./BusinessUI";
-import { formatTime } from "./businessTime";
+import { formatTime, formatTimeYours } from "./businessTime";
 
 // Presentational calendar pieces: an hour grid (day and week views) and a month grid.
 // The page that owns the data decides what a click or a drop means.
@@ -192,7 +192,7 @@ export function TimeGrid({
                     onPointerUp={(e) => endDrag(e, a)}
                     onPointerCancel={() => { gesture.current = null; setDrag(null); }}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(a); } }}
-                    aria-label={`${a.booking_state === "tentative" && a.metadata?.planned && ["scheduled", "confirmed"].includes(a.status) ? "Planned: " : ""}${a.title}, ${formatTime(a.start_time, tz)}${person ? `, ${person}` : ""}${["scheduled", "confirmed"].includes(a.status) ? "" : `, ${String(a.status).replace(/_/g, " ")}`}`}
+                    aria-label={`${a.booking_state === "tentative" && a.metadata?.planned && ["scheduled", "confirmed"].includes(a.status) ? "Planned: " : ""}${a.title}, ${formatTimeYours(a.start_time, tz)}${person ? `, ${person}` : ""}${["scheduled", "confirmed"].includes(a.status) ? "" : `, ${String(a.status).replace(/_/g, " ")}`}`}
                   >
                     <span className="ba-ev-time">
                       <b>{formatTime(a.start_time, tz)}</b>{endM - startM >= 15 && <span className="ba-ev-len">, {Math.round(endM - startM)} min</span>}

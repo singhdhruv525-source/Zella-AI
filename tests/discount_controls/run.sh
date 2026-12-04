@@ -88,11 +88,14 @@ echo "$CODE" | grep -qE '^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$' && ok "a generated 
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'no')")" = NOTE_REQUIRED ] && ok "turning a code off needs a reason" || bad "note"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: shared on a forum') ->> 'code_enabled'")" = false ] && ok "a billing admin turns a leaked code off" || bad "disable"
 [ "$(q "select status from public.offers where id = '$OF'")" = active ] && ok "the offer itself stays active" || bad "offer ended"
+CE() { as 5 "select (public.zella_offer_detail('$OF') #>> '{offer,code_enabled}') || ':' || (select o ->> 'code_enabled' from jsonb_array_elements(public.zella_offers_list() -> 'offers') o where o ->> 'id' = '$OF')"; }
+[ "$(CE)" = "false:false" ] && ok "the offer list and the offer detail both say the code is off (code_enabled false)" || bad "code_enabled off: $(CE)"
 [ "$(claim "$BB" spring10 b1 reason)" = not_found ] && ok "the code turned off answers 'not valid', like an unknown code" || bad "disabled code claim"
 [ "$(q "select count(*) from public.audit_logs where action = 'offer.code_disabled' and entity_id = '$OF'")" = 1 ] && ok "turning it off is audited" || bad "disable audit"
 [ "$(as 3 "select public.zella_admin_offer_code_switch('$OF', true, null)")" = OWNER_ONLY ] && ok "only the owner turns it back on" || bad "billing enable"
 as 1 "select public.zella_admin_offer_code_switch('$OF', true, null)" > /dev/null
 [ "$(claim "$BB" sPrInG10 b2)" = true ] && ok "back on, the code still matches ignoring case" || bad "case"
+[ "$(CE)" = "true:true" ] && ok "back on, both reads say code_enabled true" || bad "code_enabled on: $(CE)"
 for i in $(seq 1 10); do as 4 "select public.zella_offer_check_code('$BB', 'WRONG$i')" > /dev/null; done
 [ "$(as 4 "select public.zella_offer_check_code('$BB', 'SPRING10') ->> 'reason'")" = too_many_attempts ] && ok "still 10 wrong tries an hour" || bad "tries"
 PG=$(as 5 "select public.zella_admin_offer_claims_page('{\"offer_id\": \"$OF\"}')")
@@ -140,9 +143,45 @@ assert r['plan']['tier']=='core' and r['plan']['catalog_version']=='v11' and r['
 assert r['claims'][0]['status']=='pending' and 'Payments are off' in r['claims'][0]['in_words'] and len(r['price_history'])==1
 " && ok "support sees plan, price list version, the fee after the discount, claims in words and history; no cost or margin" || bad "support view: $SV"
 [ "$(q "select count(*) from public.audit_logs where action = 'support.billing_viewed' and business_id = '$BB' and user_id = '${U}6'")" = 1 ] && ok "every support read is audited" || bad "support audit"
+# claims in words come from payment evidence, not the status alone: a claim confirmed by a payment that didn't carry it (or
+# by none) and one that lapsed with no plan invoice in its hold are shown as recorded, never as taken off or skipped
+BH=$(mk 'Test Ctl History'); RHE=$(q "select gen_random_uuid()")
+PK=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+        values ('$BH', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_pack', now() - interval '2 days', '{\"kind\": \"pack\"}') returning id" | head -1)
+q "insert into public.offer_redemptions (id, offer_id, business_id, status, source, idempotency_key, terms, payment_id, discount_cents, confirmed_at, ended_at, created_at) values
+   (gen_random_uuid(), '$OF', '$BH', 'confirmed', 'admin', 'ctl-hist-pack', '{}', '$PK', null, now() - interval '2 days', null, now() - interval '3 days'),
+   (gen_random_uuid(), '$OF', '$BH', 'lapsed', 'admin', 'ctl-hist-lapsed', '{}', null, null, null, now() - interval '20 days', now() - interval '40 days'),
+   ('$RHE', '$OF', '$BH', 'confirmed', 'admin', 'ctl-hist-carried', '{}', null, 2390, now() - interval '1 day', null, now() - interval '2 days')" > /dev/null
+PE=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+        values ('$BH', 215, 21510, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_plan', now() - interval '1 day',
+                '{\"billing_reason\": \"subscription_cycle\", \"stripe_invoice\": \"in_test_ctl\", \"offer_redemption_id\": \"$RHE\", \"discount_minor\": 2390}') returning id" | head -1)
+q "update public.offer_redemptions set payment_id = '$PE' where id = '$RHE'" > /dev/null
+HV=$(as 6 "select public.zella_admin_business_billing_view('$BH')")
+WPACK=$(echo "$HV" | jq -r '[.claims[] | select(.status == "confirmed")] | sort_by(.claimed_at) | .[0].in_words' 2>/dev/null)
+WCARRIED=$(echo "$HV" | jq -r '[.claims[] | select(.status == "confirmed")] | sort_by(.claimed_at) | .[1].in_words' 2>/dev/null)
+WLAPSED=$(echo "$HV" | jq -r '.claims[] | select(.status == "lapsed") | .in_words' 2>/dev/null)
+[ "$WCARRIED" = "Taken off a plan invoice." ] && [ "$WPACK" = "Marked as used. No plan invoice on record shows it taken off." ] \
+  && ok "a confirmed claim is 'taken off a plan invoice' only when that invoice carried it; otherwise it is shown as recorded" || bad "confirmed words: $WCARRIED / $WPACK"
+[ "$WLAPSED" = "Ended: its hold ran out." ] && ok "a claim that lapsed with no plan invoice paid in its hold isn't said to have been skipped by one" || bad "lapsed words: $WLAPSED"
+# a plan invoice paid after the hold ended (before the claim was marked lapsed) didn't skip it: still "its hold ran out"
+BH2=$(mk 'Test Ctl History Two')
+q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms, hold_until, ended_at, created_at) values
+   ('$OF', '$BH2', 'lapsed', 'admin', 'ctl-hist-late', '{}', now() - interval '20 days', now() - interval '5 days', now() - interval '34 days')" > /dev/null
+q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+   values ('$BH2', 239, 23900, 'usd', 'succeeded', 'stripe', 'pi_test_ctl_late', now() - interval '10 days', '{\"billing_reason\": \"subscription_cycle\"}')" > /dev/null
+WLATE=$(as 6 "select public.zella_admin_business_billing_view('$BH2')" | jq -r '.claims[] | select(.status == "lapsed") | .in_words' 2>/dev/null)
+[ "$WLATE" = "Ended: its hold ran out." ] && ok "a plan invoice paid after the hold ended isn't said to have been paid during it" || bad "late invoice words: $WLATE"
 [ "$(as 4 "select public.zella_admin_business_billing_view('$BB')")" = NOT_ALLOWED ] && ok "a business's own owner can't use support's read" || bad "member support"
 [ "$(AAL=aal1 as 6 "select public.zella_admin_business_billing_view('$BB')")" = MFA_REQUIRED ] && ok "support needs a two step sign in" || bad "support mfa"
 
+# ---- the version guard checks every function this file makes: a changed one is refused before any write (DB-3)
+KEEP=$(mktemp); q "select pg_get_functiondef('public.zella_admin_offer_code_switch(uuid,boolean,text)'::regprocedure) || ';'" > "$KEEP"
+q "create or replace function public.zella_admin_offer_code_switch(p_offer_id uuid, p_enabled boolean, p_note text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+G1=$(snap)
+out=$("${P[@]}" -f "$F" 2>&1); echo "$out" | grep -q VERSION_MISMATCH && [ "$(snap)" = "$G1" ] && [[ "$G1" =~ ^[0-9a-f]{32}$ ]] \
+  && ok "a re-run refuses a changed zella_admin_offer_code_switch (VERSION_MISMATCH) and changes nothing" || bad "owned guard: $(echo "$out" | grep -m1 ERROR)"
+out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_DRIFT && [ "$(snap)" = "$G1" ] && ok "the rollback refuses it too (ROLLBACK_DRIFT)" || bad "owned rollback guard: $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -f "$KEEP" > /dev/null && rm -f "$KEEP"   # this file's own definition again, for the checks below
 # ---- the rollback keeps a turned-off code's record
 as 3 "select public.zella_admin_offer_code_switch('$OF', false, 'Fake: leaked again')" > /dev/null
 out=$("${P[@]}" -f "$RB" 2>&1); echo "$out" | grep -q ROLLBACK_WOULD_LOSE_DATA && ok "the rollback refuses while a code is turned off" || bad "rollback with data: $out"

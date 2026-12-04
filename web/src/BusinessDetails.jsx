@@ -73,6 +73,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   if (billRead.data && (billRead.data !== lastRead.data || lastRead.id !== businessId)) setLastRead({ id: businessId, data: billRead.data });
   const lastBill = lastRead.id === businessId ? lastRead.data : null;
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
+  const [locNotice, setLocNotice] = useState("");   // the Locations list's confirmation, kept across the close flow
   const locId = onLocation ? locationId : ownLocation.id;
   const locAction = onLocation ? locationAction : ownLocation.action;
   const goLocation = onLocation ?? ((id, action = null) => setOwnLocation({ id, action }));
@@ -255,11 +256,14 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
+    locNotice, setLocNotice,
   };
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
-    return <LocationClose businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
-      onBack={() => goLocation(locId)} onClosed={() => { goLocation(null); }} />;
+    // keyed by the location: a new location starts the flow afresh, so no preview, clash choice or step from another
+    // location (L2 to L3 and back to L2 while a preview loads) ever comes back (UX-1)
+    return <LocationClose key={locId} businessId={businessId} locs={locs} locationId={locId} term={term} canManage={canManage}
+      onBack={() => goLocation(locId)} onClosed={(text) => { setLocNotice(text); goLocation(null); locs.reload(); }} />;
   }
 
   return (

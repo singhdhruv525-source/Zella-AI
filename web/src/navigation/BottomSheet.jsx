@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "../useDialogFocus";
-import { Icon } from "../BusinessUI";
+import { Icon } from "../Icon";
 import { sheetRelease } from "./phoneHelpers.js";
 import { prefersReducedMotion } from "./usePhoneLayout.js";
 import { lockBodyScroll } from "./bodyScrollLock.js";

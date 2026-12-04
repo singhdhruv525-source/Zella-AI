@@ -2,6 +2,8 @@ import { useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when, words } from "./SettingsKit";
+import { dayRangeOf, pickedRange, viewerZone, zoneName } from "../lib/time";
+import { useZoneDay } from "../lib/useZoneDay";
 
 // Calling usage, read from the usage ledger (sql/zella_call_usage.sql). The database checks who may see what:
 // a business sees only its own records; admins need billing.view (and billing.manage to retry).
@@ -13,9 +15,6 @@ async function rpc(name, args) {
   return data;
 }
 const PAGE = 25;
-const day = (d) => d.toISOString().slice(0, 10);
-const startOf = (s) => new Date(`${s}T00:00:00`);
-const endOf = (s) => new Date(new Date(`${s}T00:00:00`).getTime() + 86400000);
 const mins = (m) => (m == null ? "Not available" : `${Number(m).toLocaleString(undefined, { maximumFractionDigits: 2 })} min`);
 const secs = (s) => {
   if (s == null) return "Not available";
@@ -24,10 +23,16 @@ const secs = (s) => {
 };
 const CATEGORY = { inbound_ai: "Inbound AI calls", outbound_ai: "Outbound AI calls", other_ai: "Other AI calls" };
 
-function useRange(onChange) {
-  const now = new Date();
-  const [from, setFrom] = useState(day(new Date(now.getTime() - 29 * 86400000)));
-  const [to, setTo] = useState(day(now));
+// Whole days on one clock (F9): the business's for its own usage, the viewer's in the admin (AA23). Each day runs from
+// local midnight to local midnight, so 23 and 25 hour days count in full; the default ends today on that clock. Only the
+// days the person picks are kept: an untouched end follows the zone (a profile zone that loads after the screen opens)
+// and its midnight.
+function useRange(zone, onChange) {
+  const today = useZoneDay(zone);   // today on that zone's clock, again at its midnight and when the zone changes
+  const [picked, setPicked] = useState({});
+  const { from, to } = pickedRange(today, 29, picked);
+  const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
+  const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
   const ok = from && to && from <= to;
   const picker = (
     <div className="zs-grid" style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
@@ -35,7 +40,7 @@ function useRange(onChange) {
       <Field label="To"><input type="date" value={to} min={from} onChange={(e) => { setTo(e.target.value); onChange?.(); }} /></Field>
     </div>
   );
-  return { from, to, ok, picker, range: ok ? { p_from: startOf(from).toISOString(), p_to: endOf(to).toISOString() } : null };
+  return { from, to, ok, picker, range: ok ? dayRangeOf(from, to, zone) : null };
 }
 
 function Pager({ page, total, onPage }) {
@@ -65,12 +70,12 @@ function Allowance({ a }) {
 
 export function BusinessCallingUsage({ w }) {
   const [page, setPage] = useState(0);
-  const r = useRange(() => setPage(0));
-  const summary = useAsync(() => (r.range ? rpc("zella_call_usage_summary", { p_business_id: w.id, ...r.range }) : Promise.resolve(null)), [w.id, r.from, r.to]);
-  const rows = useAsync(() => (r.range ? rpc("zella_call_usage_records", { p_business_id: w.id, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)), [w.id, r.from, r.to, page]);
+  const r = useRange(w.timezone, () => setPage(0));
+  const summary = useAsync(() => (r.range ? rpc("zella_call_usage_summary", { p_business_id: w.id, ...r.range }) : Promise.resolve(null)), [w.id, w.timezone, r.from, r.to]);
+  const rows = useAsync(() => (r.range ? rpc("zella_call_usage_records", { p_business_id: w.id, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)), [w.id, w.timezone, r.from, r.to, page]);
   return (
     <>
-      <Card title="Calling usage" sub="AI call time from your call records, counted once per call. Times are shown in your browser's time zone.">
+      <Card title="Calling usage" sub={`AI call time from your call records, counted once per call. Days and times are ${zoneName(w.timezone)}.`}>
         {r.picker}
         {!r.ok ? <Banner tone="warn">Choose a start date on or before the end date.</Banner> : (
           <LoadState state={summary}>{(s) => s && (
@@ -112,16 +117,17 @@ export function BusinessCallingUsage({ w }) {
 export function AdminCallingUsage() {
   const [biz, setBiz] = useState("");
   const [page, setPage] = useState(0);
-  const r = useRange(() => setPage(0));
+  const zone = viewerZone();
+  const r = useRange(zone, () => setPage(0));
   const [retry, setRetry] = useState(null);
   const [notice, setNotice] = useState("");
   const state = useAsync(() => (r.range ? rpc("zella_admin_call_usage", { p_business_id: biz || null, ...r.range, p_limit: PAGE, p_offset: page * PAGE }) : Promise.resolve(null)),
-    [biz, r.from, r.to, page]);
+    [biz, r.from, r.to, page, zone]);   // the day bounds are in zone: a new zone is a new request
   const businesses = Object.values(Object.fromEntries((state.data?.records ?? []).concat(state.data?.issues ?? []).filter((x) => x.business_id).map((x) => [x.business_id, { id: x.business_id, name: x.business }])));
   return (
     <>
       {notice && <Banner tone="success">{notice}</Banner>}
-      <Card title="Calling usage" sub="The usage ledger for every business. Read only unless your role has billing.manage.">
+      <Card title="Calling usage" sub={`The usage ledger for every business, in days of your time zone (${zoneName(zone)}). Read only unless your role has billing.manage.`}>
         {r.picker}
         <Field label="Business"><select value={biz} onChange={(e) => { setBiz(e.target.value); setPage(0); }}>
           <option value="">All businesses</option>{businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>

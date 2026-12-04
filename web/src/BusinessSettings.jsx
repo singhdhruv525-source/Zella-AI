@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { exportCsv } from "./csvExport";
+import { zoneDay } from "./lib/time";
 import { templatesForBusiness } from "./templatePrecedence.js";
 import { supabase } from "./supabase";
 import { Icon } from "./BusinessUI";
@@ -28,10 +30,11 @@ import { AppearancePanel } from "./settings/AppearancePanel";
 import { Banner, Card, Confirm, Empty, Facts, Field, LinkRows, LoadState, Needs, Pill, SaveBar, Table, useAsync, useForm, when, words } from "./settings/SettingsKit";
 import { usePlatformInfo } from "./platformInfo";
 import { BusinessModulesPanel } from "./settings/BusinessModulesPanel";
+import { BusinessEmailPanel } from "./settings/BusinessEmailPanel";
 import TicketThread from "./settings/panels/TicketThread";
 import { CallContentAccess, CapabilitiesPanel } from "./settings/CapabilitiesPanel";
 import { BusinessCallingUsage } from "./settings/CallingUsagePanels";
-import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel } from "./settings/BillingPanels";
+import { AutoReloadPanel, BillingBalancesPanel, BillingPlanPanel, PaymentsSettingsPanel } from "./settings/BillingPanels";
 import { AssignmentSettings, BusinessOffersSettings, LeadQuestions, LeadRules, WebsiteForms, WebsiteSources } from "./settings/BusinessLeadPanels";
 import { formatTimeZone } from "./lib/format";
 
@@ -65,7 +68,7 @@ const noRole = (who = "an owner or admin") => <Banner tone="warn">Only {who} can
 
 /* ---------- Daily report schedule (sql/zella_report_schedules.sql) ---------- */
 
-const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })]);
+const HOURS_OF_DAY = Array.from({ length: 24 }, (_, h) => [h, `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`]);
 const REPORT_STATUS = { sent: "Sent", nothing_to_report: "Nothing to report", failed: "Failed", missed: "Missed (Zella Voice was not running at that time)" };
 
 function ReportSchedule({ w }) {
@@ -706,15 +709,6 @@ function AppointmentSettings({ onGo }) {
 
 /* ---------- 7. CRM ---------- */
 
-function toCsv(rows, columns) {
-  const cell = (v) => {
-    let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;   // stops spreadsheets running it as a formula
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [columns.join(","), ...rows.map((r) => columns.map((c) => cell(r[c])).join(","))].join("\n");
-}
-
 const EXPORTS = {
   customers: ["Customers", "id, first_name, last_name, company_name, phone, email, source, status, lead_stage, do_not_contact, created_at"],
   appointments: ["Appointments", "id, customer_id, title, status, start_time, end_time, created_at"],
@@ -738,14 +732,15 @@ function DataExport({ w }) {
         rows.push(...page);
         if (page.length < 1000) break;
       }
-      const blob = new Blob([toCsv(rows, cols.split(", "))], { type: "text/csv" });
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${w.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${table.replace("_view", "")}-${new Date().toISOString().slice(0, 10)}.csv` });
+      // every time twice: as stored (UTC) and on the business's clock, the zone named in the header (F12)
+      const blob = new Blob([exportCsv(rows, cols.split(", "), w.timezone)], { type: "text/csv" });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${w.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${table.replace("_view", "")}-${zoneDay(new Date(), w.timezone)}.csv` });
       document.body.appendChild(a); a.click(); a.remove();
       setMsg({ text: `${rows.length} ${EXPORTS[table][0].toLowerCase()} exported${capped ? " (the first 50,000 only: this file is not complete; ask Zella Voice support for the rest)" : ""}. Keep the file safe; it has customers' contact details.`, error: "" });
     } catch (err) { setMsg({ text: "", error: say(err) }); } finally { setBusy(""); }
   }
   return (
-    <Card title="Export your records" sub="CSV files with your business's records only. Owners, admins and managers.">
+    <Card title="Export your records" sub="CSV files with your business's records only, each time both in UTC and in your business's time zone. Owners, admins and managers.">
       <Banner tone="success">{msg.text}</Banner><Banner tone="error">{msg.error}</Banner>
       {allowed ? <ul className="zs-rows">{Object.entries(EXPORTS).map(([t, [label]]) => <li key={t}><div><strong>{label}</strong><small>All of them, as CSV</small></div><button type="button" className="zs-btn sm" disabled={Boolean(busy)} onClick={() => run(t)}>{busy === t ? "Exporting…" : "Download"}</button></li>)}</ul>
         : <p className="zs-muted">Your role can't export records.</p>}
@@ -999,11 +994,11 @@ function registry(w) {
       page("usage", "Usage and charges", () => <VoiceUsage w={w} />, "usage sms voice charges"),
       page("calling", "Calling usage", () => <BusinessCallingUsage w={w} />, "calling minutes calls call time usage history corrections allowance"),
       page("protection", "AI usage protection", () => <UsageProtection w={w} />, "pay as you go spending limit 80 100 fallback"),
+      page("invoices", "Invoices and payments", () => <PaymentsSettingsPanel w={w} />, "invoices pay now payment card update renewal auto charge buy pack receipt"),
       page("balances", "Balances and packs", () => <BillingBalancesPanel w={w} />, "rollover reset remaining packs top up minutes texts emails expiry"),
       page("auto-reload", "Auto reload", () => <AutoReloadPanel w={w} />, "auto reload top up pack spending cap limit"),
       page("offers", "Offers and promo codes", () => <BusinessOffersSettings w={w} />, "offer promo code discount deal claim"),
       page("payment-methods", "Payment methods", lazyNeeds("Payment methods aren't managed in Zella Voice yet", "Nothing is charged from Zella Voice today.", "Adding a card needs the payment provider's secure page; Zella Voice never stores card numbers.")),
-      page("invoices", "Invoices", lazyNeeds("Invoices aren't available in Zella Voice yet", "The Zella Voice team sends invoices by email.", "They need the payment provider's invoice records.")),
       page("changes", "Plan changes", () => <PlanChanges w={w} />, "upgrade downgrade compare"),
       page("cancellation", "Cancellation", () => <Cancellation w={w} />, "cancel"),
     ] },
@@ -1049,6 +1044,7 @@ function registry(w) {
     ] },
     { key: "messages", label: "SMS, email and messages", icon: "forum", items: [
       page("config", "Messaging setup", () => <MessagingSetup w={w} />, "provider sender"),
+      page("business-email", "Business email address", () => <BusinessEmailPanel w={w} />, "email address sender gmail outlook domain dns verify mailbox from"),
       page("templates", "Message templates", () => <Templates w={w} />, "sms email templates"),
       page("rules", "Communication rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>, "consent quiet hours"),
       page("reviews", "Review link", (c) => <><ReviewLinkPanel workspace={w} /><LinkRows rows={[{ title: "Offers and promo codes", detail: "Billing and subscription", onClick: () => c.onGo("settings/billing/offers") }]} /></>, "review link google offers"),

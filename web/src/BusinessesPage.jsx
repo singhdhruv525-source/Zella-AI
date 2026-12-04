@@ -20,12 +20,13 @@ import {
 } from "./businessList";
 import { setupDone } from "./ownerFormat.js";
 import "./BusinessesPage.css";
+import { formatInstant, viewerZone } from "./lib/time";
 import { usePilotLocations } from "./business/locationsApi";
 import { previewLocations } from "./business/locations.js";
 import { deskLocations } from "./business/locations.js";
 import { navigate } from "./router";
 
-const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = (d) => formatInstant(d, viewerZone(), { style: "time", label: true });
 
 // The list's state lives in OwnerDashboard (through this hook), so going to another page and back shows the last list
 // straight away while it refreshes. `active`: the Businesses page is open and the admin may view businesses.

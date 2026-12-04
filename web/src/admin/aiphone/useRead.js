@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { friendlyError } from "../adminOps.jsx";
 import { readFailure, readSuccess } from "../aiPhone.js";
+import { viewerZone } from "../../lib/time.js";
 
 const REFUSED = new Set(["NOT_ALLOWED", "NOT_PERMITTED", "APPROVER_REQUIRED", "OWNER_REQUIRED"]);
 export const isRefused = (e) => REFUSED.has(e?.code) || e?.status === 403;
@@ -35,7 +36,7 @@ export function useRead(loader, deps = []) {
   return { data, error, loading, status, okAt: sameDeps ? st.okAt : null, reload };
 }
 
-export const clock = (d) => (d ? new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "");
+export const clock = (d) => (d ? new Date(d).toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" }) : "");
 
 // A view's reads join the page's Refresh button.
 export function useRegister(register, reload) {

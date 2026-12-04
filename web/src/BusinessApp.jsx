@@ -1,4 +1,6 @@
 import { SidebarBrand } from "./navigation/SidebarBrand";
+import { applyProfileZone, formatInstant, setScreenZone, setViewerZone, viewerRevision } from "./lib/time";
+import { useZones } from "./lib/useZones";
 import { pageFor } from "../supabase/functions/_shared/pageKeys.js";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ATTENTION_START, attentionCount, attentionReduce, attentionWarning } from "./crm/attention";
@@ -62,6 +64,7 @@ import { todayConfig } from "./todayConfig";
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
 //   /welcome/setup  the owner onboarding journey (Welcome to You're all set)
+//   /pay      redirects into the CRM: /pay/invoice/<id> (the emailed Pay now link) to /app/settings/billing/pay/<id>
 //   /app      sign in, then the business's own workspace
 
 loadBusinessFonts();
@@ -75,10 +78,15 @@ const KNOWN_PAGES = new Set([
 ]);
 
 // Address <-> page:  /app = Today, /app/<key>, /app/records/<type>, /app/settings/<section>.
+// Paying inside the CRM (owner, 27 Nov 2026): /app/settings/billing/pay/<invoice id> and /app/settings/billing/pack/<code>
+// are their own pages in the CRM shell, opened from Billing and subscription, Invoices and payments.
 function readPage(path, base) {
   const rest = path === base || path.startsWith(`${base}/`) ? segments(path.slice(base.length)) : [];
   if (!rest.length) return { key: "today", section: null, sub: null, extra: false };
   if (rest[0] === "records") return { key: `rec:${rest[1] ?? ""}`, section: null, sub: null, extra: rest.length > 2 };
+  if (rest[0] === "settings" && rest[1] === "billing" && (rest[2] === "pay" || rest[2] === "pack") && rest[3]) {
+    return { key: "settings", section: "billing", sub: "invoices", pay: { kind: rest[2], id: rest[3] }, extra: rest.length > 4 };
+  }
   if (rest[0] === "settings") return { key: "settings", section: rest[1] ?? null, sub: rest[2] ?? null, extra: rest.length > 3 };
   return { key: rest[0], section: null, sub: null, extra: rest.length > 1 };
 }
@@ -117,6 +125,7 @@ function Blocked({ workspace, onSignOut, signOutError }) {
  * failed checks show an unavailable or stale-count notice with a retry action.
  */
 function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackName, onSignOut, signOutError, onReload, base = "/app", navPreview, invites }) {
+  useZones();   // times on screen follow the profile's zone once it loads (AA23)
   const path = usePath();
   const route = readPage(path, base);
   const page = route.key;
@@ -171,11 +180,19 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   useEffect(() => {
     if (navPreview) return undefined;
     let live = true;
+    // an earlier account's zone (module state survives signing out) is dropped: the device's until this profile loads,
+    // also when the profile can't be read. The reset counts as a change, so the revision is taken after it; a zone
+    // saved while this request is out (Settings > Your time zone) is newer and the answer doesn't replace it
+    setViewerZone(null);
+    const asked = viewerRevision();
     supabase.rpc("zella_my_profile").then(({ data }) => {
       if (live && data) setMyName([data.first_name, data.last_name].filter(Boolean).join(" "));
+      if (live && data) applyProfileZone(asked, data.display_timezone);   // display only: "your time" beside business times (AA23)
     });
     return () => { live = false; };
   }, [navPreview]);
+  // settings, billing and history show this business's clock, labelled (AA23, F14)
+  useEffect(() => { setScreenZone(workspace.timezone); return () => setScreenZone(null); }, [workspace.timezone]);
   const agent = receptionistState(workspace);
   const isOwner = workspace.role === "owner";
   const maintenance = maintenanceText(usePlatformInfo());
@@ -379,7 +396,10 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
       {key === "lead-sources" && <LeadSourcesPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "reports" && <ReportsPage workspace={workspace} refreshKey={refreshKey} />}
       {key === "integrations" && <IntegrationsPage workspace={workspace} refreshKey={refreshKey} onNotice={setNotice} />}
-      {key === "settings" && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
+      {key === "settings" && route.pay && (
+        <Suspense fallback={<Loading text="Loading…" />}><BillingPayRoute workspace={workspace} kind={route.pay.kind} id={route.pay.id} base={base} /></Suspense>
+      )}
+      {key === "settings" && !route.pay && <BusinessSettingsPage workspace={workspace} email={email} userId={userId} records={records} onSignOut={signOut} signOutError={signOutError} section={route.section} sub={route.sub} onGo={setPage} onReload={onReload} onOpenPerson={openPerson} onNotice={setNotice} />}
     </>
   );
 
@@ -512,7 +532,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
             <div className="ba-banner" role="status" data-attention={attentionState.status}>
               <span>
                 {attentionState.status === "stale"
-                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${attentionState.checkedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}.</>
+                  ? <>Couldn&apos;t refresh the callers waiting for a person. Showing the last count{attentionState.checkedAt ? ` from ${formatInstant(attentionState.checkedAt, workspace.timezone, { style: "time", label: true })}` : ""}.</>
                   : <>Couldn&apos;t check whether any callers are waiting for a person.</>}
               </span>
               <button type="button" className="ba-btn sm" onClick={countAttention}>Try again</button>
@@ -931,12 +951,17 @@ function Preview() {
 
 // The owner onboarding journey, loaded only when it is opened (web/src/onboarding/).
 const OwnerOnboarding = lazy(() => import("./onboarding/OwnerOnboarding"));
+// /pay and the emailed Pay now link /pay/invoice/<id>: redirects into the CRM's own payment pages (web/src/billing/PayPage.jsx).
+const PayPage = lazy(() => import("./billing/PayPage"));
+// Paying an invoice or buying a pack: its own page inside the CRM shell (owner, 27 Nov 2026), loaded when opened.
+const BillingPayRoute = lazy(() => import("./billing/BillingPayRoute"));
 // For an owner who left the journey part way: a way back to the same step. Shows nothing until the server says so.
 const OnboardingResumeBanner = lazy(() => import("./onboarding/ResumeBanner"));
 
 export default function BusinessApp() {
   const path = window.location.pathname;
   if (/^\/welcome\/setup\/?$/.test(path)) return <Suspense fallback={<Loading text="Loading…" />}><OwnerOnboarding /></Suspense>;
+  if (/^\/pay(\/|$)/.test(path)) return <Suspense fallback={<Loading text="Loading…" />}><PayPage /></Suspense>;
   if (path.startsWith("/welcome")) return <Welcome />;
   if (import.meta.env.DEV && path.startsWith("/app/preview")) return <Preview />;
   return <BusinessHome />;

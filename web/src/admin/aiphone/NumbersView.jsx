@@ -15,10 +15,11 @@ import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Popup } from "../../ui/Popup";
 import { Alert, BeforeAfter, Box, Field, IconRow, IconRows, Mini, Minis, Tag, Timeline, TimelineItem, What } from "../../ui/PopupParts";
 import { isDirty, tagTone } from "../../ui/popupLogic.js";
+import { viewerZone } from "../../lib/time";
 
 const PAGE = 25;
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
-const fmtDay = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never");
+const fmtDay = (v) => (v ? new Date(v).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never");
 
 export default function NumbersView({ ctx }) {
   const { me } = ctx;
@@ -137,7 +138,7 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
       <p className="zp-muted">{s.sentence}</p>
       <Minis>
         <Mini tint="core" label="Calls, 30 days" value={(row.calls_30d ?? 0).toLocaleString("en-US")} />
-        <Mini label="Last call" value={row.last_call_at ? new Date(row.last_call_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "None"} note={row.last_call_at ? new Date(row.last_call_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "No calls yet"} />
+        <Mini label="Last call" value={row.last_call_at ? new Date(row.last_call_at).toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" }) : "None"} note={row.last_call_at ? new Date(row.last_call_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" }) : "No calls yet"} />
         <Mini tint="cust" label="Reaches" value={row.agent ? (row.agent.status === "active" ? "On" : "Off") : "No one"} note={row.agent ? "Receptionist" : "No receptionist"} />
       </Minis>
       {s.word === "Not linked to voice" && manage && <div><button type="button" className="zp-btn" onClick={() => onAction({ kind: "link", row })}>Link to voice</button></div>}

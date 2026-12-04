@@ -9,6 +9,7 @@ import { attentionRow, callResult, failureWords, heroTiles, waitingCard } from "
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { addDays, viewerZone, zoneDay, zoneMidnight } from "../../lib/time";
 
 const DAY = 86400000;
 const WINDOWS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"]];
@@ -147,7 +148,7 @@ function resultText(card, approve, r) {
     const s = r?.order?.status;
     return `Approved. The order is ${(ORDER_STATUS[s]?.[0] ?? "recorded").toLowerCase()}.`;
   }
-  if (card.decide === "number_move_decide") return r?.hold_until ? `Approved. The move waits for its 24 hour hold, until ${new Date(r.hold_until).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "Approved.";
+  if (card.decide === "number_move_decide") return r?.hold_until ? `Approved. The move waits for its 24 hour hold, until ${new Date(r.hold_until).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "Approved.";
   if (r?.status === "applied") return "Approved and switched on.";
   if (r?.waiting_for) return "Your approval is recorded. It stays off until the other one approves.";
   return "Approved.";
@@ -198,8 +199,10 @@ function FindCall({ go }) {
     const q = f.q.trim();
     const last4 = /^\d{4}$/.test(q) ? q : null;
     const end = new Date();
-    const from = f.when === "today" ? new Date(new Date().setHours(0, 0, 0, 0)) : f.when === "yesterday" ? new Date(new Date().setHours(0, 0, 0, 0) - DAY) : new Date(end.getTime() - 7 * DAY);
-    const to = f.when === "yesterday" ? new Date(new Date().setHours(0, 0, 0, 0)) : end;
+    // today and yesterday are the viewer's own days (AA23), midnight to midnight on their clock (F24)
+    const zone = viewerZone(), today = zoneDay(end, zone), midnight = zoneMidnight(today, zone);
+    const from = f.when === "today" ? midnight : f.when === "yesterday" ? zoneMidnight(addDays(today, -1), zone) : new Date(end.getTime() - 7 * DAY);
+    const to = f.when === "yesterday" ? midnight : end;
     setRes({ busy: true, error: "", data: null });
     try {
       const data = await callOwnerFunction("call_search", { business: last4 ? null : q, last4, from: from.toISOString(), to: to.toISOString(), reason: f.reason.trim(), limit: 10 });
@@ -227,7 +230,7 @@ function FindCall({ go }) {
             <tbody>
               {res.data.calls.map((c) => (
                 <tr key={c.call_id}>
-                  <td>{new Date(c.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                  <td>{new Date(c.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</td>
                   <td>{c.business_name}</td><td>{c.caller ? `Ending ${c.caller.replace(/\D/g, "")}` : "Withheld"}</td>
                   <td><St tone={callResult(c).tone}>{callResult(c).word}</St>{c.failure_reason ? ` ${failureWords(c.failure_reason)}` : ""}</td>
                   <td><button type="button" className="ap-link" onClick={() => go("calls", { id: c.call_id })}>Open call</button></td>

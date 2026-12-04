@@ -112,7 +112,7 @@ export async function handler(req: Request): Promise<Response> {
 
   const { data: business, error } = await admin
     .from("businesses")
-    .select("id, name, cancel_at, cancelled_at")
+    .select("id, name, cancel_at, cancelled_at, timezone")
     .eq("id", claims.businessId)
     .maybeSingle();
 
@@ -135,7 +135,8 @@ export async function handler(req: Request): Promise<Response> {
   }
 
   if (action === "preview") {
-    return respond({ status: "scheduled", businessName: business.name, cancelAt: business.cancel_at });
+    // the business's zone, so the page says the end on the business's clock and names it (F10, AA27)
+    return respond({ status: "scheduled", businessName: business.name, cancelAt: business.cancel_at, timeZone: business.timezone ?? null });
   }
 
   // Only clears the cancellation if it is still the one this link was for.

@@ -12,10 +12,14 @@ import { formatDate, formatDateTime, timeAgo } from "./ownerFormat";
 import { formatWallTime } from "./lib/format";
 import { humanize } from "./copy/labels";
 import { statValueClass } from "./admin/adminOps";
+import { dayRangeOf, pickedRange, viewerZone } from "./lib/time";
+import { useZones } from "./lib/useZones";
+import { useZoneDay } from "./lib/useZoneDay";
+import { latestOnly } from "./lib/latest";
 import { isUnknownAction } from "./businessList.js";
 import { AreaTop } from "./admin/PlansHome";
 import { NewOffer, OfferCards, OfferTop, PaymentsNote } from "./admin/OffersDesk";
-import { offerFromDetail, offerValue, stateAction } from "./admin/offersDesk.js";
+import { copyStart, offerFromDetail, offerValue, stateAction } from "./admin/offersDesk.js";
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
 import { blankOffer, offerReady, offerCountsFrom, offerViews, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
@@ -233,19 +237,45 @@ export default function OffersPage({ onOpenBusiness }) {
   const listed = openId ? (rows?.find((r) => r.id === openId) ?? null) : null;
   const [byId, setById] = useState(null);   // { id, attempt, row, error }: the answer to the latest read by id
   const [byIdTry, setByIdTry] = useState(0);
+  // counts up after a change to the open offer: it is read again, the last answer staying on screen meanwhile
+  const [byIdTick, setByIdTick] = useState(0);
   const isListed = Boolean(listed);
   useEffect(() => {
-    if (!openId || isListed || !list) return undefined;
+    // zella_offer_detail reads by id on its own, so a failed or loading list doesn't stop it
+    if (!openId || isListed) return undefined;
     let live = true;
-    const done = (row, err) => live && setById({ id: openId, attempt: byIdTry, row, error: row ? "" : err });
+    const done = (row, err) => live && setById((was) => (
+      // a refresh that failed keeps the offer it had (the error shows only when there is nothing to show)
+      !row && was?.id === openId && was.attempt === byIdTry && was.row ? was : { id: openId, attempt: byIdTry, row, error: row ? "" : err }));
     rpc("zella_offer_detail", { p_id: openId }).then((d) => done(offerFromDetail(d), "This offer didn't load.")).catch((err) => done(null, friendly(err)));
     return () => { live = false; };
-  }, [openId, isListed, list, byIdTry]);
+  }, [openId, isListed, byIdTry, byIdTick]);
   // only the answer for this offer and this attempt; anything else is still loading
   const fromId = !listed && byId?.id === openId && byId.attempt === byIdTry ? byId : null;
   const shown = listed ?? (fromId?.row ? { id: openId, name: fromId.row.name, offer: fromId.row } : null);
   const noticeRef = useRef(null);
-  const back = () => { setOpenId(null); };
+  // keyboard focus: the offer's heading when it opens; on Back the card it was opened from, else the Offers heading
+  const detailHead = useRef(null);
+  const offersHead = useRef(null);
+  const focusTo = useRef(null);   // "detail", or the id of the card to return to
+  useEffect(() => {
+    const f = focusTo.current;
+    if (!f) return;
+    if (f === "detail") { if (!detailHead.current || (!shown && !fromId?.error)) return; detailHead.current.focus(); }
+    else {
+      const card = [...document.querySelectorAll("[data-offer-open]")].find((el) => el.getAttribute("data-offer-open") === f);
+      const to = card ?? offersHead.current;
+      if (!to) return;
+      to.focus();
+    }
+    focusTo.current = null;
+  });
+  const openOffer = (id) => { focusTo.current = "detail"; setOpenId(id); window.scrollTo?.(0, 0); };
+  const back = () => { focusTo.current = openId; setOpenId(null); };
+  // a hero action (OfferTop) also refreshes the lower detail, which keeps its own form state; a claim given, canceled
+  // or reversed in the lower detail reloads the hero's claims card; either change reads an offer opened by id again
+  const [detailTick, setDetailTick] = useState(0);
+  const [claimsTick, setClaimsTick] = useState(0);
   const tabKeys = (e) => {
     const to = chipMove(TABS.indexOf(tab), TABS.length, e.key === "ArrowUp" || e.key === "ArrowDown" ? "" : e.key);
     if (to === null) return;
@@ -283,17 +313,26 @@ export default function OffersPage({ onOpenBusiness }) {
         ))}
       </div>
 
-      {tab === "Offers" && (
-        newOffer && isOwner ? (
+      {/* a new offer stays mounted while another tab shows, so what was typed is there on return; leaving the page
+          still asks first (addLeaveGuard in NewOffer) */}
+      {newOffer && isOwner && (
+        <div hidden={tab !== "Offers" || Boolean(openId)}>
           <NewOffer taken={codes} start={newOffer.start} onCancel={() => setEditing(null)}
             onCreated={async (id, msg) => { setEditing(null); say(msg); await load(); setOpenId(id); }} />
-        ) : shown ? (
+        </div>
+      )}
+      {tab === "Offers" && (
+        // an offer opened while a new one is being written (from Monitoring, say) shows; the draft stays mounted, hidden,
+        // and is back after Back to all offers
+        newOffer && isOwner && !openId ? null : shown ? (
           <div className="po-stack">
-            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()}>
+            <AreaTop title={shown.name} sub={`${offerValue(shown.offer).big} ${offerValue(shown.offer).on}`.trim()} headingRef={detailHead}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             <OfferTop key={shown.id} row={shown.offer} me={list?.me ?? userId} isOwner={isOwner} canManage={canManageBilling} payments={payments}
-              onChanged={load} onCopy={(o) => { setOpenId(null); setEditing({ start: { name: `${o.name} (copy)`, coupon: Boolean(o.code) } }); }} />
+              refresh={claimsTick}
+              onChanged={() => { load(); setDetailTick((n) => n + 1); setByIdTick((n) => n + 1); }}
+              onCopy={(o) => (newOffer ? say("Finish or cancel the new offer you started first. Nothing was changed.") : (setOpenId(null), setEditing({ start: copyStart(o) })))} />
             <OfferDetail
               key={`d-${shown.id}`}
               offerId={shown.id}
@@ -302,15 +341,16 @@ export default function OffersPage({ onOpenBusiness }) {
               canManageBilling={canManageBilling}
               lookups={lookups}
               onBack={null}
+              refresh={detailTick}
               heroAction={stateAction(shown.offer, { isOwner, canManage: canManageBilling })?.action ?? ""}
               onEdit={(id) => setEditing({ id })}
-              onChanged={load}
+              onChanged={() => { load(); setClaimsTick((n) => n + 1); setByIdTick((n) => n + 1); }}
               onOpenBusiness={onOpenBusiness}
             />
           </div>
         ) : openId ? (
           <div className="po-stack">
-            <AreaTop title="Offer">
+            <AreaTop title="Offer" headingRef={detailHead}>
               <button type="button" className="po-link" onClick={back}>Back to all offers</button>
             </AreaTop>
             {fromId?.error ? (
@@ -323,7 +363,7 @@ export default function OffersPage({ onOpenBusiness }) {
           </div>
         ) : (
           <div className="po-stack">
-            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each.">
+            <AreaTop title="Offers" sub="Promotions for many businesses. One discount a year each." headingRef={offersHead}>
               {isOwner && (
                 <button type="button" className="owner-primary-button" onClick={() => setEditing({})}><Icon name="add" size="sm" />New offer</button>
               )}
@@ -347,7 +387,7 @@ export default function OffersPage({ onOpenBusiness }) {
                   <strong>No offers yet</strong>
                   <p>An offer is a promotion for many businesses: money off the plan fee, claimed in the dashboard or with a code.</p>
                 </div>
-              ) : <OfferCards offers={all} onOpen={(id) => { setOpenId(id); window.scrollTo?.(0, 0); }} />}
+              ) : <OfferCards offers={all} onOpen={openOffer} />}
             {views && (
               <div className="sp-desk-foot">
                 <span>{offerCountText(all, { total: list.total, from: list.from, waiting: 0 })}</span>
@@ -362,7 +402,7 @@ export default function OffersPage({ onOpenBusiness }) {
       )}
 
       {tab === "Automation rules" && <RulesTab onChanged={load} />}
-      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); setOpenId(id); }} />}
+      {tab === "Monitoring" && <MonitorTab onOpenOffer={(id) => { setTab("Offers"); openOffer(id); }} />}
       {tab === "Reports" && <ReportsTab payments={payments} />}
 
       {editing?.id && isOwner && (
@@ -699,7 +739,7 @@ const REDEMPTION = {
 
 // The chosen offer, in the desk's right column (or on its own with Back on a phone). Every action is the server's
 // (zella_offer_transition, zella_offer_apply_admin, zella_offer_set_redemption) and shows only to a Zella Voice owner.
-function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, onBack, onEdit, onChanged, onOpenBusiness }) {
+function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroAction = null, refresh = 0, onBack, onEdit, onChanged, onOpenBusiness }) {
   const mayChange = isOwner;
   // pause, end and archive stay open to every billing.manage admin; the rest is a Zella Voice owner's
   const mayRun = mayChange || canManageBilling;
@@ -720,16 +760,24 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
   const [claimAsk, setClaimAsk] = useState(null);   // { claim, status }
   const [result, setResult] = useState("");
 
+  // only the newest read writes: one that started before an action's own refresh and answers after it is dropped
+  const reads = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++reads.current;
     try {
       const d = await rpc("zella_offer_detail", { p_id: offerId });
+      if (mine !== reads.current) return;
       setData(d); setReadError("");
-      setAudience(await rpc("zella_offer_audience", { p_id: offerId }));
+      const a = await rpc("zella_offer_audience", { p_id: offerId });
+      if (mine !== reads.current) return;
+      setAudience(a);
     } catch (err) {
+      if (mine !== reads.current) return;
       setReadError(friendly(err));
     }
   }, [offerId]);
-  useEffect(() => { load(); }, [load]);
+  // `refresh` changes after an action in the hero above, so this detail reads the new state too
+  useEffect(() => { load(); }, [load, refresh]);
 
   async function act(action, extraNote) {
     setBusy(true);
@@ -744,8 +792,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       }
       setAsk(null);
       setNote("");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {
@@ -766,8 +814,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       setApplyTo("");
       setApplyNote("");
       setConfirmApply(false);
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, /OWNER_ONLY/.test(String(err?.message)) ? "Only a Zella Voice owner can give a business a discount." : friendly(err)));
     } finally {
@@ -783,8 +831,8 @@ function OfferDetail({ offerId, me, isOwner, canManageBilling, lookups, heroActi
       await rpc("zella_offer_set_redemption", { p_id: id, p_status: status, p_note: why.trim() });
       setClaimAsk(null);
       setResult(status === "cancelled" ? "Claim canceled. Nothing was charged." : "Reversal recorded. No one was refunded by this.");
+      onChanged();   // the claims card above reloads at once, not after this detail's own reads
       await load();
-      onChanged();
     } catch (err) {
       setError(saveRefusal(err, friendly(err)));
     } finally {
@@ -1254,27 +1302,42 @@ export function MonitorTab({ onOpenOffer }) {
 }
 
 // ------------------------------------------------------------------ reports
-const isoDay = (d) => d.toISOString().slice(0, 10);
-
+// the platform admin's report days are the viewer's own (their profile's zone, else the device's; AA23), whole days
+// from local midnight to local midnight (F24). The report follows that zone: when the profile's zone loads after the tab
+// opened, the untouched default days and the day bounds are rebuilt in it (a picked day stays as picked).
 // `payments` is "on", "off" or "unknown"; money shows only when on, and "off" only when the server said so
 export function ReportsTab({ payments = "unknown" }) {
   const paymentsOn = payments === "on";
   const notShown = payments === "off" ? "Payments are off" : "Not shown";
-  const [from, setFrom] = useState(isoDay(new Date(Date.now() - 30 * 864e5)));
-  const [to, setTo] = useState(isoDay(new Date()));
-  const [data, setData] = useState(null);
+  useZones();
+  const zone = viewerZone();
+  const today = useZoneDay(zone);   // today on that zone's clock, again at its midnight and when the zone changes
+  const [picked, setPicked] = useState({});
+  const { from, to } = pickedRange(today, 30, picked);
+  const setFrom = (v) => setPicked((p) => ({ ...p, from: v }));
+  const setTo = (v) => setPicked((p) => ({ ...p, to: v }));
+  // data is kept with the dates and zone it was asked for: while a newer request is out, or after it failed, the
+  // figures on screen are marked as for the earlier dates, and the CSV waits; a late answer for earlier dates is dropped
+  const [report, setReport] = useState({ data: null, key: "" });
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [seq] = useState(latestOnly);
+  const key = `${from}|${to}|${zone}`;
+  const data = report.data;
+  const stale = Boolean(data) && (loading || report.key !== key);
 
   const load = useCallback(async () => {
-    setError("");
+    const t = seq.ticket();
+    setError(""); setLoading(true);
     try {
-      const end = new Date(to + "T00:00:00");
-      end.setDate(end.getDate() + 1);
-      setData(await rpc("zella_offer_report", { p_from: new Date(from + "T00:00:00").toISOString(), p_to: end.toISOString() }));
+      const next = await rpc("zella_offer_report", dayRangeOf(from, to, zone));
+      if (seq.isLatest(t)) setReport({ data: next, key: `${from}|${to}|${zone}` });
     } catch (err) {
-      setError(friendly(err));
+      if (seq.isLatest(t)) setError(friendly(err));
+    } finally {
+      if (seq.isLatest(t)) setLoading(false);
     }
-  }, [from, to]);
+  }, [from, to, zone, seq]);   // the day bounds are in zone: a new zone is a new request
   useEffect(() => { load(); }, [load]);
 
   function exportCsv() {
@@ -1299,9 +1362,10 @@ export function ReportsTab({ payments = "unknown" }) {
       <div className="of-filters">
         <label className="owner-field of-inline"><span>From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="owner-field of-inline"><span>To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={!data?.by_offer?.length}>Download CSV</button>
+        <button type="button" className="owner-secondary-button op-small" onClick={exportCsv} disabled={stale || !data?.by_offer?.length}>Download CSV</button>
       </div>
       {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
+      {stale && <p className="op-muted op-gap of-small" role="status">{loading ? "Updating for the dates above." : "Not updated."} The figures below are for the earlier dates.</p>}
       {t && (
         <>
           <div className="owner-stat-grid op-gap">

@@ -259,6 +259,8 @@ export function todayHours(hours, tz, now = Date.now(), abbr = "") {
   return t === "Closed" ? "Closed today" : `Today ${t}${abbr ? ` ${abbr}` : ""}`;
 }
 
+// A reply that never came back: the server may have done it (UX-10). Never "Nothing was changed" for these.
+export const outcomeUnknown = (code) => /failed to fetch|network|timed out/i.test(String(code ?? ""));
 // The server's codes in words (DB-12, UX-10): what happened and that nothing changed
 const ERR = {
   NOT_ALLOWED: "Your admin role doesn't allow this, or the location is no longer there.",
@@ -278,6 +280,7 @@ const ERR = {
   CONFIRM_NAME_MISMATCH: "The name you typed doesn't match.",
   MAIN_LOCATION: "This is the main location. Make another location main first.",
   OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
+  MAIN_RENAME_NOT_ENABLED: "The main location keeps its name until Locations is switched on for this business.",
   STAFF_ONLY_HERE: "Some staff work only here. Give them another location on its page first.",
   NUMBER_NOT_IN_BUSINESS: "This number no longer belongs to this business.",
   CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
@@ -301,8 +304,6 @@ const ERR = {
   NUMBER_ALREADY_ORDERED: "This location's new number is already ordered.",
   NO_NEW_NUMBER_CHOSEN: "Choose a new Zella Voice number for this location first.",
 };
-// A reply that never came back: the server may have done it (UX-10). Never "Nothing was changed" for these.
-export const outcomeUnknown = (code) => /failed to fetch|network|timed out/i.test(String(code ?? ""));
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
   if (!c) return "That didn't work. Nothing was changed.";
@@ -357,16 +358,20 @@ export function overviewCard(pilot, list, now = Date.now()) {
 }
 
 // Pause: what happens, in the business's words (LO4, AA18). Counts the server doesn't send before pausing aren't shown.
-export function pauseLines(name, terms, al) {
+// extra: the location's is_extra from the server; undefined when it wasn't sent, so neither included nor paid is claimed
+export function pauseLines(name, terms, al, extra) {
   return {
     yes: [`Calls are still answered: callers hear ${name} is closed for now and can leave a message.`, `Future ${terms.appointments} stay, and their reminders still go out.`],
     no: [`No new ${terms.appointments} at ${name}.`],
-    counts: `${name} still counts as one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes.`,
+    counts: extra === true ? `${name} still counts as a paid extra location while it's paused.`
+      : extra === false ? `${name} still counts as one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes.`
+        : `${name} still counts toward the business's locations while it's paused.`,
   };
 }
 // Close: the bill line (LO5)
 export function closeBilling(l, name, al) {
-  if (l?.is_extra) return "The extra location charge stops at the end of this billing period.";
+  if (l?.is_extra === true) return "The extra location charge stops at the end of this billing period.";
+  if (l?.is_extra !== false) return `If ${name} is a paid extra location, its charge stops at the end of this billing period. If it's included, the bill doesn't change.`;
   return `${name} is one of the ${al?.included ?? "plan's"} locations ${planName(al?.tier)} includes. The bill doesn't change.`;
 }
 
@@ -380,6 +385,7 @@ export function holdLine(h) {
     case "kept": return `${n} kept as an extra number.`;
     case "moved": return `${n} moved to another location.`;
     case "release_asked": return `${n}: release asked for.`;
+    case "number_left": return `${n} moved to another business.`;
     default: return n;
   }
 }
@@ -415,6 +421,13 @@ export function cardRows({ loc, goLive, goLiveError, card, cardError, mainTz }) 
 // ---------------------------------------------------------------------------------------------------------------------
 const clock = (iso, tz) => { try { return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || "America/New_York" }); } catch { return ""; } };
 const dayIn = (iso, tz) => { try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: tz || "America/New_York" }); } catch { return ""; } };
+
+// the day a paused location resumes, on the location's own clock (DB-10)
+export function resumeDay(iso, tz) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  try { return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz || "America/New_York" }); } catch { return ""; }
+}
 
 // open now (zella_location_open_at): open or closed on the location's clock, today's closing or the next opening
 export function openNowView(o, abbr = "") {
@@ -637,4 +650,65 @@ export const addGuardText = (unknown) => (unknown
 export function clashIds(preview, cancelling) {
   if (!cancelling || !Array.isArray(preview?.bookings)) return null;
   return preview.bookings.filter((b) => b && !b.fits).map((b) => b.appointment_id);
+}
+
+// ---- kept from PR #184 (behaviour main lacks), merged 4 Dec 2026 ----
+
+// A close whose reply was lost, read again: the location now closed means the close went through
+export const closedAfterUnknown = (tried, l) => Boolean(tried) && l?.status === "closed";
+
+// Add location's slot bar: each open location's own billing (is_extra), never its place in the list
+export function slotNote(l, priceText) {
+  if (l?.is_extra === true) return `Paid, ${priceText} a month`;
+  if (l?.is_extra === false) return "Included";
+  return "In use";
+}
+
+// The title of a change that didn't come back: a lost reply may have been saved, so it is "Not confirmed", never the
+// refusal's title ("Not paused", "Not sent") (UX-10)
+export const failTitle = (code, refusedTitle) => (outcomeUnknown(code) ? "Not confirmed" : refusedTitle);
+
+// A save made of one call per person that stopped part way: how many were saved, and what is known of the rest. A
+// refusal: the others weren't saved. A lost reply: the next one may have been saved too, so nothing is claimed.
+export function partialStopWords(saved, total, code, terms = {}, noun = "people", verb = "work") {
+  const head = `Saved where ${saved} of ${total} ${noun} ${verb}`;
+  if (outcomeUnknown(code)) return `${head}. Then the server's reply was lost, so the next change may have been saved too. The page is read again: check it before changing anyone else.`;
+  return `${head}, then this stopped: ${errorWords(code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved.`;
+}
+
+// zella_location_history pages back by (created_at, id): the next page's cursor is both parts the server sent, so two
+// changes at the same moment are never skipped or shown twice. null: no older page.
+export function historyCursor(r) {
+  if (!r?.next_before) return null;
+  return { before: r.next_before, beforeId: r.next_before_id ?? null };
+}
+export const historyArgs = (locationId, cursor) =>
+  ({ p_location: locationId, p_limit: 10, p_before: cursor?.before ?? null, p_before_id: cursor?.beforeId ?? null });
+
+// The go-live number step (zella_location_numbers.sql): numberNext has words only for these choice states, plus no
+// choice and no number; any other state (assigned, forward_verified) is a chosen number that isn't active yet, so it goes
+// to nextStepView ("isn't active yet"), never "has no number yet"
+const NUMBER_NEXT = new Set(["forward_unverified", "waiting_for_order", "ordered"]);
+export const numberRoute = (choice, hasNumber) => (NUMBER_NEXT.has(choice) || (!choice && !hasNumber) ? "numberNext" : "nextStepView");
+
+// a requests or holds answer without an items list is unread (null), never "none waiting"
+export const itemsOrNull = (r) => (Array.isArray(r?.items) ? r : null);
+
+// LocConfirm's error: a lost reply is titled "Not confirmed" on the shared confirm pop-up (errorTitle), a refusal keeps
+// "Not done"
+export function locConfirmError(e, terms = {}) {
+  const err = new Error(e?.words ?? errorWords(e?.code, terms));
+  err.unknown = outcomeUnknown(e?.code);
+  return err;
+}
+export const locConfirmTitle = (e) => (e?.unknown ? "Not confirmed" : "Not done");
+
+// The paid location requests read (zella_location_requests): null when it failed or was refused, so the list says
+// requests waiting for approval can't be shown, never nothing (UX-1)
+export const requestsNotice = (requests) => (!Array.isArray(requests?.items)
+  ? "Paid location requests couldn't load, so any waiting for approval aren't shown here." : "");
+
+// A read that failed (nothing was asked to change, so nothing is said about saving)
+export function readErrorWords(code, terms = {}) {
+  return outcomeUnknown(code) ? "Couldn't reach the server. Check your connection and try again." : errorWords(code, terms);
 }
