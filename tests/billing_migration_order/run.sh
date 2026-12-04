@@ -6,6 +6,7 @@
 #   2. zella_stripe_embedded_checkout (owner-pay needs it)
 #   3. zella_stripe_owner_pay         (card payment at sign-up; on email_fixes' zella_billing_email_invoice_trg and on
 #                                      zella_location_number_billing's zella_stripe_on_customer_subscription_updated)
+#   3a. zella_extra_line_money_rules  (paid extras; on owner-pay's zella_stripe_on_customer_subscription_updated)
 #   4. zella_rollover_minutes_cap
 #   5. zella_pack_90_days             (on owner-pay's zella_stripe_on_payment_intent_succeeded)
 # zella_money_dates.sql is not part of it (blocked on a separate decision; docs/admin/DEPLOY_ORDER.md).
@@ -44,6 +45,7 @@ PRE=(zella_admin_plans_page zella_pricing_v11 zella_admin_access_safety zella_li
      zella_location_pilot zella_location_lifecycle zella_location_go_live zella_location_book_anyway zella_location_time_zone zella_location_screens
      zella_location_close_choices zella_location_numbers zella_location_emails zella_location_number_billing zella_email_intents_one_queue)
 EF=$S/zella_billing_email_fixes.sql; EMB=$S/zella_stripe_embedded_checkout.sql; OP=$S/zella_stripe_owner_pay.sql; CAP=$S/zella_rollover_minutes_cap.sql; PK=$S/zella_pack_90_days.sql
+XL=$S/zella_extra_line_money_rules.sql; XL_RB=$R/zella_extra_line_money_rules_rollback.sql
 EF_RB=$R/zella_billing_email_fixes_rollback.sql; EMB_RB=$R/zella_stripe_embedded_checkout_rollback.sql; OP_RB=$R/zella_stripe_owner_pay_rollback.sql
 CAP_RB=$R/zella_rollover_minutes_cap_rollback.sql; PK_RB=$R/zella_pack_90_days_rollback.sql
 PIS='public.zella_stripe_on_payment_intent_succeeded(billing_events,jsonb)'; INV='public.zella_billing_email_invoice_trg()'
@@ -51,6 +53,7 @@ CSU='public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'
 PIS_PROD=e7a39b17547fe5eefda25aa12c7fc0d2; PIS_OP=aa9d3e91554cb0a8286017c849a982c1; PIS_BOTH=ae20513290c73158f4bf1f822edcc29f
 INV_PROD=cc75a8987f19e2ae96c066395b79af45; INV_EF=99a227f5a5d3ccdb061917bc2e52e4d9; INV_OP=9ed45258cca4a2d0e85fb4b82d0d6d64
 CSU_PROD=c9b70ddd6dfdf324e93d3f2aa79d7ab4; CSU_LNB=2fb9b5068310359f6e63b2188a26b961; CSU_OP=9042c946437586ef1d83865854cb3221
+CSU_XL=e64306267ea6a37c57961973e2575d95                            # after zella_extra_line_money_rules.sql on owner-pay's version
 LOCK="hashtextextended('zella_billing_chain', 0)"
 
 run() { "${P[@]}" -d "$DB" -f "$1" 2>&1; }                                     # psql's output and errors
@@ -109,7 +112,9 @@ run "$EMB" > /dev/null; W=$(fp)
 run "$CAP" > /dev/null; W=$(fp)
 [ "$(errof "$PK")" = VERSION_MISMATCH ] && [[ "$(run "$PK")" == *'apply sql/zella_stripe_owner_pay.sql first'* ]] && [ "$(fp)" = "$W" ] \
   && ok "pack_90_days before owner-pay is refused (VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first); nothing changed" || bad "pack_90_days before owner-pay: $(run "$PK" | grep -m1 ERROR)"
-run "$EF" > /dev/null
+run "$EF" > /dev/null; W=$(fp)
+[ "$(errof "$XL")" = VERSION_MISMATCH ] && [[ "$(run "$XL")" == *'apply sql/zella_stripe_owner_pay.sql first'* ]] && [ "$(fp)" = "$W" ] \
+  && ok "extra_line_money_rules before owner-pay is refused (VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first); nothing changed" || bad "extra_line before owner-pay: $(run "$XL" | grep -m1 ERROR)"
 fn_file zella_stripe_plan_change zella_stripe_on_customer_subscription_updated | "${P[@]}" -d "$DB" > /dev/null; W=$(fp)
 [ "$(md5f "$CSU")" = $CSU_PROD ] && [ "$(errof "$OP")" = VERSION_MISMATCH ] && [[ "$(run "$OP")" == *'apply sql/zella_location_number_billing.sql first'* ]] && [ "$(fp)" = "$W" ] \
   && ok "owner-pay on production's customer.subscription.updated is refused (apply sql/zella_location_number_billing.sql first); nothing changed" || bad "owner-pay before location_number_billing: $(run "$OP" | grep -m1 ERROR)"
@@ -130,6 +135,14 @@ D=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
 [[ "$D" == *"'collection_method', o ->> 'collection_method', 'days_until_due', (o ->> 'days_until_due')::int, 'stripe_item', v_plan ->> 'id',"* ]] && [[ "$D" == *"perform public.zella_stripe_autopay_check(e, o);"* ]] \
   && [[ "$D" == *"update public.billing_extra_lines set stripe_item"* ]] && [[ "$D" == *"'card_last4'"* ]] \
   && ok "customer.subscription.updated keeps location_number_billing's plan item, extra lines and card, and adds owner-pay's Auto pay facts" || bad "combined event handler"
+run "$XL" > /dev/null && [ "$(md5f "$CSU")" = $CSU_XL ] && ok "3a. zella_extra_line_money_rules.sql applies on owner-pay's customer.subscription.updated" || bad "extra_line: $(run "$XL" | grep -m1 ERROR)"
+S_XL=$(fp); run "$XL" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "extra_line_money_rules applied twice changes nothing" || bad "extra_line twice"
+D=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
+[[ "$D" == *"'days_until_due', (o ->> 'days_until_due')::int, 'stripe_item', v_plan ->> 'id',"* ]] && [[ "$D" == *"perform public.zella_stripe_autopay_check(e, o);"* ]] \
+  && [[ "$D" == *"'collection_method', case when o ->> 'collection_method' in ('charge_automatically', 'send_invoice') then o ->> 'collection_method' end"* ]] \
+  && [ "$(grep -o "'collection_method'," <<< "$D" | wc -l)" = 1 ] && [[ "$D" == *"update public.billing_extra_lines set stripe_item"* ]] \
+  && ok "customer.subscription.updated keeps owner-pay's Auto pay facts and check and location_number_billing's changes, with one collection_method, validated as extra_line_money_rules does (R4)" || bad "combined handler with extra lines"
+[ "$(errof "$OP")" = VERSION_MISMATCH ] && [ "$(errof "$OP_RB")" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$S_XL" ] && ok "owner-pay re-run or rolled back over extra_line_money_rules is refused; nothing changed" || bad "owner-pay over extra_line"
 clone "${BASE}_op" "$BASE"   # the chain without the cap and pack_90_days, for the behavior comparison below
 run "$CAP" > /dev/null && ok "4. zella_rollover_minutes_cap.sql applies" || bad "cap: $(run "$CAP" | grep -m1 ERROR)"
 S_CAP=$(fp); run "$CAP" > /dev/null && [ "$(fp)" = "$S_CAP" ] && ok "the cap applied twice changes nothing" || bad "cap twice"
@@ -147,7 +160,9 @@ OPDEF=$("${P[@]}" -d "${BASE}_op" -c "select pg_get_functiondef('$PIS'::regproce
 run "$PK_RB" > /dev/null && [ "$(q "select pg_get_functiondef('$PIS'::regprocedure)")" = "$OPDEF" ] && [ "$(fp)" = "$S_CAP" ] \
   && ok "pack_90_days' rollback restores owner-pay's function byte for byte and the state before it exactly" || bad "pack_90_days rollback: $(run "$PK_RB" | grep -m1 ERROR)"
 run "$PK_RB" > /dev/null && [ "$(fp)" = "$S_CAP" ] && ok "pack_90_days' rollback runs twice" || bad "pack_90_days rollback twice"
-run "$CAP_RB" > /dev/null && [ "$(fp)" = "$S_OP" ] && ok "the cap's rollback brings back the state before it exactly" || bad "cap rollback: $(run "$CAP_RB" | grep -m1 ERROR)"
+run "$CAP_RB" > /dev/null && [ "$(fp)" = "$S_XL" ] && ok "the cap's rollback brings back the state before it exactly" || bad "cap rollback: $(run "$CAP_RB" | grep -m1 ERROR)"
+run "$XL_RB" > /dev/null && [ "$(md5f "$CSU")" = $CSU_OP ] && [ "$(fp)" = "$S_OP" ] && ok "extra_line_money_rules' rollback restores owner-pay's customer.subscription.updated exactly and the state before it" || bad "extra_line rollback: $(run "$XL_RB" | grep -m1 ERROR)"
+run "$XL_RB" > /dev/null && [ "$(fp)" = "$S_OP" ] && ok "extra_line_money_rules' rollback runs twice" || bad "extra_line rollback twice"
 run "$OP_RB" > /dev/null && [ "$(md5f "$INV")|$(md5f "$CSU")|$(md5f "$PIS")" = "$INV_EF|$CSU_LNB|$PIS_PROD" ] && [ "$(fp)" = "$S_EMB" ] \
   && ok "owner-pay's rollback restores email_fixes' invoice trigger and location_number_billing's event handler exactly, and the state before it" || bad "owner-pay rollback: $(run "$OP_RB" | grep -m1 ERROR)"
 run "$OP_RB" > /dev/null && [ "$(fp)" = "$S_EMB" ] && ok "owner-pay's rollback runs twice" || bad "owner-pay rollback twice"
@@ -173,7 +188,7 @@ dropdb_ "${BASE}_d"
 # A session holds the lock; the two files are started in a set order and queue behind it; once it ends they run one at
 # a time, so the second sees what the first committed and its version check decides. In both orders the result is one
 # consistent state, never a mix.
-for f in "$EF" "$EMB" "$OP" "$CAP" "$PK" "$EF_RB" "$EMB_RB" "$OP_RB" "$CAP_RB" "$PK_RB"; do
+for f in "$EF" "$EMB" "$OP" "$XL" "$CAP" "$PK" "$EF_RB" "$EMB_RB" "$OP_RB" "$XL_RB" "$CAP_RB" "$PK_RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || bad "$(basename "$f") does not take the billing chain lock"
 done
 # waits up to 10 s for <n> advisory locks in <state> (granted / not granted); fails otherwise
@@ -199,7 +214,7 @@ run "$PK_RB" > /dev/null    # owner-pay and the cap applied, pack_90_days not: t
 race "$PK" "$OP_RB"
 [ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = ROLLBACK_DRIFT ] && [ "$(fp)" = "$S_PK" ] \
   && ok "pack_90_days' apply, then owner-pay's rollback, overlapping: both waited for the lock; pack_90_days applied, the rollback saw it and refused (ROLLBACK_DRIFT); the state is exactly pack_90_days applied" || bad "race 1: rc $RC, queued $QUEUED, $E1/$E2"
-run "$PK_RB" > /dev/null
+run "$PK_RB" > /dev/null; run "$XL_RB" > /dev/null   # back to owner-pay as the newest file that changes customer.subscription.updated
 race "$OP_RB" "$PK"
 [ "$RC" = "0 3" ] && [ "$QUEUED" = yes ] && [ "$E2" = VERSION_MISMATCH ] && [ "$(md5f "$PIS")|$(md5f "$INV")" = "$PIS_PROD|$INV_EF" ] && [ "$(q "select count(*) from public.zella_function_archive where migration in ('zella_stripe_owner_pay', 'zella_pack_90_days')")" = 0 ] \
   && ok "owner-pay's rollback, then pack_90_days' apply, overlapping: the rollback ran, pack_90_days saw production's function and refused (VERSION_MISMATCH); nothing of either is left half done" || bad "race 2: rc $RC, queued $QUEUED, $E1/$E2"
