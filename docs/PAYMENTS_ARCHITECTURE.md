@@ -516,7 +516,7 @@ is offered a paid plan instead.
 
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
-subscription past due**, so our rule decides the pause. **Owner, 4 Dec 2026 (D-63, `BIL-6`):** everything stops at the first failed plan payment, the AI answering included, and resumes as soon as a payment succeeds; the built 5-day rule must change. Our worker never charges a renewal itself; it only sends
+subscription past due**, so our rule decides the pause. **Owner, 4 Dec 2026 (D-63, `BIL-6`):** everything stops at the first failed plan payment, the AI answering included, and resumes as soon as the current period's invoice is paid (an older period's paid invoice is recorded only); the built 5-day rule must change. Our worker never charges a renewal itself; it only sends
 the owner our in-app notice and email on each failure event.
 
 ```mermaid
@@ -535,11 +535,11 @@ sequenceDiagram
   WH->>DB: subscription past_due (past_due_since set) · notice + email
   DB->>DB: everything stops at once, AI receptionist included (BIL-6, owner 4 Dec 2026; built: after 5 days) · what callers hear is D-76 · data kept
   loop Stripe retries on days 2, 3 and 4, while service is stopped
-    RZ->>WH: invoice.paid → active, service back on (same grant as above, once per invoice)
+    RZ->>WH: invoice.paid for the current period → active, service back on (same grant as above, once per invoice)
     RZ->>WH: or invoice.payment_failed again → notice + email, still stopped
   end
   alt owner updates the card (Customer Portal) or pays now
-    RZ->>WH: open invoice paid → invoice.paid → active, service back on
+    RZ->>WH: current period's open invoice paid → invoice.paid → active, service back on (an older period's invoice is recorded only)
   end
 ```
 

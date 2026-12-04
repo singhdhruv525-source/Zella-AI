@@ -554,7 +554,7 @@ most often needed:
   Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
   only, suspension) and P1; still open (D-63), being clarified.
 - **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
-  answering calls included; service resumes as soon as a payment succeeds; data is never deleted for non-payment inside
+  answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).

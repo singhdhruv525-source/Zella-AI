@@ -798,7 +798,7 @@ give a trial: any plan, 5 days with 20 minutes, 5 texts and 5 emails, a card on 
 unless cancelled. Refunds: within 24 hours of payment for the plan fee, the setup fee and unused packs too if no work has
 started; usage is never refunded. Cost and profit are shown only to the owner and the partner. **A failed plan payment**
 (owner, 4 Dec 2026, D-63 closed, `BIL-6` changed): everything stops immediately, the AI answering calls included, and
-resumes as soon as a payment succeeds; data is never deleted for non-payment inside the export window. Still open for
+resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside the export window. Still open for
 the build: what callers hear while stopped (D-76). **Decided later on 4 Dec
 2026:** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after 30 days' notice at any
 time, no hold; costs and profit are shown only to the owner and the partner, never to delegated approvers; fair use over 3 times the
