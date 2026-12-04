@@ -141,6 +141,6 @@ export default function SettingsPage({ section, sub, ...handlers }) {
   return (
     <SettingsWorkspace
       description={`Signed in as ${me.roleLabel}${me.mfa ? ", with two step sign in" : ""}`}
-      registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} />
+      registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} layout="tabs" />
   );
 }

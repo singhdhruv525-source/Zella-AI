@@ -54,7 +54,8 @@ if (t.kind === 'waitlist_offer') {
   vars = {
     ...vars,
     date: start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }),
-    time: start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }),
+    // the business's zone is named when the customer's own zone is known and different (audit row 37, COM-3)
+    time: start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(t.customer && t.customer.timezone && t.customer.timezone !== tz ? { timeZoneName: 'short' } : {}) }),
     offer_line: typeof t.offer.line === 'string' ? t.offer.line : '',
   };
 }

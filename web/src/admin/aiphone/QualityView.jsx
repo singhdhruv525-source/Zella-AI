@@ -9,8 +9,9 @@ import { VERDICTS, emergencyAck, emergencyCounts, gapBars, sampleTile } from "..
 import { useRead, useRegister } from "./useRead";
 import { NotBuilt, ReadState, Skel, St, Tile } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
+import { viewerZone } from "../../lib/time";
 
-const at = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
+const at = (v) => (v ? new Date(v).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
 
 export default function QualityView({ ctx }) {
   const approver = Boolean(ctx.viewer);

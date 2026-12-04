@@ -44,6 +44,26 @@ export function sameStep(from, index, to) {
 // only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
 // AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
 // "receptionist", so nothing is skipped. Any other status reopens at the first step.
+// a step chosen in one list of steps, found again by its key in the list shown now (Locations can come or go while a
+// question about unsaved changes is open); a step that went away gives the fallback
+export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
+
+// A step named in the address (or by an Edit button): its index in the steps shown; null while it isn't listed and the
+// steps may still change (the Locations read hasn't settled), so the wizard waits instead of opening another step; -1
+// once the steps are known and it isn't one of them
+export function namedStep(steps, key, stepsKnown) {
+  const i = key ? steps.findIndex((s) => s.key === key) : -1;
+  if (i >= 0) return i;
+  return stepsKnown || !key ? -1 : null;
+}
+
+// While a named step isn't listed and the steps may still change, the wizard says it is opening that step (by its
+// own label) instead of showing another step's form; null when there is nothing to wait for
+export function openingStep(steps, key, stepsKnown) {
+  if (!key || namedStep(steps, key, stepsKnown) !== null) return null;
+  return WIZARD_STEPS.find((s) => s.key === key)?.label ?? "that step";
+}
+
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",
@@ -73,8 +93,10 @@ const SAVED_AT = { receptionist: "ai_setup", integrations: "communications_setup
 // with none at all is older and was set up in the older order, where the ladder (status) says what was saved.
 // savedFrom: setup_data.saved_steps_from, the ladder as it was before the first marker was added (saved_steps.ts). An
 // older draft keeps what that ladder said was saved; a draft begun in the journey order has it at "started" or none.
+// pending: setup_data.live_sync_pending: a step whose live receptionist update isn't confirmed is to do, even an optional
+// one (savedResume reopens it too).
 // Returns { [stepKey]: "done" | "todo" | "optional" }.
-export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFrom = null) {
+export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFrom = null, pending = null) {
   const out = {};
   const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
   const before = STATUS_ORDER.includes(savedFrom) ? savedFrom : null;
@@ -91,12 +113,31 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
     // crm marker. With markers it needs that marker too, so a partial save (modules only) is not done; an older draft
     // (no markers, or a first marker that kept an older ladder than "started") keeps the earlier rule, its data.
     else if (step.key === "crm") done = dataOk && (!recorded || Boolean(before && before !== "started") || savedKeys.has("crm") || Object.hasOwn(savedSteps, "crm"));
+    // Hours and services on a draft with markers: its own marker, or the ladder before the first marker, as savedResume
+    // reads it (the rail and where setup reopens agree); an older draft without markers keeps its data rule
+    else if (step.key === "operations" && recorded) done = dataOk && (savedKeys.has("operations") || Object.hasOwn(savedSteps, "operations") || Boolean(before && rank(before) >= rank("industry_setup")));
     else if (SAVED_AT[step.key]) done = Boolean(saved) && (mine.length === 0 || dataOk);
     else done = dataOk;
-    out[step.key] = done ? "done" : step.optional ? "optional" : "todo";
+    const waiting = pending && typeof pending === "object" && Object.hasOwn(pending, step.key);
+    out[step.key] = waiting ? "todo" : done ? "done" : step.optional ? "optional" : "todo";
   }
   return out;
 }
+
+// What savedResume reads for a loaded draft s, with this session's confirmed saves (savedKeys) counted as saved: the
+// server records the same markers. A draft with no markers yet keeps its ladder as the server does with the first
+// marker (saved_steps_from). plan: the saved-plan check ({ state, saved }) or null.
+export function resumeInputs(s, savedKeys, plan) {
+  const server = s.savedSteps && typeof s.savedSteps === "object" ? s.savedSteps : {};
+  const session = Object.fromEntries([...(savedKeys ?? [])].map((k) => [k, "this session"]));
+  const first = Object.keys(server).length === 0 && Object.keys(session).length > 0;
+  return { status: s.onboardingStatus, savedSteps: { ...server, ...session }, savedFrom: first ? (s.savedStepsFrom ?? s.onboardingStatus) : s.savedStepsFrom,
+    pending: s.liveSyncPending, planSaved: plan?.state === "ok" && Boolean(plan.saved) };
+}
+
+// The snapshot a save commits as saved: what was on screen, with the live update result just noted for that save
+// (current: the saved snapshot after notePending), so the header and the unsaved check read the same (#167 4794912765)
+export const committedSnapshot = (onScreen, current) => (current ? { ...onScreen, liveSyncPending: current.liveSyncPending ?? {} } : onScreen);
 
 // Where the wizard reopens a draft: the first step in the journey order that isn't done (optional steps can wait),
 // else Review. progress: stepProgress(...).

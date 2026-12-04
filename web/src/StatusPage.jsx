@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import "./OwnerDashboard.css";
 import "./OwnerPages.css";
 import { supabase } from "./supabase";
+import { formatInstant, viewerZone } from "./lib/time";
 
 // Public status page (/status): is Zella Voice working right now. Readable without signing in. Shows only the state of each
 // part and incidents a Zella Voice admin published, in the words they wrote (zella_public_status, sql/zella_status.sql).
@@ -22,7 +23,7 @@ const OVERALL = {
 // incidents carry only their public words and the part they affect, never the internal title
 const partLabel = (components, key) =>
   (Array.isArray(components) ? components : []).find((c) => c.key === key)?.label ?? "Zella Voice";
-const when = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+const when = (v) => (v ? formatInstant(v, viewerZone(), { label: true }) : "");   // the viewer's zone, labelled (AA23)
 
 export default function StatusPage() {
   const [state, setState] = useState({ loading: true });

@@ -16,15 +16,17 @@ import { identityOf } from "./admin/spaces/identity.js";
 import { useSettled } from "./crm/paging";
 import {
   EMPTY_FILTERS, PAGE_SIZE, PLAN_OPTIONS, SORT_OPTIONS, STAGE_OPTIONS, chosenStage, functionMissing, hasFilters, isUnknownAction, lastCallLabel, legacyFilters,
-  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote, withResume,
+  legacyIgnores, legacyList, listRequest, listSummary, problemSummary, readList, stageChips, stageChipsNote, stageCell, unavailableNote, withResume, markResume,
 } from "./businessList";
 import { setupDone } from "./ownerFormat.js";
 import "./BusinessesPage.css";
+import { formatInstant, viewerZone } from "./lib/time";
 import { usePilotLocations } from "./business/locationsApi";
+import { previewLocations } from "./business/locations.js";
 import { deskLocations } from "./business/locations.js";
 import { navigate } from "./router";
 
-const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = (d) => formatInstant(d, viewerZone(), { style: "time", label: true });
 
 // The list's state lives in OwnerDashboard (through this hook), so going to another page and back shows the last list
 // straight away while it refreshes. `active`: the Businesses page is open and the admin may view businesses.
@@ -87,19 +89,25 @@ export function useBusinessList({ active, authorized, search }) {
       }
       if (mine !== epoch.current || req !== request.current) return;
       // what this answer was asked for (not what is typed now), and the search and filters it is a page of
-      setList({ ...next, filtered: hasFilters(q, f), key });
+      const drafts = next.rows.filter((r) => !setupDone(r.onboarding_status) && !r.cancelled_at).map((r) => r.id);
+      // the drafts' next steps say they are being checked until the resume read answers (markResume)
+      setList({ ...next, rows: markResume(next.rows, drafts, "loading"), filtered: hasFilters(q, f), key });
       setError("");
       setLoadedAt(new Date());
       // each draft's card names the step the wizard opens (owner decision, 4 Dec 2026): what the server saved, for this
       // page's drafts in one read. Until it answers, or if it can't (an older server), the status ladder's guess stays.
-      const drafts = next.rows.filter((r) => !setupDone(r.onboarding_status) && !r.cancelled_at).map((r) => r.id);
       if (drafts.length) {
         rpc("zella_admin_setup_resume", { p_ids: drafts })
           .then((answers) => {
             if (mine !== epoch.current || req !== request.current) return;
             setList((l) => (l && l.key === key ? { ...l, rows: withResume(l.rows, answers) } : l));
           })
-          .catch((e) => console.error("Setup steps didn't load:", e));
+          .catch((e) => {
+            console.error("Setup steps didn't load:", e);
+            // said on each card, never the status ladder's guess shown as the answer (UX-1)
+            if (mine !== epoch.current || req !== request.current) return;
+            setList((l) => (l && l.key === key ? { ...l, rows: markResume(l.rows, drafts, "failed") } : l));
+          });
       }
     } catch (err) {
       if (mine !== epoch.current || req !== request.current) return;
@@ -155,7 +163,12 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const pilotLocs = usePilotLocations();
   const locsOf = (id) => (pilotLocs.pilot?.business_id === id ? pilotLocs : null);
   // the pilot's list couldn't be read: its row says so instead of hiding its locations (UX-1)
-  const deskLocs = (id) => deskLocations(locsOf(id)?.list) ?? (locsOf(id)?.error ? { count: null, notLive: 0, countText: "locations not available" } : null);
+  // a refresh that failed keeps the last list, said to be possibly out of date
+  const deskLocs = (id) => {
+    const s = locsOf(id), d = deskLocations(s?.list);
+    if (d) return s.error ? { ...d, countText: `${d.countText} (may be out of date)` } : d;
+    return s?.error ? { count: null, notLive: 0, countText: "locations not available" } : null;
+  };
   const { list, loading, error, loadedAt, filters, setFilters, clearFilters, setPage, pageable, reload } = state;
   const wide = useWide();
   const [chosenId, setChosenId] = useState(null);
@@ -166,7 +179,7 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
   const stats = list?.stats;
   const filtering = hasFilters(search, filters);   // what is typed or chosen now
   const filtered = list ? list.filtered : filtering;   // what the rows on screen were asked for
-  const refresh = () => reload({ fresh: true });
+  const refresh = () => { reload({ fresh: true }); pilotLocs.reload(); };
   const clearAll = () => { clearFilters(); onSearch(""); };
   const summary = listSummary(stats);
   // nothing is chosen until the admin chooses: the preview's read records a view of the business (BIZ-22), so it never
@@ -224,6 +237,13 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         <div className="ic-warning op-gap" role="status" data-load="stale">
           <span>The latest refresh failed ({error}). Showing businesses from {clock(loadedAt)}; they may be out of date.</span>
           <div><button type="button" className="owner-secondary-button op-small" onClick={refresh} disabled={loading}>{loading ? "Trying again…" : "Try again"}</button></div>
+        </div>
+      )}
+
+      {pilotLocs.unknown && (
+        <div className="ic-warning op-gap" role="status" data-load="locations-unknown">
+          <span>Couldn't check which business has more than one location, so location counts aren't shown.</span>
+          <div><button type="button" className="owner-secondary-button op-small" onClick={() => pilotLocs.reload()}>Try again</button></div>
         </div>
       )}
 
@@ -326,8 +346,8 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
 
         {wide && (shown ? (
           <BusinessPreview businessId={shown.id} key={shown.id} name={shown.name} canManage={canManage} onOpen={onOpen} onSetup={onSetup}
-            locations={deskLocations(locsOf(shown.id)?.list) ? locsOf(shown.id).list : null}
-            locationsError={locsOf(shown.id) && !locsOf(shown.id).list && locsOf(shown.id).error ? locsOf(shown.id).reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
+            locations={previewLocations(locsOf(shown.id)).list} locationsState={previewLocations(locsOf(shown.id)).state}
+            locationsError={previewLocations(locsOf(shown.id)).state ? pilotLocs.reload : null} onOpenLocations={(id) => navigate(`/businesses/${id}/locations`)} />
         ) : loadedAt && list.rows.length > 0 && (
           <section className="sp-preview sp-preview-empty" aria-label="Business preview">
             <p className="sp-preview-msg">Choose a business to see its journey, next step and latest activity.</p>

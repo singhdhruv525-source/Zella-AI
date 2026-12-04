@@ -22,12 +22,14 @@ import PriceDraft from "./admin/PriceDraft";
 import { SECTION_KEYS } from "./admin/priceList.js";
 import { planAllowances, planFeatures } from "./copy/planAllowances";
 import { balanceText, money, planFromGet, tierName } from "./businessPlans.js";
+import { formatInstant, viewerZone } from "./lib/time";
 import { isUnknownAction } from "./businessList.js";
 import { addLeaveGuard } from "./router";
 import { NOT_BUILT, keyedAnswer, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
-const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+// in the viewer's own zone, labelled (AA23)
+const clock = (d) => formatInstant(d, viewerZone(), { style: "time", label: true });
 
 // One empty value, in the muted style every table and drawer uses: a few words, never a blank cell or "None".
 function EmptyValue({ label = "Not set" }) {
@@ -52,6 +54,7 @@ export default function PlansPage({ onOpenBusiness }) {
   const [homeKey, setHomeKey] = useState(0);
   const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
+  const keepDraft = Boolean(draftOf) && me?.role === "zella_owner";
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
   useEffect(() => {
@@ -231,13 +234,16 @@ export default function PlansPage({ onOpenBusiness }) {
         ))}
       </div>
 
-      {view === "home" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-home">
+      {/* a price list draft stays mounted (hidden) while another tab shows: it keeps its catalog and saved state and is
+          never reopened on an older catalog; leaving it still asks first (its own leave guard) */}
+      {(view === "home" || keepDraft) && <div id={view === "home" ? "pd-view" : undefined} role="tabpanel" aria-labelledby="pd-view-home" hidden={view !== "home"}>
         {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
-        {draftOf && me?.role === "zella_owner"
+        {keepDraft
           ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
           : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
             onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
-      </div> : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
+      </div>}
+      {view === "home" ? null : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">
 
       {editing && (
         <form className="wiz-section op-gap pd-editor" onSubmit={save} aria-labelledby="pd-editor-title">
@@ -337,7 +343,6 @@ export default function PlansPage({ onOpenBusiness }) {
             )}
           </section>
         )}
-        {/* the pop-up panel (popup-system); generation: Refresh reads the open panel again (PR #172) */}
         {shown && <PlanPanel key={shown.id} row={shown} generation={generation} onBack={back} onOpenBusiness={onOpenBusiness} />}
       </div>
 
@@ -410,7 +415,7 @@ export default function PlansPage({ onOpenBusiness }) {
 // CFG-14: the chosen plan, its saved versions and this period's balances (zella_admin_plan_get and
 // zella_billing_overview, both billing.view). Read only: plans are changed in the business's Plan and pricing step.
 // The chosen plan in a side panel (the pop-up system, owner decision MA3): its facts as icon rows, this period's usage
-// as fill bars and its saved versions as a timeline. Read only. generation: moves on with Refresh, so it reads again.
+// as fill bars and its saved versions as a timeline. Read only.
 function PlanPanel({ row, generation = 0, onBack, onOpenBusiness }) {
   const business = row.businessId;
   const listPlan = row.row?.plan ?? null;

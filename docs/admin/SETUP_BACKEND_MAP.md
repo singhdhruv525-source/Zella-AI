@@ -74,20 +74,20 @@ Every setup save also records its step through `trackSetup` (`lifecycle.ts:237`)
 None of these check the two step sign in in the database except `zella_admin_setup_state` and the documents
 functions; the edge gate covers the edge actions only.
 
-## 4. Rules that live only in the edge or the UI (not moved yet)
+## 4. Setup rules: where each lives now (database, edge or UI) and what is still proposed
 
 | # | Rule | Where now | Proposed fix |
 |---|---|---|---|
 | R1 | Go-live checks: name, industry, open days, required documents, plan, fallback number, not cancelled or suspended, invitation state | `owner_invite.ts:47`, `:86`; `index.ts:1157` | `zella_admin_setup_finish_check(uuid)` returning `goLive` exactly as `zella_admin_setup_state` computes it today; `setup_finish` calls it and refuses on any failed check, so the read and the finish can't drift (ARC-7). The app address check stays in the edge (it is a server setting). |
-| R2 | The industry can't change once setup is finished (testing, ready, active) | `index.ts:582` | Add the status check to `zella_change_business_industry` (version-guarded replacement) and map its code |
-| R3 | One open owner invitation per email across businesses; the owner email can't change after sending | `index.ts:631-649` (check then write) | A partial unique index on `business_invitations (lower(email)) where role = 'owner' and status in ('pending','sent')` (DB-8), and the email lock in a `zella_admin_setup_save_owner` function |
+| R2 | The industry can't change once setup is finished (testing, ready, active) | Implemented (PR #167): `zella_setup_save_business` refuses with `INDUSTRY_LOCKED` | Done; `zella_change_business_industry` itself is unchanged |
+| R3 | One open owner invitation per email across businesses; the owner email can't change after sending | Implemented (PR #167): `zella_setup_save_owner` takes a per-email lock and refuses with `INVITE_ELSEWHERE` / `INVITE_EMAIL_LOCKED`; a revoked invitation is left as it is | Still proposed: a partial unique index on `business_invitations (lower(email)) where role = 'owner' and status in ('pending','sent')` (DB-8) as a second guard |
 | R4 | Module dependencies | `module_deps.ts:5`, `:21` (the UI keeps a copy too) | A `industry_modules.requires` column or a dependency table, checked inside `zella_set_business_modules` |
 | R5 | Fallback number E.164 and not the forwarded line | `index.ts:1042-1043`, `setup_sync.ts:31`, `:55`; a SQL copy now in `zella_admin_setup_state` | One SQL helper `zella_e164(text)` used by both the save and the checks; a check constraint where it is stored |
 | R6 | Opening hours: valid times, close after open | `onboarding.ts:59` | A check constraint `closes > opens` on `business_hours` and the time checks in `zella_replace_business_hours` |
 | R7 | Booking rules ranges (default minutes, buffer, notice, days ahead, arrival windows) | `onboarding.ts:108-120` | Validate in a `zella_admin_setup_save_operations` function, or a jsonb shape check on `appointment_rules` |
-| R8 | Team list: at most 50, valid email, removed members switched off not deleted | `onboarding.ts:161-210` | `zella_admin_setup_save_team(uuid, jsonb)`: one transaction, one round trip, idempotent by member id (F6) |
-| R9 | Receptionist allow-lists (personality, capabilities, escalation triggers, transfer types) and the language undo when a voice is refused | `index.ts:755-960` | One `zella_admin_setup_save_receptionist` transaction: a refused voice rolls the languages back by itself |
-| R10 | Automations start-on-save status | `live.ts:33`, `index.ts:1065` | Move `savedStatus` into the database function that saves automations |
+| R8 | Team list: at most 50, valid email, removed members switched off not deleted | Mostly implemented (PR #167): `zella_setup_save_team` checks the 50 limit, saves in one transaction by member id (compared as UUIDs, never repeated) or the new member's client key, and switches removed members off. The email check is still edge only (`onboarding.ts`, the team handler) | Still proposed: the email format check in the database save |
+| R9 | Receptionist allow-lists (personality, capabilities, escalation triggers, transfer types) and the language undo when a voice is refused | The language undo is implemented (PR #167): `zella_setup_save_receptionist` applies the languages, then the voice, in one transaction, so a refused voice (VOICE_REFUSED) rolls the languages back. The allow-lists are still edge only (`index.ts`) | Still proposed: the allow-lists in the database save |
+| R10 | Automations start-on-save status | Implemented (PR #167): `zella_setup_automation_status`, used by `zella_setup_save_automations` | Done |
 | R11 | Spam setting ranges | `onboarding.ts:359-388` (the table has checks too) | Keep the table checks as the rule; the edge only clamps |
 | R12 | Historical (built in PR #167): setup saves ran with the server key, so the database never saw which admin acted or checked their permission | every `setup_save_*` | Each step becomes a `zella_admin_setup_save_*` function called as the admin (starts with `zella_admin_require('businesses.manage')` and `zella_mfa_satisfied()`), writing its audit row in the same transaction (DB-13), as `document_decide` does |
 | R13 | The step order and which step to resume at | `web/src/wizardProgress.js` (`RESUME_STEP`) | Read `progress` and `goLive` from `zella_admin_setup_state` instead |
@@ -138,9 +138,12 @@ The audit row (`business.document_verified` or `_rejected`, with the checklist) 
 same transaction; the edge writes none. Before `sql/zella_admin_documents.sql` is applied, the edge refuses every
 decision with `NOT_INSTALLED` (503) and writes nothing: that migration is required before a decision can succeed.
 
-**Behavior change for today's web app:** the wizard's Mark verified sends no checklist, so it is now refused with
-`CHECKS_INCOMPLETE` until the owner step sends `checks`. Reject now needs a reason of 10 or more characters. The older
-Verification page (`web/src/VerificationQueue.jsx:109`) also calls `document_review` without checks.
+**Behavior change (historical, for older web apps only):** a web app from before this pull request sends no checklist,
+so its Mark verified is refused with `CHECKS_INCOMPLETE`. Today's web app sends the three checks from both places: the
+wizard's owner step (`reviewRequest` in `web/src/wizard/documentReview.js` sends `checks` with every decision and only
+offers Verify once all three are ticked) and the Verification page (`web/src/VerificationQueue.jsx` sends the `checks`
+its dialog collected). Reject needs a reason of 10 or more characters. Deploy the web app with or before this edge
+function.
 
 Tests: `web/supabase/functions/owner-provision-business/document_review_test.ts` (10 tests).
 
@@ -212,10 +215,11 @@ to `owner_invite.ts` `setupProblems` must change this function too.
   subscription and runs due cancellations; unbounded and capped at 1,000 rows by PostgREST (SCL-1). S1.
 - **F4** Every go-live check is edge code (`owner_invite.ts`). The new read computes the same checks in SQL; R1 makes
   `setup_finish` use them so there is one implementation.
-- **F5** I8 fixed: `document_review` now decides in the database. Today's wizard verify is refused until it sends the
-  checklist (section 6).
-- **F6** Fixed (PR #167): `setup_save_team` is one transaction; a member without an id is found by name and email, so a
-  retry adds no one twice.
+- **F5** I8 fixed: `document_review` now decides in the database. Today's wizard and Verification page send the
+  checklist; only an older web app's Verify is refused (section 6).
+- **F6** Fixed (PR #167): `setup_save_team` is one transaction. A new member carries the client key the wizard gave it
+  (`setup_data.team_keys`), so a retry adds no one twice; a member is never matched by name and email, so a different
+  person with the same name is a new member.
 - **F7** `setup_document_confirm` has no idempotency key: a retried confirm of the same path inserts a second row
   (the first becomes replaced). A unique index on `file_path` (or `business_id, file_path`) would make it safe (DB-8).
 - **F8** The plan and readiness functions the wizard calls directly don't require the two step sign in in the

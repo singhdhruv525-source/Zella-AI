@@ -1,6 +1,7 @@
-// The Plans area's "Price list" tab (UX and content brief and dashboard review, 2 Dec 2026). Plan chips on top (a
-// radiogroup with arrow keys, like the Plans and Verification desks), the business page's side rail of sections
-// (.sp-brail; a sideways tab row on a phone) and one plan's facts in the main column as a label and value list.
+// The Plans area's "Price list" tab (UX and content brief and dashboard review, 2 Dec 2026; top tabs, owner decision MA6).
+// The top tabs shell: the chosen plan fills the header band in its tint, with the plan picker (a radiogroup with arrow
+// keys, like the Plans and Verification desks) where the actions go; the sections are the grouped tabs; one plan's facts
+// below at the full width as a label and value list.
 // "All plans" shows one table per section, its header and first column held in place while it scrolls in its box.
 // Read only: only the owner sets prices (BIL-1), so there is no primary button. Every amount is from integer minor
 // units through lib/money.js; the words and rules are in admin/priceList.js. It reads pricing_catalog (billing.view;
@@ -10,13 +11,15 @@ import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Icon } from "../BusinessUI";
 import { Pill } from "../OwnerOverview";
 import { isUnknownAction } from "../businessList.js";
-import { tabKeyTarget } from "../business/tabs.js";
 import { useMedia } from "./spaces/media.js";
 import { chipMove } from "./plans.js";
-import { ALL, NOT_BUILT, PRICE_RAIL, SECTION_KEYS, allPlans, planChips, planFacts, planIdentity, railHints, readPriceList, sectionFromHash, sectionHead } from "./priceList.js";
+import TopTabs from "../ui/TopTabs";
+import { PlanArt } from "./PlansHome";
+import { ALL, NOT_BUILT, PRICE_RAIL, allPlans, planChips, planFacts, planIdentity, railHints, readPriceList, sectionFromHash, sectionHead } from "./priceList.js";
+import { viewerZone } from "../lib/time";
 
 const RAIL_WIDE = "(min-width: 900px)";
-const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const clock = (d) => d.toLocaleTimeString("en-US", { timeZone: viewerZone(), hour: "numeric", minute: "2-digit" });
 const readHash = () => { try { return sectionFromHash(window.location.hash); } catch { return "summary"; } };
 
 function Value({ r }) {
@@ -69,25 +72,13 @@ export default function PriceList() {
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
   const { catalog, loading, failed, unavailable } = state;
-  const head = (
-    <div className="sp-bpage-head pr-head">
-      <div className="pr-head-title">
-        <h2 className="sp-bpage-title">Price list{catalog?.catalog_version ? ` ${catalog.catalog_version}` : ""}</h2>
-        <span className="pr-head-pills">
-          <span title="Only the Zella Voice owner sets prices."><Pill tone="neutral">Read only<span className="pp-sr-only">. Only the Zella Voice owner sets prices.</span></Pill></span>
-          <Pill tone="neutral">US dollars</Pill>
-        </span>
-      </div>
-      <div className="pd-head-actions">
-        {loadedAt && catalog && <span className="pp-updated">{failed ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
-        <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}><Icon name="refresh" size="sm" />{loading ? "Loading…" : "Refresh"}</button>
-      </div>
-    </div>
-  );
+  const refresh = { label: "Refresh", detail: "Loads the price list again.", run: load };
   if (!catalog) {
     return (
       <div className="pr-page">
-        {head}
+        <TopTabs tint="calm" titleTag="h2" label="Price list" mark={<PlanArt tier="all" />} eyebrow={<HeadPills />} title="Price list"
+          actions={[{ key: "refresh", fold: "phone", menu: loading ? null : refresh,
+            node: <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}><Icon name="refresh" size="sm" />{loading ? "Loading…" : "Refresh"}</button> }]} />
         {loading ? <div className="owner-empty-state op-gap" role="status" aria-busy="true"><strong>Loading the price list…</strong></div>
           : unavailable ? (
             <div className="owner-empty-state op-gap" role="status">
@@ -104,21 +95,39 @@ export default function PriceList() {
       </div>
     );
   }
+  const refreshNode = (
+    <span className="pr-refresh">
+      {loadedAt && <span className="pp-updated">{failed ? "Last updated" : "Updated"} {clock(loadedAt)}</span>}
+      <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}><Icon name="refresh" size="sm" />{loading ? "Loading…" : "Refresh"}</button>
+    </span>
+  );
   return (
     <div className="pr-page">
-      {head}
-      {failed && (
-        <div className="ic-warning op-gap" role="status">
-          <span>The latest refresh failed. Showing the price list loaded at {clock(loadedAt)}. It may be out of date.</span>
-          <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
-        </div>
-      )}
-      <Browser catalog={catalog} />
+      <Browser catalog={catalog} refresh={{ key: "refresh", fold: "phone", menu: loading ? null : refresh, node: refreshNode }}
+        warning={failed && (
+          <div className="ic-warning op-gap" role="status">
+            <span>The latest refresh failed. Showing the price list loaded at {clock(loadedAt)}. It may be out of date.</span>
+            <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
+          </div>
+        )} />
     </div>
   );
 }
 
-function Browser({ catalog }) {
+// The price list's version and its two facts, read only and US dollars, in the header's eyebrow
+function HeadPills({ version }) {
+  return (
+    <span className="pr-head-pills">
+      <span>Price list{version ? ` ${version}` : ""}</span>
+      <span title="Only the Zella Voice owner sets prices."><Pill tone="neutral">Read only<span className="pp-sr-only">. Only the Zella Voice owner sets prices.</span></Pill></span>
+      <Pill tone="neutral">US dollars</Pill>
+    </span>
+  );
+}
+
+const tierTint = (t) => (t === ALL ? "calm" : ["core", "nova", "apex"].includes(t) ? t : "cust");
+
+function Browser({ catalog, refresh, warning }) {
   const wide = useMedia(RAIL_WIDE);
   const [plan, setPlan] = useState("core");
   const [section, setSectionState] = useState(readHash);
@@ -139,61 +148,40 @@ function Browser({ catalog }) {
     setPlan(chips[to].key);
     e.currentTarget.querySelectorAll('[role="radio"]')[to]?.focus();
   };
-  const tabRefs = useRef([]);
   const hints = railHints(catalog, plan);
   const id = planIdentity(catalog, plan);
   const { title, note } = sectionHead(catalog, plan, section);
   const all = plan === ALL;
+  const picker = (
+    <div className="sp-stages pd-chips pr-chips" role="radiogroup" aria-label="Plan" onKeyDown={chipKeys}>
+      {chips.map((c) => (
+        <button key={c.key} type="button" role="radio" aria-checked={plan === c.key} aria-label={c.aria} tabIndex={plan === c.key ? 0 : -1}
+          className={`sp-stage pd-chip${plan === c.key ? " is-on" : ""}`} onClick={() => setPlan(c.key)}>
+          <span>{c.name}</span>{c.price && <b>{c.price}</b>}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <>
-      <div className="sp-stages pd-chips pr-chips" role="radiogroup" aria-label="Plan" onKeyDown={chipKeys}>
-        {chips.map((c) => (
-          <button key={c.key} type="button" role="radio" aria-checked={plan === c.key} aria-label={c.aria} tabIndex={plan === c.key ? 0 : -1}
-            className={`sp-stage pd-chip${plan === c.key ? " is-on" : ""}`} onClick={() => setPlan(c.key)}>
-            <span>{c.name}</span>{c.price && <b>{c.price}</b>}
-          </button>
-        ))}
-      </div>
-      <div className="sp-bpage pr-bpage">
-        <aside className="sp-brail" aria-label="Price list sections">
-          <div className="sp-brail-id pr-id">
-            <h3>{id.name}</h3>
-            {id.lines.map((l, i) => <p key={l} className={i === 0 && !all ? "pr-id-price" : ""}>{l}</p>)}
-          </div>
-          <div className="sp-brail-tabs" role="tablist" aria-label="Price list sections" aria-orientation={wide ? "vertical" : "horizontal"}>
-            {PRICE_RAIL.map((g) => (
-              <div key={g.key} className="sp-brail-group" role="none">
-                <span className="sp-brail-group-name" aria-hidden="true">{g.label}</span>
-                {g.sections.map(([k, label]) => {
-                  const i = SECTION_KEYS.indexOf(k);
-                  const hint = hints[k];
-                  return (
-                    <button key={k} ref={(el) => { tabRefs.current[i] = el; }} id={`pr-tab-${k}`} type="button" role="tab" aria-selected={section === k}
-                      aria-controls="pr-panel" aria-label={hint ? `${label}, ${hint}` : undefined} tabIndex={section === k ? 0 : -1}
-                      className={`sp-brail-tab${section === k ? " is-on" : ""}`} onClick={() => setSection(k, { focus: true })}
-                      onKeyDown={(event) => {
-                        const next = tabKeyTarget(event.key, i, SECTION_KEYS.length, wide ? "vertical" : "horizontal");
-                        if (next === null) return;
-                        event.preventDefault();
-                        setSection(SECTION_KEYS[next]);
-                        tabRefs.current[next]?.focus();
-                      }}>
-                      <span>{label}</span>{hint && <em className="pr-hint">{hint}</em>}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </aside>
-        <div className="sp-bmain">
-          <section className="owner-panel pr-main" id="pr-panel" role="tabpanel" aria-labelledby={`pr-tab-${section}`}>
-            <h2 tabIndex={-1} ref={titleRef}>{title}</h2>
-            {note && <p className="op-muted pr-lead">{note}</p>}
-            {all ? <AllPlans catalog={catalog} section={section} onPick={setPlan} /> : <OnePlan catalog={catalog} tier={plan} section={section} name={id.name} />}
-          </section>
-        </div>
-      </div>
+      {/* the plan in the header band, the picker where the actions go, the sections as grouped tabs (owner decision MA6) */}
+      <TopTabs tint={tierTint(plan)} titleTag="h2" label="Price list" mark={<PlanArt tier={all ? "all" : plan} />}
+        eyebrow={<HeadPills version={catalog.catalog_version} />} title={id.name} line={id.lines.join(". ")}
+        actions={[{ key: "plan", node: picker }, refresh]}
+        tabs={{
+          label: "Price list sections", idPrefix: "pr", current: section, controls: () => "pr-panel",
+          onSelect: (k, how) => setSection(k, { focus: !how?.keyboard }),
+          groups: PRICE_RAIL.map((g) => ({
+            key: g.key, label: g.label,
+            tabs: g.sections.map(([k, label]) => ({ key: k, label, hint: hints[k], quiet: /^\d+$/.test(hints[k] ?? "") })),
+          })),
+        }} />
+      {warning}
+      <section className="owner-panel pr-main" id="pr-panel" role="tabpanel" aria-labelledby={`pr-tab-${section}`}>
+        <h2 tabIndex={-1} ref={titleRef}>{title}</h2>
+        {note && <p className="op-muted pr-lead">{note}</p>}
+        {all ? <AllPlans catalog={catalog} section={section} onPick={setPlan} /> : <OnePlan catalog={catalog} tier={plan} section={section} name={id.name} />}
+      </section>
     </>
   );
 }

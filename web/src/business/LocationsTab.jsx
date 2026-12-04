@@ -14,14 +14,15 @@ import { Alert, Field } from "../ui/PopupParts";
 import { api, useLocationReads } from "./locationsApi";
 import {
   STATE_WORD, STATE_TONE, stateOf, sortForAction, allowanceView, slotsOf, addMode, zoneWord, zoneAbbr, zoneDiffers, settingChip,
-  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, resumeDay, termsOf, cardRows, holdLine, historyCursor, partialStopWords, outcomeUnknown, numberRoute, requestsNotice,
+  goLiveView, nextStepView, textingWord, weekRows, weekdayIn, readErrorWords, termsOf, cardRows, holdLine, historyCursor, numberRoute, requestsNotice,
   sortCards, waitingView, openNowView, staffView, callsView, numberModeWord, numberNext, historyRow,
   holdTarget,
 } from "./locations.js";
 import "./locations.css";
+import { screenZone } from "../lib/time";
 
 const addressText = (a) => (a ? [a.line1, a.line2, a.city, [a.state, a.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "");
-const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const timeAt = (ms) => new Date(ms).toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" });
 
 export function StateTag({ state }) {
   return <span className={`lc-tag is-${STATE_TONE[state] ?? "neutral"}`}>{STATE_WORD[state] ?? STATE_WORD.unknown}</span>;
@@ -48,7 +49,11 @@ const numberWords = (num, goLive) => {
   return mode || (num ? (num.status === "active" ? "Number active" : "Number not active yet") : "");
 };
 
-function LocationCard({ l, read, mainTz, several, onOpen }) {
+// a plain click opens the location in the page; a click with a modifier key, a middle click or the browser's own link
+// actions (copy, open in a new tab) use its real address
+const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+function LocationCard({ businessId, l, read, mainTz, several, onOpen }) {
   const st = stateOf(l);
   // a card read that came back empty is a failed read too: its rows say "Couldn't load", never left out (UX-1)
   const rows = cardRows({ loc: l, goLive: read?.goLive, goLiveError: Boolean(read?.goLiveError), card: read?.card, cardError: Boolean(read && (read.cardError || !read.card)), mainTz });
@@ -61,7 +66,7 @@ function LocationCard({ l, read, mainTz, several, onOpen }) {
           <span className="lc-chips"><StateTag state={st} />{several && l.is_main && <span className="lc-tag is-plain">Main</span>}</span>
           {zoneDiffers(l.time_zone, mainTz) && <span className="lc-tag is-plain">{zoneWord(l.time_zone)}</span>}
         </div>
-        <a className="lc-card-open" href={`#${l.id}`} onClick={(e) => { e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
+        <a className="lc-card-open" href={`/businesses/${businessId}/locations/${l.id}`} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); onOpen(l.id); }}>{l.name}</a>
         <div className="lc-card-num">
           {num ? <><b>{formatPhone(num.e164)}</b> <span>{mode}</span></> : <span>{mode || "No number yet"}</span>}
         </div>
@@ -184,7 +189,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
         </div>
       ))}
       <div className="lc-grid">
-        {shown.map((l) => <LocationCard key={l.id} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
+        {shown.map((l) => <LocationCard key={l.id} businessId={businessId} l={l} read={reads[l.id]} mainTz={mainTz} several={open.length > 1} onOpen={onOpen} />)}
       </div>
       {open.length === 0 && <p className="lc-muted">No open locations. A business always has one; if none shows, try again.</p>}
       <details className="lc-fold">
@@ -196,7 +201,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
             return (
               <div key={c.id} className="lc-li">
                 <div><button type="button" className="lc-link" onClick={() => onOpen(c.id)}><b>{c.name}</b></button>
-                  <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}.{" "}
+                  <small>Closed {c.closed_at ? new Date(c.closed_at).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" }) : ""}.{" "}
                     {hs.length ? hs.map(holdLine).join(" ") : locs.holds ? "No number held." : "Number holds couldn't load."}</small></div>
               </div>
             );
@@ -275,9 +280,10 @@ function SettingDialog({ l, kind, value, terms, onClose, onDone, onUnknown }) {
 // One location
 // ---------------------------------------------------------------------------------------------------------------------
 export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, onCloseFlow, notice, setNotice }) {
-  const [now] = useState(() => Date.now());
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(0);   // when this page last asked for a read again (a Refresh, a save)
   const reads = useLocationReads([l.id], `${locs.at}:${tick}`);
+  // the clock is the latest read's time, so today's weekday and the calls today follow midnight after a Refresh
+  const now = Math.max(Number(locs.at) || 0, tick) || undefined;
   const read = reads[l.id];
   const [dialog, setDialog] = useState(null);
   const items = locs.list?.items ?? [];
@@ -300,7 +306,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
   const callsV = callsView(card?.calls_today, now);
   const cardBad = Boolean(read && (read.cardError || !read.card));
   const canEdit = canManage && read?.settings?.can_edit === true && st !== "closed";
-  const refresh = () => { setTick((x) => x + 1); locs.reload(); };
+  const refresh = () => { setTick(Date.now()); locs.reload(); };
   const done = (text) => { setDialog(null); setNotice(text); refresh(); };
 
   const manage = canManage && st !== "closed" ? [
@@ -325,7 +331,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
     const showBtn = act && (v.action === "phone" || canEdit || (canManage && ["test_call", "go_live", "order", "choose"].includes(v.action)));
     next = <div className="lc-next"><div><h3>{v.title}</h3><p>{v.body}</p></div>{showBtn && <button type="button" className="owner-primary-button" onClick={act}>{v.button}</button>}</div>;
   } else if (st === "paused") {
-    next = <div className="lc-next"><div><h3>Paused{resumeDay(l.paused_until, l.time_zone) ? ` until ${resumeDay(l.paused_until, l.time_zone)}` : ""}</h3>
+    next = <div className="lc-next"><div><h3>Paused{l.paused_until ? ` until ${new Date(l.paused_until).toLocaleDateString("en-US", { timeZone: screenZone(), month: "short", day: "numeric" })}` : ""}</h3>
       <p>Callers hear {l.name} is closed for now and can leave a message. No new {terms.appointments}.</p></div>
       {canManage && <button type="button" className="owner-primary-button" onClick={() => setDialog({ kind: "resume" })}>Resume {l.name}</button>}</div>;
   } else if (st === "live") {
@@ -485,7 +491,7 @@ function History({ l, abbr, gen }) {
 // "Change who works here": each bookable staff member works at every location, or only here (zella_staff_locations_set;
 // no rows = every location). The server has no read of each person's current links yet, so a person left on "Keep as
 // it is" is not changed.
-function StaffDialog({ l, businessId, terms, onClose, onDone, onUnknown }) {
+function StaffDialog({ l, businessId, terms, onClose, onDone }) {
   const [staff, setStaff] = useState(null);
   const [err, setErr] = useState("");
   const [pick, setPick] = useState({});
@@ -498,15 +504,14 @@ function StaffDialog({ l, businessId, terms, onClose, onDone, onUnknown }) {
   }, [businessId]);
   const changed = Object.entries(pick).filter(([, v]) => v !== "keep");
   return (
-    <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} onUnknown={onUnknown} ready={changed.length > 0}
+    <LocConfirm title={`Who works at ${l.name}`} button="Save who works here" terms={terms} onClose={onClose} ready={changed.length > 0}
       onRun={async (r) => {
         // one save per person: if one fails, the ones before it are saved, so say so and refresh (never "nothing changed")
         let saved = 0;
         try { for (const [id, v] of changed) { await api.staffSet(id, v === "here" ? [l.id] : [], r); saved++; } }
         catch (e) {
           if (!saved) throw e;
-          // a refusal: the others weren't saved; a lost reply: the next one may have been (partialStopWords)
-          onDone(`${partialStopWords(saved, changed.length, e.code, terms, "people", "work")}${outcomeUnknown(e.code) ? "" : " Open Change who works here again for them."}`);
+          onDone(`Saved where ${saved} of ${changed.length} people work, then this stopped: ${errorWords(e.code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved. Open Change who works here again for them.`);
           return null;
         }
         return changed.length;

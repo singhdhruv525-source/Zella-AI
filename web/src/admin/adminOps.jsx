@@ -1,3 +1,4 @@
+import { PillTabs } from "../ui/TopTabs";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import "../OwnerPages.css";
@@ -6,7 +7,7 @@ import { Icon } from "../BusinessUI";
 import { IconRow, IconRows } from "../ui/PopupParts";
 import { InPopup } from "../ui/popupContext.js";
 import { factIcon } from "../ui/popupLogic.js";
-import { Pill } from "../OwnerOverview";
+import { Pill } from "./OpPill";
 import { humanize } from "../copy/labels";
 import { formatCount, formatDateTime, formatDuration, formatRelative, formatTime } from "../lib/format.js";
 
@@ -139,15 +140,12 @@ export function PageHeader({ eyebrow, title, description, actions, updatedAt, on
   );
 }
 
-export function Tabs({ tabs, current, onChange }) {
+// The admin's top tabs (owner decision MA6): the shared pill tabs of the top tabs shell (ui/TopTabs.jsx), one row,
+// Left, Right, Home and End to move; a count shows as a quiet chip beside its tab and in its name.
+export function Tabs({ tabs, current, onChange, label = "Sections", id = "op" }) {
   return (
-    <div className="op-tabs owner-scroll-fade" role="tablist">
-      {tabs.map(([key, label, count]) => (
-        <button key={key} type="button" role="tab" aria-selected={current === key} className={current === key ? "active" : ""} onClick={() => onChange(key)}>
-          {label}{count ? <span className="ao-tab-count">{count}</span> : null}
-        </button>
-      ))}
-    </div>
+    <PillTabs label={label} idPrefix={id} controls={null} current={current} onSelect={onChange} className="op-pill-tabs"
+      groups={[{ key: "all", label: "", tabs: tabs.map(([key, text, count]) => ({ key, label: text, hint: count ? String(count) : "", quiet: true })) }]} />
   );
 }
 

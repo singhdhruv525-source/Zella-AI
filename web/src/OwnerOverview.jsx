@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import "./OwnerPages.css";
 import "./admin/spaces/spaces.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
-import { stageLabel, timeAgo, formatDate } from "./ownerFormat";
-import { needsYouRows, needsYouTotal } from "./admin/needsYou";
-import { humanize } from "./copy/labels";
+import { setupDone, stageLabel, timeAgo, formatDate } from "./ownerFormat";
+import { nextStepNote, resumeFor } from "./businessList";
+import { attentionAnswer, needsYouRows, needsYouTotal } from "./admin/needsYou";
 import { LoadNotice, UpdatedAt, useRefreshable } from "./admin/loadState";
 import { emptyText, metric } from "./admin/loadStatus";
 // The one KPI card shared by every admin page (docs/DESIGN_SYSTEM.md).
@@ -17,6 +17,7 @@ import GreetingBand from "./admin/spaces/GreetingBand.jsx";
 import NeedsChips from "./admin/spaces/NeedsChips.jsx";
 import IndustrySpaceCard from "./admin/spaces/IndustrySpaceCard.jsx";
 import HappeningNow from "./admin/spaces/HappeningNow.jsx";
+import { formatInstant, viewerZone } from "./lib/time";
 import LocationsOverview from "./business/LocationsOverview.jsx";
 import { usePilotLocations } from "./business/locationsApi";
 
@@ -42,16 +43,14 @@ function Panel({ id, title, description, action, children }) {
   );
 }
 
-export function Pill({ tone = "neutral", children }) {
-  // Sentence case for plain status words ("past_due" -> "Past due"); anything else is shown as given.
-  const text = typeof children === "string" ? humanize(children) : children;
-  return <span className={`op-pill op-pill-${tone}`}>{text}</span>;
-}
+// Pill lives in admin/OpPill.jsx so admin/adminOps can use it without importing this page back.
+import { Pill } from "./admin/OpPill";
+export { Pill };
 
 const loadOverview = () => callOwnerFunction("overview_data");
 // decided by the database: what is waiting for a person (sql/zella_admin_attention.sql), each industry's numbers and
 // the newest events (sql/zella_admin_industry_reads.sql)
-const loadAttention = () => rpc("zella_admin_attention");
+const loadAttention = async () => attentionAnswer(await rpc("zella_admin_attention"));
 const loadIndustries = () => rpc("zella_admin_industry_summary");
 // an answer that isn't a list is a failed read, never "Nothing has happened yet" (UX-1)
 const loadHappening = async () => {
@@ -72,11 +71,9 @@ function readState(r, needs) {
 // After a failed refresh the last good answer stays on screen; this says so in that panel (null otherwise).
 function staleNote(r) {
   if (r.status !== "stale") return null;
-  const at = r.lastOk ? r.lastOk.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier";
+  const at = r.lastOk ? formatInstant(r.lastOk, viewerZone(), { style: "time", label: true }) : "earlier";
   return `The latest refresh failed. Showing what loaded at ${at}.`;
 }
-
-const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "UTC"; } })();
 
 // onCreateBusiness and onContinueSetup are null for a role without businesses.manage: those buttons are not shown
 // (the server refuses the writes anyway).
@@ -103,6 +100,21 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
   }, [refreshRef, reloadOverview, reloadAttention, reloadIndustries, reloadHappening, reloadLocations]);
   const load = () => { setShownAt(new Date()); reloadAttention(); reloadIndustries(); reloadHappening(); reloadLocations(); return reloadOverview(); };
   const anyLoading = loading || att.loading || ind.loading || now.loading;
+
+  // the next step of each setup in progress: the same read and words as the Setups page (zella_admin_setup_resume,
+  // savedResume; owner decision 4 Dec 2026). Checking until it answers; a failed read says so (UX-1)
+  const ids = Array.isArray(data?.inProgress) ? data.inProgress.map((b) => b.id) : [];
+  const idsKey = ids.join(",");
+  const [resume, setResume] = useState(null);
+  useEffect(() => {
+    if (!idsKey) return undefined;
+    let on = true;
+    const ids = idsKey.split(",");
+    rpc("zella_admin_setup_resume", { p_ids: ids }).then(
+      (answers) => on && setResume({ key: idsKey, byId: Object.fromEntries((Array.isArray(answers) ? answers : []).map((a) => [a.id, a])), failed: false }),
+      (e) => { console.error("Setup steps didn't load:", e); if (on) setResume({ key: idsKey, byId: {}, failed: true }); });
+    return () => { on = false; };
+  }, [idsKey]);
 
   const s = data?.stats;
   // a missing or unloaded number shows "Not available", never a made-up 0; counts get the locale's separator (3,182)
@@ -153,7 +165,7 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
 
       <LoadNotice r={r} what="the overview" />
 
-      <GreetingBand date={shownAt} timeZone={timeZone} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
+      <GreetingBand date={shownAt} timeZone={viewerZone()} live={s?.live ?? null} callsToday={ind.status === "ok" ? callsToday : null} waiting={needsComplete ? needsYouCount : null} events={events ?? []} />
 
       <div className="owner-stat-grid owner-stat-grid--five sp-kpis">
         <Metric label="Live businesses" value={show(s?.live)} note={`of ${show(s?.totalBusinesses)} businesses`} {...links.businesses} />
@@ -218,7 +230,8 @@ export default function OwnerOverview({ onCreateBusiness, onOpenBusiness, onCont
                 <li key={b.id}>
                   <div>
                     <button type="button" className="op-name" onClick={() => onOpenBusiness(b.id)}>{b.name}</button>
-                    <span>{b.industry}, {stageLabel(b.status)}, updated {timeAgo(b.updatedAt)}</span>
+                    <span>{b.industry}, {setupDone(b.status) ? stageLabel(b.status) : "Draft"}, updated {timeAgo(b.updatedAt)}</span>
+                    <span className="op-next">{nextStepNote(b.status, resumeFor(resume, idsKey, b.id))}</span>
                   </div>
                   {onContinueSetup ? (
                     <button type="button" className="owner-secondary-button op-small" onClick={() => onContinueSetup(b.id)}>Continue setup</button>

@@ -97,6 +97,7 @@ end $$;
 
 do $$
 declare r record; g record; v_runs int; v_lang boolean; v_cfg boolean; v_n int; v_restored int; v_skipped int;
+  v_cfg_named uuid[]; v_cfg_done uuid[]; v_ids uuid[]; v_lang_named boolean; v_lang_done boolean;
 begin
   -- each business whose latest greeting audit row is a rebrand (not undone since)
   for r in
@@ -120,6 +121,7 @@ begin
     -- every run of the migration since the last undo, not only the latest: a run that found nothing new on rows an
     -- earlier run changed (run 1 the receptionist, run 2 only a language row added since) names only its own rows
     v_runs := 0; v_lang := false; v_cfg := false; v_restored := 0; v_skipped := 0;
+    v_cfg_named := '{}'; v_cfg_done := '{}'; v_lang_named := false; v_lang_done := false;
     for g in
       select a.created_at, a.old_data ->> 'greeting' as old_text, a.new_data ->> 'greeting' as new_text,
              array(select jsonb_array_elements_text(coalesce(a.new_data -> 'config_ids', '[]'))::uuid) as config_ids,
@@ -134,16 +136,17 @@ begin
        order by a.created_at
     loop
       v_runs := v_runs + 1;
-      update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(g.old_text)), updated_at = now()
-        from public.ai_agents ag
-       where ag.id = c.agent_id and ag.business_id = r.business_id and c.id = any(g.config_ids) and c.voice_config ->> 'greeting' = g.new_text
-         -- only while the configuration is still as the migration left it: its updated_at is the one the audit row
-         -- recorded (the audit row's own time for a run that recorded none). A setup save since, even of the same text,
-         -- wrote updated_at and is the draft's own; it is left and named in a notice
-         and c.updated_at = coalesce((g.config_at ->> c.id::text)::timestamptz, g.created_at);
-      get diagnostics v_n = row_count;
-      v_restored := v_restored + v_n; v_skipped := v_skipped + cardinality(g.config_ids) - v_n;
-      v_cfg := v_cfg or exists (select 1 from public.ai_agent_configs c where c.id = any(g.config_ids) and c.voice_config ->> 'greeting' = g.new_text);
+      with u as (
+        update public.ai_agent_configs c set voice_config = jsonb_set(c.voice_config, '{greeting}', to_jsonb(g.old_text)), updated_at = now()
+          from public.ai_agents ag
+         where ag.id = c.agent_id and ag.business_id = r.business_id and c.id = any(g.config_ids) and c.voice_config ->> 'greeting' = g.new_text
+           -- only while the configuration is still as the migration left it: its updated_at is the one the audit row
+           -- recorded (the audit row's own time for a run that recorded none). A setup save since, even of the same text,
+           -- wrote updated_at and is the draft's own; it is left and named in a notice
+           and c.updated_at = coalesce((g.config_at ->> c.id::text)::timestamptz, g.created_at)
+        returning c.id)
+      select coalesce(array_agg(id), '{}') into v_ids from u;
+      v_cfg_named := v_cfg_named || g.config_ids; v_cfg_done := v_cfg_done || v_ids;
       -- business_languages is keyed by business only, so a row replaced since (zella_config_migration_restore deletes it
       -- and inserts a snapshot copy, or setup writes it again) could hold the new text too. The migration recorded the
       -- row's updated_at as it left it, so only a row still carrying that time is the one it changed (a restored copy of
@@ -151,9 +154,15 @@ begin
       update public.business_languages set greeting = g.old_text, updated_at = now()
        where g.language and business_id = r.business_id and greeting = g.new_text and updated_at = g.language_at;
       get diagnostics v_n = row_count;
-      v_restored := v_restored + v_n; v_skipped := v_skipped + (case when g.language then 1 else 0 end) - v_n;
-      v_lang := v_lang or (g.language and exists (select 1 from public.business_languages where business_id = r.business_id and greeting = g.new_text));
+      v_lang_named := v_lang_named or g.language; v_lang_done := v_lang_done or v_n > 0;
     end loop;
+    -- each row counted once, by its outcome after every run (a row one run couldn't restore and a later run did is
+    -- restored, not skipped; #182 4794949514)
+    v_restored := (select count(distinct x) from unnest(v_cfg_done) x) + case when v_lang_done then 1 else 0 end;
+    v_skipped := (select count(distinct x) from unnest(v_cfg_named) x where x <> all (v_cfg_done))
+                 + case when v_lang_named and not v_lang_done then 1 else 0 end;
+    v_cfg := exists (select 1 from public.ai_agent_configs c where c.id = any(v_cfg_named) and c.id <> all (v_cfg_done) and c.voice_config ->> 'greeting' = r.new_text);
+    v_lang := v_lang_named and not v_lang_done and exists (select 1 from public.business_languages where business_id = r.business_id and greeting = r.new_text);
     continue when v_runs = 0;   -- its greeting list isn't this file's: not this migration's change
     if v_cfg then
       raise notice 'business %: its receptionist greeting was saved again after the migration; left as it is', r.business_id;

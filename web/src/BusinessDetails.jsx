@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import "./OwnerPages.css";
 import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Icon } from "./BusinessUI";
@@ -9,12 +9,11 @@ import LiveLight from "./admin/spaces/LiveLight.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
 import { JourneyBar, NextStep } from "./admin/spaces/BusinessPreview.jsx";
 import { checksOf, journeyOf, nextStepOf, statusOf } from "./business/journey.js";
-import { groupedTabs, sectionHints } from "./business/sections.js";
-import { useMedia } from "./admin/spaces/media.js";
+import { billingHint, groupedTabs, sectionHints } from "./business/sections.js";
 import { businessState, formatDate, formatDateTime, setupDone as isSetupDone } from "./ownerFormat";
-import { friendlyError } from "./admin/adminOps";
+import { friendlyError, rpc, useLoad } from "./admin/adminOps";
 import { DAYS, Empty } from "./business/shared";
-import { DEFAULT_TAB, DETAIL_TABS, tabKeyTarget } from "./business/tabs";
+import { DEFAULT_TAB, DETAIL_TABS } from "./business/tabs";
 import OverviewTab from "./business/OverviewTab";
 import ConfigurationTab from "./business/ConfigurationTab";
 import PeopleTab from "./business/PeopleTab";
@@ -25,14 +24,14 @@ import CallsTab from "./business/CallsTab";
 import ActivityTab from "./business/ActivityTab";
 import BillingTab from "./business/BillingTab";
 import SupportTab from "./business/SupportTab";
-import ManageMenu from "./business/ManageMenu";
 import LocationsTab from "./business/LocationsTab";
 import LocationClose from "./business/LocationClose";
 import { useLocations } from "./business/locationsApi";
 import { railHint, showLocations } from "./business/locations.js";
 import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
-import { BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
+import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
+import TopTabs from "./ui/TopTabs";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -50,26 +49,29 @@ const TAB_COMPONENTS = {
 export default function BusinessDetails({ businessId, onBack, onOpenSetup, can = () => false, tab: routeTab, onTab, locationId = null, locationAction = null, onLocation }) {
   const canManage = can("businesses.manage");
   const canLifecycle = can("businesses.lifecycle");
-  // the side rail runs down the left from 900 px; below that it stacks and the sections run across (sections.js)
-  const wide = useMedia("(min-width: 900px)");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [ownTab, setOwnTab] = useState(DEFAULT_TAB);
   const tab = routeTab ?? ownTab;
   const setTab = onTab ?? setOwnTab;
-  const tabRefs = useRef([]);
-  // On a phone the tab row scrolls: keep the open tab in view (UI-34).
-  useEffect(() => {
-    document.getElementById(`bd-tab-${tab}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [tab, data]);
   const [pending, setPending] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // a failed business action shows inside its open pop-up, where the admin can correct the reason and try again
+  const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [setupStep, setSetupStep] = useState(null);   // the step an Edit button asked for, kept while a live business confirms
   // the business's locations and allowance (database functions; read only, the server decides, NN-6)
   const locs = useLocations(businessId);
+  // the Billing tab's badge reads what the Billing tab reads (zella_admin_business_billing), only for billing.view
+  const canBilling = can("billing.view");
+  const billRead = useLoad(() => (canBilling ? rpc("zella_admin_business_billing", { p_business_id: businessId, p_limit: 20, p_offset: 0 }) : Promise.resolve(null)), [businessId, canBilling]);
+  // the last answer stays behind the badge while a refresh loads (useLoad clears it), so a warning doesn't blink away
+  // kept with the business it was read for: another business's answer is never shown here
+  const [lastRead, setLastRead] = useState({ id: null, data: null });
+  if (billRead.data && (billRead.data !== lastRead.data || lastRead.id !== businessId)) setLastRead({ id: businessId, data: billRead.data });
+  const lastBill = lastRead.id === businessId ? lastRead.data : null;
   const [ownLocation, setOwnLocation] = useState({ id: null, action: null });
   const [locNotice, setLocNotice] = useState("");   // the Locations list's confirmation, kept across the close flow
   const locId = onLocation ? locationId : ownLocation.id;
@@ -96,6 +98,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   async function runAction(action, success) {
     setBusy(true);
     setError("");
+    setActionError("");
     setNotice("");
     try {
       const result = await callOwnerFunction(action, { businessId, reason });
@@ -105,7 +108,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       setReason("");
       await load();
     } catch (err) {
-      setError(friendlyError(err));
+      setActionError(friendlyError(err));
     } finally {
       setBusy(false);
     }
@@ -139,7 +142,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const setupDone = isSetupDone(b.onboarding_status);   // the same rule as the Businesses list (BIZ-24)
   const state = businessState(b);
   const heroId = identityOf({ identity: data.industryIdentity });
-  const heroColors = { "--ind-tint": heroId.tint, "--ind-deep": heroId.deep, "--ind-ink": heroId.ink };
   const isCancelled = Boolean(b.cancelled_at);
   const isSuspended = Boolean(b.suspended_at);
   const isLive = b.onboarding_status === "active" && !isSuspended && !isCancelled;
@@ -212,16 +214,17 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   const term = (key) => terms.overrides?.[key] || terms.industry?.[key] || key;
   // BIZ-04: Activity only when this admin has audit.view now AND the server said so for this response (fails closed;
   // the server checks again on its own).
-  // while the server hasn't said (loading, or a first read that failed) the chosen Locations page stays, with its own
-  // loading or error state and Try again; only a successful read that says no hides it (UX-1)
-  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && (locs.status === "loading" || locs.status === "error"));
+  // open on Locations while it is not known whether it applies (loading, or a first read that failed: shown with Try
+  // again); only a read that answers removes it
+  const locationsShown = showLocations(locs.allowance, locs.list) || (tab === "locations" && ["loading", "error"].includes(locs.status));
   const tabs = DETAIL_TABS.filter((t) => (t.slug !== "activity" || (can("audit.view") && data.activityAllowed === true))
     && (t.slug !== "locations" || locationsShown));
-  // the sections in the rail's order (keyboard moves through them as shown) and what each is missing
-  const flat = groupedTabs(tabs).flatMap((g) => g.tabs);
+  // what each section is missing (shown beside its tab)
   const hints = sectionHints(data);
   const locHint = railHint(locs.allowance, locs.list?.items);
   if (locHint) hints.locations = locHint.text;
+  const billHint = billingHint(billRead.data ?? (billRead.loading ? lastBill : null), billRead);
+  if (billHint) hints.billing = billHint.text;
   const shown = tabs.some((t) => t.slug === tab) ? tab : DEFAULT_TAB;
   const Panel = TAB_COMPONENTS[shown] ?? OverviewTab;
   // every way into setup from this page asks first for a live business (the header, the tabs and the Edit buttons alike);
@@ -264,86 +267,68 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
   }
 
   return (
-    <section className="owner-page">
-      <button type="button" className="op-back" onClick={onBack}><Icon name="arrow_back" size="sm" />Businesses</button>
-
-      {/* The business page (owner approved the redesign mock-up, 1 Dec 2026): a side rail with the business in its industry's
-          colors, the page's actions and its sections grouped as Run it, Set up, Money and support; the open section's
-          work starts at the top of the main column. Below 900 px the rail stacks and the sections run across. */}
-      <div className="sp-bpage">
-      <aside className="sp-brail" aria-label={`${b.name}`} style={heroColors}>
-        <div className="sp-brail-id">
-          <IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="sp-brail-art" />
-          <div className="owner-eyebrow">{data.industryName}{b.city ? `, ${b.city}` : ""}</div>
-          <h1>{b.name}</h1>
-        </div>
-        {/* the status sits on the page's surface, not the industry tint, so it reads in every theme (Glass) */}
-        <div className="op-header-pills sp-brail-status">
-          {status?.tone === "live" ? <LiveLight live label={status.label} /> : status ? <Pill tone={status.tone}>{status.label}</Pill> : <Pill tone={state.tone}>{state.label}</Pill>}
-          <Pill tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>
-          <Pill tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>
-        </div>
-        <div className="sp-brail-actions">
-          {!isCancelled && canManage && (
-            // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
-            // business, changes reach the next call, so the admin confirms first.
-            // secondary: the screen's one primary action is the next step card (design review, UX-7)
-            <button type="button" className="owner-secondary-button" disabled={isSuspended && !setupDone}
-              title={isSuspended && !setupDone ? "Reactivate the business before finishing setup" : undefined}
-              onClick={() => openSetup()}>
-              {setupDone ? "Edit setup" : "Continue setup"}
-            </button>
-          )}
-          <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); }} disabled={loading}>
-            {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
-          </button>
-          <ManageMenu items={manageItems} disabled={busy} />
-        </div>
-        {/* Sections (WAI-ARIA tabs): arrow keys, Home and End move between them, one tab stop, each panel labelled by
-            its tab. The group names are only visual; each tab's name carries what's missing ("People, No owner"). */}
-        <div className="sp-brail-tabs" role="tablist" aria-label="Business sections" aria-orientation={wide ? "vertical" : "horizontal"}>
-          {groupedTabs(tabs).map((g) => (
-            <div key={g.key} className="sp-brail-group" role="none">
-              <span className="sp-brail-group-name" aria-hidden="true">{g.label}</span>
-              {g.tabs.map((t) => {
-                const i = flat.findIndex((x) => x.slug === t.slug);
-                const hint = hints[t.slug];
-                return (
-                  <button
-                    key={t.slug}
-                    ref={(el) => { tabRefs.current[i] = el; }}
-                    id={`bd-tab-${t.slug}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={shown === t.slug}
-                    aria-controls={`bd-panel-${t.slug}`}
-                    aria-label={hint ? `${t.label}, ${hint}` : undefined}
-                    tabIndex={shown === t.slug ? 0 : -1}
-                    className={`sp-brail-tab${shown === t.slug ? " is-on" : ""}`}
-                    onClick={() => setTab(t.slug)}
-                    onKeyDown={(event) => {
-                      const next = tabKeyTarget(event.key, i, flat.length, wide ? "vertical" : "horizontal");
-                      if (next === null) return;
-                      event.preventDefault();
-                      setTab(flat[next].slug);
-                      tabRefs.current[next]?.focus();
-                    }}
-                  >
-                    <span>{t.label}</span>
-                    {hint && <em className={t.slug === "locations" && locHint?.tone === "quiet" ? "is-quiet" : undefined}>{hint}</em>}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </aside>
+    <section className="owner-page bd-page">
+      {/* The business page (owner decision MA6, the approved top tabs mock-up): a header band in the industry's colors
+          with the business, its status and the page's actions, then one pinned row of the sections grouped as Run it,
+          Set up, Money and support; the open section gets the full width. Compact on scroll or on a phone, Edit setup
+          and Refresh move into Manage. */}
+      <TopTabs
+        tint="ind"
+        tintStyle={{ "--zt-t": heroId.tint, "--zt-k": heroId.ink, "--zt-d": heroId.deep }}
+        label={b.name}
+        back={{ label: "Businesses", onClick: onBack }}
+        mark={<IndustryArt identity={identityOf({ identity: data.industryIdentity })} className="zt-art" />}
+        eyebrow={`${data.industryName ?? ""}${b.city ? `, ${b.city}` : ""}`}
+        title={b.name}
+        chips={[
+          status?.tone === "live" ? <LiveLight key="status" live label={status.label} /> : status ? <Pill key="status" tone={status.tone}>{status.label}</Pill> : <Pill key="status" tone={state.tone}>{state.label}</Pill>,
+          <Pill key="workspace" tone={b.is_active ? "success" : "neutral"}>Workspace {b.is_active ? "active" : "inactive"}</Pill>,
+          <Pill key="receptionist" tone={r.status === "active" ? "success" : "neutral"}>AI receptionist {r.status === "active" ? "live" : "off"}</Pill>,
+        ]}
+        actions={[
+          // BIZ-06: setup can't be finished while suspended (the server refuses too). COM-04 option B: on a live
+          // business, changes reach the next call, so the admin confirms first.
+          // secondary: the screen's one primary action is the next step card (design review, UX-7)
+          !isCancelled && canManage && {
+            key: "setup", fold: "compact",
+            menu: isSuspended && !setupDone ? null : { label: setupDone ? "Edit setup" : "Continue setup", detail: "Opens this business's setup.", run: () => openSetup() },
+            node: (
+              <button type="button" className="owner-secondary-button" disabled={isSuspended && !setupDone}
+                title={isSuspended && !setupDone ? "Reactivate the business before finishing setup" : undefined}
+                onClick={() => openSetup()}>
+                {setupDone ? "Edit setup" : "Continue setup"}
+              </button>
+            ),
+          },
+          {
+            key: "refresh", fold: "phone",
+            menu: loading ? null : { label: "Refresh", detail: "Loads this business again.", run: () => { load(); locs.reload(); billRead.reload(); } },
+            node: (
+              <button type="button" className="owner-secondary-button" onClick={() => { load(); locs.reload(); billRead.reload(); }} disabled={loading}>
+                {loading ? "Loading…" : <><Icon name="refresh" size="sm" />Refresh</>}
+              </button>
+            ),
+          },
+        ].filter(Boolean)}
+        menu={{ items: manageItems, disabled: busy }}
+        // Sections (WAI-ARIA tabs): Left, Right, Home and End move between them, one tab stop, each panel labelled by
+        // its tab. The group names are only visual; each tab's name carries what's missing ("People, No owner").
+        tabs={{
+          label: "Business sections", idPrefix: "bd", current: shown, onSelect: (slug) => setTab(slug), controls: (slug) => `bd-panel-${slug}`,
+          groups: groupedTabs(tabs).map((g) => ({
+            key: g.key, label: g.label,
+            tabs: g.tabs.map((t) => ({ key: t.slug, label: t.label, hint: hints[t.slug], quiet: (t.slug === "locations" && locHint?.tone === "quiet") || (t.slug === "billing" && billHint?.tone === "quiet"),
+              tone: t.slug === "billing" ? billHint?.tone : undefined })),
+          })),
+        }}
+      />
 
       <div className="sp-bmain">
       {/* Locations starts with its own header card (approved mock-up) */}
       {shown !== "locations" && <div className="sp-bpage-head">
         <h2 className="sp-bpage-title">{tabs.find((t) => t.slug === shown)?.label}</h2>
-        <JourneyBar steps={journeyOf(checks.rows, checks.live)} />
+        {/* the Billing tab is about money only; its setup progress moved to the business Overview (owner decision AA37) */}
+        {shown !== "billing" && <JourneyBar steps={journeyOf(checks.rows, checks.live)} />}
       </div>}
       {shown === "overview" && (
         <>
@@ -369,7 +354,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       </dl>
         </>
       )}
-      {shown !== "overview" && shown !== "locations" && !isCancelled && nextStep.action.tab !== shown && (
+      {shown !== "overview" && shown !== "locations" && shown !== "billing" && !isCancelled && nextStep.action.tab !== shown && (
         <p className="sp-bpage-next">Next for this business: <b>{nextStep.title}</b>. {nextStep.note}.</p>
       )}
       {!isCancelled && canManage && isSuspended && !setupDone && (
@@ -420,7 +405,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           action. Escape, Close and the scrim go back unless it is saving. */}
       {action && (
         <Popup size="narrow" tint={action.danger ? "biz" : "calm"} icon={action.danger ? "pause_circle" : "task_alt"} title={action.title} busy={busy}
-          dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); }}
+          dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); setActionError(""); }}
           eyebrow={<span>{b.name}</span>}
           sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
           footer={<>
@@ -432,9 +417,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {action.before && <BeforeAfter label={action.before[0]} now={action.before[1]} after={action.before[2]} danger />}
           {action.reason && (
             <Field label="Reason (optional)" icon="chat" hint="Kept in the audit log.">
-              <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Who asked, and why" />
+              <textarea rows={2} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="Who asked, and why" />
             </Field>
           )}
+          {actionError && <Alert tone="d" title="Not done">{actionError}</Alert>}
         </Popup>
       )}
 
@@ -445,7 +431,6 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
           {t.slug === shown && <Panel {...panelProps} />}
         </div>
       ))}
-      </div>
       </div>
     </section>
   );

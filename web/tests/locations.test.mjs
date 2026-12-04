@@ -336,8 +336,349 @@ test("a pause date resumes at midnight in the location's own time zone, whatever
   assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
 });
 
+test("a paused location's resume date is the location's own date, whatever the browser's zone", async () => {
+  const { openNowView } = await import("../src/business/locations.js");
+  const was = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";   // a browser west of the location
+  try {
+    // Chicago resumes at midnight on December 20: 06:00 UTC, still December 19 in Los Angeles
+    assert.equal(openNowView({ reason: "paused", next_open: "2026-12-20T06:00:00Z", time_zone: "America/Chicago" }).note, "Paused, resumes Dec 20");
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+});
+
+test("after the move, the words are the server's counts, not the preview's", async () => {
+  const { closeMoveWords } = await import("../src/business/locations.js");
+  const terms = { appointments: "appointments", appointment: "appointment", customers: "clients" };
+  assert.equal(closeMoveWords({ moved: 3, cancelled: 1, left: 0, callbacks_moved: 2, messages_queued: 4, drafts: 0 }, "Main", terms),
+    "3 appointments moved to Main, 1 canceled, 2 callbacks moved.");
+  assert.equal(closeMoveWords({ moved: 1, cancelled: 0, left: 2, callbacks_moved: 0, messages_queued: 0, drafts: 1 }, "Main", terms),
+    "1 appointment moved to Main. 2 still at this location: they clash, so closing is refused until they're moved or canceled. The messages are drafts for a person to approve.");
+  assert.equal(closeMoveWords({ moved: 0, cancelled: 0, left: 0, callbacks_moved: 1, messages_queued: 0, drafts: 0 }, "Main", terms), "1 callback moved to Main.");
+  assert.equal(closeMoveWords(null, "Main", terms), "Saved. Read the list again to see what moved.");
+});
+
+test("the desk preview's locations: a list kept after a failed refresh is marked out of date, never shown as current", async () => {
+  const { previewLocations } = await import("../src/business/locations.js");
+  const two = { items: [{ id: "a", name: "Main", is_main: true, status: "active" }, { id: "b", name: "Uptown", status: "active" }] };
+  assert.deepEqual(previewLocations({ list: two, error: "" }), { list: two, state: "ready" });
+  assert.deepEqual(previewLocations({ list: two, error: "network" }), { list: two, state: "stale" }, "the retained list says it may be out of date");
+  assert.deepEqual(previewLocations({ list: null, error: "network" }), { list: null, state: "error" });
+  assert.deepEqual(previewLocations({ list: { items: [two.items[0]] }, error: "" }), { list: null, state: null }, "one location: nothing to show");
+  assert.deepEqual(previewLocations(null), { list: null, state: null });
+  const page = (await import("node:fs")).readFileSync(new URL("../src/admin/spaces/BusinessPreview.jsx", import.meta.url), "utf8");
+  assert.match(page, /locationsState === "stale"/, "the preview shows the out of date warning with Try again");
+});
+
+test("the wizard's Locations step: hidden only when a valid answer says it doesn't apply, else unavailable", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  const one = { all_locations: 1 };
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, one), "off", "Core, answered: no step");
+  assert.equal(locationsStepState({ feature_on: true, most: 3 }, one), "on");
+  assert.equal(locationsStepState(null, one), "unavailable", "the allowance read answered null");
+  assert.equal(locationsStepState({}, one), "unavailable", "an allowance without its switch is not an answer");
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, null), "unavailable", "the list read failed");
+  assert.equal(locationsStepState({ feature_on: true, most: null }, null), "on", "the allowance alone says it applies");
+  assert.equal(locationsStepState(null, { all_locations: 2 }), "on", "two already: always shown");
+});
+
+test("the wizard's Locations step: an answer missing a field it relies on is unavailable, never off", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  assert.equal(locationsStepState({ feature_on: true }, { all_locations: 1 }), "unavailable", "no most");
+  assert.equal(locationsStepState({ feature_on: true, most: "many" }, { all_locations: 1 }), "unavailable", "most not a number");
+  assert.equal(locationsStepState({ feature_on: false }, {}), "unavailable", "no all_locations");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: "1" }), "unavailable", "all_locations not a number");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: 1 }), "off", "switch off, one location: a full answer");
+  assert.equal(locationsStepState({ feature_on: true, most: 1 }, { all_locations: 1 }), "off");
+});
+
+test("the wizard's Locations step: only real integers turn it on; a number sent as text is unavailable", async () => {
+  const { locationsStepState } = await import("../src/business/locations.js");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: "2" }), "unavailable");
+  assert.equal(locationsStepState({ feature_on: true, most: "3" }, { all_locations: 1 }), "unavailable");
+  assert.equal(locationsStepState({ feature_on: false }, { all_locations: 2 }), "on");
+  assert.equal(locationsStepState({ feature_on: true, most: 3 }, { all_locations: 1 }), "on");
+});
+
+// Replaces the earlier name-based reconciliation tests (a lost answer counted as saved by name): a lost answer is now
+// never counted as saved, by design; a retry of a save that went through gets the server's LOCATION_NAME_TAKEN.
+test("adding locations: a refusal keeps its form; two forms with one name, the second is the server's refusal", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  const forms = [{ name: "Westside" }, { name: "westside" }];
+  let n = 0, reads = 0;
+  const add = async () => { n += 1; if (n === 2) throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "added" }; };
+  const r = await addLocations(forms, { add, read: async () => { reads += 1; } });
+  assert.equal(r.done.length, 1);
+  assert.equal(r.failed, forms[1]);
+  assert.equal(r.lost, false);
+  assert.equal(r.error.code, "LOCATION_NAME_TAKEN");
+  assert.equal(reads, 1, "the list is read again so the screen shows what is saved now");
+});
+
+test("adding locations: a concurrent creation followed by a network error keeps the form", async () => {
+  const { addLocations } = await import("../src/business/locations.js");
+  // someone else created Eastside meanwhile, and this add's answer was lost: the list now shows the name, the form stays
+  const lostAdd = async () => { throw Object.assign(new Error("network"), { code: "network" }); };
+  const r = await addLocations([{ name: "Eastside" }, { name: "Northside" }], { add: lostAdd, read: async () => ({ items: [{ name: "Main" }, { name: "Eastside" }] }) });
+  assert.equal(r.failed?.name, "Eastside");
+  assert.equal(r.done.length, 0, "never cleared on a name match");
+  assert.equal(r.lost, true);
+});
+
+test("adding locations: a lost answer always keeps the form and says it couldn't be confirmed", async () => {
+  const { addLocations, addFailureWords, LOST_SAVE } = await import("../src/business/locations.js");
+  assert.equal(LOST_SAVE, "We couldn't confirm whether this location was saved. Check the saved locations and the requests waiting for approval on this step, then try again if it isn't there.");
+  for (const code of ["network", "timeout"]) {
+    let reads = 0;
+    const r = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error(code), { code }); }, read: async () => { reads += 1; } });
+    assert.equal(r.failed?.name, "Eastside", code);
+    assert.equal(r.lost, true, code);
+    assert.equal(reads, 1, "the list is reloaded so the admin can check it");
+    assert.equal(addFailureWords(r, () => "refused words"), `Eastside: ${LOST_SAVE}`);
+  }
+  const refused = await addLocations([{ name: "Westside" }, { name: "Eastside" }], {
+    add: async (f) => { if (f.name === "Eastside") throw Object.assign(new Error("LOCATION_NAME_TAKEN"), { code: "LOCATION_NAME_TAKEN" }); return { result: "requested" }; }, read: async () => {} });
+  assert.equal(addFailureWords(refused, (c) => `words for ${c}`), "Westside sent for approval. Eastside: words for LOCATION_NAME_TAKEN");
+});
+
+test("a lost paid request answer: the form stays and the requests waiting for approval are shown, or said to be unread", async () => {
+  const { addLocations, pendingRequestsView } = await import("../src/business/locations.js");
+  // the paid request was saved but its answer was lost: the form stays (never cleared on a name)
+  const r = await addLocations([{ name: "Eastside" }], { add: async () => { throw Object.assign(new Error("network"), { code: "network" }); }, read: async () => {} });
+  assert.equal(r.failed?.name, "Eastside");
+  assert.equal(r.lost, true);
+  // the requests read after it: the ones still waiting, by name
+  assert.deepEqual(pendingRequestsView({ items: [{ id: "1", name: "Eastside", status: "requested" }, { id: "2", name: "Old", status: "rejected" }, { id: "3", name: "Late", status: "expired" }] }),
+    { state: "ready", items: [{ id: "1", name: "Eastside" }] });
+  assert.deepEqual(pendingRequestsView({ items: [] }), { state: "ready", items: [] });
+  // the requests read failed: said so, never shown as none waiting
+  assert.deepEqual(pendingRequestsView(null), { state: "error", items: [] });
+  assert.deepEqual(pendingRequestsView(undefined), { state: "unread", items: [] });
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /if \(r\.lost\) readRequests\(\);/);
+  assert.match(step, /latestReads\(\(\) => api\.requests\(businessId\), setRequests\)/);
+  assert.match(step, /Waiting for approval/);
+  assert.match(step, /The requests waiting for approval couldn't be loaded/);
+});
+
+test("the requests waiting for approval: a read in progress says so, and only the newest read is shown", async () => {
+  const { latestReads } = await import("../src/business/locations.js");
+  const shown = [];
+  const later = () => { let done; const p = new Promise((r) => { done = r; }); return { p, done }; };
+  // a delayed read: while it runs the old answer is not shown as current
+  const a = later();
+  const read = latestReads(() => a.p, (s) => shown.push(s));
+  const first = read();
+  assert.deepEqual(shown.at(-1), { status: "loading" });
+  a.done({ items: [] });
+  await first;
+  assert.deepEqual(shown.at(-1), { status: "done", value: { items: [] } });
+  // two reads that finish out of order: the older answer, arriving last, is ignored
+  const slow = later(), fast = later();
+  const calls = [slow, fast];
+  const shown2 = [];
+  const read2 = latestReads(() => calls.shift().p, (s) => shown2.push(s));
+  const r1 = read2(), r2 = read2();
+  fast.done({ items: [{ id: "n", name: "Northside", status: "requested" }] }); await r2;
+  slow.done({ items: [] }); await r1;
+  assert.deepEqual(shown2.at(-1), { status: "done", value: { items: [{ id: "n", name: "Northside", status: "requested" }] } });
+  assert.equal(shown2.filter((s) => s.status === "done").length, 1, "the older read never published");
+  // a failed newest read is shown as failed (value null), never as none waiting
+  const shown3 = [];
+  const read3 = latestReads(() => Promise.reject(new Error("x")), (s) => shown3.push(s));
+  await read3();
+  assert.deepEqual(shown3.at(-1), { status: "done", value: null });
+  // after the step is gone nothing is published
+  const gone = later(), shown4 = [];
+  const read4 = latestReads(() => gone.p, (s) => shown4.push(s));
+  const r4 = read4(); read4.stop(); gone.done({ items: [] }); await r4;
+  assert.deepEqual(shown4, [{ status: "loading" }]);
+  const step = (await import("node:fs")).readFileSync(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  assert.match(step, /Checking requests waiting for approval…/);
+});
+
+// review 6176877194 (PR #189): the same behavior as PR #184's fixes, so the two branches agree
+import { collectPages, holdTarget, addGate, addGuardText, addUnknownWords, readChecked, outcomeUnknown } from "../src/business/locations.js";
+import { readFileSync as readSrc189 } from "node:fs";
+const src189 = (f) => readSrc189(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("Arizona keeps its own time: Phoenix differs from Denver during daylight time (as on #184)", () => {
+  assert.equal(zoneDiffers("America/Phoenix", "America/Denver"), true);
+  assert.equal(zoneDiffers("US/Arizona", "America/Phoenix"), false);
+  assert.equal(zoneDiffers("America/Detroit", "America/New_York"), false, "equivalent cities still group");
+  assert.equal(zoneWord("America/Phoenix"), "Arizona time");
+  assert.equal(zoneAbbr("America/Phoenix"), "MST");
+  assert.equal(zoneWord("America/Denver"), "Mountain time");
+});
+
+test("the list reads every page until the server's total, and a short or missing answer is a failed read (as on #184)", async () => {
+  const all = Array.from({ length: 230 }, (_, k) => ({ id: `l${k}` }));
+  const calls = [];
+  const page = async (limit, offset) => { calls.push([limit, offset]); return { business_id: "b", total: all.length, all_locations: all.length, items: all.slice(offset, offset + limit) }; };
+  const r = await collectPages(page);
+  assert.equal(r.items.length, 230);
+  assert.deepEqual(calls, [[100, 0], [100, 100], [100, 200]]);
+  await assert.rejects(collectPages(async () => null), { code: "BAD_RESPONSE" });
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 500, items: offset < 200 ? all.slice(offset, offset + limit) : [] })), { code: "LIST_INCOMPLETE" });
+  for (const total of [undefined, null, "", "many", -1, false, " "]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, JSON.stringify(total));
+  }
+  assert.deepEqual((await collectPages(async () => ({ total: 0, items: [] }))).items, []);
+  assert.match(src189("business/locationsApi.js"), /list: \(b\) => collectPages\(\(limit, offset\) => locRpc\("zella_locations_list", \{ p_business: b, p_limit: limit, p_offset: offset \}\)\)/);
+});
+
+test("the number hold's Move to starts on an option the select lists (as on #184)", () => {
+  assert.equal(holdTarget([{ id: "m", is_main: true }, { id: "b", is_main: false }]), "b");
+  assert.equal(holdTarget([{ id: "m", is_main: true }]), "m");
+  assert.equal(holdTarget([]), "");
+  assert.match(src189("business/LocationsTab.jsx"), /useState\(holdTarget\(open\)\)/);
+});
+
+test("close screen: callbacks alone still choose a destination (as on #184)", () => {
+  assert.match(src189("business/LocationClose.jsx"), /!bookings\.length && <>\{destSelect\}/);
+});
+
+test("Add location: a lost answer is Not confirmed, Add waits for a checked list, and the guard never says nothing was sent (as on #184)", () => {
+  assert.equal(outcomeUnknown("network"), true);
+  assert.equal(outcomeUnknown("LOCATION_NAME_TAKEN"), false);
+  assert.deepEqual(addGate(null), { canAdd: true, note: "", retry: false });
+  assert.equal(addGate("checking").canAdd, false);
+  assert.deepEqual(addGate("failed"), { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true });
+  assert.match(addGuardText(true), /may already have been added or sent/);
+  assert.match(addGuardText(false), /Nothing was sent\./);
+  assert.match(addUnknownWords(true), /refreshed: check it before trying again/);
+  assert.match(addUnknownWords(false), /couldn't be refreshed either/);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(readChecked({ list: { items: [] }, requests: null }), false);
+  const pop = src189("business/LocationPopups.jsx"), tab = src189("business/LocationsTab.jsx"), apiSrc = src189("business/locationsApi.js");
+  assert.match(pop, /check = null, setCheck = /);
+  assert.match(pop, /text: addGuardText\(check !== null\)/);
+  assert.match(pop, /title=\{err\.unknown \? "Not confirmed" : "Not sent"\}/);
+  assert.match(pop, /\$\{err\.unknown \? "Not confirmed" : "Not sent"\}\. See the note above\./);
+  assert.match(tab, /check=\{locs\.addCheck \?\? null\} setCheck=\{locs\.setAddCheck\}/);
+  assert.match(apiSrc, /return readChecked\(\{ list, requests \}\);/);
+  assert.match(apiSrc, /addCheck, setAddCheck/);
+});
+
+test("Overview: a kept list of fewer than 2 locations whose refresh failed says so with Try again (as on #184)", () => {
+  const ov = src189("business/LocationsOverview.jsx");
+  assert.match(ov, /if \(!c && s\?\.pilot && s\.list && s\.error\)[\s\S]{0,400}Couldn't refresh the Locations pilot's list\./);
+  assert.ok(ov.indexOf("Couldn't refresh the Locations pilot's list.") < ov.indexOf("if (!c) return null;"), "before the card-less return");
+});
+
+test("one location's page says when the list couldn't refresh, with Try again, like the list does", () => {
+  const tab = src189("business/LocationsTab.jsx");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
+});
+
+// review 6176877194 (major): a Locations eligibility refresh that fails keeps the last confirmed answer, and a confirmed
+// "no" never removes a Locations step that holds unsaved forms (React would drop them without asking)
+import { locationsAfterRead, locationsStepShown, locationsNotice } from "../src/business/locations.js";
+
+test("the wizard's Locations step: a failed refresh keeps the last confirmed answer and says so", () => {
+  const start = { confirmed: null, failed: false, hold: false };
+  const on = locationsAfterRead(start, "on", false);
+  assert.deepEqual(on, { confirmed: "on", failed: false, hold: false });
+  assert.equal(locationsStepShown(on, false), true);
+  // a refresh that fails, even with forms open: the step stays, the failure is said
+  const failedAfterOn = locationsAfterRead(on, "unavailable", true);
+  assert.deepEqual(failedAfterOn, { confirmed: "on", failed: true, hold: false });
+  assert.equal(locationsStepShown(failedAfterOn, true), true);
+  assert.match(locationsNotice(failedAfterOn, true), /Couldn't check again[\s\S]*stays as it was last checked/);
+  // a first read that fails: no step (never a guess), said with Try again
+  const firstFail = locationsAfterRead(start, "unavailable", false);
+  assert.equal(locationsStepShown(firstFail, false), false);
+  assert.match(locationsNotice(firstFail, false), /isn't shown/);
+  // a confirmed "no" while the step holds unsaved forms: the step stays until they are saved or discarded
+  const offDirty = locationsAfterRead(on, "off", true);
+  assert.deepEqual(offDirty, { confirmed: "off", failed: false, hold: true });
+  assert.equal(locationsStepShown(offDirty, true), true);
+  assert.match(locationsNotice(offDirty, true), /can no longer have more than one location[\s\S]*Save or discard/);
+  assert.equal(locationsStepShown(offDirty, false), false, "once clean, the step goes");
+  // a confirmed "no" with nothing unsaved: the step goes, quietly
+  const offClean = locationsAfterRead(on, "off", false);
+  assert.equal(locationsStepShown(offClean, false), false);
+  assert.equal(locationsNotice(offClean, false), "");
+  const wiz = readSrc189(new URL("../src/CreateBusinessWizard.jsx", import.meta.url), "utf8");
+  assert.match(wiz, /locationsAfterRead\(x, st, locationsDirtyRef\.current\)/);
+  assert.match(wiz, /locationsAfterRead\(x, "unavailable", locationsDirtyRef\.current\)/);
+  assert.match(wiz, /const locationsOn = locationsStepShown\(locElig, locationsDirty\);/);
+});
+
+// review 6176877194: Save and continue clears the wizard's Locations unsaved flag itself, before the step changes, so a
+// step that unmounts before its effect runs never leaves Review saying there are unsaved changes
+test("a saved Locations step tells the wizard it has nothing unsaved in the save itself", () => {
+  const step = readSrc189(new URL("../src/wizard/LocationsStep.jsx", import.meta.url), "utf8");
+  const save = step.slice(step.indexOf("saveRef.current = async () => {"), step.indexOf("return () => { saveRef.current = null; };"));
+  assert.match(save, /setForms\(\[\]\); setReason\(""\); onDirty\?\.\(false\);/);
+  assert.match(step, /\}, \[saveRef, forms, reason, businessId, load, readRequests, onDirty\]\);/);
+});
+
+// review thread 4794445581: the total stays the same on every page and each page holds what its offset says, else the
+// read failed (a later page with a smaller total never makes a short list look complete)
+test("collectPages: a total that changes between pages, or a page that doesn't match its offset, is a failed read", async () => {
+  // page 1: 50 of 200; page 2: none, now saying 50 in all
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 200, items: Array.from({ length: 50 }, (_, k) => ({ id: `a${k}` })) } : { total: 50, items: [] })), { code: "LIST_INCOMPLETE" });
+  // a full first page, then a total that shrank so the second page looks like the last
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 230, items: Array.from({ length: 100 }, (_, k) => ({ id: `b${k}` })) } : { total: 130, items: Array.from({ length: 30 }, (_, k) => ({ id: `c${k}` })) })), { code: "LIST_INCOMPLETE" });
+  // a short first page while more are said to exist
+  await assert.rejects(collectPages(async () => ({ total: 230, items: Array.from({ length: 60 }, (_, k) => ({ id: `d${k}` })) })), { code: "LIST_INCOMPLETE" });
+  // a last page with more than the total leaves room for
+  await assert.rejects(collectPages(async () => ({ total: 1, items: [{ id: "a" }, { id: "b" }] })), { code: "LIST_INCOMPLETE" });
+  // a page that answers for another offset
+  const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
+  // pages that agree still read in full
+  assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+});
+
+// review thread 4794446232: a second "off" read while the forms are still unsaved keeps the hold, so the step and its
+// draft stay until they are saved or discarded
+test("two Locations \"off\" reads in a row keep the step while its forms are unsaved", () => {
+  const on = locationsAfterRead({ confirmed: null, failed: false, hold: false }, "on", false);
+  const off1 = locationsAfterRead(on, "off", true);
+  const off2 = locationsAfterRead(off1, "off", true);
+  assert.deepEqual(off2, { confirmed: "off", failed: false, hold: true });
+  assert.equal(locationsStepShown(off2, true), true);
+  // a failed read between them keeps it too
+  assert.equal(locationsStepShown(locationsAfterRead(locationsAfterRead(off1, "unavailable", true), "off", true), true), true);
+  // once saved or discarded, the next "off" read lets it go
+  assert.equal(locationsAfterRead(off2, "off", false).hold, false);
+});
+
+// review 6176877194 (architecture finding) with the locations backend now on this branch: a move that cancels sends the
+// clashes the preview showed, and the server cancels none if they changed (CLASHES_CHANGED), as on #184
+import { clashIds } from "../src/business/locations.js";
+test("the move binds to the clashes the preview showed: their ids, only when cancelling (as on #184)", () => {
+  const pv = { bookings: [{ appointment_id: "a1", fits: true }, { appointment_id: "a2", fits: false }, { appointment_id: "a3", fits: false }] };
+  assert.deepEqual(clashIds(pv, true), ["a2", "a3"]);
+  assert.equal(clashIds(pv, false), null);
+  assert.equal(clashIds(null, true), null);
+  assert.match(src189("business/locationsApi.js"), /closeMove: \(l, target, cancelClashes, reason, clashes\) => locRpc\("zella_location_close_move", \{[^}]*p_clashes: clashes/);
+  assert.match(src189("business/LocationClose.jsx"), /api\.closeMove\(l\.id, to, cancel === true && cancelClashes, moveReason\.trim\(\), clashIds\(preview, cancel === true && cancelClashes\)\)/);
+  assert.match(errorWords("CLASHES_CHANGED"), /changed since the preview/);
+  // clashes that changed: the preview is read again, so a new choice is made on what is shown now
+  assert.match(src189("business/LocationClose.jsx"), /e\.code === "CLASHES_CHANGED"\) setPvTry\(\(t\) => t \+ 1\)/);
+});
+
+test("the backend's new refusals have words, as on #184", () => {
+  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
+  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+});
+
+// ---- PR #184 tests for its behaviour kept beside main's (merged 4 Dec 2026) ----
+
+test("a pause date resumes at midnight in the location's own time zone, whatever the browser's zone", () => {
+  assert.equal(zoneMidnight("2026-12-20", "America/Chicago"), "2026-12-20T06:00:00.000Z");
+  assert.equal(zoneMidnight("2026-07-04", "America/New_York"), "2026-07-04T04:00:00.000Z", "daylight saving time");
+  assert.equal(zoneMidnight("2026-12-20", "Pacific/Honolulu"), "2026-12-20T10:00:00.000Z");
+  assert.equal(zoneMidnight("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z", "the day clocks change, before 2 AM");
+  assert.equal(zoneMidnight("", "America/Chicago"), null);
+  assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
+});
+
 // PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
-import { outcomeUnknown, readErrorWords, moveResultWords, addResultOf, slotNote, resumeDay, collectPages, historyCursor, historyArgs, failTitle, partialStopWords, addUnknownWords, previewKey, teamGate, numberRoute, pilotAfterPilotFail, overviewView, readChecked, addGate, addGuardText, locConfirmError, locConfirmTitle, requestsNotice, pilotAfterAnswer, afterTeamSave, itemsOrNull } from "../src/business/locations.js";
+import { readErrorWords, addResultOf, slotNote, resumeDay, historyCursor, historyArgs, failTitle, partialStopWords, numberRoute, locConfirmError, locConfirmTitle, requestsNotice, itemsOrNull } from "../src/business/locations.js";
 
 test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
   for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
@@ -354,15 +695,6 @@ test("a paused location's resume day is on the location's own clock", () => {
   assert.equal(resumeDay("not a date", "America/New_York"), "");
 });
 
-test("the move result comes from the server's counts, not the preview", () => {
-  const t = { appointments: "appointments" };
-  assert.equal(moveResultWords({ moved: 3, cancelled: 1, left: 0, callbacks_moved: 2, drafts: 0 }, { toName: "Bayview", terms: t }),
-    "3 appointments moved to Bayview, 1 canceled. 2 open callbacks moved.");
-  assert.equal(moveResultWords({ moved: 1, cancelled: 0, left: 2, callbacks_moved: 0, drafts: 1 }, { toName: "Bayview", terms: t }),
-    "1 appointment moved to Bayview. 2 left in place. 1 message is a draft for a person to approve.");
-  assert.equal(moveResultWords(null, { toName: "Bayview", terms: t }), "The move to Bayview isn't confirmed. Its result didn't come back, so the list below is read again.");
-});
-
 test("Add location reports added or sent only when the server says so", () => {
   assert.deepEqual(addResultOf({ result: "added", number: { status: "waiting_for_order" } }), { ok: true, requested: false, number: { status: "waiting_for_order" } });
   assert.deepEqual(addResultOf({ result: "requested" }), { ok: true, requested: true, number: undefined });
@@ -376,10 +708,7 @@ test("the receipt's slots use each location's own billing, never its place in th
   assert.equal(slotNote({}, "$49"), "In use");
 });
 
-test("a location in a state the screens don't know isn't counted as live on the desk", () => {
-  const list = { items: [loc({ name: "Main", is_main: true }), loc({ name: "P", status: "paused" }), loc({ name: "X", status: "odd" }), loc({ name: "Gone", status: "closed" })] };
-  assert.deepEqual(deskLocations(list), { count: 3, notLive: 2, countText: "3 locations", statusText: "Live, 2 locations not live" });
-});
+
 
 test("the list reads every page, and a missing answer is a failed read, never an empty list", async () => {
   const all = Array.from({ length: 230 }, (_, k) => ({ id: `l${k}` }));
@@ -446,30 +775,6 @@ test("Add location: an unknown outcome says whether the list could be checked", 
   assert.doesNotMatch(addUnknownWords(true) + addUnknownWords(false), /Not sent|Nothing was/);
 });
 
-test("the close preview's key holds the location and each read: A to B and back to A never reuses the first A read", () => {
-  const a1 = previewKey({ locationId: "L2", to: "A", pick: 0 }), b = previewKey({ locationId: "L2", to: "B", pick: 1 }), a2 = previewKey({ locationId: "L2", to: "A", pick: 2 });
-  assert.notEqual(a1, b);
-  assert.notEqual(a1, a2);
-  // another location closing toward the same destination is another preview
-  assert.notEqual(previewKey({ locationId: "L2", to: "A", pick: 0 }), previewKey({ locationId: "L3", to: "A", pick: 0 }));
-  // read again after a saved change
-  assert.notEqual(previewKey({ locationId: "L2", to: "A", rev: 0 }), previewKey({ locationId: "L2", to: "A", rev: 1 }));
-});
-
-test("after a partial team save, Save waits for the team to be read again, and a failed read doesn't claim nothing changed", () => {
-  // delayed: the read for the save (tick 1) hasn't answered yet
-  assert.deepEqual(teamGate({ tick: 1, readTick: 0, failed: false, savedSome: true }), { canSave: false, note: "Reading the team again", tone: "status" });
-  // failed after some were saved
-  const f = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true });
-  assert.equal(f.canSave, false);
-  assert.doesNotMatch(f.note, /Nothing has changed/);
-  assert.match(f.note, /may be out of date/);
-  // answered: Save again
-  assert.equal(teamGate({ tick: 1, readTick: 1, failed: false, savedSome: true }).canSave, true);
-  // a first read that failed, before any save
-  assert.match(teamGate({ tick: 0, readTick: 0, failed: true, savedSome: false }).note, /Nothing has changed/);
-});
-
 test("the list keeps paging past 10,000 until the total is covered, and a short list is a failed read", async () => {
   const all = Array.from({ length: 10050 }, (_, k) => ({ id: `l${k}` }));
   const page = async (limit, offset) => ({ total: all.length, items: all.slice(offset, offset + limit) });
@@ -486,31 +791,6 @@ test("the number step goes to numberNext only for the choice states it has words
   assert.equal(numberRoute("forward_verified", true), "nextStepView");
   assert.equal(numberRoute(undefined, true), "nextStepView");
   assert.match(nextStepView({ next: "number" }, { name: "Bayview", number: "+15555550102", numberActive: false }).title, /isn't active yet/);
-});
-
-test("the Overview card's clock is the last good snapshot, so Refresh shows a location newly over 7 days", () => {
-  const day = 86400000, t0 = Date.UTC(2026, 11, 2, 15, 0);
-  const pilot = { business_id: "b1", business_name: "Harbor Hair Studio" };
-  const list = { items: [loc({ name: "Main", is_main: true }), loc({ name: "W", status: "setting_up", created_at: new Date(t0 - 6.5 * day).toISOString() })] };
-  assert.equal(overviewView({ pilot, list, at: t0, error: "" }, t0).card.tooLong, 0);
-  // a refresh a day later: the same list, a newer snapshot
-  assert.equal(overviewView({ pilot, list, at: t0 + day, error: "" }, t0).card.tooLong, 1);
-  assert.equal(overviewView({ pilot, list, at: t0 + day, error: "network" }, t0).stale, true);
-});
-
-test("a first pilot read that fails shows an error, not 'no pilot'", () => {
-  const failed = pilotAfterPilotFail(null, "network");
-  assert.equal(failed.pilotFailed, true);
-  assert.equal(overviewView(failed).kind, "pilot_error");
-  // a refusal is shown as unavailable with no data (item 14), never hidden as "no pilot"
-  assert.equal(overviewView(pilotAfterPilotFail(null, "NOT_ALLOWED")).kind, "unavailable");
-  assert.equal(overviewView(null).kind, "hidden");
-  // after a good read, a failure keeps the card, marked out of date
-  const good = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true }), loc({ name: "B" })] }, at: Date.now(), error: "" };
-  const after = pilotAfterPilotFail(good, "network");
-  assert.equal(overviewView(after).kind, "card");
-  assert.equal(overviewView(after).stale, true);
-  assert.equal(overviewView({ pilot: { business_id: "b1" }, list: null, error: "network" }).kind, "list_error");
 });
 
 test("Add location after an unknown outcome: Add waits for a checked list, and a failed check offers Try again", () => {
@@ -555,28 +835,6 @@ test("a list page with a missing, null or non-numeric total is a failed read", a
   assert.equal((await collectPages(async () => ({ total: "1", items: [{ id: "a" }] }))).items.length, 1);
 });
 
-test("team save: a lost reply is never counted as a confirmed save", () => {
-  const unknownOnly = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: false, unknown: true });
-  assert.doesNotMatch(unknownOnly.note, /Some changes were saved/);
-  assert.match(unknownOnly.note, /The last change may have been saved/);
-  assert.match(teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true, unknown: true }).note, /Some changes were saved, and the last one may have been too/);
-  assert.match(teamGate({ tick: 1, readTick: 1, failed: true, savedSome: true }).note, /Some changes were saved\.$/);
-});
-
-test("Overview: a refused or missing pilot read is shown as unavailable with no data; a small list keeps its refresh error", () => {
-  const denied = pilotAfterPilotFail(null, "NOT_ALLOWED");
-  assert.equal(denied.pilot, null);
-  assert.equal(denied.list, null);
-  assert.deepEqual(overviewView(denied), { kind: "unavailable", text: "Your admin role can't see the Locations pilot." });
-  assert.equal(overviewView(pilotAfterPilotFail(null, "PGRST202")).text, "The Locations pilot needs the latest Zella Voice update.");
-  // after a refusal, another failure is still shown as an error, not as the earlier refusal's data
-  assert.equal(overviewView(pilotAfterPilotFail(denied, "network")).kind, "pilot_error");
-  // the last good list had 1 location and a refresh failed: an error with Try again, never a silent nothing
-  const small = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true })] }, at: Date.now(), error: "network" };
-  assert.equal(overviewView(small).kind, "refresh_error");
-  assert.equal(overviewView({ ...small, error: "" }).kind, "hidden");
-});
-
 test("Add location's gate lives with the page, not the panel, and a failed requests read is said on the list", async () => {
   const { readFileSync } = await import("node:fs");
   const pop = readFileSync(new URL("../src/business/LocationPopups.jsx", import.meta.url), "utf8");
@@ -609,43 +867,6 @@ test("with is_extra from zella_locations_list, the slot bar and the pause and cl
   assert.equal(closeBilling(list[1], "Bayview", al), "Bayview is one of the 2 locations Apex includes. The bill doesn't change.");
 });
 
-test("Overview pilot read: loading while the first read is in flight, and a null or malformed answer is never 'no pilot'", () => {
-  // (a) the first read in flight
-  assert.equal(overviewView({ loading: true }).kind, "loading");
-  // (b) the SQL function's "no pilot" is an object with a null business_id: hidden
-  assert.equal(pilotAfterAnswer(null, { switch_on: false, business_id: null }).kind, "none");
-  // a null or malformed answer with no earlier good read: an error with Try again, not "no pilot"
-  for (const bad of [null, undefined, "x", 3, {}, { switch_on: true }]) {
-    const r = pilotAfterAnswer({ loading: true }, bad);
-    assert.equal(r.kind, "state", JSON.stringify(bad));
-    assert.equal(overviewView(r.state).kind, "pilot_error", JSON.stringify(bad));
-  }
-  // the same after a good read: the last list stays, marked out of date
-  const good = { pilot: { business_id: "b1" }, list: { items: [loc({ name: "Main", is_main: true }), loc({ name: "B" })] }, at: Date.now(), error: "" };
-  const stale = pilotAfterAnswer(good, null);
-  assert.equal(overviewView(stale.state).kind, "card");
-  assert.equal(overviewView(stale.state).stale, true);
-  // a real pilot: go on to read its list
-  assert.deepEqual(pilotAfterAnswer(null, { business_id: "b1", business_name: "Harbor" }), { kind: "pilot", pilot: { business_id: "b1", business_name: "Harbor" } });
-});
-
-test("after any team save that reached the server, Save waits for a fresh team read and the saves are recorded", () => {
-  // a full save: confirmed, and the team is read again (a new tick Save waits for)
-  assert.deepEqual(afterTeamSave({ saved: 2, total: 2 }), { savedSome: true, unknown: false, reread: true });
-  // part way then refused; part way then lost; lost on the first; refused on the first (nothing saved: no read needed)
-  assert.deepEqual(afterTeamSave({ saved: 1, total: 2, code: "NOT_ALLOWED" }), { savedSome: true, unknown: false, reread: true });
-  assert.deepEqual(afterTeamSave({ saved: 1, total: 2, code: "network" }), { savedSome: true, unknown: true, reread: true });
-  assert.deepEqual(afterTeamSave({ saved: 0, total: 2, code: "network" }), { savedSome: false, unknown: true, reread: true });
-  assert.deepEqual(afterTeamSave({ saved: 0, total: 2, code: "NOT_ALLOWED" }), { savedSome: false, unknown: false, reread: false });
-  // after a full save: delayed read keeps Save off; a failed read says some changes were saved, never "Nothing has changed"
-  const full = afterTeamSave({ saved: 2, total: 2 });
-  assert.equal(teamGate({ tick: 1, readTick: 0, failed: false, savedSome: full.savedSome, unknown: full.unknown }).canSave, false);
-  const failed = teamGate({ tick: 1, readTick: 1, failed: true, savedSome: full.savedSome, unknown: full.unknown });
-  assert.equal(failed.canSave, false);
-  assert.doesNotMatch(failed.note, /Nothing has changed/);
-  assert.match(failed.note, /Some changes were saved\.$/);
-});
-
 test("is_extra from the list response reaches the pause lines, included and paid", async () => {
   // the shape zella_locations_list returns with is_extra (locations-backend cd1a8026)
   const page = async () => ({ business_id: "b", total: 2, all_locations: 2, limit: 100, offset: 0, items: [
@@ -670,7 +891,7 @@ test("a requests answer without an items list is unread: Add stays off and the l
 });
 
 // review 6176171196 (PR #184) and the PR #188 review: the 3 Dec 2026 fixes
-import { clashIds, holdTarget, closedAfterUnknown } from "../src/business/locations.js";
+import { closedAfterUnknown } from "../src/business/locations.js";
 import { readFileSync } from "node:fs";
 const srcOf = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
@@ -682,22 +903,7 @@ test("Arizona keeps its own time: Phoenix differs from Denver during daylight ti
   assert.equal(zoneWord("America/Denver"), "Mountain time");
 });
 
-test("the move binds to the clashes the preview showed: their ids, only when cancelling", () => {
-  const pv = { bookings: [{ appointment_id: "a1", fits: true }, { appointment_id: "a2", fits: false }, { appointment_id: "a3", fits: false }] };
-  assert.deepEqual(clashIds(pv, true), ["a2", "a3"]);
-  assert.equal(clashIds(pv, false), null);
-  assert.equal(clashIds(null, true), null);
-  assert.match(srcOf("business/locationsApi.js"), /closeMove: \(l, target, cancelClashes, reason, clashes\) => locRpc\("zella_location_close_move", \{[^}]*p_clashes: clashes/);
-  assert.match(srcOf("business/LocationClose.jsx"), /api\.closeMove\(l\.id, to, cancelClashes, moveReason\.trim\(\), clashIds\(preview, cancelClashes\)\)/);
-  assert.match(errorWords("CLASHES_CHANGED"), /changed since the preview/);
-});
 
-test("new refusals have words: staff only here, a number another business has", () => {
-  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
-  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
-  assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
-  assert.match(moveResultWords({ moved: 0, cancelled: 0, left: 0, callbacks_moved: 0, drafts: 0, staff_only_here: 1 }, { toName: "Bayview", terms: {} }), /1 staff member works only here/);
-});
 
 test("the number hold's Move to starts on an option the select lists", () => {
   assert.equal(holdTarget([{ id: "m", is_main: true }, { id: "b", is_main: false }]), "b");
@@ -710,7 +916,7 @@ test("close screen: actions follow canManage, callbacks alone still choose a des
   const s = srcOf("business/LocationClose.jsx");
   assert.match(s, /disabled=\{busy \|\| !canManage \|\| reason\.trim\(\)\.length < 3\}\s*onClick=\{\(\) => act\(\(\) => api\.makeMain/);
   assert.match(s, /disabled=\{busy \|\| !canManage \|\| !preview \|\| moveReason\.trim\(\)\.length < 3\}/);
-  assert.match(s, /disabled=\{busy \|\| !canManage \|\| !gate\.canSave/);
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| reason\.trim\(\)\.length < 3\}\s*onClick=\{saveMembers\}/);
   assert.match(s, /!bookings\.length && <>\{destSelect\}/);
   assert.equal(closedAfterUnknown(true, { status: "closed" }), true);
   assert.equal(closedAfterUnknown(true, { status: "active" }), false);
@@ -742,4 +948,10 @@ test("collectPages: a total that changes between pages, or a page that doesn't m
   const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
   await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
   assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+});
+
+test("new refusals have words: staff only here, a number another business has", () => {
+  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
+  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+  assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
 });

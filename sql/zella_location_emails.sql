@@ -37,14 +37,15 @@ declare f record;
     "public.zella_location_hours_text(uuid)": "8fc68d8793010d336ec46582c421efd3",
     "public.zella_location_email_locations_trg()": "7b3b5b3129aac89d68d52dbad811955b",
     "public.zella_location_email_requests_trg()": "55afda6e59c05182b774bcc1531fe537",
-    "public.zella_location_email_holds_trg()": "3378311ee0c815f446542a5860a154ba",
-    "public.zella_location_email_numbers_trg()": "8bba7c1038a1051ac82d618d263ebef8",
-    "public.zella_location_email_phone_trg()": "4876cfe0aa0eb3f29b55509078a0db00",
+    "public.zella_location_email_holds_trg()": "dcdab5677a9dc1c16d45755ecda2a5e7",
+    "public.zella_location_email_numbers_trg()": "7574191aa581d223a47dfae0401f69b5",
+    "public.zella_location_email_phone_trg()": "d4ca352437607622903afc60e3677efd",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
-    "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
+    "public.zella_location_email_people_trg()": "5dd0ce1c58bffb2a2fb6c6273271acea",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
     "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
-    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
+    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36",
+    "public.zella_location_email_requeue(uuid,uuid,text)": "f14fe066aeb62793d6a909999c5f9826"
   }';
 begin
   if to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
@@ -212,7 +213,7 @@ begin
     perform public.zella_location_email(new.business_id, 'P9', new.id::text, jsonb_strip_nulls(jsonb_build_object(
       'phone', public.zella_location_phone_text((select n.e164 from public.business_phone_numbers n where n.id = new.number_id)),
       'outcome', case new.status when 'kept' then 'kept' when 'moved' then 'moved' else 'released' end,
-      'target', (select l.name from public.locations l where l.id = new.target_location_id))));
+      'target', (select l.name from public.locations l where l.id = new.target_location_id and l.business_id = new.business_id))));
   end if;
   return null;
 end $$;
@@ -223,7 +224,7 @@ create trigger zella_location_email after update of status on public.location_nu
 -- number choices: ordered (P11), connected (S7, reused), forwarding verified (P12)
 create or replace function public.zella_location_email_numbers_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare v_name text := (select l.name from public.locations l where l.id = new.location_id);
+declare v_name text := (select l.name from public.locations l where l.id = new.location_id and l.business_id = new.business_id);
         v_tz text := coalesce(public.zella_location_effective(new.location_id, 'time_zone') #>> '{}', 'America/New_York');
 begin
   if new.status is not distinct from old.status then return null; end if;
@@ -250,7 +251,9 @@ begin
   perform public.zella_location_email(old.business_id, 'P13', v_key || ':out', jsonb_build_object('phone', public.zella_location_phone_text(new.e164), 'direction', 'out',
     'time', public.zella_location_when(now(), (select b.timezone from public.businesses b where b.id = old.business_id))), public.zella_location_email_people(old.business_id, null));
   perform public.zella_location_email(new.business_id, 'P13', v_key || ':in', jsonb_build_object('phone', public.zella_location_phone_text(new.e164), 'direction', 'in',
-    'location', coalesce((select l.name from public.locations l where l.id = new.location_id), (select l.name from public.locations l where l.business_id = new.business_id and l.is_main)),
+    -- only a location of the receiving business is ever named (a location_id left from the other business is not)
+    'location', coalesce((select l.name from public.locations l where l.id = new.location_id and l.business_id = new.business_id),
+                         (select l.name from public.locations l where l.business_id = new.business_id and l.is_main)),
     'time', public.zella_location_when(now(), (select b.timezone from public.businesses b where b.id = new.business_id))), public.zella_location_email_people(new.business_id, null));
   return null;
 end $$;
@@ -275,20 +278,27 @@ create trigger zella_location_email after update of status on public.number_orde
 -- where a person works (P15): only to that person, once per change (statement level, keyed by the transaction)
 create or replace function public.zella_location_email_people_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare r record; v_by text;
+declare r record; v_by text; v_list text;
 begin
   v_by := coalesce((select nullif(btrim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') from public.profiles p where p.id = auth.uid()), 'Your team');
   if tg_table_name = 'member_locations' then
     for r in select distinct m.id, m.business_id, m.user_id, m.role from changed c join public.business_members m on m.id = c.member_id where m.status = 'active' loop
+      v_list := coalesce((select string_agg(l.name, ', ' order by l.name) from public.member_locations x join public.locations l on l.id = x.location_id and l.business_id = x.business_id
+                           where x.member_id = r.id), 'All locations');
       perform public.zella_location_email(r.business_id, 'P15', 'member:' || r.id || ':' || txid_current(), jsonb_build_object('changedBy', v_by,
-        'locations', coalesce((select string_agg(l.name, ', ' order by l.name) from public.member_locations x join public.locations l on l.id = x.location_id where x.member_id = r.id),
-                              'All locations')), jsonb_build_array(jsonb_build_object('user_id', r.user_id, 'role', r.role)));
+        'locations', v_list), jsonb_build_array(jsonb_build_object('user_id', r.user_id, 'role', r.role)));
+      -- a replacement is a delete then an insert in one transaction: the one email keeps the list as it is after the last
+      update public.location_email_intents set data = data || jsonb_build_object('locations', v_list)
+       where business_id = r.business_id and dedupe_key = 'email:P15:member:' || r.id || ':' || txid_current() and status = 'pending';
     end loop;
   else
     for r in select distinct s.id, s.business_id from changed c join public.staff_members s on s.id = c.staff_id where s.email is not null and s.is_active loop
+      v_list := coalesce((select string_agg(l.name, ', ' order by l.name) from public.staff_locations x join public.locations l on l.id = x.location_id and l.business_id = x.business_id
+                           where x.staff_id = r.id), 'All locations');
       perform public.zella_location_email(r.business_id, 'P15', 'staff:' || r.id || ':' || txid_current(), jsonb_build_object('changedBy', v_by,
-        'locations', coalesce((select string_agg(l.name, ', ' order by l.name) from public.staff_locations x join public.locations l on l.id = x.location_id where x.staff_id = r.id),
-                              'All locations')), jsonb_build_array(jsonb_build_object('staff_id', r.id, 'role', 'staff')));
+        'locations', v_list), jsonb_build_array(jsonb_build_object('staff_id', r.id, 'role', 'staff')));
+      update public.location_email_intents set data = data || jsonb_build_object('locations', v_list)
+       where business_id = r.business_id and dedupe_key = 'email:P15:staff:' || r.id || ':' || txid_current() and status = 'pending';
     end loop;
   end if;
   return null;
@@ -357,6 +367,28 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.zella_location_email_claim(integer), public.zella_location_email_done(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.zella_location_email_claim(integer), public.zella_location_email_done(uuid, text, text) to service_role;
+
+-- a held intent back to the worker (owner decision, 4 Dec 2026): server only, for an admin with businesses.manage who
+-- fixed what held it, with a reason; audited. It goes back to pending, so the worker reads its people and facts again
+-- and the outbox runs every consent, opt-out and dispatch check again. Idempotent: one already waiting is left as it
+-- is; one already in the outbox (queued) is never sent again
+create or replace function public.zella_location_email_requeue(p_actor uuid, p_id uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare i public.location_email_intents; v_reason text;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  v_reason := public.zella_admin_reason(p_reason);
+  select * into i from public.location_email_intents where id = p_id for update;
+  if i.id is null then raise exception 'NOT_FOUND'; end if;
+  if i.status = 'queued' then return jsonb_build_object('id', i.id, 'result', 'already_sent'); end if;
+  if i.status <> 'held' then return jsonb_build_object('id', i.id, 'result', 'already_waiting'); end if;
+  update public.location_email_intents set status = 'pending', error = null, claimed_at = null where id = i.id;
+  perform public.zella_actor_audit(p_actor, 'location.email_requeued', 'location_email_intent', i.id, i.business_id,
+    jsonb_build_object('status', 'held', 'error', i.error), jsonb_build_object('status', 'pending', 'code', i.code, 'reason', v_reason));
+  return jsonb_build_object('id', i.id, 'result', 'requeued');
+end $$;
+revoke all on function public.zella_location_email_requeue(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_location_email_requeue(uuid, uuid, text) to service_role;
 
 do $$ begin
   if to_regclass('cron.job') is not null then   -- nested: cron.job is read only where pg_cron is installed

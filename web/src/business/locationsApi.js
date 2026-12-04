@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages, historyArgs, itemsOrNull, pilotAfterAnswer, pilotAfterPilotFail, readChecked } from "./locations.js";
+import { collectPages, historyArgs, itemsOrNull, readChecked } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -73,7 +73,7 @@ export function useLocations(businessId) {
       // a missing allowance is a failed read, never "ready" with nothing in it (UX-1)
       if (!allowance || typeof allowance !== "object") throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
-      // an answer without an items list counts as unread too (itemsOrNull)
+      // an answer without an items list counts as unread too (itemsOrNull, PR #184)
       const [holds, requests] = (await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)])).map(itemsOrNull);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
       return readChecked({ list, requests });   // false when the requests read failed: a paid add can't be checked
@@ -113,11 +113,13 @@ export function useLocationReads(ids, tick = 0) {
 
 // The Locations pilot (LO14): only the pilot business can have more than one location, so the Businesses desk and the
 // platform Overview read its list. Not on this server, not allowed or switched off: pilot is null (nothing shown).
+// When the pilot state itself can't be read on the first load, unknown is true (shown as not available with Try again,
+// never as no pilot); a successful answer that there is no pilot is the only one that hides Locations.
 // When the pilot exists but its list can't be read, error is set (UX-1): list stays null on a first failure (shown as
 // not available, never as no locations) or keeps the last good list on a failed refresh (shown as possibly out of
 // date). reload reads both again and settles when done.
 export function usePilotLocations() {
-  const [s, setS] = useState({ loading: true });   // loading until the first read settles (overviewView shows it)
+  const [s, setS] = useState(null);
   const gen = useRef(0);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -125,19 +127,16 @@ export function usePilotLocations() {
     const mine = ++gen.current;
     const current = () => live.current && mine === gen.current;
     let p;
-    // a refusal is shown as unavailable; any other failure as an error, or the last list marked out of date
-    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => pilotAfterPilotFail(x, e?.code)); return; }
-    // only the function's own "no pilot" (business_id null) hides it; a null or malformed answer is a failed read
-    const a = pilotAfterAnswer(null, p);
-    if (a.kind === "none") { if (current()) setS(null); return; }
-    if (a.kind === "state") { if (current()) setS((x) => pilotAfterAnswer(x, p).state); return; }
+    // a pilot that can't be read at all is unknown: nothing shown at first, the last list marked out of date after
+    try { p = await api.pilot(); } catch (e) { if (current()) setS((x) => (x?.pilot ? { ...x, error: e?.code || "error" } : { pilot: null, list: null, error: e?.code || "error", unknown: true })); return; }
+    if (!p?.business_id) { if (current()) setS(null); return; }
     try {
       const list = await api.list(p.business_id);
-      if (current()) setS({ pilot: p, list, at: Date.now(), error: "" });   // at: this snapshot's time (overviewView)
+      if (current()) setS({ pilot: p, list, error: "", at: Date.now() });
     } catch (e) {
-      if (current()) setS((x) => (x?.pilot?.business_id === p.business_id ? { ...x, error: e?.code || "error" } : { pilot: p, list: null, at: null, error: e?.code || "error" }));
+      if (current()) setS((x) => (x?.pilot?.business_id === p.business_id ? { ...x, pilot: p, error: e?.code || "error" } : { pilot: p, list: null, error: e?.code || "error" }));
     }
   }, []);
   useEffect(() => { const t = setTimeout(reload, 0); return () => clearTimeout(t); }, [reload]);
-  return { pilot: s?.pilot ?? null, list: s?.list ?? null, at: s?.at ?? null, error: s?.error ?? "", pilotFailed: s?.pilotFailed === true, unavailable: s?.unavailable ?? "", loading: s?.loading === true, reload };
+  return { pilot: s?.pilot ?? null, list: s?.list ?? null, error: s?.error ?? "", unknown: s?.unknown === true, at: s?.at, reload };
 }

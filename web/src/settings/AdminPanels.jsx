@@ -17,6 +17,8 @@ import AccessRequests from "../admin/AccessRequests";
 import { failureNote } from "../copy/secondPerson";
 import { keyRows } from "../admin/aiPhone.js";
 import { NO_ANSWER, figureRows, readWeeklyReports, reportError, scheduleFacts, weekLabel } from "./weeklyReport";
+import { fromZoneInputKeeping, toZoneInput, viewerZone, zoneName } from "../lib/time";
+import { planLimitsBody } from "./planLimits.js";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
 
@@ -146,16 +148,25 @@ export function Maintenance({ me }) {
   return <LoadState state={state}>{(d) => <MaintenanceForm initial={d.maintenance} allowed={allowed} reload={state.reload} />}</LoadState>;
 }
 
-const localInput = (v) => (v ? new Date(new Date(v).getTime() - new Date(v).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+// datetime-local fields on the viewer's own clock (their profile's zone, else the device's; AA23), named in the hint.
+// Each editor keeps the zone its fields were filled in (viewerZone() when it opened), so a profile zone that loads
+// later never moves what is saved away from what the fields show.
+const localInput = (v, zone) => toZoneInput(v, zone);
+// a field still showing the stored instant saves that instant (a repeated-hour time never moves on an unrelated save)
+const fromLocalKeeping = (v, zone, original) => fromZoneInputKeeping(v, zone, original);
+const yourClock = (zone) => `In your time zone, ${zoneName(zone)}.`;
 
 function MaintenanceForm({ initial, allowed, reload }) {
-  const [draft, setDraft] = useState({ message: initial.message ?? "", starts: localInput(initial.starts_at), ends: localInput(initial.ends_at) });
+  const [draft, setDraft] = useState(() => {
+    const zone = viewerZone();
+    return { zone, message: initial.message ?? "", starts: localInput(initial.starts_at, zone), ends: localInput(initial.ends_at, zone) };
+  });
   const [confirm, setConfirm] = useState(null);
   const active = Boolean(initial.active) && (!initial.ends_at || new Date(initial.ends_at) > new Date());
   const now = active && (!initial.starts_at || new Date(initial.starts_at) <= new Date());
   const save = (on) => async (reason) => {
-    await call("maintenance_save", { active: on, message: draft.message, startsAt: draft.starts ? new Date(draft.starts).toISOString() : null,
-      endsAt: draft.ends ? new Date(draft.ends).toISOString() : null, reason });
+    await call("maintenance_save", { active: on, message: draft.message, startsAt: fromLocalKeeping(draft.starts, draft.zone, initial.starts_at),
+      endsAt: fromLocalKeeping(draft.ends, draft.zone, initial.ends_at), reason });
     reload();
   };
   return (
@@ -169,8 +180,8 @@ function MaintenanceForm({ initial, allowed, reload }) {
         <fieldset disabled={!allowed} style={{ border: 0, padding: 0, margin: 0 }}>
           <div className="zs-grid">
             <Field label="Message people will see" full><textarea rows={2} maxLength={300} value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} placeholder="Zella Voice will be unavailable from 10 PM to 11 PM ET for an upgrade." /></Field>
-            <Field label="Starts" hint="Empty: now"><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
-            <Field label="Ends" hint="Empty: until you turn it off"><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
+            <Field label="Starts" hint={`Empty: now. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} /></Field>
+            <Field label="Ends" hint={`Empty: until you turn it off. ${yourClock(draft.zone)}`}><input type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} /></Field>
           </div>
         </fieldset>
         {allowed && (
@@ -270,19 +281,9 @@ export function Provisioning({ openBusiness }) {
 // Data lifecycle: its own file (Lane B)
 export { default as DataLifecycle } from "./panels/DataLifecycle";
 
-// One editable platform setting (owner only on the server).
-export function SettingNumber({ me, keyName, label, current, hint }) {
-  const form = useForm({ value: String(current ?? "") });
-  const owner = me?.role === "zella_owner";
-  return (
-    <Card>
-      <SettingRow label={label} help={owner ? hint : [hint, "Only a Zella Voice owner can change this."].filter(Boolean).join(" ")} technical={<>Setting key <code>{keyName}</code></>}>
-        <input className="zs-input zs-input-num" aria-label={label} value={form.values.value} onChange={form.set("value")} inputMode="numeric" disabled={!owner} />
-      </SettingRow>
-      {owner && <SectionSaveBar form={form} onSave={() => form.save(async (v) => { await call("platform_setting_save", { key: keyName, value: v.value }); })} />}
-    </Card>
-  );
-}
+// SettingNumber lives in its own module so panels/DataLifecycle can use it without importing this file back.
+import { SettingNumber } from "./SettingNumber";
+export { SettingNumber };
 
 /* ---------------- 3. Users and access ---------------- */
 
@@ -340,6 +341,10 @@ function RoleMatrix({ data, reload, canEdit }) {
       {asking && (
         <GuardConfirm title="Ask to change role permissions" confirmLabel="Ask for approval" onClose={() => setAsking(false)}
           onConfirm={async ({ reason }) => {
+            // the form changed under it (a role approved meanwhile) or has nothing left to ask: nothing is sent and the
+            // unsent changes are kept until the person resolves it (review 6182355085)
+            if (stale) throw Object.assign(new Error("These permissions changed since you started editing. Nothing was asked. Discard your changes to see the current ones, then edit again."), { handled: true });
+            if (!changed.length) throw Object.assign(new Error("There are no changes left to ask for. Nothing was asked."), { handled: true });
             // one request per role; a role already asked for leaves the form, so trying again sends only the rest
             const done = [];
             for (const r of changed) {
@@ -470,7 +475,8 @@ function EntitlementForm({ plan, canEdit, onSaved }) {
       </fieldset>
       {canEdit && <SaveBar form={form} onSave={() => form.save(async (x) => {
         await call("plan_entitlements_save", { planId: plan.id, priceMonthly: x.priceMonthly, priceYearly: x.priceYearly, currency: x.currency,
-          limits: Object.fromEntries([...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => [k, x[k]])) });
+          // a limit the form doesn't show (Locations) goes back as stored, so a price edit never erases it
+          limits: planLimitsBody(x, [...NUMBER_LIMITS, ...CHOICE_LIMITS].map(([k]) => k), plan.limits) });
         onSaved();
       })} />}
     </Card>
@@ -1081,12 +1087,12 @@ export function LegalDocuments({ me }) {
   return (
     <>
       <Card title="Documents" sub="Draft and edit here. Publishing needs a review step; businesses are never marked as having accepted anything automatically."
-        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
+        actions={manage && <button type="button" className="zs-btn sm primary" onClick={() => setEdit({ zone: viewerZone(), kind: "terms", version: "1.0", title: "Terms of Service", body: "", requiresAcceptance: true, effectiveAt: "" })}>New draft</button>}>
         <LoadState state={state}>{(d) => (
           <Table rows={d.docs} empty="No documents yet." columns={[["Document", (x) => LEGAL_LABELS[x.kind]], ["Version", (x) => x.version], ["Title", (x) => x.title],
             ["Status", (x) => <Pill tone={x.status === "published" ? "success" : x.status === "in_review" ? "warning" : ""}>{words(x.status)}</Pill>], ["Effective", (x) => when(x.effective_at)],
             ["Acceptances", (x) => (x.requires_acceptance ? x.acceptances : "Not required")],
-            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => setEdit({ id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at) })}>Edit</button>]]} />
+            ["", (x) => manage && x.status === "draft" && <button type="button" className="zs-btn sm" onClick={() => { const zone = viewerZone(); setEdit({ zone, id: x.id, kind: x.kind, version: x.version, title: x.title, body: x.body, requiresAcceptance: x.requires_acceptance, effectiveAt: localInput(x.effective_at, zone), original: x.effective_at }); }}>Edit</button>]]} />
         )}</LoadState>
       </Card>
       {edit && <LegalEditor edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); state.reload(); }} />}
@@ -1103,7 +1109,7 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <Field label="Document"><select value={v.kind} onChange={(e) => form.setValues({ ...v, kind: e.target.value, title: LEGAL_LABELS[e.target.value] })} disabled={Boolean(edit.id)}>{Object.entries(LEGAL_LABELS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
         <Field label="Version"><input value={v.version} onChange={form.set("version")} disabled={Boolean(edit.id)} /></Field>
         <Field label="Title"><input value={v.title} onChange={form.set("title")} /></Field>
-        <Field label="Effective date"><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
+        <Field label="Effective date" hint={yourClock(edit.zone)}><input type="datetime-local" value={v.effectiveAt} onChange={form.set("effectiveAt")} /></Field>
         <label className="zs-check full"><input type="checkbox" checked={v.requiresAcceptance} onChange={form.set("requiresAcceptance")} /><span>Business owners must accept this version</span></label>
         <Field label="Text" full><textarea rows={14} value={v.body} onChange={form.set("body")} /></Field>
       </div>
@@ -1111,7 +1117,8 @@ function LegalEditor({ edit, onClose, onSaved }) {
         <span className="zs-savebar-state">{form.status.error && <span className="zs-error-text">{form.status.error}</span>}</span>
         <button type="button" className="zs-btn" onClick={() => { form.cancel(); onClose(); }}>Cancel</button>
         <button type="button" className="zs-btn primary" disabled={form.busy} onClick={() => form.save(async (x) => {
-          await call("legal_save", { ...x, effectiveAt: x.effectiveAt ? new Date(x.effectiveAt).toISOString() : null });
+          const { zone, original, ...rest } = x;
+          await call("legal_save", { ...rest, effectiveAt: fromLocalKeeping(rest.effectiveAt, zone, original) });
           onSaved();
         })}>{form.busy ? "Saving…" : "Save draft"}</button>
       </div>

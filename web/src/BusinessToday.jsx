@@ -8,7 +8,8 @@ import { supabase } from "./supabase";
 import { Icon, Pill, personName } from "./BusinessUI";
 import { makeTerm, receptionistState } from "./businessWorkspace";
 import { CountUp } from "./CrmMotion";
-import { formatLongDate, formatTime, timeAgo, todayInput, zonedDateTime } from "./businessTime";
+import { formatLongDate, formatTime, formatTimeYours, timeAgo, todayInput, zonedDateTime } from "./businessTime";
+import { yourTime } from "./lib/time";
 import { changed, friendly, noShowNotice, setCheckIn, callResult, isAnswered } from "./BusinessShared";
 import { RescheduleModal } from "./BusinessForms";
 import { CONNECT, todayConfig } from "./todayConfig";
@@ -241,7 +242,7 @@ function NeedsRecordCard({ workspace, tz, canEdit, onGo, onNotice }) {
       <ul className="td-list">
         {rows.slice(0, 6).map((r) => (
           <li key={r.appointment_id}>
-            <div><strong>{r.title}</strong><small>{formatLongDate(r.start_time, tz)}, {formatTime(r.start_time, tz)}
+            <div><strong>{r.title}</strong><small>{formatLongDate(r.start_time, tz)}, {formatTimeYours(r.start_time, tz)}
               {r.suggested ? `, ${r.suggested.title}?` : `, ${r.choices.length} on file`}</small></div>
             {canEdit && r.suggested && <button type="button" className="ba-btn sm" onClick={() => confirm(r.appointment_id)}>Confirm</button>}
           </li>
@@ -539,7 +540,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
                       tablesOn && (a.table_ids ?? []).length ? `Table ${tableName}` : "", showStaff && a.staff_id ? staffName : ""].filter(Boolean).join(", ");
                     return (
                       <tr key={a.id}>
-                        <td className="td-time">{formatTime(a.start_time, tz)}{mins ? <small>{mins} min</small> : null}</td>
+                        <td className="td-time">{formatTime(a.start_time, tz)}{mins ? <small>{mins} min</small> : null}{yourTime(a.start_time, tz) ? <small>{yourTime(a.start_time, tz)}</small> : null}</td>
                         <td>{person(a.customer?.id, personName(a.customer) ?? a.title)}
                           <small className="td-sub">{srcIcon && <Icon name={srcIcon} size="sm" />} {src !== "None" ? src : ""}{src !== "None" && personName(a.customer) && a.title ? ", " : ""}{personName(a.customer) ? a.title : ""}{a.forTitle ? `, for ${a.forTitle}` : ""}</small>
                           {folded && <small className="td-sub td-folded">{folded}</small>}
@@ -666,7 +667,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               {data.upcoming.map((a) => (
                 <li key={a.id}>
                   <span className="ba-kpi-icon"><Icon name="event" size="sm" /></span>
-                  <div><strong>{personName(a.customer) ?? a.title}</strong><small>{formatLongDate(a.start_time, tz)}, {formatTime(a.start_time, tz)}{a.party_size ? `, ${a.party_size} ${term("customers").toLowerCase()}` : ""}</small></div>
+                  <div><strong>{personName(a.customer) ?? a.title}</strong><small>{formatLongDate(a.start_time, tz)}, {formatTimeYours(a.start_time, tz)}{a.party_size ? `, ${a.party_size} ${term("customers").toLowerCase()}` : ""}</small></div>
                 </li>
               ))}
             </ul>

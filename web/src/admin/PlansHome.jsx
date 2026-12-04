@@ -1,7 +1,7 @@
 // The Plans home (admin redesign, the owner-approved Plans and offers mock-up of 2 Dec 2026): "Waiting for you" from
 // the approvers' queue, one request at a time (owner decision R1); four big numbers; the plan cards in their identity
-// tints; the four discount rules in a row; the plan detail with its rail (Overview, What's included, Limits,
-// Businesses); and, for the owner only, Approvers. Reads: pricing_catalog, plans_page, business_pricing_page,
+// tints; the four discount rules in a row; the plan detail with its top tabs (Overview, What's included, Limits,
+// Businesses; owner decision MA6); and, for the owner only, Approvers. Reads: pricing_catalog, plans_page, business_pricing_page,
 // approvals_page, discount_report and admins_list (docs/admin/PLANS_OFFERS_BACKEND.md). Every read that isn't on this
 // server yet shows as not shown, never as 0. Decisions are the server's: approve shows only where it said can_decide.
 // Words and money: admin/plansHome.js.
@@ -10,9 +10,10 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
+import TopTabs from "../ui/TopTabs";
 import {
-  approverRows, bigNumbers, decideRefusal, decideText, grantText, planBusinessRows, planCards, planDetailNav,
-  readApprovalsPage, waitingCards,
+  approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
+  approversRefresher, readApprovalsPage, readPlanBusinesses, waitingCards,
 } from "./plansHome.js";
 
 // a read that may not be on this server yet: null then, never an error
@@ -40,11 +41,11 @@ export function PlanArt({ tier }) {
 }
 
 // the slim head of a view: its title, one grey line and at most one action (the shell's section switch already says
-// Plans or Offers, so this doesn't repeat it)
-export function AreaTop({ title, sub, children }) {
+// Plans or Offers, so this doesn't repeat it). `headingRef`: lets a page move keyboard focus to the title.
+export function AreaTop({ title, sub, children, headingRef }) {
   return (
     <div className="po-top">
-      <h2>{title}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>
       <span className="po-sub po-muted">{sub}</span>
       {children}
     </div>
@@ -57,9 +58,12 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
   const [catalog, setCatalog] = useState(null);
   const [totals, setTotals] = useState(null);       // plans_page totals (by_tier)
   const [pricing, setPricing] = useState(null);     // business_pricing_page (totals)
-  const [queue, setQueue] = useState(undefined);    // undefined: loading; null: not on this server
+  const [queue, setQueue] = useState(undefined);    // undefined: loading; null: not on this server; false: didn't load
+  const [queueError, setQueueError] = useState("");
+  const [qPage, setQPage] = useState(0);
   const [report, setReport] = useState(null);
   const [admins, setAdmins] = useState(null);
+  const [refreshAdmins] = useState(approversRefresher);   // checking from the start of a refresh, stale if it fails
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [plan, setPlan] = useState(null);
@@ -69,23 +73,28 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
     const mine = ++ask.current;
     setLoading(true);
     try {
-      const [c, pp, bp, ap, dr] = await Promise.all([
+      // each read stands on its own: a refused optional read (an approver without billing.view is refused the pricing
+      // read) shows as not shown in its own place and never hides the approval queue
+      const [c, pp, bp, ap, dr] = await Promise.allSettled([
         maybe("pricing_catalog"), maybe("plans_page", { view: "business", page: 0, size: 25 }), maybe("business_pricing_page", { page: 0, size: 25 }),
-        maybe("approvals_page", { page: 0, size: 25 }), maybe("discount_report").catch(() => null),
+        maybe("approvals_page", { page: qPage, size: 25 }).then((a) => (a ? readApprovalsPage(a) : null)), maybe("discount_report").catch(() => null),
       ]);
       if (mine !== ask.current) return;
-      setCatalog(c ? readPriceList(c) : null);
-      setTotals(pp?.totals ?? null);
-      setPricing(bp);
-      setQueue(ap ? readApprovalsPage(ap) : null);
-      setReport(dr);
-      setError("");
-    } catch (e) {
-      if (mine === ask.current) setError(e?.message || "Plans didn't load. Try again.");
+      const val = (r) => (r.status === "fulfilled" ? r.value : null);
+      setTotals(val(pp)?.totals ?? null);
+      setPricing(val(bp));
+      setReport(val(dr));
+      if (ap.status === "fulfilled") { setQueue(ap.value); setQueueError(""); } else { setQueue(false); setQueueError(ap.reason?.message || "What's waiting didn't load."); }
+      // a malformed price list answer is an error in its own place; it never stops the queue and the rest above
+      let cat = null, catError = "";
+      try { cat = val(c) ? readPriceList(val(c)) : null; } catch (e) { catError = e?.message || "The price list answer wasn't valid."; }
+      setCatalog(cat);
+      const failed = c.status === "rejected" ? c : pp.status === "rejected" ? pp : null;
+      setError(failed ? failed.reason?.message || "Plans didn't load. Try again." : catError);
     } finally {
       if (mine === ask.current) setLoading(false);
     }
-  }, []);
+  }, [qPage]);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
   useEffect(() => {
     if (!isOwner) return;
@@ -94,7 +103,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
     return () => { live = false; };
   }, [isOwner]);
 
-  const approvers = admins ? approverRows(admins).filter((r) => r.state === "Approver").length : null;
+  const approvers = admins ? approverCount(approverRows(admins)) : null;
   const cards = catalog ? planCards(catalog, totals, { approvals: queue }) : [];
 
   if (plan && catalog) {
@@ -111,14 +120,15 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
           <button type="button" className="owner-secondary-button" onClick={load} disabled={loading}>Try again</button>
         </div>
       )}
-      <Waiting queue={queue} me={me} isOwner={isOwner} approvers={approvers} onDecided={load} />
+      <Waiting queue={queue} queueError={queueError} me={me} isOwner={isOwner} approvers={approvers} onDecided={load} page={qPage} onPage={setQPage} />
       <div className="po-nums">
-        {bigNumbers(pricing, queue, report).map((n) => (
+        {bigNumbers(pricing, queue || null, report).map((n) => (
           <div key={n.label} className={`po-num${n.need ? " is-need" : ""}`}><span>{n.label}</span><b>{loading && n.value === "Not shown" ? "…" : n.value}</b>{n.note && <small>{n.note}</small>}</div>
         ))}
       </div>
       {loading && !catalog ? <p className="po-muted" role="status">Loading plans…</p> : !catalog ? (
-        <p className="po-note" role="status">The price list isn't on this server yet, so the plans can't be shown.</p>
+        // a failed or malformed answer says so above (with Try again); only no answer at all means not on this server
+        error ? null : <p className="po-note" role="status">The price list isn't on this server yet, so the plans can't be shown.</p>
       ) : (
         <div className="po-pgrid">
           {cards.map((c) => (
@@ -140,55 +150,70 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
         <div><b>Plan fee only</b>Never the setup fee, usage, packs or add ons.</div>
         <div><b>Prices are locked</b>Core, Nova and Apex follow the price list. Custom is priced per business, never below its starting price, and waits for an approver.</div>
       </div>
-      {isOwner && <Approvers list={admins} onChanged={() => callOwnerFunction("admins_list").then(setAdmins).catch(() => {})} />}
+      {isOwner && <Approvers list={admins} onChanged={() => refreshAdmins(() => callOwnerFunction("admins_list"), setAdmins)} />}
     </div>
   );
 }
 
-// "Waiting for you": one request at a time, oldest first
-function Waiting({ queue, isOwner, approvers, onDecided }) {
-  const [at, setAt] = useState(0);
+// "Waiting for you": one request at a time, oldest first. The next card is found by request id; a decision refreshes
+// the queue (the overview total and the Custom badge with it); pages past the server's page size are reachable.
+function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPage }) {
+  const [passed, setPassed] = useState([]);   // request ids skipped with Next or just decided
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
   if (queue === undefined) return <div className="po-done" role="status"><span>Loading what's waiting…</span></div>;
   if (queue === null) return <div className="po-done"><span className="po-muted">Approvals aren't on this server yet.</span></div>;
+  if (queue === false) return <div className="po-done" role="alert"><span className="po-error">What's waiting didn't load. {queueError} Nothing was changed.</span><button type="button" className="owner-secondary-button" onClick={onDecided}>Try again</button></div>;
   const items = waitingCards(queue, { isOwner, approvers: approvers ?? undefined });
-  const item = items[at];
+  const { item, index } = nextWaiting(items, passed);
+  const size = Number.isSafeInteger(queue.size) && queue.size > 0 ? queue.size : 25;
+  const total = Number.isSafeInteger(queue.total) ? queue.total : items.length;
+  const more = (page + 1) * size < total;
+  const turn = (to) => { setPassed([]); setSaid(""); setError(""); onPage(to); };
   async function decide(decision) {
-    if (busy) return;
+    if (busy || !item) return;
     setBusy(true); setError("");
     try {
       const body = item.type === "custom_plan" ? { requestId: item.id, decision } : { approvalId: item.id, decision };
       const answer = await callOwnerFunction(item.type === "custom_plan" ? "custom_plan_decide" : "discount_decide", body);
-      setSaid(decideText(answer, item) || "Done. Refresh to see it.");
-      setAt((n) => n + 1);
+      setSaid(decideText(answer, item) || "Done.");
+      setPassed((p) => [...p, item.id]);
+      onDecided();
     } catch (e) {
       setError(decideRefusal(e));
     } finally {
       setBusy(false);
     }
   }
+  const pager = !item && (more || page > 0) && (
+    <span className="ic-actions">
+      {page > 0 && <button type="button" className="owner-secondary-button" onClick={() => turn(page - 1)}>Previous page</button>}
+      {more && <button type="button" className="owner-secondary-button" onClick={() => turn(page + 1)}>Next page</button>}
+    </span>
+  );
   if (said) {
-    const next = items[at];
     return (
       <div className="po-done" role="status">
         <span>{said}</span>
-        {next ? <button type="button" className="owner-secondary-button" onClick={() => setSaid("")}>Next: {next.business}</button>
-          : <button type="button" className="owner-secondary-button" onClick={() => { setSaid(""); setAt(0); onDecided(); }}>Refresh</button>}
+        {item ? <button type="button" className="owner-secondary-button" onClick={() => setSaid("")}>Next: {item.business}</button>
+          : pager || <button type="button" className="owner-secondary-button" onClick={() => { setSaid(""); setPassed([]); onDecided(); }}>Refresh</button>}
       </div>
     );
   }
-  if (!item) return <div className="po-done"><span>Nothing is waiting for you.</span></div>;
+  if (!item) return <div className="po-done"><span>{total > 0 && passed.length ? "Nothing else on this page is waiting for you." : "Nothing is waiting for you."}</span>{pager}</div>;
+  const following = nextWaiting(items, [...passed, item.id]).item;
   return (
     <section className="po-wait" aria-label="Waiting for you">
       <div>
-        <div className="po-eyebrow">Waiting for you, {at + 1} of {items.length}</div>
+        <div className="po-eyebrow">Waiting for you, {page * size + index + 1} of {total}</div>
         <h3>{item.business}</h3>
         <div className="po-what"><span className="po-big">{item.big}</span><span>{item.line}</span></div>
         <div className="po-muted">{item.kind}. {item.by}</div>
         {item.note && <p className="po-muted po-mt">{item.note}</p>}
-        {error && <p className="po-error" role="alert">{error}</p>}
+        {error && (
+          <p className="po-error" role="alert">{error} <button type="button" className="po-link" onClick={() => { setError(""); setPassed([]); onDecided(); }}>Refresh</button></p>
+        )}
       </div>
       <div className="po-acts">
         {item.canDecide ? (
@@ -196,7 +221,8 @@ function Waiting({ queue, isOwner, approvers, onDecided }) {
             <button type="button" className="owner-secondary-button" onClick={() => decide("decline")} disabled={busy}>Decline</button>
             <button type="button" className="owner-primary-button" onClick={() => decide("approve")} disabled={busy}>{busy ? "Working…" : "Approve"}</button>
           </>
-        ) : items.length > at + 1 && <button type="button" className="owner-secondary-button" onClick={() => setAt(at + 1)}>Next: {items[at + 1].business}</button>}
+        ) : following ? <button type="button" className="owner-secondary-button" onClick={() => setPassed((p) => [...p, item.id])}>Next: {following.business}</button>
+          : more && <button type="button" className="owner-secondary-button" onClick={() => turn(page + 1)}>Next page</button>}
       </div>
     </section>
   );
@@ -209,26 +235,34 @@ function Approvers({ list, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
-  const rows = list ? approverRows(list) : null;
+  // a list with nobody in it (not even you) is an unusable answer: shown as not loaded, never as no admins
+  const all = list ? approverRows(list) : [];
+  const rows = all.length ? all : null;
   async function confirm() {
     setBusy(true); setError("");
     try {
       const a = await callOwnerFunction("approver_grant", { userId: ask.row.id, approver: ask.grant, note: note.trim() });
       setMsg(grantText(a, ask.row.email) || "Done.");
       setAsk(null); setNote("");
-      onChanged();
+      await onChanged();   // the list reads "Checking…" until the refresh answers; actions wait while busy
     } catch (e) {
       setError(decideRefusal(e).replace("decide this", "change approvers"));
     } finally {
       setBusy(false);
     }
   }
-  const count = rows ? rows.filter((r) => r.state === "Approver").length : 0;
+  const count = rows ? approverCount(rows) : null;   // null: some admin's status isn't known
   return (
     <details className="po-fold">
-      <summary>Approvers{rows && rows.some((r) => r.state === "Approver" || r.state === "Not an approver") ? ` (${count} besides owners)` : ""}</summary>
+      <summary>Approvers{count !== null ? ` (${count} besides you)` : ""}</summary>
       <p className="po-muted po-m0">Approvers decide discounts above 10% and Custom prices. Nobody approves their own request. {count === 0 && rows?.some((r) => r.state === "Not an approver") ? "No other admin can approve yet, so your own requests wait. Make one an approver here." : ""}</p>
       {msg && <p role="status">{msg}</p>}
+      {list?.stale && !list?.checking && (
+        <div className="ic-warning po-warn" role="alert">
+          <span>The list of admins didn't refresh after the change, so who can approve isn't shown.</span>
+          <button type="button" className="owner-secondary-button" onClick={onChanged} disabled={busy}>Try again</button>
+        </div>
+      )}
       {!rows ? <p className="po-muted">The list of admins didn't load.</p> : (
         <div className="po-rows">
           {rows.map((r) => (
@@ -236,7 +270,7 @@ function Approvers({ list, onChanged }) {
               <span className="po-badge" aria-hidden="true">{r.email.slice(0, 1).toUpperCase()}</span>
               <span><b>{r.email}{r.you ? " (you)" : ""}</b><small>{r.state}</small></span>
               <span className="po-st" />
-              <span>{r.action && <button type="button" className="owner-secondary-button" onClick={() => { setAsk({ row: r, grant: r.action === "grant" }); setError(""); setMsg(""); }}>{r.action === "grant" ? "Make approver" : "Remove approver"}</button>}</span>
+              <span>{r.action && <button type="button" className="owner-secondary-button" onClick={() => { if (ask?.row.id !== r.id || ask?.grant !== (r.action === "grant")) setNote(""); setAsk({ row: r, grant: r.action === "grant" }); setError(""); setMsg(""); }} disabled={busy}>{r.action === "grant" ? "Make approver" : "Remove approver"}</button>}</span>
             </div>
           ))}
         </div>
@@ -275,43 +309,31 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
   const titleRef = useRef(null);
   useEffect(() => { titleRef.current?.focus(); }, []);
   const [biz, setBiz] = useState(undefined);
+  const [bizPage, setBizPage] = useState(0);
   useEffect(() => {
     if (tab !== "businesses" || biz !== undefined) return;
-    maybe("plans_page", { view: "business", page: 0, size: 25, tier }).then((a) => setBiz(a ?? null)).catch(() => setBiz(false));
-  }, [tab, tier, biz]);
-  const keys = (e) => {
-    const i = nav.findIndex((n) => n.key === tab);
-    const to = e.key === "ArrowDown" || e.key === "ArrowRight" ? i + 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? i - 1 : null;
-    if (to === null) return;
-    e.preventDefault();
-    const n = (to + nav.length) % nav.length;
-    setTab(nav[n].key);
-    e.currentTarget.querySelectorAll('[role="tab"]')[n]?.focus();
-  };
+    let live = true;
+    // the selected tier goes with every page; an answer without a rows list is an error, never "no business"
+    maybe("plans_page", { view: "business", page: bizPage, size: 25, tier }).then((a) => live && setBiz(a ? readPlanBusinesses(a) : null)).catch(() => live && setBiz(false));
+    return () => { live = false; };
+  }, [tab, tier, biz, bizPage]);
+  const bizTurn = (to) => { setBizPage(to); setBiz(undefined); };
+  const tierTint = ["core", "nova", "apex"].includes(tier) ? tier : "cust";
   return (
     <div className="po-stack">
-      <AreaTop title={card?.name ?? tier} sub={card ? `${card.from ? "From " : ""}${card.price} a month, ${card.count}` : ""}>
-        <button type="button" className="po-link" onClick={onBack}>Back to all plans</button>
-      </AreaTop>
-      <div className={`po-det ${tierClass(tier)}`}>
-        <aside className="po-rail">
-          <div className="po-rid">
-            <PlanArt tier={tier} />
-            <small>Plan</small>
-            <b className="po-ridname" tabIndex={-1} ref={titleRef}>{card?.name}</b>
-            <span className="po-price">{card?.from && <small>from </small>}{card?.price}</span>
-            <small>a month{card?.yearly ? `, or ${card.yearly}` : ""}</small>
-            {card?.setup && <small>Setup fee {card.setup}, once</small>}
-          </div>
-          <div className="po-rnav" role="tablist" aria-label={`${card?.name} sections`} aria-orientation="vertical" onKeyDown={keys}>
-            {nav.map((n) => (
-              <button key={n.key} type="button" role="tab" aria-selected={tab === n.key} tabIndex={tab === n.key ? 0 : -1} onClick={() => setTab(n.key)}>
-                <span>{n.label}</span>{n.hint && <em>{n.hint}</em>}
-              </button>
-            ))}
-          </div>
-        </aside>
-        <section className="po-stack po-m0" role="tabpanel" aria-label={nav.find((n) => n.key === tab)?.label}>
+      {/* the plan in the header band and its four sections as tabs (owner decision MA6, the price list's shell) */}
+      <TopTabs tint={tierTint} titleTag="h2" titleRef={titleRef} label={card?.name ?? tier}
+        back={{ label: "All plans", onClick: onBack }}
+        mark={<PlanArt tier={tier} />}
+        eyebrow="Plan"
+        title={card?.name ?? tier}
+        line={card ? [`${card.from ? "From " : ""}${card.price} a month`, card.yearly ? `or ${card.yearly}` : "", card.setup ? `Setup fee ${card.setup}, once` : ""].filter(Boolean).join(", ") : ""}
+        chips={card ? [<span key="count">{card.count}</span>] : []}
+        tabs={{
+          label: `${card?.name ?? tier} sections`, idPrefix: "po", current: tab, onSelect: setTab, controls: () => "po-panel",
+          groups: [{ key: "plan", label: "", tabs: nav.map((n) => ({ key: n.key, label: n.label, hint: n.hint })) }],
+        }} />
+      <section className="po-stack po-m0" id="po-panel" role="tabpanel" aria-labelledby={`po-tab-${tab}`}>
           {tab === "overview" && (
             <>
               <div className="po-nums">
@@ -358,13 +380,18 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
                               </div>
                             ))}
                           </div>
+                          {(bizPage > 0 || (bizPage + 1) * (Number(biz.size) || 25) < Number(biz.total)) && (
+                            <div className="ic-actions po-mt">
+                              <button type="button" className="owner-secondary-button" disabled={bizPage === 0} onClick={() => bizTurn(bizPage - 1)}>Previous</button>
+                              <button type="button" className="owner-secondary-button" disabled={(bizPage + 1) * (Number(biz.size) || 25) >= Number(biz.total)} onClick={() => bizTurn(bizPage + 1)}>Next</button>
+                            </div>
+                          )}
                         </>
                       );
                     })()}
             </div>
           )}
-        </section>
-      </div>
+      </section>
     </div>
   );
 }

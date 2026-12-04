@@ -7,11 +7,20 @@
 
 import { moneyText } from "../lib/money.js";
 import { bpText, percentToBp } from "./planDiscount.js";
+import { viewerZone } from "../lib/time.js";
 
 const count = (n) => Number(n || 0).toLocaleString("en-US");
-const date = (iso, year = true) => {
+// an offer's dates are calendar dates in the offer's own time zone (its start and end are set there), not the viewer's;
+// an unknown zone falls back to the viewer's clock rather than failing
+const date = (iso, year = true, timeZone = undefined) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
+  if (Number.isNaN(d.getTime())) return "";
+  const opts = { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) };
+  try {
+    return d.toLocaleDateString("en-US", timeZone ? { ...opts, timeZone } : opts);
+  } catch {
+    return d.toLocaleDateString("en-US", { ...opts, timeZone: viewerZone() });
+  }
 };
 
 // the one honest line while payments are off (NN-11): a claim is a record, never money off a charge
@@ -23,11 +32,12 @@ export const paymentsOffersLine = (state) => (state === "on" ? PAYMENTS_ON_OFFER
 export const chargesNote = (state) => (state === "on" ? "Offers don't reach charges yet" : state === "off" ? "Payments are off" : "Payments status unavailable");
 
 // An offer read by id (zella_offer_detail) in the shape of a listed one, with claims counted as zella_offers_list
-// counts them (pending and confirmed); null when the answer has no offer.
+// counts them (pending and confirmed); null when the answer has no offer. Claims are null (unavailable, never 0) when
+// the answer has no claims list (UX-1).
 export function offerFromDetail(d) {
   const o = d?.offer;
   if (!o || typeof o !== "object" || !o.id) return null;
-  const claims = Array.isArray(d.redemptions) ? d.redemptions.filter((r) => r?.status === "pending" || r?.status === "confirmed").length : 0;
+  const claims = Array.isArray(d.redemptions) ? d.redemptions.filter((r) => r?.status === "pending" || r?.status === "confirmed").length : null;
   return { ...o, claims, problems: Array.isArray(o.problems) ? o.problems : [] };
 }
 
@@ -59,16 +69,25 @@ export function offerValue(o) {
 export function whenText(o, now = new Date()) {
   const s = o?.status;
   if (s === "paused") return "Paused";
-  if (s === "expired" || s === "archived") return o.ends_at ? `Ended ${date(o.ends_at)}` : "Ended";
+  const tz = o?.timezone || undefined;
+  if (s === "expired" || s === "archived") return o.ends_at ? `Ended ${date(o.ends_at, true, tz)}` : "Ended";
   if (s === "active") {
     if (!o.ends_at) return "No end date";
     const days = Math.ceil((new Date(o.ends_at).getTime() - now.getTime()) / 86400000);
-    return `Ends ${date(o.ends_at, false)}${days >= 0 ? `, in ${days} ${days === 1 ? "day" : "days"}` : ""}`;
+    return `Ends ${date(o.ends_at, false, tz)}${days >= 0 ? `, in ${days} ${days === 1 ? "day" : "days"}` : ""}`;
   }
-  return o?.starts_at ? `Starts ${date(o.starts_at)}` : "No dates yet";
+  return o?.starts_at ? `Starts ${date(o.starts_at, true, tz)}` : "No dates yet";
+}
+
+// Reads that a newer event made old: start() stamps a read, bump() marks a newer row (Refresh) or a switch made here, and
+// current(stamp) says whether that read may still be applied (a delayed answer after a bump never is).
+export function readGate() {
+  let n = 0;
+  return { start: () => n, bump: () => { n += 1; }, current: (stamp) => stamp === n };
 }
 
 export function claimsBar(o) {
+  if (o?.claims === null) return { text: "Claims count unavailable", percent: 0 };
   const n = Number(o?.claims) || 0;
   const max = Number(o?.max_redemptions);
   if (!Number.isSafeInteger(max) || max <= 0) return { text: `${count(n)} claimed, no total limit`, percent: 0 };
@@ -79,13 +98,34 @@ export function claimsBar(o) {
 // open to every billing.manage admin (INC-1). Nobody approves their own submission.
 export function stateAction(o, { isOwner = false, canManage = false, ownSubmission = false } = {}) {
   switch (o?.status) {
-    case "draft": return isOwner ? { action: "submit", label: "Submit" } : null;
+    case "draft": return isOwner ? { action: "submit", label: "Submit", confirm: true } : null;
     case "pending_approval": return isOwner && !ownSubmission ? { action: "approve", label: "Approve", confirm: true } : null;
     case "scheduled": case "active": return isOwner || canManage ? { action: "pause", label: "Pause offer", confirm: true } : null;
     case "paused": return isOwner ? { action: "resume", label: "Resume" } : null;
     case "expired": return isOwner ? { action: "copy", label: "Copy as new" } : null;
     default: return null;
   }
+}
+
+// what a confirmation says, for the action it will run (never another action's words)
+const CONFIRM = {
+  approve: "This approves the offer. It goes live at its start time.",
+  pause: "New claims stop until it's resumed. Businesses that already claimed keep their terms.",
+};
+export function confirmText(action, o = {}) {
+  if (action !== "submit") return CONFIRM[action] ?? "";
+  if (o?.needs_approval_now === true) return "The terms are then locked and a Zella Voice owner has to approve it.";
+  if (o?.needs_approval_now === false) return "The terms are then locked. It goes live at its start time.";
+  return "The terms are then locked. If it needs approval, a Zella Voice owner has to approve it; otherwise it goes live at its start time.";
+}
+
+// a coupon code's state from the server: true, false, or null when the server didn't say (shown as unknown, UX-1)
+export const codeEnabled = (o) => (typeof o?.code_enabled === "boolean" ? o.code_enabled : null);
+
+// offer_claims_page's answer, only when it has a rows list and a total; anything else is an error, never zero (UX-1)
+export function claimsPage(a) {
+  if (!a || !Array.isArray(a.rows) || !Number.isSafeInteger(a.total) || a.total < 0) return null;
+  return a;
 }
 
 // ---- New offer (O6)
@@ -116,12 +156,13 @@ export function generateCode(rand = Math.random, taken = []) {
   }
   return "";
 }
-// codes ignore case (A6); checked against the codes this page can see, and again by the database when created
+// codes ignore case (A6); checked against the codes this page can see only (other pages of offers aren't), and against
+// every offer by the database when created, so a pass is never called free everywhere
 export function codeCheck(text, taken = []) {
   const code = String(text ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,20}$/.test(code)) return { ok: false, code, msg: "Use 4 to 20 letters, numbers or hyphens." };
   if (taken.some((c) => String(c).toUpperCase() === code)) return { ok: false, code, msg: `${code} is already used by another offer. Try another.` };
-  return { ok: true, code, msg: `${code} is free to use. Create checks it again.` };
+  return { ok: true, code, msg: `No offer on this page uses ${code}. Create checks every offer.` };
 }
 
 const toCents = (t) => {
@@ -142,6 +183,24 @@ export function newOfferErrors(f, taken = []) {
   if (String(f.total ?? "").trim() && !whole(f.total)) e.push("total uses as a whole number");
   if (f.start && f.end && f.end < f.start) e.push("an end date after the start");
   return e;
+}
+
+// Copy as new: the source offer's terms the form can hold; the code and the dates start blank (new ones are chosen),
+// and anything the form can't hold starts blank too, so nothing is chosen for the owner (BIZ-7)
+export function copyStart(o) {
+  const out = { name: `${o?.name ?? "Offer"} (copy)`, coupon: Boolean(o?.code) };
+  const kind = o?.discount_kind ?? o?.discount?.kind;
+  const bp = o?.percent_off_bp ?? o?.discount?.percent_off_bp, cents = o?.amount_off_cents ?? o?.discount?.amount_off_minor;
+  if (kind === "percent" && Number.isSafeInteger(bp)) { out.kind = "percent"; out.amount = String(bp / 100); }
+  else if (kind === "fixed" && Number.isSafeInteger(cents)) { out.kind = "fixed"; out.amount = (cents / 100).toFixed(2); }
+  else { out.kind = "percent"; out.amount = ""; }
+  out.months = o?.duration === "once" ? "1" : o?.duration === "repeating" && Number.isSafeInteger(o?.duration_months) ? String(o.duration_months) : "";
+  const rules = o?.eligibility?.match === "all" && Array.isArray(o.eligibility.rules) ? JSON.stringify(o.eligibility.rules) : null;
+  out.who = rules === null ? "" : WHO.find(([, , r]) => JSON.stringify(r) === rules)?.[0] ?? "";
+  out.per = Number.isSafeInteger(Number(o?.max_per_business)) && o?.max_per_business != null ? String(o.max_per_business) : "";
+  out.total = Number.isSafeInteger(Number(o?.max_redemptions)) && o?.max_redemptions != null ? String(o.max_redemptions) : "";
+  if (ZONES.some(([z]) => z === o?.timezone)) out.timezone = o.timezone;
+  return out;
 }
 
 // zella_offer_save's p_data (the same shape the full editor sends)
@@ -170,12 +229,12 @@ export function codeSwitchBody(offerId, enabled, note) {
 }
 
 const HOW = { code: "Entered the code", dashboard: "Claimed in the dashboard", admin: "Given by Zella Voice" };
-// offer_claims_page rows: who used it. While payments are off nothing came off a charge, whatever a row says.
+// offer_claims_page rows: who used it. Each row's history is its own charge evidence (a charge that carried it, with
+// a whole amount), whatever the payments switch says now; the switch is shown on its own line (PaymentsNote).
 export function usedRows(page) {
-  const off = page?.payments !== "on";
   return (page?.rows ?? []).map((r) => {
     const m = r.discount_charged;
-    const state = off || !r.charged || !m ? "Recorded, not taken off any charge" : `${moneyText(m.amount_minor, m.currency)} taken off a charge`;
+    const state = r.charged === true && m && Number.isSafeInteger(m.amount_minor) ? `${moneyText(m.amount_minor, m.currency)} taken off a charge` : "Recorded, not taken off any charge";
     return { id: r.redemption_id, businessId: r.business_id, name: r.business_name || "A business", how: HOW[r.source] ?? "Claimed", when: date(r.claimed_at), state };
   });
 }

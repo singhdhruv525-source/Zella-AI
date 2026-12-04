@@ -227,7 +227,9 @@
 .lc-check input { width: 18px; height: 18px; accent-color: var(--zella-primary); flex: none; }
 .lc-ol.is-plain { list-style: none; padding-left: 0; }
 .lc-choice.is-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; } .lc-choice.is-row .lc-legend { flex-basis: 100%; } .lc-choice.is-row .lc-select { flex-basis: 100%; }
-.lc-choice.is-row label { display: flex; border: 0; padding: 0; box-shadow: none; }
+/* a row of plain radios: no card box, the checked one included (the radio shows the choice); the label wraps in its
+   own space and stays a 44 px target */
+.lc-choice.is-row label, .lc-choice.is-row label:has(input:checked) { display: flex; border: 0; padding: 0; box-shadow: none; min-width: 0; max-width: 100%; }
 
 /* inside the pop-ups (ui/Popup): the Add location preview card and the review column */
 .lc-plain { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }

@@ -34,6 +34,40 @@ export function showLocations(allowance, list) {
   return allowance.feature_on === true && (allowance.most === null || Number(allowance.most) > 1);
 }
 
+// The setup wizard's Locations step: "on" when it applies, "off" only when a valid allowance and list say it doesn't,
+// "unavailable" when either read failed or answered without its facts (shown with Try again, never as "doesn't apply")
+export function locationsStepState(allowance, list) {
+  // only real integers count, as evidence either way: the switch, the plan's most when the switch is on (an integer, or
+  // null for no limit) and how many locations the business has; anything missing or malformed is unavailable
+  const count = Number.isInteger(list?.all_locations) && list.all_locations >= 0;
+  const switchOk = typeof allowance?.feature_on === "boolean";
+  const mostOk = allowance?.feature_on !== true || allowance.most === null || Number.isInteger(allowance.most);
+  if ((count && list.all_locations > 1) || (switchOk && mostOk && allowance.feature_on && (allowance.most === null || allowance.most > 1))) return "on";
+  return count && switchOk && mostOk ? "off" : "unavailable";
+}
+
+// The wizard's Locations eligibility after a read: st is locationsStepState's answer, or "unavailable" for a read that
+// failed. A failed read keeps the last confirmed answer (failed: true, said on screen), never hiding a step it showed;
+// a confirmed "off" while the step holds unsaved forms keeps the step (hold) until they are saved or discarded, so they
+// are never dropped without asking (UX-5). prev and the result: { confirmed: "on" | "off" | null, failed, hold }.
+export function locationsAfterRead(prev, st, dirty) {
+  if (st === "on") return { confirmed: "on", failed: false, hold: false };
+  // a hold already in place stays while the forms are unsaved, through any number of "off" reads
+  if (st === "off") return { confirmed: "off", failed: false, hold: (prev?.confirmed === "on" || Boolean(prev?.hold)) && Boolean(dirty) };
+  return { confirmed: prev?.confirmed ?? null, failed: true, hold: Boolean(prev?.hold) };
+}
+export const locationsStepShown = (s, dirty) => s?.confirmed === "on" || (Boolean(s?.hold) && Boolean(dirty));
+// what the wizard says about it: "" when there is nothing to say
+export function locationsNotice(s, dirty) {
+  if (s?.failed) {
+    return locationsStepShown(s, dirty)
+      ? "Couldn't check again whether this business can have more than one location. The Locations step stays as it was last checked. Nothing was changed."
+      : "Couldn't check whether this business can have more than one location, so the Locations step isn't shown. Nothing was changed.";
+  }
+  if (s?.confirmed === "off" && locationsStepShown(s, dirty)) return "This business can no longer have more than one location. Save or discard what you entered on Locations; the step then goes.";
+  return "";
+}
+
 // The rail's hint beside Locations: a warning when one is not live, a quiet "1 of 3" when the plan allows more, none
 // when all are live or nothing was read.
 export function railHint(allowance, items) {
@@ -248,8 +282,8 @@ const ERR = {
   OPEN_CALLBACKS: "It still has open callbacks. Move or close them first.",
   MAIN_RENAME_NOT_ENABLED: "The main location keeps its name until Locations is switched on for this business.",
   STAFF_ONLY_HERE: "Some staff work only here. Give them another location on its page first.",
-  CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
   NUMBER_NOT_IN_BUSINESS: "This number no longer belongs to this business.",
+  CLASHES_CHANGED: "The bookings that can't move changed since the preview. Check them again before canceling.",
   MEMBERS_ONLY_HERE: "Some team members work only here. Give them another location or end their access first.",
   HOLD_NOT_OVER: "The 30 days aren't over yet.",
   ALREADY_DECIDED: "This number was already decided.",
@@ -270,10 +304,6 @@ const ERR = {
   NUMBER_ALREADY_ORDERED: "This location's new number is already ordered.",
   NO_NEW_NUMBER_CHOSEN: "Choose a new Zella Voice number for this location first.",
 };
-// A read that failed (nothing was asked to change, so nothing is said about saving)
-export function readErrorWords(code, terms = {}) {
-  return outcomeUnknown(code) ? "Couldn't reach the server. Check your connection and try again." : errorWords(code, terms);
-}
 export function errorWords(code, terms = {}) {
   const c = String(code ?? "").trim();
   if (!c) return "That didn't work. Nothing was changed.";
@@ -304,8 +334,16 @@ export function deskLocations(list) {
   const items = open(list?.items);
   if (!list || items.length < 2) return null;
   // setting up and paused locations aren't answering as live; both still count as locations
-  const notLive = items.filter((l) => stateOf(l) !== "live").length;   // a state this screen doesn't know isn't called live either
+  const notLive = items.filter((l) => ["setup", "paused"].includes(stateOf(l))).length;
   return { count: items.length, notLive, countText: `${items.length} locations`, statusText: notLive ? `Live, ${notLive} location${notLive === 1 ? "" : "s"} not live` : "Live" };
+}
+
+// The Businesses desk preview's locations, from the pilot read (usePilotLocations): ready, stale (a list kept after a
+// refresh that failed, shown as possibly out of date, UX-1), error (no list could be read) or null (nothing to show)
+export function previewLocations(s) {
+  const list = deskLocations(s?.list) ? s.list : null;
+  if (list) return { list, state: s.error ? "stale" : "ready" };
+  return { list: null, state: s?.error && !s?.list ? "error" : null };
 }
 
 // The platform Overview's Locations card. Only the pilot business (LO14) can have more than one location, so the card
@@ -395,7 +433,7 @@ export function resumeDay(iso, tz) {
 export function openNowView(o, abbr = "") {
   if (!o) return null;
   const z = abbr ? ` ${abbr}` : "";
-  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${resumeDay(o.next_open, o.time_zone)}` : "Paused, answering as closed for now", open: false };
+  if (o.reason === "paused") return { value: "Paused", note: o.next_open ? `Paused, resumes ${new Date(o.next_open).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: o.time_zone || "America/New_York" })}` : "Paused, answering as closed for now", open: false };
   if (o.reason === "closed") return { value: "Closed", note: "This location is closed", open: false };
   if (o.reason === "no_hours_set") return { value: "Open", note: "No hours set, so it counts as open", open: true };
   if (o.open) return { value: "Open", note: o.closes_at ? `Open now, closes ${clock(o.closes_at, o.time_zone)}${z}` : "Open now", open: true };
@@ -483,47 +521,77 @@ export function closeTiles(preview, staff, numbers) {
     peopleOnly: staff ? (Number(staff.staff_only_here) || 0) + (Number(staff.members_only_here) || 0) : null, numbers };
 }
 
-// Close, step 2: what zella_location_close_move did, from its own counts (never the preview's)
-export function moveResultWords(r, { toName, terms = {} }) {
-  const n = (k) => (r?.[k] !== null && r?.[k] !== undefined && Number.isFinite(Number(r[k])) ? Number(r[k]) : null);
-  const moved = n("moved"), cancelled = n("cancelled"), left = n("left"), cb = n("callbacks_moved"), drafts = n("drafts");
-  // no counts back: the move can't be called done (UX-2, the same as locConfirmTitle's "Not confirmed")
-  if (moved === null) return `The move to ${toName} isn't confirmed. Its result didn't come back, so the list below is read again.`;
-  const appt = moved === 1 ? (terms.appointment ?? "appointment") : (terms.appointments ?? "appointments");
-  const parts = [`${moved} ${appt} moved to ${toName}${cancelled ? `, ${cancelled} canceled` : ""}.`];
-  if (left) parts.push(`${left} left in place.`);
-  if (cb) parts.push(`${plural(cb, "open callback", "open callbacks")} moved.`);
-  if (drafts) parts.push(`${drafts === 1 ? "1 message is a draft" : `${drafts} messages are drafts`} for a person to approve.`);
-  const staff = n("staff_only_here");
-  if (staff) parts.push(`${staff === 1 ? "1 staff member works only here" : `${staff} staff members work only here`}: give them another location before closing.`);
-  return parts.join(" ");
+// Adds each form in order (add) and stops at the first failure, reading the list again (read) so the screen shows
+// what is saved now. A form is never cleared on a name match: a server refusal (LOCATION_NAME_TAKEN included) keeps
+// its form with the server's words, and a lost answer (network or timeout, no server reply) keeps it too, saying the
+// save couldn't be confirmed; a retry of a save that did go through gets LOCATION_NAME_TAKEN, which is the truth.
+// Returns { done: [{ form, result }], failed, error, lost }.
+export const LOST_SAVE = "We couldn't confirm whether this location was saved. Check the saved locations and the requests waiting for approval on this step, then try again if it isn't there.";
+export async function addLocations(forms, { add, read }) {
+  const done = [];
+  for (const form of forms) {
+    try {
+      done.push({ form, result: await add(form) });
+    } catch (error) {
+      await read().catch(() => null);
+      return { done, failed: form, error, lost: error?.code === "network" || error?.code === "timeout" };
+    }
+  }
+  return { done, failed: null, error: null, lost: false };
+}
+// the paid extra location requests still waiting for approval (zella_location_requests), read after a lost answer so
+// a request that went through can be seen: unread (not asked), error (the read failed: never shown as none) or ready
+export function pendingRequestsView(requests) {
+  if (requests === undefined) return { state: "unread", items: [] };
+  if (!Array.isArray(requests?.items)) return { state: "error", items: [] };
+  return { state: "ready", items: requests.items.filter((r) => r.status === "requested").map((r) => ({ id: r.id, name: r.name })) };
 }
 
-// The clashes the admin saw on the preview, sent with a move that cancels them (the server cancels nothing if they
-// changed, CLASHES_CHANGED); null when not cancelling
-export function clashIds(preview, cancelling) {
-  if (!cancelling || !Array.isArray(preview?.bookings)) return null;
-  return preview.bookings.filter((b) => b && !b.fits).map((b) => b.appointment_id);
+// Reads in order: each read gets a number and only the newest may publish, so an older answer that arrives late never
+// replaces a newer one. publish gets { status: "loading" } when a read starts and { status: "done", value } when the
+// newest one ends (value null when it failed). stop() ends publishing, for a screen that is gone.
+export function latestReads(fetch, publish) {
+  let seq = 0, stopped = false;
+  const read = () => {
+    const mine = ++seq;
+    if (!stopped) publish({ status: "loading" });
+    const end = (value) => { if (!stopped && mine === seq) publish({ status: "done", value }); };
+    return Promise.resolve().then(fetch).then(end, () => end(null));
+  };
+  read.stop = () => { stopped = true; };
+  return read;
+}
+
+// what a save that stopped says: the ones that went through, then the one that stopped and why
+export function addFailureWords(r, words) {
+  const said = r.done.map((d) => `${d.form.name.trim()} ${d.result?.result === "requested" ? "sent for approval" : "added"}`);
+  return `${said.length ? `${said.join(", ")}. ` : ""}${r.failed.name.trim()}: ${r.lost ? LOST_SAVE : words(r.error?.code)}`;
+}
+
+// the close flow's move, in words from what zella_location_close_move says it did (never the preview's counts, UX-2)
+export function closeMoveWords(r, toName, terms) {
+  if (!r) return "Saved. Read the list again to see what moved.";
+  const n = (k) => Number(r[k]) || 0;
+  const one = terms.appointment ?? terms.appointments.replace(/s$/, "");
+  const moved = n("moved"), cancelled = n("cancelled"), left = n("left"), cb = n("callbacks_moved");
+  const parts = [];
+  if (moved || cancelled || !cb) parts.push(`${moved} ${moved === 1 ? one : terms.appointments} moved to ${toName}`);
+  if (cancelled) parts.push(`${cancelled} canceled`);
+  if (cb) parts.push(`${cb} callback${cb === 1 ? "" : "s"} moved${parts.length ? "" : ` to ${toName}`}`);
+  let text = `${parts.join(", ")}.`;
+  if (left) text += ` ${left} still at this location: they clash, so closing is refused until they're moved or canceled.`;
+  if (n("drafts")) text += " The messages are drafts for a person to approve.";
+  return text;
 }
 
 // The number hold's Move to: the first open location that isn't main, else the first one the select lists
 export const holdTarget = (open) => (open ?? []).find((l) => !l.is_main)?.id ?? (open ?? [])[0]?.id ?? "";
-
-// A close whose reply was lost, read again: the location now closed means the close went through
-export const closedAfterUnknown = (tried, l) => Boolean(tried) && l?.status === "closed";
 
 // zella_location_add_with_number's answer: added or sent for approval, and nothing else counts as done
 export function addResultOf(r) {
   const res = r?.result;
   if (res !== "added" && res !== "requested") return { ok: false, requested: false };
   return { ok: true, requested: res === "requested", number: r?.number && typeof r.number === "object" ? r.number : undefined };
-}
-
-// Add location's slot bar: each open location's own billing (is_extra), never its place in the list
-export function slotNote(l, priceText) {
-  if (l?.is_extra === true) return `Paid, ${priceText} a month`;
-  if (l?.is_extra === false) return "Included";
-  return "In use";
 }
 
 // Every page of zella_locations_list (the server returns at most 100 a call), until the items cover the server's total,
@@ -556,6 +624,46 @@ export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
   return { ...first, items, limit: items.length, offset: 0 };
 }
 
+// Add location when the outcome isn't known: whether the list could be read again to check
+export const addUnknownWords = (refreshed) => refreshed
+  ? "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again."
+  : "The server's answer couldn't be confirmed, so it may have been added or sent, and the Locations list couldn't be refreshed either. Check the list before trying again.";
+
+// useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
+// whose answer was lost can be seen (a refusal or failure of the requests read leaves it unchecked)
+export const readChecked = ({ list, requests }) => Array.isArray(list?.items) && Array.isArray(requests?.items);
+
+// Add location after an unknown outcome: Add stays unavailable until the list has been read again and checked; a failed
+// read offers Try again for the read, never Add (check: null nothing unknown, "checking", "failed" or "ok")
+export function addGate(check) {
+  if (check === "checking") return { canAdd: false, note: "Checking the Locations list", retry: false };
+  if (check === "failed") return { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true };
+  return { canAdd: true, note: "", retry: false };
+}
+// the leave guard's line: after an unknown outcome it may already have been added or sent
+export const addGuardText = (unknown) => (unknown
+  ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
+  : "What you entered here will be lost. Nothing was sent.");
+
+// The clashes the admin saw on the preview, sent with a move that cancels them (the server cancels nothing if they
+// changed, CLASHES_CHANGED); null when not cancelling
+export function clashIds(preview, cancelling) {
+  if (!cancelling || !Array.isArray(preview?.bookings)) return null;
+  return preview.bookings.filter((b) => b && !b.fits).map((b) => b.appointment_id);
+}
+
+// ---- kept from PR #184 (behaviour main lacks), merged 4 Dec 2026 ----
+
+// A close whose reply was lost, read again: the location now closed means the close went through
+export const closedAfterUnknown = (tried, l) => Boolean(tried) && l?.status === "closed";
+
+// Add location's slot bar: each open location's own billing (is_extra), never its place in the list
+export function slotNote(l, priceText) {
+  if (l?.is_extra === true) return `Paid, ${priceText} a month`;
+  if (l?.is_extra === false) return "Included";
+  return "In use";
+}
+
 // The title of a change that didn't come back: a lost reply may have been saved, so it is "Not confirmed", never the
 // refusal's title ("Not paused", "Not sent") (UX-10)
 export const failTitle = (code, refusedTitle) => (outcomeUnknown(code) ? "Not confirmed" : refusedTitle);
@@ -566,29 +674,6 @@ export function partialStopWords(saved, total, code, terms = {}, noun = "people"
   const head = `Saved where ${saved} of ${total} ${noun} ${verb}`;
   if (outcomeUnknown(code)) return `${head}. Then the server's reply was lost, so the next change may have been saved too. The page is read again: check it before changing anyone else.`;
   return `${head}, then this stopped: ${errorWords(code, terms).replace(/ Nothing was changed\.$/, "")} The others weren't saved.`;
-}
-
-// Add location when the outcome isn't known: whether the list could be read again to check
-export const addUnknownWords = (refreshed) => refreshed
-  ? "The server's answer couldn't be confirmed, so it may have been added or sent. The Locations list is refreshed: check it before trying again."
-  : "The server's answer couldn't be confirmed, so it may have been added or sent, and the Locations list couldn't be refreshed either. Check the list before trying again.";
-
-// The close flow's preview belongs to the location, the destination and the read it came from (pick moves on with
-// every change of destination, rev with every saved change): an older read, even for the same destination, never
-// stands in for the one pending (A to B and back to A shows loading, not the first A read)
-export const previewKey = ({ locationId, to, pick = 0, said = "", rev = 0 }) => `${locationId}|${to}|${pick}|${rev}|${said}`;
-
-// The close flow's team save: Save waits until the team has been read again after the last save, and a failed read
-// after some were saved says the list may be out of date, never that nothing changed
-export function teamGate({ tick, readTick, failed, savedSome, unknown = false }) {
-  if (readTick !== tick) return { canSave: false, note: "Reading the team again", tone: "status" };
-  if (failed && (savedSome || unknown)) {
-    const what = savedSome && unknown ? "Some changes were saved, and the last one may have been too."
-      : savedSome ? "Some changes were saved." : "The last change may have been saved.";
-    return { canSave: false, note: `The team couldn't be read again, so this list may be out of date. ${what}`, tone: "error" };
-  }
-  if (failed) return { canSave: false, note: "Team members couldn't load. Nothing has changed.", tone: "error" };
-  return { canSave: true, note: "", tone: "" };
 }
 
 // zella_location_history pages back by (created_at, id): the next page's cursor is both parts the server sent, so two
@@ -606,57 +691,8 @@ export const historyArgs = (locationId, cursor) =>
 const NUMBER_NEXT = new Set(["forward_unverified", "waiting_for_order", "ordered"]);
 export const numberRoute = (choice, hasNumber) => (NUMBER_NEXT.has(choice) || (!choice && !hasNumber) ? "numberNext" : "nextStepView");
 
-// The Locations pilot read (usePilotLocations). A refusal that means "no pilot here" (not allowed, or the function isn't
-// on this server) hides the card; any other failure of the first pilot read is shown as an error with Try again, never as
-// "no pilot" (UX-1). A failure after a good read keeps it, marked as possibly out of date.
-const NO_PILOT = new Set(["NOT_ALLOWED", "PGRST202"]);
-export function pilotAfterPilotFail(prev, code) {
-  // a refusal, or a server without the function: shown as unavailable, with no data (access stays fail closed)
-  if (NO_PILOT.has(code)) return { pilot: null, list: null, at: null, error: "", unavailable: code };
-  return prev?.pilot && prev?.list ? { ...prev, error: code || "error" } : { pilot: null, list: null, at: null, error: code || "error", pilotFailed: true };
-}
-// The pilot read's answer (zella_location_pilot_state). "No pilot" is only the function's own answer: an object whose
-// business_id is null (kind none, hidden). A null or malformed answer is a failed read: shown with Try again, or the
-// last good list marked out of date (kind state). A pilot: read its list next (kind pilot).
-export function pilotAfterAnswer(prev, p) {
-  if (p && typeof p === "object" && "business_id" in p) {
-    if (p.business_id === null) return { kind: "none" };
-    if (typeof p.business_id === "string" && p.business_id) return { kind: "pilot", pilot: p };
-  }
-  return { kind: "state", state: pilotAfterPilotFail(prev, "BAD_RESPONSE") };
-}
-// The Overview card from that read. now: the time of the last good snapshot (moves on with every Refresh or Try again),
-// so a location that passes 7 days not live shows as overdue after a refresh; mountedAt only before the first one.
-export function overviewView(s, mountedAt = Date.now()) {
-  if (!s) return { kind: "hidden" };
-  if (s.loading && !s.pilot && !s.pilotFailed && !s.unavailable) return { kind: "loading" };
-  if (s.unavailable) return { kind: "unavailable", text: s.unavailable === "NOT_ALLOWED" ? "Your admin role can't see the Locations pilot." : "The Locations pilot needs the latest Zella Voice update." };
-  if (s.pilotFailed && !s.pilot) return { kind: "pilot_error" };
-  if (s.pilot && s.error && !s.list) return { kind: "list_error" };
-  const card = s.pilot && s.list ? overviewCard(s.pilot, s.list, s.at ?? mountedAt) : null;
-  if (card) return { kind: "card", card, stale: Boolean(s.error) };
-  // the last good list had fewer than 2 open locations and a refresh failed: say so, never a silent card-less page
-  if (s.pilot && s.list && s.error) return { kind: "refresh_error" };
-  return { kind: "hidden" };
-}
-
-// useLocations().reload(): checked only when the list and the paid location requests were both read, so a paid add
-// whose answer was lost can be seen (a refusal or failure of the requests read leaves it unchecked)
-export const readChecked = ({ list, requests }) => Array.isArray(list?.items) && Array.isArray(requests?.items);
 // a requests or holds answer without an items list is unread (null), never "none waiting"
 export const itemsOrNull = (r) => (Array.isArray(r?.items) ? r : null);
-
-// Add location after an unknown outcome: Add stays unavailable until the list has been read again and checked; a failed
-// read offers Try again for the read, never Add (check: null nothing unknown, "checking", "failed" or "ok")
-export function addGate(check) {
-  if (check === "checking") return { canAdd: false, note: "Checking the Locations list", retry: false };
-  if (check === "failed") return { canAdd: false, note: "The Locations list couldn't be checked. Try again before adding.", retry: true };
-  return { canAdd: true, note: "", retry: false };
-}
-// the leave guard's line: after an unknown outcome it may already have been added or sent
-export const addGuardText = (unknown) => (unknown
-  ? "What you entered here will be lost. It may already have been added or sent: check the Locations list."
-  : "What you entered here will be lost. Nothing was sent.");
 
 // LocConfirm's error: a lost reply is titled "Not confirmed" on the shared confirm pop-up (errorTitle), a refusal keeps
 // "Not done"
@@ -672,9 +708,7 @@ export const locConfirmTitle = (e) => (e?.unknown ? "Not confirmed" : "Not done"
 export const requestsNotice = (requests) => (!Array.isArray(requests?.items)
   ? "Paid location requests couldn't load, so any waiting for approval aren't shown here." : "");
 
-// The close flow's team save, after it stops or finishes: whether anything was confirmed saved, whether a reply was
-// lost, and whether the team must be read again before Save is offered (any save that reached the server)
-export function afterTeamSave({ saved, code = "" }) {
-  const unknown = Boolean(code) && outcomeUnknown(code);
-  return { savedSome: saved > 0, unknown, reread: saved > 0 || unknown };
+// A read that failed (nothing was asked to change, so nothing is said about saving)
+export function readErrorWords(code, terms = {}) {
+  return outcomeUnknown(code) ? "Couldn't reach the server. Check your connection and try again." : errorWords(code, terms);
 }

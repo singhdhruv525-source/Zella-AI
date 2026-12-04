@@ -1,7 +1,7 @@
 // Part of the setup wizard (CreateBusinessWizard.jsx), split into one file per step on 29 Nov 2026 with no change
 // to what it does.
 import { NOTIFY_OPTIONS, isPreferred, orderTypes } from "../automationCatalog";
-import { hoursList } from "../automationOptions";
+import { MAX_REMINDER_TIMES, REMINDER_LIMIT_HINT, hoursList, reminderChip, toggleReminderTime } from "../automationOptions";
 import { AutoSelect, Badge, Section, Toggle } from "./fields";
 import { SWITCHES } from "./options";
 import { termFor } from "./setupData";
@@ -118,21 +118,25 @@ export function AutomationsStep({ value, onChange, terminology, industryName }) 
       body: (
         <>
           <div className="wiz-chip-row">
-            {[[48, "2 days"], [24, "1 day"], [4, "4 hours"], [2, "2 hours"], [1, "1 hour"], [0.5, "30 min"], [0.25, "15 min"]].map(([h, label]) => (
-              <label key={h} className={`wiz-chip ${reminderHours.includes(h) ? "on" : ""}`}>
-                <input
-                  type="checkbox"
-                  disabled={!value.appointment_reminder.enabled}
-                  checked={reminderHours.includes(h)}
-                  onChange={(e) =>
-                    setSetting("appointment_reminder", "hours_before",
-                      e.target.checked ? [...reminderHours, h] : reminderHours.filter((x) => x !== h))
-                  }
-                />
-                {label} before
-              </label>
-            ))}
+            {[[48, "2 days"], [24, "1 day"], [4, "4 hours"], [2, "2 hours"], [1, "1 hour"], [0.5, "30 min"], [0.25, "15 min"]].map(([h, label]) => {
+              const chip = reminderChip(reminderHours, h);
+              return (
+                <label key={h} className={`wiz-chip ${chip.picked ? "on" : ""}`} title={chip.hint || undefined}>
+                  <input
+                    type="checkbox"
+                    disabled={!value.appointment_reminder.enabled || chip.disabled}
+                    checked={chip.picked}
+                    aria-describedby="wiz-reminder-limit"
+                    onChange={(e) =>
+                      setSetting("appointment_reminder", "hours_before", toggleReminderTime(reminderHours, h, e.target.checked))
+                    }
+                  />
+                  {label} before
+                </label>
+              );
+            })}
           </div>
+          <p id="wiz-reminder-limit" className="wiz-inline">{REMINDER_LIMIT_HINT}{reminderHours.length >= MAX_REMINDER_TIMES ? ". Clear one to choose another." : "."}</p>
           {/* by text (or email when the customer prefers it); AI reminder calls aren't built yet */}
           <p className="wiz-inline">Sent by text, or by email when the customer prefers email.</p>
         </>

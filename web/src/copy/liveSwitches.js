@@ -42,3 +42,18 @@ export function offSentence(keys) {
   const list = `${things.slice(0, -1).join(", ")} and ${things.at(-1).toLowerCase()}`;
   return `${list} are in test mode.`;
 }
+
+// Turn off shows for a switch that is on, or that is off with a request waiting to turn it on: switching off cancels
+// that request (the server does both), so an admin who may switch off can always stop it (review 6182355085)
+export const offAllowed = (s, canTurnOff, waiting) => Boolean(canTurnOff && (s?.on || waiting?.has(`${s?.key}:`)));
+
+// What a switch off did, from the server's answer: changed, and how many waiting requests it cancelled (never "nothing
+// changed" when a request was cancelled)
+export function offNotice(r, businessId, key) {
+  const cancelled = Number(r?.requests_cancelled) > 0;
+  const req = businessId ? " The waiting request to return it to full service was cancelled." : " The waiting request to turn it on was cancelled.";
+  if (r?.changed === false) {
+    return (businessId ? "It was already in message only." : "It was already off.") + (cancelled ? req : " Nothing changed.");
+  }
+  return (businessId ? "The business is in message only now." : `${switchText(key, false)} now.`) + (cancelled ? req : "");
+}

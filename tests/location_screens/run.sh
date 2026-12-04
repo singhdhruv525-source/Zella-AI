@@ -24,6 +24,12 @@ oa() { q "select public.zella_location_open_at('$1', '$2'::timestamptz) ->> '$3'
 [ "$(oa "$LCH" '2027-01-04 14:30Z' next_open)" = "2027-01-04T15:00:00+00:00" ] && ok "Chicago's next opening is 9:00 AM Chicago time (15:00 UTC)" || bad "next $(oa "$LCH" '2027-01-04 14:30Z' next_open)"
 [ "$(q "select public.zella_location_open_at('$LCH', '2027-01-04 16:00Z') -> 'today_hours' -> 0 ->> 'opens'")" = "09:00" ] && ok "today's hours are given in the location's own time" || bad "today hours"
 [ "$(oa "$LNY" '2027-01-09 15:00Z' open)/$(oa "$LNY" '2027-01-09 15:00Z' next_open)" = "false/2027-01-11T14:00:00+00:00" ] && ok "Saturday: closed, next open Monday 9:00 AM New York" || bad "weekend $(oa "$LNY" '2027-01-09 15:00Z' next_open)"
+# back to back periods are one opening: closes_at is the end of the continuous run (review of #188)
+LSP=$(q "insert into public.locations (business_id, name, status) values ('$BB', 'Split', 'active') returning id" | head -1)
+as "${U}06" "select public.zella_location_setting_set('$LSP', 'hours', '[{\"weekday\":2,\"opens\":\"09:00\",\"closes\":\"12:00\"},{\"weekday\":2,\"opens\":\"12:00\",\"closes\":\"17:00\"},{\"weekday\":4,\"opens\":\"09:00\",\"closes\":\"12:00\"}]')" > /dev/null
+[ "$(oa "$LSP" '2027-01-05 15:00Z' closes_at)/$(oa "$LSP" '2027-01-05 18:30Z' closes_at)" = "2027-01-05T22:00:00+00:00/2027-01-05T22:00:00+00:00" ] \
+  && ok "open 9 to 12 then 12 to 5: at 10 AM and at 1:30 PM it closes at 5 PM" || bad "continuous close $(oa "$LSP" '2027-01-05 15:00Z' closes_at)"
+[ "$(oa "$LSP" '2027-01-07 15:00Z' closes_at)" = "2027-01-07T17:00:00+00:00" ] && ok "a lone 9 to 12 period still closes at 12" || bad "lone close $(oa "$LSP" '2027-01-07 15:00Z' closes_at)"
 as "${U}01" "select public.zella_location_setting_set('$LCH', 'closures', '[{\"starts_on\":\"2027-01-05\",\"ends_on\":\"2027-01-05\",\"label\":\"Inventory\"}]')" > /dev/null
 [ "$(oa "$LCH" '2027-01-05 18:00Z' reason)/$(oa "$LCH" '2027-01-05 18:00Z' label)/$(oa "$LNY" '2027-01-05 18:00Z' open)" = "closed_day/Inventory/true" ] \
   && ok "the branch's own closed day closes only the branch" || bad "own closed day"
@@ -56,6 +62,19 @@ q "insert into public.business_closures (business_id, starts_on, ends_on, label,
 [ "$(oa "$LFB" '2027-11-07 05:45Z' next_open)/$(oa "$LFB" '2027-11-07 06:00Z' open)" = "2027-11-07T06:00:00+00:00/true" ] \
   && ok "and the same for a short day of those hours" || bad "fall back into a short day: $(oa "$LFB" '2027-11-07 05:45Z' next_open)"
 q "delete from public.business_closures where business_id = '$BA' and label = 'Short night'" > /dev/null
+# review 6182355085: the spring-forward gap (New York, 14 Mar 2027, 02:00 EST to 03:00 EDT at 07:00 UTC)
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"02:30\",\"closes\":\"02:45\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:00Z' next_open)" = "2027-03-21T06:30:00+00:00" ] && ok "hours the clock skips (02:30 to 02:45) never open that night: the next opening is the next Sunday" || bad "skipped period: $(oa "$LFB" '2027-03-14 06:00Z' next_open)"
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"02:30\",\"closes\":\"04:00\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:00Z' next_open)/$(oa "$LFB" '2027-03-14 07:00Z' open)" = "2027-03-14T07:00:00+00:00/true" ] \
+  && ok "hours the clock jumps into (02:30 to 04:00): the next opening is the jump itself, 03:00 EDT" || bad "jump into period: $(oa "$LFB" '2027-03-14 06:00Z' next_open)"
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"01:00\",\"closes\":\"02:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-03-14 06:30Z' closes_at)/$(oa "$LFB" '2027-03-14 07:00Z' open)" = "2027-03-14T07:00:00+00:00/false" ] \
+  && ok "a closing time the clock skips (02:30): it closes at the jump, 03:00 EDT, when it is closed" || bad "skipped close: $(oa "$LFB" '2027-03-14 06:30Z' closes_at)"
+# the fall-back night (7 Nov 2027): open 00:30 to 01:30, at 01:00 EDT it closes at the first 01:30 (EDT), not the second
+q "update public.location_settings set value = '[{\"weekday\":0,\"opens\":\"00:30\",\"closes\":\"01:30\"}]' where location_id = '$LFB' and setting_key = 'hours'" > /dev/null
+[ "$(oa "$LFB" '2027-11-07 05:00Z' closes_at)/$(oa "$LFB" '2027-11-07 05:30Z' open)" = "2027-11-07T05:30:00+00:00/false" ] \
+  && ok "a closing time the clock repeats (01:30): it closes at the first one, 01:30 EDT" || bad "repeated close: $(oa "$LFB" '2027-11-07 05:00Z' closes_at)"
 # Lord Howe Island falls back 30 minutes (4 Apr 2027, 02:00 to 01:30): 01:40 happens at 14:40 and 15:10 UTC
 q "insert into public.location_settings (business_id, location_id, setting_key, value) values ('$BA', '$LFB', 'time_zone', '\"Australia/Lord_Howe\"')
    on conflict (location_id, setting_key) do update set value = excluded.value;
@@ -100,6 +119,14 @@ wait
   && ok "a staff link saved while the location is closing waits for the close, then is refused (LOCATION_NOT_IN_BUSINESS)" || bad "staff link during close: $UP/$WAITED $(head -3 "$TMPD/s2")"
 rm -rf "$TMPD"; q "update public.locations set status = 'active', closed_at = null, close_reason = null where id = '$LCH'" > /dev/null
 as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[])" > /dev/null
+# review 6182355085: a missing location is refused, never read as "every location"; the saved link stays
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', array[null]::uuid[])")/$(as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH', null]::uuid[])")" = "BAD_INPUT/BAD_INPUT" ] \
+  && [ "$(q "select string_agg(location_id::text, ',') from public.staff_locations where staff_id = '$S1'")" = "$LCH" ] \
+  && ok "a list of only missing locations, or one with a missing location, is refused (BAD_INPUT); the saved link stays" || bad "null staff link: $(q "select count(*) from public.staff_locations where staff_id = '$S1'")"
+# owner decision (4 Dec 2026): a staff link save names the links it was made against; changed since: STALE, nothing changes
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', '{}'::uuid[], null, '{}'::uuid[])")/$(q "select string_agg(location_id::text, ',') from public.staff_locations where staff_id = '$S1'")" = "STALE/$LCH" ] \
+  && ok "a staff link saved against an outdated view (expected all, now one location) is refused (STALE); the link stays" || bad "staff stale"
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[], null, '{}'::uuid[]) ->> 'changed'")" = false ] && ok "saving the same links is still no change" || bad "staff no change"
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LCH']::uuid[])" > /dev/null
 st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"; }
 [ "$(st "$LCH" staff)/$(st "$LCH" bookable)/$(st "$LCH" staff_only_here)/$(st "$LCH" members_only_here)" = "2/1/1/1" ] \

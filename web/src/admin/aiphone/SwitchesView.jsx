@@ -9,10 +9,12 @@ import { rpc } from "../adminOps.jsx";
 import BusinessPicker from "../../settings/panels/BusinessPicker";
 import { allJobs, jobLabel, jobState } from "../jobState.js";
 import { askStopWords, cancelFailWords, switchDecideWords, switchGroups, switchLists, switchName, switchSummary } from "../aiPhone.js";
+import { offNotice } from "../../copy/liveSwitches";
 import { clock, useRead, useRegister } from "./useRead";
 import { ReadState, Skel, St } from "./parts";
 import { GuardConfirm } from "../../ui/ConfirmPopup";
 import { Alert, ApprovalSlot, Approvals, BeforeAfter, IconRow, IconRows, Tag } from "../../ui/PopupParts";
+import { viewerZone } from "../../lib/time";
 
 const CALL_JOBS = /every5|every15|hourly|emergency|number_orders|call_samples|ai_rollouts/;
 
@@ -74,7 +76,7 @@ export default function SwitchesView({ ctx }) {
                   <div>
                     <div className="ap-eyebrow">Asked to stop</div>
                     <h3>{switchName(s.key)}{s.business_name ? ` for ${s.business_name}` : ""}</h3>
-                    <p className="ap-muted">Asked by {s.asked_by_email ?? "a former admin"}, {new Date(s.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: {s.reason}</p>
+                    <p className="ap-muted">Asked by {s.asked_by_email ?? "a former admin"}, {new Date(s.created_at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: {s.reason}</p>
                   </div>
                   {s.can_dismiss && <div className="acts">
                     <button type="button" className="ap-btn ghost" onClick={() => setDialog({ kind: "dismiss", s })}>Dismiss</button>
@@ -112,7 +114,7 @@ export default function SwitchesView({ ctx }) {
                 {!messageOnly && unavailable("which businesses are on message only")}
                 {(messageOnly ?? []).map((m) => (
                   <div key={m.business_id} className="ap-srow">
-                    <span><b>{m.business_name}</b><small>Since {new Date(m.since).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, by {m.set_by_email ?? "a former admin"}: {m.reason}</small></span>
+                    <span><b>{m.business_name}</b><small>Since {new Date(m.since).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}, by {m.set_by_email ?? "a former admin"}: {m.reason}</small></span>
                     <St tone="amb">Message only</St><span />
                     <span>{d.can_request && <button type="button" className="ap-btn ghost" onClick={() => setDialog({ kind: "request", businessId: m.business_id, name: m.business_name })}>Ask to return to full service</button>}</span>
                   </div>
@@ -156,7 +158,7 @@ export default function SwitchesView({ ctx }) {
 function Request({ q, me, busy, onDecide, onCancel }) {
   const owner = (q.approvals ?? []).find((a) => a.as === "owner");
   const partner = (q.approvals ?? []).find((a) => a.as === "partner");
-  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "Owner" : "Partner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "Owner" : "Partner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
     : <span>{who === "owner" ? "Owner" : "Partner"}, {q.waiting_for === "owner_and_partner" || q.waiting_for === who ? "waiting" : "not needed"}</span>;
   return (
     <div className="ap-wait" data-request={q.id}>
@@ -186,7 +188,10 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
         confirmLabel={dialog.businessId ? "Put on message only" : "Turn off now"} onClose={onClose}
         onConfirm={async ({ reason, word }) => {
           const r = await callOwnerFunction("live_switch_off", { key: dialog.key, businessId: dialog.businessId, confirm: word, reason });
-          done(r?.changed === false ? "It was already off. Nothing changed." : dialog.businessId ? `${name} is on message only now.` : `${name} is off now, for every business.`);
+          // a waiting request that the switch off cancelled is said, never "nothing changed" (review 6182355085)
+          done(r?.changed === false ? offNotice(r, dialog.businessId, dialog.key)
+            : (dialog.businessId ? `${name} is on message only now.` : `${name} is off now, for every business.`)
+              + (Number(r?.requests_cancelled) > 0 ? (dialog.businessId ? " The waiting request to return it to full service was cancelled." : " The waiting request to turn it on was cancelled.") : ""));
         }}>
       </GuardConfirm>
     );
@@ -229,7 +234,7 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
     const a = given(as);
     const yours = !a && dialog.me === as;
     return <ApprovalSlot name={a?.email ?? (yours ? "You" : label)} alt={alt} state={a ? "done" : yours ? "yours" : "waiting"}
-      note={a ? `${label}, ${new Date(a.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : yours ? `${label}, you` : label} />;
+      note={a ? `${label}, ${new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : yours ? `${label}, you` : label} />;
   };
   const count = (q.approvals ?? []).length;
   const scope = q.business_name ? `On, ${q.business_name} only` : "On, every business";

@@ -138,9 +138,10 @@ Deno.test("price list versions: the owner's steps go to the database as the call
     ["pricing_draft_save", { version: "v12", plans: { plan_core: { monthly_price_cents: 24900 } } }, "zella_admin_pricing_draft_save",
       { p_version: "v12", p: { plans: { plan_core: { monthly_price_cents: 24900 } } } }],
     ["pricing_draft_discard", { version: "v12" }, "zella_admin_pricing_draft_discard", { p_version: "v12" }],
-    ["pricing_publish", { version: "v12", confirm: "v12" }, "zella_admin_pricing_publish", { p_version: "v12", p_scope: "new_only", p_scheduled_for: null, p_confirm: "v12" }],
-    ["pricing_publish", { version: "v12", scope: "move_all", scheduledFor: "2027-01-15T09:00:00Z", confirm: "v12" }, "zella_admin_pricing_publish",
-      { p_version: "v12", p_scope: "move_all", p_scheduled_for: "2027-01-15T09:00:00.000Z", p_confirm: "v12" }],
+    ["pricing_publish", { version: "v12", confirm: "v12", reviewHash: "0123456789abcdef0123456789abcdef" }, "zella_admin_pricing_publish",
+      { p_version: "v12", p_scope: "new_only", p_scheduled_for: null, p_confirm: "v12", p_review_hash: "0123456789abcdef0123456789abcdef" }],
+    ["pricing_publish", { version: "v12", scope: "move_all", scheduledFor: "2027-01-15T09:00:00Z", confirm: "v12", reviewHash: "0123456789abcdef0123456789abcdef" }, "zella_admin_pricing_publish",
+      { p_version: "v12", p_scope: "move_all", p_scheduled_for: "2027-01-15T09:00:00.000Z", p_confirm: "v12", p_review_hash: "0123456789abcdef0123456789abcdef" }],
     ["pricing_restore", { version: "v11", confirm: "v11" }, "zella_admin_pricing_restore", { p_version: "v11", p_confirm: "v11" }],
   ];
   for (const [action, fields, fn, args] of cases) {
@@ -149,6 +150,8 @@ Deno.test("price list versions: the owner's steps go to the database as the call
     assertEquals(c.calls, [[fn, args]], action);
   }
   for (const [action, fields] of [["pricing_review", { version: "12" }], ["pricing_publish", { version: "v12", scope: "everyone" }],
+      // publication is bound to a review: a missing or malformed review hash never reaches the database
+      ["pricing_publish", { version: "v12", confirm: "v12" }], ["pricing_publish", { version: "v12", confirm: "v12", reviewHash: "not-a-hash" }],
       ["pricing_publish", { version: "v12", scheduledFor: "soon" }], ["pricing_draft_save", { version: "v12" }]] as const) {
     const d = caller({});
     await assertRejects(() => run(action, fields as Record<string, unknown>, d.client), InputError);

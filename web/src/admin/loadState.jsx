@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { friendlyError } from "./adminOps";
 import { loadStatus } from "./loadStatus";
+import { formatInstant, viewerZone } from "../lib/time";
 
 export function useRefreshable(loader) {
   const [state, setState] = useState({ data: null, error: "", loading: true, lastOk: null });
@@ -26,7 +27,7 @@ export function useRefreshable(loader) {
   return { ...state, status: loadStatus(state), reload: load };
 }
 
-const clock = (d) => (d ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+const clock = (d) => (d ? formatInstant(d, viewerZone(), { style: "time", label: true }) : "");
 
 // The error / stale banner under a page heading.
 export function LoadNotice({ r, what }) {

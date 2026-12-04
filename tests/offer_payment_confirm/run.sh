@@ -3,7 +3,7 @@
 # controls audit for Offers, Must 2; NN-11, BIZ-5). Before: any succeeded payment of the business (a minute pack too)
 # marked every pending claim "confirmed" with a discount worked out from the shared plan's dollar price, although no
 # charge carried it. After: only a payment from a plan invoice (billing reason subscription_create, _cycle or _update)
-# that names that claim (metadata offer_redemption_id) and the discount taken off it (metadata discount_minor > 0)
+# that names its Stripe invoice (metadata stripe_invoice), that claim (metadata offer_redemption_id) and the discount taken off it (metadata discount_minor > 0)
 # confirms that one claim, with that amount. Nothing writes those fields yet, so every claim stays pending: recorded,
 # not applied to a charge. Refunds still reverse the claim their payment confirmed.
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4); nothing calls Stripe.
@@ -25,8 +25,10 @@ OF=$(q "insert into public.offers (name, status, discount_kind, percent_off_bp, 
 claim() { q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, terms, hold_until)
              select '$OF', '$1', 'pending', 'admin', 'test-pay-' || gen_random_uuid(), public.zella_offer_terms(o), now() + interval '14 days'
                from public.offers o where o.id = '$OF' returning id" | head -1; }
-pay() { q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
-           values ('$1', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_' || gen_random_uuid(), now(), '$2'::jsonb) returning id" | head -1; }
+# pay <business> <metadata>: prints the new payment's id; a failed insert prints nothing and returns psql's failure
+pay() { local out; out=$(q "insert into public.payments (business_id, amount, amount_minor, currency, status, provider, external_payment_id, paid_at, metadata)
+           values ('$1', 10, 1000, 'usd', 'succeeded', 'stripe', 'pi_test_' || gen_random_uuid(), now(), '$2'::jsonb) returning id") || return 1
+  out=${out%%$'\n'*}; [[ $out =~ ^[0-9a-f-]{36}$ ]] || return 1; echo "$out"; }
 st() { q "select status || ':' || coalesce(discount_cents::text, '-') || ':' || coalesce(payment_id::text, '-') from public.offer_redemptions where id = '$1'"; }
 
 # ---- without the fix: a pack payment confirms every pending claim (the defect this file removes; proves the test bites)
@@ -43,24 +45,29 @@ NEW=$(fp)
 
 # ---- after the fix
 R1=$(claim "$BA"); R2=$(claim "$BA"); RB1=$(claim "$BB")
-pay "$BA" '{"kind": "pack", "purchase_id": "00000000-0000-0000-0000-000000000001"}' > /dev/null
-[ "$(st "$R1")" = "pending:-:-" ] && ok "a minute-pack payment no longer confirms a claim" || bad "pack payment: $(st "$R1")"
-pay "$BA" '{"stripe_invoice": "in_test_1", "billing_reason": "subscription_cycle", "bound": true}' > /dev/null
-[ "$(st "$R1")" = "pending:-:-" ] && ok "a plan invoice that carried no discount doesn't confirm a claim (nothing reaches Stripe today)" || bad "plain plan invoice: $(st "$R1")"
-pay "$BA" "{\"stripe_invoice\": \"in_test_2\", \"billing_reason\": \"manual\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}" > /dev/null
-[ "$(st "$R1")" = "pending:-:-" ] && ok "a payment that isn't a plan invoice doesn't confirm, even naming the claim" || bad "manual invoice: $(st "$R1")"
-pay "$BA" "{\"stripe_invoice\": \"in_test_3\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 0}" > /dev/null
-[ "$(st "$R1")" = "pending:-:-" ] && ok "a plan invoice with no discount taken off doesn't confirm" || bad "zero discount: $(st "$R1")"
-pay "$BB" "{\"stripe_invoice\": \"in_test_4\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}" > /dev/null
-[ "$(st "$R1")" = "pending:-:-" ] && ok "cross-business: another business's invoice naming this claim confirms nothing (TEN-3)" || bad "cross-business: $(st "$R1")"
+N1=$(pay "$BA" '{"kind": "pack", "purchase_id": "00000000-0000-0000-0000-000000000001"}')
+[ -n "$N1" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "a minute-pack payment no longer confirms a claim" || bad "pack payment: $(st "$R1")"
+N2=$(pay "$BA" '{"stripe_invoice": "in_test_1", "billing_reason": "subscription_cycle", "bound": true}')
+[ -n "$N2" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "a plan invoice that carried no discount doesn't confirm a claim (nothing reaches Stripe today)" || bad "plain plan invoice: $(st "$R1")"
+N2=$(pay "$BA" "{\"stripe_invoice\": \"in_test_2\", \"billing_reason\": \"manual\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}")
+[ -n "$N2" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "a payment that isn't a plan invoice doesn't confirm, even naming the claim" || bad "manual invoice: $(st "$R1")"
+N3=$(pay "$BA" "{\"stripe_invoice\": \"in_test_3\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 0}")
+[ -n "$N3" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "a plan invoice with no discount taken off doesn't confirm" || bad "zero discount: $(st "$R1")"
+N4=$(pay "$BB" "{\"stripe_invoice\": \"in_test_4\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}")
+[ -n "$N4" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "cross-business: another business's invoice naming this claim confirms nothing (TEN-3)" || bad "cross-business: $(st "$R1")"
 [ "$(st "$RB1")" = "pending:-:-" ] && ok "cross-business: and that business's own claim isn't confirmed by an invoice that names another claim" || bad "beta claim: $(st "$RB1")"
+N6=$(pay "$BA" "{\"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}")
+[ -n "$N6" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "a plan invoice naming the claim and its discount but no invoice reference doesn't confirm" || bad "no invoice ref: $(st "$R1")"
+N7=$(pay "$BA" "{\"stripe_invoice\": \"\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}")
+[ -n "$N7" ] && [ "$(st "$R1")" = "pending:-:-" ] && ok "an empty invoice reference doesn't confirm either" || bad "empty invoice ref: $(st "$R1")"
 PAY=$(pay "$BA" "{\"stripe_invoice\": \"in_test_5\", \"billing_reason\": \"subscription_cycle\", \"offer_redemption_id\": \"$R1\", \"discount_minor\": 2390}")
 [ "$(st "$R1")" = "confirmed:2390:$PAY" ] && ok "the plan invoice that carried the claim confirms it, with the discount the invoice took off" || bad "matching invoice: $(st "$R1")"
 [ "$(st "$R2")" = "pending:-:-" ] && ok "only the named claim is confirmed, never every pending claim of the business" || bad "other claim: $(st "$R2")"
 [ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1' and detail ->> 'stripe_invoice' = 'in_test_5'")" = 1 ] \
   && ok "the confirmation is recorded once, with the invoice" || bad "confirm event"
-q "update public.payments set metadata = metadata || '{\"note\": \"x\"}', status = 'succeeded' where id = '$PAY'" > /dev/null
-[ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1'")" = 1 ] && ok "a repeat of the same payment changes nothing (AUT-3)" || bad "repeat"
+REP=$(q "update public.payments set metadata = metadata || '{\"note\": \"x\"}', status = 'succeeded' where id = '$PAY' returning id" 2>&1)
+[ -n "$PAY" ] && [ "$REP" = "$PAY" ] && [ "$(q "select count(*) from public.offer_events where kind = 'claim_confirmed' and detail ->> 'redemption_id' = '$R1'")" = 1 ] \
+  && ok "a repeat of the same payment is accepted and changes nothing (AUT-3)" || bad "repeat: $REP"
 q "update public.payments set status = 'refunded' where id = '$PAY'" > /dev/null
 [ "$(st "$R1" | cut -d: -f1)" = reversed ] && ok "refunding that payment still reverses the claim it confirmed" || bad "refund: $(st "$R1")"
 [ "$(st "$R0" | cut -d: -f1)" = confirmed ] && ok "a claim confirmed before the fix is left as it was (no data rewritten, DB-5)" || bad "old claim changed"

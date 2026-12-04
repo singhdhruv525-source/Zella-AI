@@ -28,17 +28,21 @@ O1=$(book "$BA" "'$SA'" 0); O2=$(q "begin; alter table public.appointments disab
   insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Over', '$SA', $T0 + interval '30 minutes', $T0 + interval '90 minutes') returning id;
   alter table public.appointments enable trigger zella_appointment_conflict_guard; commit;" | grep -E '^[0-9a-f-]{36}$')   # written by an older path
 
+# two bookings sharing a resource within its capacity (3): valid, so the seed must not mark them as allowed overlaps
+RS3=$(q "insert into public.resources (business_id, name, kind, capacity) values ('$BA', 'Shared Bay', 'space', 3) returning id" | head -1)
+SH1=$(book "$BA" null 70 ", resource_ids" ", array['$RS3']::uuid[]"); SH2=$(book "$BA" null 70 ", resource_ids" ", array['$RS3']::uuid[]")
+
 BEFORE=$(snapshot)
 apply $M && ok "applies" || { bad "apply: $(apply_err $M)"; loc_done; exit 1; }
 AFTER=$(snapshot)
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again with no change (safe to run twice)" || bad "second apply: $(apply_err $M)"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback restores everything exactly (btree_gist removed too)" || bad "rollback: $(rollback_err $M)"
-[ "$(q "select count(*) from public.appointments where business_id = '$BA'")" = 2 ] && ok "rollback changes no booking" || bad "bookings changed"
+[ "$(q "select count(*) from public.appointments where business_id = '$BA'")" = 4 ] && ok "rollback changes no booking" || bad "bookings changed"
 rollback $M && [ "$(snapshot)" = "$BEFORE" ] && ok "rollback runs twice" || bad "second rollback"
 apply $M && [ "$(snapshot)" = "$AFTER" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
 
 # ---- existing bookings
-[ "$(q "select count(*) from public.resource_reservations")" = 2 ] && ok "existing future bookings get their reservations once" || bad "backfill count $(q "select count(*) from public.resource_reservations")"
+[ "$(q "select count(*) from public.resource_reservations")" = 4 ] && ok "existing future bookings get their reservations once" || bad "backfill count $(q "select count(*) from public.resource_reservations")"
 [ "$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O2'")/$(q "select overlap_allowed from public.resource_reservations where appointment_id = '$O1'")" = "t/f" ] \
   && ok "an overlap that already existed is kept and marked on the later booking, never cancelled" || bad "existing overlap"
 [ "$(as "${U}01" "select public.zella_reservation_conflicts('$BA') ->> 'overlaps_kept'")" = 1 ] && ok "the owner can see 1 overlap was kept" || bad "conflicts read"
@@ -70,6 +74,8 @@ R1=$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")
 [ "$(book "$BA" null 20 ", resource_ids" ", array['$RA']::uuid[]")" = SLOT_TAKEN ] && ok "an exclusive room can't be booked twice at once" || bad "room"
 book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null; book "$BA" null 22 ", resource_ids" ", array['$RS']::uuid[]" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where resource_id = '$RS' and not exclusive")" = 2 ] && ok "a shared resource (capacity 12) is not exclusive; its count stays with the capacity check" || bad "shared"
+[ -n "$SH1" ] && [ -n "$SH2" ] && [ "$(q "select count(*) || '|' || count(*) filter (where overlap_allowed) from public.resource_reservations where resource_id = '$RS3'")" = "2|0" ] \
+  && ok "the seed marks no allowed overlap on a shared resource used within its capacity (only exclusive holders are grandfathered)" || bad "shared seed: $SH1 $SH2 $(q "select count(*) || '|' || count(*) filter (where overlap_allowed) from public.resource_reservations where resource_id = '$RS3'")"
 q "update public.appointments set start_time = start_time + interval '5 hours', end_time = end_time + interval '5 hours' where id = '$A1'" > /dev/null
 [ "$(q "select count(*) from public.resource_reservations where appointment_id = '$A1' and lower(period) = $T0 + interval '15 hours'")" = 1 ] && ok "moving a booking moves its reservation" || bad "move"
 q "insert into public.appointments (business_id, title, staff_id, start_time, end_time) values ('$BA', 'Past', '$SA', now() - interval '2 hours', now() - interval '1 hour')" > /dev/null \
@@ -132,6 +138,15 @@ R=$(q "insert into public.resource_reservations (business_id, appointment_id, st
 q "delete from public.resource_reservations where staff_id = '$SA2' and lower(period) > now() + interval '8 days'" > /dev/null
 [ "$(q "select count(*) from pg_class where relname = 'resource_reservations' and relrowsecurity")" = 1 ] && ok "row security on" || bad "rls"
 [ "$(as "${U}06" "select count(*) from public.resource_reservations where business_id = '$BA'")" = 0 ] && ok "another business sees none of these rows" || bad "cross rls"
+# review 6182355085: a member limited to some locations reads only those locations' reservations (as locations itself)
+LB=$(book "$BA" "'$SA2'" 60 ", location_id" ", '$LA2'")
+MS=$(member "$BA" "${U}04" staff)
+q "insert into public.member_locations (business_id, member_id, location_id, created_by) values ('$BA', '$MS', '$LA', '${U}01')" > /dev/null
+[ -n "$LB" ] && [ "$(as "${U}04" "select count(*) from public.resource_reservations where location_id = '$LA2'")/$(as "${U}01" "select count(*) from public.resource_reservations where location_id = '$LA2'")" = "0/1" ] \
+  && [ "$(as "${U}04" "select count(*) > 0 from public.resource_reservations where location_id = '$LA'")" = t ] \
+  && ok "a staff member limited to one location reads none of another location's reservations; the owner still reads them" || bad "limited member reads: $LB $(as "${U}04" "select count(*) from public.resource_reservations where location_id = '$LA2'")"
+q "delete from public.member_locations where member_id = '$MS'" > /dev/null
+[ "$(as "${U}04" "select count(*) from public.resource_reservations where location_id = '$LA2'")" = 1 ] && ok "with no limit, that staff member reads every location's reservations again" || bad "unlimited member reads"
 [ "$(as "${U}01" "insert into public.resource_reservations (business_id, appointment_id, staff_id, period) values ('$BA', '$A1', '$SA', tstzrange(now(), now() + interval '1 hour'))" | grep -c 'permission denied')" = 1 ] \
   && ok "nobody writes reservations directly" || bad "direct write"
 [ "$(q "select prosecdef || coalesce(array_to_string(proconfig, ','), '') from pg_proc where proname = 'zella_reservation_sync'")" = "truesearch_path=public" ] && ok "the sync is definer with a pinned search_path" || bad "definer"
@@ -146,4 +161,19 @@ rollback $M || bad "rollback: $(rollback_err $M)"
 q "alter table public.resources add constraint resources_business_id_id_key unique (business_id, id)" > /dev/null
 apply $M && rollback $M && [ "$(q "select count(*) from pg_constraint where conname = 'resources_business_id_id_key'")/$(q "select count(*) from pg_constraint where conname = 'appointments_business_id_id_key'")" = "1/0" ] \
   && ok "a (business_id, id) key that existed before the file stays after its rollback; the keys it added go" || bad "pre-existing key"
+# review 6182355085: a future booking whose crew still names a staff member who was since deleted (crew_staff_ids has no
+# key) doesn't stop the migration; that person holds no time, the rest of the booking does
+SX=$(q "insert into public.staff_members (business_id, name) values ('$BA', 'Gone') returning id" | head -1)
+GX=$(q "insert into public.appointments (business_id, title, staff_id, crew_staff_ids, start_time, end_time) values ('$BA', 'Crew gone', '$SA', array['$SX']::uuid[], $T0 + interval '80 hours', $T0 + interval '81 hours') returning id" | head -1)
+q "delete from public.staff_members where id = '$SX'" > /dev/null
+apply $M && [ "$(q "select string_agg(coalesce(staff_id::text, 'none'), ',') from public.resource_reservations where appointment_id = '$GX'")" = "$SA" ] \
+  && ok "the migration applies with a booking whose crew names a deleted staff member; only the remaining staff member is reserved" || bad "deleted crew seed: $(apply_err $M)"
+rollback $M || bad "rollback after the deleted crew case: $(rollback_err $M)"
+# review 6182355085: where neither btree_gist nor the extensions schema existed, the rollback removes both (the schema
+# only when it is empty again); a schema that was there before stays (the runs above)
+q "alter schema extensions rename to zr_extensions_kept" > /dev/null
+apply $M && [ "$(q "select to_regnamespace('extensions') is not null")" = t ] && rollback $M \
+  && [ "$(q "select (to_regnamespace('extensions') is null)::text || '/' || (select count(*) from pg_extension where extname = 'btree_gist')")" = "true/0" ] \
+  && ok "with no extensions schema before, the rollback removes the schema it made with btree_gist" || bad "schema made by the file: $(apply_err $M) $(rollback_err $M) $(q "select to_regnamespace('extensions') is null")"
+q "drop schema if exists extensions cascade" > /dev/null; q "alter schema zr_extensions_kept rename to extensions" > /dev/null
 loc_done

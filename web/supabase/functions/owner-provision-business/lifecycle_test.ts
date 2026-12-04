@@ -295,6 +295,20 @@ Deno.test("document_request queues S4 to the owner and is audited; it waits out 
   await assertRejects(() => lifecycleHandlers(admin, { businessId: "nope" }, kit).handlers.document_request(), InputError, "valid business");
 });
 
+Deno.test("document_request: S4 carries the legal postal address once set, and an invitation not yet accepted is not called the owner", async () => {
+  const base = { businesses: [{ id: A, name: "Draft Co", email: "front@draft.test", cancelled_at: null }], business_verification_documents: [], audit_logs: [],
+    business_invitations: [{ email: "Owner@Draft.test", status: "sent" }], platform_settings: [{ key: "legal_postal_address", value: "1 Example Street, Chicago, IL 60606" }] };
+  const { admin, calls } = tables(base, beforeAtomic(() => ({ data: "email-1", error: null })));
+  await lifecycleHandlers(admin, { businessId: A }, kit).handlers.document_request();
+  const text = String(calls.find((c) => c.fn === "zella_queue_platform_email")!.args!.p_text);
+  assertEquals(text.includes("Zella\u00A0Voice LLC, 1 Example Street, Chicago, IL 60606."), true, text);
+  assertEquals(text.includes("Sent to owner@draft.test, invited to Draft Co."), true, text);
+  const accepted = tables({ ...base, business_invitations: [{ email: "Owner@Draft.test", status: "accepted" }], platform_settings: [] }, beforeAtomic(() => ({ data: "email-1", error: null })));
+  await lifecycleHandlers(accepted.admin, { businessId: A }, kit).handlers.document_request();
+  const t2 = String(accepted.calls.find((c) => c.fn === "zella_queue_platform_email")!.args!.p_text);
+  assertEquals([t2.includes("Sent to owner@draft.test, the owner of Draft Co."), /LLC, /.test(t2)], [true, false], t2);
+});
+
 Deno.test("document_request without the outbox is still recorded, and says email isn't installed", async () => {
   const { admin } = tables({ businesses: [{ id: A, name: "Draft Co", email: "front@draft.test", cancelled_at: null }], business_verification_documents: [], business_invitations: [], audit_logs: [] },
     () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }));
@@ -315,7 +329,7 @@ Deno.test("document_request with sql/zella_document_requests.sql: one database s
   assertEquals(calls.some((c) => c.fn === "zella_queue_platform_email"), false, "queued by the database step itself");
   assertEquals(h.audited.document_request(r), null, "audited in the same transaction, never twice");
   const soon = tables(base, () => ({ data: null, error: { code: "P0001", message: "TOO_SOON", details: "2026-11-19 00:10" } }));
-  const err = await assertRejects(() => lifecycleHandlers(soon.admin, { businessId: A }, kit, "admin-1").handlers.document_request(), InputError, "2026-11-19 00:10 UTC");
+  const err = await assertRejects(() => lifecycleHandlers(soon.admin, { businessId: A }, kit, "admin-1").handlers.document_request(), InputError, "Documents were already requested Nov 19, 2026 at 12:10 AM UTC. Ask again after 24 hours.");
   assertEquals((err as InputError).status, 429);
 });
 
@@ -562,4 +576,16 @@ Deno.test("latestAuditAt: one batched read per 500 businesses, the newest per bu
   assertEquals([...(await latestAuditAt(legacy, [A])).entries()], [[A, "2026-11-17T00:00:00Z"]]);
   const down = { rpc: async () => ({ data: null, error: { code: "57014", message: "timeout" } }) } as unknown as SupabaseClient;
   await assertRejects(() => latestAuditAt(down, [A]));
+});
+
+// #182 4794949660: the early on/off automations save (early: true) doesn't move setup progress, so it records no step
+// either: Automations is never marked done before its own save
+Deno.test("trackSetup records nothing for the early automations save; the step's own save is recorded", async () => {
+  const early = trackAdmin(null, { db: true });
+  await trackSetup(early.admin, "setup_save_automations", { businessId: A, early: true }, async () => ({ businessId: A }));
+  assertEquals(early.state.marks, 0);
+  assertEquals(early.state.ends, []);
+  const real = trackAdmin(null, { db: true });
+  await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
+  assertEquals(real.state.marks, 1);
 });

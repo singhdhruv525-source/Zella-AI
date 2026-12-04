@@ -49,8 +49,9 @@ export function NextStep({ step, onDo, canManage, noOpen = false }) {
 
 // businessId: the chosen business; name: its name from the list, for the loading words
 // locations: the business's locations list when it has 2 or more (zella_locations_list), else null: nothing new shows
-// locationsError: when the pilot business's locations list couldn't be read, a function that reads it again (UX-1)
-export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage, locations = null, locationsError = null, onOpenLocations }) {
+// locationsError: a function that reads the pilot business's locations again; locationsState says whether the list
+// couldn't be read ("error") or is the one kept after a failed refresh ("stale", shown as possibly out of date, UX-1)
+export default function BusinessPreview({ businessId, name, onOpen, onSetup, canManage, locations = null, locationsState = null, locationsError = null, onOpenLocations }) {
   // forId: the business the answer (or failure) belongs to; until it is the chosen one, the preview is loading
   const [state, setState] = useState({ data: null, error: "", forId: null });
   const request = useRef(0);
@@ -115,6 +116,9 @@ export default function BusinessPreview({ businessId, name, onOpen, onSetup, can
         </dl>
         {!locations && locationsError && (
           <p className="lc-errline" role="status">This business's locations couldn't be loaded. <button type="button" className="lc-link" onClick={() => locationsError()}>Try again</button></p>
+        )}
+        {locations && locationsState === "stale" && (
+          <p className="lc-warnline" role="status">Couldn't refresh this business's locations, so these may be out of date.{locationsError && <> <button type="button" className="lc-link" onClick={() => locationsError()}>Try again</button></>}</p>
         )}
         {locations && (
           <div className="lc-desk-locs" aria-label="Locations">

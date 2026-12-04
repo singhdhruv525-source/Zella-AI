@@ -28,10 +28,10 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_staff_locations_set(uuid,uuid[],text)": "da32edbabf1dee781ce7ecd869a86a93",
-    "public.zella_location_period_next(date,time,time,text,timestamptz)": "122f85c7afda98439505cf34409aebde",
-    "public.zella_location_local_first(timestamp,text,timestamptz)": "ed5f3760072469e123cca6afc600419d",
-    "public.zella_location_open_at(uuid,timestamptz)": "7598555b503afae202badca64100b7d4",
+    "public.zella_staff_locations_set(uuid,uuid[],text,uuid[])": "620b8d3d26bbad89e83dcfcabc3eee4a",
+    "public.zella_location_period_next(date,time,time,text,timestamptz)": "0b3bcbca77679b3c66307d23f1f99c74",
+    "public.zella_location_local_first(timestamp,text,timestamptz)": "b56a5cb83290ac5b9001c29244cd6134",
+    "public.zella_location_open_at(uuid,timestamptz)": "10ae1448a7d77d4d06b68a6228a2ddb1",
     "public.zella_location_waiting(uuid)": "c467159da68456b6a95c05ed2d6a8f46",
     "public.zella_location_staff(uuid)": "9f5c07966c35f0c94559de67190f0d37",
     "public.zella_location_calls_today(uuid)": "fc4e32bab7f053aa8e5384e83081cbf5",
@@ -68,14 +68,18 @@ grant select on table public.staff_locations to authenticated;
 drop policy if exists staff_locations_member_read on public.staff_locations;
 create policy staff_locations_member_read on public.staff_locations for select to authenticated using (public.is_business_member(business_id));
 
-create or replace function public.zella_staff_locations_set(p_staff uuid, p_locations uuid[], p_reason text default null)
+-- p_expected: the links the person saw (empty: all); if the saved ones differ now, STALE and nothing changes (owner
+-- decision, 4 Dec 2026). Null: not checked (older callers)
+create or replace function public.zella_staff_locations_set(p_staff uuid, p_locations uuid[], p_reason text default null, p_expected uuid[] default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.staff_members; a jsonb; v_old uuid[]; v_new uuid[];
 begin
   select * into s from public.staff_members where id = p_staff;
   if s.id is null then raise exception 'NOT_ALLOWED'; end if;
   a := public.zella_location_actor(s.business_id, array['owner', 'admin'], 'businesses.manage', p_reason);
-  v_new := (select array_agg(distinct x order by x) from unnest(coalesce(p_locations, '{}')) x where x is not null);
+  -- a missing location is refused, never read as "every location" (SEC-9); an empty list (or null) still means all
+  if exists (select 1 from unnest(coalesce(p_locations, '{}')) x where x is null) then raise exception 'BAD_INPUT'; end if;
+  v_new := (select array_agg(distinct x order by x) from unnest(coalesce(p_locations, '{}')) x);
   -- the lock a close takes (zella_location_close): a close in flight finishes first and its location is then refused; a
   -- close that comes after this waits for it and sees the new links (STAFF_ONLY_HERE)
   perform 1 from public.businesses where id = s.business_id for update;
@@ -85,29 +89,44 @@ begin
   perform 1 from public.staff_members where id = s.id for update;
   v_old := (select array_agg(location_id order by location_id) from public.staff_locations where staff_id = s.id);
   if v_old is not distinct from v_new then return jsonb_build_object('staff_id', s.id, 'locations', coalesce(to_jsonb(v_new), '"all"'), 'changed', false); end if;
+  if p_expected is not null and v_old is distinct from (select array_agg(distinct x order by x) from unnest(p_expected) x where x is not null) then
+    raise exception 'STALE' using hint = 'Where this staff member works changed since you opened it. Reload and try again.';
+  end if;
   delete from public.staff_locations where staff_id = s.id;
   insert into public.staff_locations (business_id, staff_id, location_id, created_by) select s.business_id, s.id, x, auth.uid() from unnest(coalesce(v_new, '{}')) x;
   perform public.zella_actor_audit(auth.uid(), 'location.staff_links_changed', 'staff_member', s.id, s.business_id,
     jsonb_build_object('locations', coalesce(to_jsonb(v_old), '"all"')), jsonb_build_object('locations', coalesce(to_jsonb(v_new), '"all"'), 'by', a ->> 'kind', 'reason', a ->> 'reason'));
   return jsonb_build_object('staff_id', s.id, 'locations', coalesce(to_jsonb(v_new), '"all"'), 'changed', true);
 end $$;
-revoke all on function public.zella_staff_locations_set(uuid, uuid[], text) from public, anon;
-grant execute on function public.zella_staff_locations_set(uuid, uuid[], text) to authenticated;
+revoke all on function public.zella_staff_locations_set(uuid, uuid[], text, uuid[]) from public, anon;
+grant execute on function public.zella_staff_locations_set(uuid, uuid[], text, uuid[]) to authenticated;
 
 -- the first moment after p_after that a local wall time happens in p_tz (server helper). A time the clock repeats when
 -- it falls back has two moments, whatever the size of the change (an hour, or 30 minutes on Lord Howe Island): both
 -- are worked out from the real offsets around it and the earlier one after p_after wins. A time the clock skips when it
--- springs forward has none: the moment PostgreSQL gives it (just after the gap) is used.
+-- springs forward has none: the moment of the jump is used (the first moment whose local time is at or past it; 02:30
+-- on a night that goes from 02:00 to 03:00 is 03:00, never 03:30).
 create or replace function public.zella_location_local_first(p_local timestamp, p_tz text, p_after timestamptz)
 returns timestamptz language plpgsql stable security definer set search_path = public as $$
-declare c timestamptz := p_local at time zone p_tz; o1 interval; o2 interval; r timestamptz; v_any boolean;
+declare c timestamptz := p_local at time zone p_tz; o1 interval; o2 interval; r timestamptz; v_any boolean; lo bigint; hi bigint; mid bigint;
 begin
   o1 := ((c - interval '3 hours') at time zone p_tz) - ((c - interval '3 hours') at time zone 'UTC');
   o2 := ((c + interval '3 hours') at time zone p_tz) - ((c + interval '3 hours') at time zone 'UTC');
   select min(x) filter (where p_after is null or x > p_after), count(*) > 0 into r, v_any
     from (select distinct x from (values (c), ((p_local - o1) at time zone 'UTC'), ((p_local - o2) at time zone 'UTC')) v(x)) d
    where (x at time zone p_tz) = p_local;
-  if not v_any and (p_after is null or c > p_after) then r := c; end if;
+  if not v_any then
+    -- in the gap: the jump lies between the wall time read at the offset after it and at the offset before it; the
+    -- first second whose local time reaches p_local (one change in this 6 hour window, so the search is sound)
+    lo := extract(epoch from (p_local - o2) at time zone 'UTC')::bigint; hi := extract(epoch from (p_local - o1) at time zone 'UTC')::bigint;
+    if lo > hi then mid := lo; lo := hi; hi := mid; end if;
+    while hi - lo > 1 loop
+      mid := (lo + hi) / 2;
+      if (to_timestamp(mid) at time zone p_tz) >= p_local then hi := mid; else lo := mid; end if;
+    end loop;
+    c := to_timestamp(hi);
+    if p_after is null or c > p_after then r := c; end if;
+  end if;
   return r;
 end $$;
 revoke all on function public.zella_location_local_first(timestamp, text, timestamptz) from public, anon, authenticated;
@@ -120,6 +139,11 @@ returns timestamptz language plpgsql stable security definer set search_path = p
 declare r timestamptz := public.zella_location_local_first(p_day + p_opens, p_tz, p_after); s timestamptz; e timestamptz;
         lo bigint; hi bigint; mid bigint; v_off interval; v_fb timestamptz; v_t time;
 begin
+  -- an opening the clock skips moves to the jump; it counts only if the period is still open then (02:30 to 04:00 opens
+  -- at 03:00; 02:30 to 02:45 never opens that night)
+  if r is not null and not ((r at time zone p_tz)::date = p_day and (r at time zone p_tz)::time >= p_opens and (r at time zone p_tz)::time < p_closes) then
+    r := null;
+  end if;
   s := p_day::timestamp at time zone p_tz; e := (p_day + 1)::timestamp at time zone p_tz;
   v_off := (e at time zone p_tz) - (e at time zone 'UTC');
   -- a fall back that day: the offset at the day's end is smaller than at its start; find its moment to the second
@@ -140,7 +164,7 @@ revoke all on function public.zella_location_period_next(date, time, time, text,
 create or replace function public.zella_location_open_at(p_location uuid, p_at timestamptz default now())
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare l public.locations; v_tz text; v_local timestamp; v_day date; v_t time; v_hours jsonb; v_extra jsonb; v_lbl text; v_co time; v_cc time; v_closed_day boolean;
-        v_today jsonb; v_next timestamptz; d integer; v_label text;
+        v_today jsonb; v_next timestamptz; d integer; v_label text; v_end time; v_more time;
 begin
   select * into l from public.locations where id = p_location;
   if l.id is null then return null; end if;
@@ -168,7 +192,7 @@ begin
     if v_co is not null and v_t >= v_co and v_t < v_cc then
       return jsonb_build_object('open', true, 'reason', 'open', 'label', v_lbl, 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'),
                                 'today_hours', jsonb_build_array(jsonb_build_object('opens', to_char(v_co, 'HH24:MI'), 'closes', to_char(v_cc, 'HH24:MI'))),
-                                'closes_at', (v_day + v_cc) at time zone v_tz);
+                                'closes_at', public.zella_location_local_first(v_day + v_cc, v_tz, p_at));   -- the first after now (a repeated or skipped time)
     end if;
     v_label := coalesce(v_lbl, 'Closed');
     v_today := case when v_co is not null then jsonb_build_array(jsonb_build_object('opens', to_char(v_co, 'HH24:MI'), 'closes', to_char(v_cc, 'HH24:MI'))) else '[]' end;
@@ -176,9 +200,16 @@ begin
   elsif jsonb_array_length(v_hours) = 0 then
     return jsonb_build_object('open', true, 'reason', 'no_hours_set', 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', '[]'::jsonb);
   elsif exists (select 1 from jsonb_array_elements(v_today) h where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time) then
+    -- the end of the continuous opening: a period that starts at or before the current end and runs past it (09:00 to
+    -- 12:00 then 12:00 to 17:00 closes at 17:00); the end only moves later, so this stops
+    select max((h ->> 'closes')::time) into v_end from jsonb_array_elements(v_today) h where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time;
+    loop
+      select max((h ->> 'closes')::time) into v_more from jsonb_array_elements(v_today) h where (h ->> 'opens')::time <= v_end and (h ->> 'closes')::time > v_end;
+      exit when v_more is null;
+      v_end := v_more;
+    end loop;
     return jsonb_build_object('open', true, 'reason', 'open', 'time_zone', v_tz, 'local_time', to_char(v_local, 'YYYY-MM-DD"T"HH24:MI'), 'today_hours', v_today,
-      'closes_at', (select (v_day + (h ->> 'closes')::time) at time zone v_tz from jsonb_array_elements(v_today) h
-                     where v_t >= (h ->> 'opens')::time and v_t < (h ->> 'closes')::time limit 1));
+      'closes_at', public.zella_location_local_first(v_day + v_end, v_tz, p_at));   -- the first after now (a repeated or skipped time)
   else
     -- every opening today, as its first moment after now (a repeated wall time can still be ahead, even past v_t)
     select min(public.zella_location_period_next(v_day, (h ->> 'opens')::time, (h ->> 'closes')::time, v_tz, p_at)) into v_next from jsonb_array_elements(v_today) h;

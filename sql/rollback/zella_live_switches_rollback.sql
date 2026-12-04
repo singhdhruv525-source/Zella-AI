@@ -13,11 +13,12 @@ declare
   mine constant jsonb := '{
     "public.zella_message_only(uuid)": "176ea134ef1067b01619d89c5ff4decd",
     "public.zella_live_switch_guard()": "d32c013132b9b33763ee632ccda26823",
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": "f5e40bdb92459f579079cc6f787509b3",
-    "public.zella_live_switch_request_on(uuid,text,uuid,text)": "536a0f0171cd55222d3f1f3a7ed35259",
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": "87b150e5300c51cc4b9dae2bd77e1f5d",
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": "8244d5d1f3edeb9d5d134761da49ae44",
+    "public.zella_live_switch_request_on(uuid,text,uuid,text)": "8ade1352b4f6aa5de1577458acc2d44a",
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": "13c12894076f958c1a63606de8d814e8",
     "public.zella_live_switch_cancel(uuid,uuid)": "3566b95321285bc87f0ed60094f0916a",
-    "public.zella_live_switches(uuid)": "3c816a7b46f8f6ded74516cff2f16c92"
+    "public.zella_live_switches(uuid)": "3c816a7b46f8f6ded74516cff2f16c92",
+    "public.zella_live_switch_lock(text,uuid)": "8da0771cd24d5246589e3ffaf56e6176"
   }';
   -- each function's md5 before the file (production's) and after it; anything else is drift
   patched constant jsonb := '{
@@ -35,6 +36,9 @@ begin
     if v_busy then raise exception 'ROLLBACK_DRIFT: a business is in message only; an approver returns it to full service first'; end if;
   end if;
   if to_regclass('public.live_switch_requests') is not null then
+    -- held to commit: a request being written finishes first (and is then seen here); one that starts after waits and
+    -- finds the switch list gone (NOT_INSTALLED), for listed switches and full service alike (review 6182355085)
+    execute 'lock table public.live_switch_requests in share row exclusive mode';
     execute 'select exists (select 1 from public.live_switch_requests where status = ''requested'' and expires_at >= now())' into v_busy;
     if v_busy then raise exception 'ROLLBACK_DRIFT: a request to turn a switch on is waiting; decide or cancel it first'; end if;
   end if;
@@ -65,6 +69,7 @@ drop function if exists public.zella_live_switch_decide(uuid, uuid, boolean, tex
 drop function if exists public.zella_live_switch_request_on(uuid, text, uuid, text);
 drop function if exists public.zella_live_switch_off(uuid, text, uuid, text, text);
 drop function if exists public.zella_live_switch_guard();
+drop function if exists public.zella_live_switch_lock(text, uuid);
 drop function if exists public.zella_message_only(uuid);
 drop table if exists public.business_message_only;   -- empty (checked above)
 drop table if exists public.live_switch_catalog;     -- the list this file wrote; no customer data
