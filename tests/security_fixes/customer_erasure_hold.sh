@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Run on the isolated database reconstructed from the checked-in production manifest.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+DB=zsec_fix_customer_erasure_hold
+M="$REPO/sql/zella_customer_erasure_hold.sql"
+R="$REPO/sql/rollback/zella_customer_erasure_hold_rollback.sql"
+"$REPO/tests/lib/build_live.sh" "$DB"
+
+expect() {
+  if [[ "$1" != "$2" ]]; then echo "FAIL $3: expected $2, got $1" >&2; exit 1; fi
+  echo "PASS $3"
+}
+fingerprint() {
+  q "select md5(pg_get_functiondef(oid)), proacl from pg_proc where oid = 'public.zella_erase_customer(uuid,uuid)'::regprocedure"
+}
+migration_round_trip() {
+  local before after out
+  before=$(fingerprint)
+  apply "$M"
+  after=$(fingerprint)
+  [[ "$after" != "$before" ]]
+  apply "$M"
+  expect "$(fingerprint)" "$after" "second apply preserves definition and grants"
+  apply "$R"
+  apply "$R"
+  expect "$(fingerprint)" "$before" "rollback twice restores definition and grants"
+  q "alter function public.zella_erase_customer(uuid,uuid) set statement_timeout = '2s'"
+  if out=$(apply "$M"); then echo "FAIL apply accepted drift" >&2; exit 1; fi
+  [[ "$out" == *VERSION_MISMATCH* ]]
+  q "alter function public.zella_erase_customer(uuid,uuid) reset statement_timeout"
+  apply "$M"
+  q "alter function public.zella_erase_customer(uuid,uuid) set statement_timeout = '2s'"
+  if out=$(apply "$R"); then echo "FAIL rollback accepted drift" >&2; exit 1; fi
+  [[ "$out" == *ROLLBACK_DRIFT* ]]
+  q "alter function public.zella_erase_customer(uuid,uuid) reset statement_timeout"
+  expect "$(fingerprint)" "$after" "drift rejected and patched definition restored"
+}
+
+migration_round_trip
+OWNER=06000000-0000-0000-0000-000000000001
+ADMIN=06000000-0000-0000-0000-000000000002
+PLATFORM=06000000-0000-0000-0000-000000000003
+BIZ=06000000-0000-0000-0000-000000000004
+C=06000000-0000-0000-0000-000000000005
+REQUEST=06000000-0000-0000-0000-000000000006
+q "insert into auth.users (id, email, email_confirmed_at) values
+     ('$OWNER', 'owner@hold.test', now()), ('$ADMIN', 'admin@hold.test', now()), ('$PLATFORM', 'platform@hold.test', now());
+   update auth.users set invited_at = now() where id = '$PLATFORM';
+   insert into public.platform_admins (user_id, role) values ('$PLATFORM', 'zella_owner');
+   insert into public.businesses (id, name) values ('$BIZ', 'Hold test');
+   insert into public.business_members (business_id, user_id, role, status) values
+     ('$BIZ', '$OWNER', 'owner', 'active'), ('$BIZ', '$ADMIN', 'admin', 'active');
+   insert into public.customers (id, business_id, first_name) values ('$C', '$BIZ', 'Pat');
+   insert into public.sms_messages (business_id, customer_id, direction, message_body) values ('$BIZ', '$C', 'outbound', 'SMS');
+   insert into public.email_messages (business_id, customer_id, direction, body_text) values ('$BIZ', '$C', 'outbound', 'Email');
+   insert into public.calls (business_id, customer_id, direction, status, external_call_id, recording_url, transcript)
+     values ('$BIZ', '$C', 'inbound', 'completed', 'vapi-held-test', 'https://recording.test/call', 'Transcript');
+   insert into public.data_rights_requests (id, business_id, customer_id, kind) values ('$REQUEST', '$BIZ', '$C', 'erase');
+   insert into public.sensitive_approvals (business_id, action, entity_id, requested_by, decided_by, decided_at, status)
+     values ('$BIZ', 'erase_customer', '$C', '$ADMIN', '$OWNER', now(), 'approved');"
+
+# Start placement in another transaction. Wait until it holds the advisory lock before calling erasure.
+q "begin; select public.zella_legal_hold_place('$PLATFORM', '$BIZ', 'Test preservation'); select pg_sleep(3); commit" >/dev/null &
+placer=$!
+for _ in {1..100}; do
+  locked=$(q "select not pg_try_advisory_xact_lock(hashtextextended('zella_legal_holds', 0))")
+  [[ "$locked" == t ]] && break
+  sleep 0.03
+done
+expect "$locked" t "hold placement acquired the shared lock"
+expect "$(as_user "$ADMIN" aal2 "raise notice 'R=%', public.zella_erase_customer('$BIZ', '$C');")" \
+  ERR:LEGAL_HOLD "direct erasure sees the hold committed by the concurrent transaction"
+wait "$placer"
+expect "$(as_user "$OWNER" aal2 "raise notice 'R=%', public.zella_fulfil_data_rights_request('$REQUEST');")" \
+  ERR:LEGAL_HOLD "fulfilling an erase request respects the same hold"
+expect "$(q "select c.first_name, s.message_body, e.body_text, v.transcript, v.recording_url, a.used_at is null, r.status
+   from public.customers c
+   join public.sms_messages s on s.customer_id = c.id
+   join public.email_messages e on e.customer_id = c.id
+   join public.calls v on v.customer_id = c.id
+   join public.sensitive_approvals a on a.entity_id = c.id
+   join public.data_rights_requests r on r.customer_id = c.id where c.id = '$C'")" \
+  'Pat|SMS|Email|Transcript|https://recording.test/call|t|open' "held records, approval and request stay intact"
+expect "$(q "select count(*) from public.provider_deletions where external_id = 'vapi-held-test'")" \
+  0 "held call is not queued for provider deletion"
+q "select public.zella_legal_hold_release('$PLATFORM', id, 'Test release') from public.legal_holds where business_id = '$BIZ'" >/dev/null
+# Match the existing privacy_retention.sh fixture for the success case:
+# the manifest copy has NOT NULL on qualification, which the original erasure clears.
+q "alter table public.customers alter column qualification drop not null"
+expect "$(as_user "$OWNER" aal2 "raise notice 'R=%', public.zella_fulfil_data_rights_request('$REQUEST');")" \
+  '{}' "platform release permits normal approved erasure"
+expect "$(q "select first_name, (select status from public.data_rights_requests where id = '$REQUEST'),
+    (select reason from public.provider_deletions where external_id = 'vapi-held-test'),
+    (select used_at is not null from public.sensitive_approvals where entity_id = '$C')
+    from public.customers where id = '$C'")" \
+  'Deleted|done|customer_erasure|t' "normal erasure consumes approval and queues the provider copy"
+
+# Also verify install and rollback on the known erasure version before provider queueing was added.
+apply "$R"
+apply "$REPO/tests/security_fixes/prod_erase_customer.sql"
+migration_round_trip
+echo "ALL PASSED"
