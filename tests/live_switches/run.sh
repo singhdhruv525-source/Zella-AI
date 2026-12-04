@@ -180,6 +180,23 @@ wait
   && ok "an approval of a switch with no setting row and a switch off at the same moment: the off waits, then turns it off" || bad "approval and off: $UP/$OW off=$(cat "$TMPD/o1") value=$(val calls_live)"
 rm -rf "$TMPD"
 
+# Revocation and approval use conflicting locks on the actor's admin row.
+RREV=$(req "${U}2" calls_live null "'Ready after review'")
+TMPD=$(mktemp -d)
+revoke_sql="select public.zella_admin_access_set('${U}1', '${U}5', 'security_admin', true, null, false) -> 'after' ->> 'can_approve'"
+( PGAPPNAME=zrev1 "${P[@]}" -c "begin" -c "set local role service_role" -c "$revoke_sql" \
+    -c "select pg_sleep(3)" -c "commit" > "$TMPD/revoke" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zrev2 "${P[@]}" -c "set role service_role" \
+    -c "select public.zella_live_switch_decide('${U}5', '$RREV', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zrev2' and b.application_name = 'zrev1'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+wait
+[ "$UP/$AW" = yes/yes ] && grep -qx false "$TMPD/revoke" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/approve" \
+  && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RREV'")" = requested ] \
+  && ok "a decision waits for an in-flight approver revocation and leaves the switch off" || bad "revocation and approval: $UP/$AW $(cat "$TMPD/revoke" "$TMPD/approve")"
+srv "select public.zella_live_switch_cancel('${U}2', '$RREV')" > /dev/null
+rm -rf "$TMPD"
+
 # the page's read
 v=$(srv "select (j ->> 'can_turn_off') || (j ->> 'can_request') || (j ->> 'approver') || '/' || jsonb_array_length(j -> 'switches') from public.zella_live_switches('${U}3') j")
 [ "$v" = "truefalsefalse/17" ] && ok "the page read says what on call may do, with 17 listed switches" || bad "read: $v"
