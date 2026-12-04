@@ -510,7 +510,9 @@ footer, until the list is scrolled to the end.
 
 Platform roles use named permissions (`businesses.view/manage`, `telephony.manage`, `comms.manage`, `ai.configure`,
 `integrations.manage`, `billing.view/manage`, `plans.manage`, `support.manage`, `security.view/manage`, `audit.view`,
-`analytics.view`, `reports.view`). Only the Zella Voice owner manages platform admins. An admin alerts bell shows
+`analytics.view`, `reports.view`). Only the Zella Voice owner manages platform admins today; the owner decided on 4 Dec 2026 (D-80) that both owners,
+the owner and the partner, have exactly the same platform rights everywhere, managing platform admins included (being
+built in `claude/partner-equal-owner`, not live yet; two-person rules still need both owners). An admin alerts bell shows
 platform alerts live. Every admin pop-up (the alerts panel, a business's actions, a Verification desk document, the
 AI and phone dialogs, an offer claim, every confirm) is one shared pop-up (owner decision MA3, 2 Dec 2026): a side
 panel, a dialog, or a bottom sheet on a phone. Focus moves into it and stays there, and goes back where it was when it

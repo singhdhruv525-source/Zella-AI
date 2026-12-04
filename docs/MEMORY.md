@@ -618,7 +618,7 @@ most often needed:
 - **D-80, two owners (owner, 4 Dec 2026):** Zella Voice has two owners, the owner and the partner, and both are owners.
   The docs say "an owner (either of the two owners)" for what either may do, and "the two owners" for D-72 (who sees
   costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
-  the owner, are listed in the audit of that day (to be closed by code changes, not here).
+  the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
