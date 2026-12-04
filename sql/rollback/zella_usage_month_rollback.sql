@@ -12,7 +12,7 @@ declare s text;
     "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "07da4511fcc637e856e9ba3ac1835937"]
   }';
   added constant jsonb := '{
-    "public.zella_business_month(uuid,timestamp with time zone)": "67286d26a6f7ed12110db357900ad128"
+    "public.zella_business_month(uuid,timestamp with time zone)": "ee836bc3504085ced49d5bc6a6ac7890"
   }';
 begin
   for s in select jsonb_object_keys(replaced) loop
