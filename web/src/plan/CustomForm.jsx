@@ -97,7 +97,7 @@ export function CustomForm({ businessName, form, setForm, interval, options, sta
         <legend>Pricing</legend>
         <div className="ps-grid">
           {f("price", yearly ? "Price per year" : "Price per month", { prefix: "$", suffix: yearly ? "/year" : "/month", hint: hints.price, mode: "decimal" })}
-          {f("setup", "Setup fee", { prefix: "$", suffix: "one time", hint: hints.setup, mode: "decimal" })}
+          {f("setup", "Setup fee", { prefix: "$", suffix: "one-time", hint: hints.setup, mode: "decimal" })}
           {f("rate", "Overage rate", { prefix: "$", suffix: "/minute", hint: "Optional. Leave blank for no overage.", mode: "decimal" })}
         </div>
       </fieldset>

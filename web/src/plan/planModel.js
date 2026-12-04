@@ -223,7 +223,7 @@ export function summaryView(st) {
   const rows = [{ label: "Plan fee", value: `${$(amounts.planFee)}${unit}` }];
   if (d) rows.push(d.matches ? { label: `Discount ${bpText(d.bp)}`, value: `−${$(off)}`, minus: true }
     : { label: `Discount ${bpText(d.bp)}`, value: "Worked out once the plan is saved", sub: true });
-  rows.push({ label: "Setup fee (one time)", value: $(amounts.setup) });
+  rows.push({ label: "Setup fee (one-time)", value: $(amounts.setup) });
   // no refund line: "Refundable within 48 hours" is still waiting for the owner and counsel (design note, pending 4)
   const langs = languagesText(st.languages);
   if (langs) rows.push({ label: "Languages", value: `${langs}, included` });
@@ -232,7 +232,8 @@ export function summaryView(st) {
   let total;
   if (st.trial) {
     // no date: the trial starts when the owner signs up, which hasn't happened yet
-    const trial = isInt(st.trialDays) ? `the ${st.trialDays} day trial` : "the trial";
+    // "5-day" is one of the owner's billing words (4 Dec 2026); any other length keeps the words apart
+    const trial = st.trialDays === 5 ? "the 5-day trial" : isInt(st.trialDays) ? `the ${st.trialDays} day trial` : "the trial";
     total = { label: "Due at signup", amount: $(0), lines: [`First charge when ${trial} ends: ${$(amounts.first)}`, `Setup fee plus ${first}, unless canceled during the trial. ${renews}`] };
   } else {
     total = { label: "Due at signup", amount: $(amounts.first), lines: [`Setup fee plus ${first}. ${renews}`] };
@@ -423,9 +424,11 @@ export function customStatusView({ customRequest, pending }) {
 
 // ---------- the one primary action ----------
 
-export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add ons", justSaved = false }) {
+export function primaryAction({ phase, readOnly = false, tier = "", dirty = false, hasPlan = false, customStatus = "draft", editing = false, nextLabel = "Add-ons", justSaved = false }) {
   const save = { label: "Save plan and continue", phone: "Save and continue" };
-  const next = `Continue to ${String(nextLabel).toLowerCase()}`;
+  // the wizard names its step "Add ons"; the button uses the billing word "add-ons" (owner, 4 Dec 2026)
+  const word = String(nextLabel).toLowerCase();
+  const next = `Continue to ${word.replace(/\s+/g, "") === "addons" ? "add-ons" : word}`;
   if (phase === "loading") return { ...save, disabled: true, why: "Waiting for the price list." };
   if (phase === "error") return { ...save, disabled: true, why: "Prices didn't load. Try again above." };
   if (phase === "nolist") return { ...save, disabled: true, why: "No price list is published yet." };
@@ -484,7 +487,7 @@ export function refusalView(error, status) {
     case "STRIPE_PLAN_MANAGED": return r("This business now pays through Stripe. Nothing was saved. Change its plan from the business's Billing tab.");
     case "IDEMPOTENCY_CONFLICT": return r("This form changed after it was sent. Nothing was saved. Reload, then save again.");
     case "TIER_RETIRED": return r("That plan is no longer offered. Nothing was saved. Choose Core, Nova, Apex or Custom.");
-    case "MFA_REQUIRED": return r("Saving a plan needs a second sign in step. Nothing has been saved yet.", "mfa");
+    case "MFA_REQUIRED": return r("Saving a plan needs a second sign-in step. Nothing has been saved yet.", "mfa");
     case "BAD_IDEMPOTENCY_KEY": return r("The save couldn't be matched to this form. Nothing was saved. Reload, then save again.");
     case "TRIAL_OWNER_ONLY": return r("Only the Zella Voice owner or the partner can give a free trial. Nothing was saved. Turn the free trial off, or ask one of them to save it.");
     case "NOT_FOUND": return r("This business or its price list wasn't found. Nothing was saved. Reload, then try again.");

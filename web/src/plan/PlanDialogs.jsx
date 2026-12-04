@@ -56,8 +56,8 @@ export function MfaDialog({ onCancel, onVerified }) {
         <span className="zp-sp" />
         <button type="button" className="zp-btn" disabled={busy || !/^\d{6}$/.test(code.replace(/\s/g, ""))} onClick={confirm}>{busy ? <Saving /> : "Confirm and save"}</button>
       </>}>
-      <p className="zp-p">Saving a plan needs a second sign in step. Enter the 6 digit code from your authenticator app. Nothing has been saved yet, and your choices stay on the page.</p>
-      <Field label="6 digit code" icon="pin">
+      <p className="zp-p">Saving a plan needs a second sign-in step. Enter the 6-digit code from your authenticator app. Nothing has been saved yet, and your choices stay on the page.</p>
+      <Field label="6-digit code" icon="pin">
         <input className="ps-code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} disabled={busy}
           onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") confirm(); }} />
       </Field>
@@ -76,7 +76,7 @@ export function WarningDialog({ code, busy, onCancel, onSend }) {
         <span className="zp-sp" />
         <button type="button" className="zp-btn" disabled={busy || !ok} onClick={() => onSend(reason.trim())}>{busy ? <Saving /> : "Save with this reason"}</button>
       </>}>
-      <p className="zp-p">{WARNING_TEXT[code] ?? "This plan has a warning."} The server saves it only with a written reason, kept in the audit record. Nothing has been saved yet.</p>
+      <p className="zp-p">{WARNING_TEXT[code] ?? "This plan has a warning."} It can be saved only with a written reason, kept in the audit record. Nothing has been saved yet.</p>
       <Field label="Reason" icon="chat" hint="5 to 500 characters.">
         <textarea rows={3} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       </Field>

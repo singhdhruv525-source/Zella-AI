@@ -253,6 +253,39 @@ async function layoutChecks(page, label) {
   check(`${label}: every target at least 44px`, r.small.length === 0, r.small.join("; "));
 }
 
+
+// The pinned bar wherever the step is narrower than 900px (the real wizard at 1280 gives it about 760px): the total and
+// the action stay on screen while choosing, the bar never sits on the wizard's own pinned footer (Back), and content
+// scrolled into view stops above both.
+async function barChecks(page, label) {
+  const at = (y) => page.evaluate(async (y) => {
+    window.scrollTo(0, y === "end" ? document.documentElement.scrollHeight : y);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const box = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, shown: getComputedStyle(el).display !== "none" && b.height > 0 }; };
+    return { bar: box(".ps-bar"), act: box(".ps-summary .ps-act"), foot: box(".wiz-footer"), step: document.querySelector(".ps").getBoundingClientRect().width,
+      vh: window.innerHeight, barText: document.querySelector(".ps-bar")?.innerText ?? "" };
+  }, y);
+  const top = await at(0);
+  check(`${label}: step narrower than 900px`, top.step < 900, `${Math.round(top.step)}px`);
+  check(`${label}: summary's own action hidden, the pinned bar shown`, top.bar?.shown && !top.act?.shown);
+  check(`${label}: total and action on screen while choosing`, top.bar.top >= 0 && top.bar.bottom <= top.vh + 0.5 && /\$\d/.test(top.barText) && /Save/.test(top.barText), top.barText.replace(/\s+/g, " "));
+  const overlap = (r) => !r.foot || r.bar.bottom <= r.foot.top + 0.5 || r.bar.top >= r.foot.bottom - 0.5;
+  const mid = await at(Math.round(top.vh / 2));
+  check(`${label}: the bar sits above the wizard's pinned footer, no overlap (top and mid scroll)`, overlap(top) && overlap(mid),
+    `bar ${Math.round(mid.bar.top)}-${Math.round(mid.bar.bottom)}, footer ${mid.foot ? `${Math.round(mid.foot.top)}-${Math.round(mid.foot.bottom)}` : "none"}`);
+  // the last thing in the summary, brought into view as a keyboard user or a link would, ends above the bar
+  const cover = await page.evaluate(async () => {
+    const last = [...document.querySelectorAll(".ps-summary .ps-sec")].pop();
+    last.scrollIntoView({ block: "end" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return { last: last.getBoundingClientRect().bottom, bar: document.querySelector(".ps-bar").getBoundingClientRect().top };
+  });
+  check(`${label}: the bar covers no content brought into view`, cover.last <= cover.bar + 0.5, `content ends ${Math.round(cover.last)}, bar starts ${Math.round(cover.bar)}`);
+  const end = await at("end");
+  check(`${label}: at the end the summary ends above the bar`, overlap(end) && (await page.evaluate(() => document.querySelector(".ps-summary").getBoundingClientRect().bottom <= document.querySelector(".ps-bar").getBoundingClientRect().top + 0.5)));
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 (async () => {
   const server = await serve();
   const browser = await chromium.launch();
@@ -281,7 +314,7 @@ async function layoutChecks(page, label) {
         }
         if (name === "yearly") {
           check(`${label}: trial lines name no date`, /Due at signup/.test(text) && /\$0\.00/.test(text) && /\$4,990\/year/.test(text)
-            && /First charge when the 5 day trial ends: \$5,339\.00/.test(text) && /Setup fee plus first year, unless canceled during the trial\. Renews at \$4,990\.00\/year\./.test(text) && !/today|Dec \d/.test(text));
+            && /First charge when the 5-day trial ends: \$5,339\.00/.test(text) && /Setup fee plus first year, unless canceled during the trial\. Renews at \$4,990\.00\/year\./.test(text) && !/today|Dec \d/.test(text));
           check(`${label}: both languages included`, /Languages\s+English and Spanish, included/.test(text));
           check(`${label}: '2 months free' only on the Yearly choice`, (text.match(/2 months free/g) ?? []).length === 1);
         }
@@ -291,7 +324,7 @@ async function layoutChecks(page, label) {
           check(`${label}: nothing due before approval`, /Not sent yet\./.test(text) && /Nothing is due yet/.test(text));
           check(`${label}: Send for approval`, /Send for approval/.test(text));
         }
-        if (name === "waiting") check(`${label}: waiting band, Change the request and Continue`, /Waiting for approval/.test(text) && /You can.t approve your own request/.test(text) && /Continue to add ons/.test(text) && /Change the request/.test(text));
+        if (name === "waiting") check(`${label}: waiting band, Change the request and Continue`, /Waiting for approval/.test(text) && /You can.t approve your own request/.test(text) && /Continue to add-ons/.test(text) && /Change the request/.test(text));
         if (name === "approved") check(`${label}: approved terms and amounts`, /Approved on/.test(text) && /\$4,899\.00/.test(text));
         if (name === "declined") check(`${label}: declined with the approver's reason`, /Declined on/.test(text) && /Their reason: "For four sites/.test(text) && /Nothing was charged/.test(text));
         if (name === "replace") {
@@ -315,7 +348,7 @@ async function layoutChecks(page, label) {
           check(`${label}: error with Try again`, /The price list didn't load\./.test(text) && (await page.getByRole("button", { name: "Try again" }).count()) === 1);
           check(`${label}: never shown as $0 or nothing`, !/\$0\.00/.test(text));
         }
-        if (name === "readonly") check(`${label}: read only for no permission`, /You can view this plan but not change it\./.test(text) && /needs billing permission/.test(text) && /Continue to add ons/.test(text));
+        if (name === "readonly") check(`${label}: read only for no permission`, /You can view this plan but not change it\./.test(text) && /needs billing permission/.test(text) && /Continue to add-ons/.test(text));
         if (name === "stripe") check(`${label}: read only for Stripe with the Billing tab link`, /pays through Stripe/.test(text) && (await page.getByRole("link", { name: "Open the Billing tab" }).count()) === 1);
         if (name === "noprofit") {
           check(`${label}: no profit check without costs_visible`, !/Profit check/.test(text) && !/margin/i.test(text));
@@ -339,12 +372,12 @@ async function layoutChecks(page, label) {
         }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
         if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps .owner-table").innerHTML()));
-        if (name === "addons") check(`${label}: add ons notice on a tier change`, /Changing from Nova to Core can change the add ons/.test(text));
+        if (name === "addons") check(`${label}: add-ons notice on a tier change`, /Changing from Nova to Core can change the add-ons/.test(text));
         if (name === "mfa") {
           check(`${label}: step up prompt`, /Confirm it's you/.test(text));
           await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
-          await page.getByLabel("6 digit code").fill("123456");
+          await page.getByLabel("6-digit code").fill("123456");
           await page.getByRole("button", { name: "Confirm and save" }).click();
           await page.waitForTimeout(900);
           const keys = log.saves.map((s) => s.p_idempotency_key);
@@ -356,13 +389,15 @@ async function layoutChecks(page, label) {
         if (name === "lost") check(`${label}: a lost answer never says saved`, /We couldn't confirm the save\. Reload to see what was saved\./.test(text) && (await page.evaluate(() => document.body.dataset.continued)) === undefined);
         if (name === "trialrefused") check(`${label}: TRIAL_OWNER_ONLY in words`, /Only the Zella Voice owner or the partner can give a free trial\. Nothing was saved\./.test(text));
         if (name === "wizard") check(`${label}: the step renders inside the real wizard`, /Choose a plan/.test(text) && /Due at signup/.test(text) && (await page.locator(".wiz").count()) > 0);
+        if (name === "wizard") await barChecks(page, label);
+        if (name === "ready" && !phone) check(`${label}: wide step keeps the summary's action, no pinned bar`, await page.locator(".ps-summary .ps-act").isVisible() && !(await page.locator(".ps-bar").isVisible()));
         if (name === "classic") {
           const radius = await page.locator(".ps-summary .owner-primary-button").evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
           check(`${label}: the Classic look keeps its own button corners (not the pill)`, radius !== "999px" && parseFloat(radius) <= 12, radius);
         }
         if (name === "saved") {
           if (!phone) check(`${label}: after the save the summary says so and offers Continue, never 'Not saved yet'`,
-            /Plan saved as version 1\./.test(text) && !/Not saved yet/.test(text) && /Continue to add ons/.test(await page.locator(".ps-summary").innerText()));
+            /Plan saved as version 1\./.test(text) && !/Not saved yet/.test(text) && /Continue to add-ons/.test(await page.locator(".ps-summary").innerText()));
           const sent = log.saves[0]?.p_values ?? {};
           check(`${label}: Nova sends its choices and the two prices shown, no limits`, JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"])
             && sent.price_cents === 49900 && sent.setup_fee_cents === 34900, JSON.stringify(sent));
@@ -374,6 +409,7 @@ async function layoutChecks(page, label) {
 
         await shoot(page, path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), true);
         if (phone) await shoot(page, path.join(OUT, `${name}-phone-viewport.png`), false);
+        if (!phone && name === "wizard") await shoot(page, path.join(OUT, `${name}-desktop-viewport.png`), false);
         await ctx.close();
       }
     }

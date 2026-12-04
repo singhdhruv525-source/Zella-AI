@@ -253,6 +253,9 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
 
 - **No dashes or hyphens anywhere people read text**: screens, emails, texts, notifications and what the AI
   receptionist says. Not "—", not "–", not a hyphen between words.
+  - Exception (owner, 4 Dec 2026): these standard billing words keep their hyphen, and only these: "add-on" and
+    "add-ons" (also "Add-ons"), "one-time", "6-digit" (code), "5-day" (trial) and "sign-in". Every other hyphen in text
+    people read stays banned (so "8-digit" or "7-day" are written "8 digit", "7 day"), and long dashes are never allowed.
   - A pause in a sentence becomes a full stop or a comma: "Minutes used up. New calls go to your fallback number."
   - A range uses "to": "9:00 to 17:00", "1 Nov to 30 Nov", "1 to 25 of 80".
   - An empty value is never blank and never "—". It is one quiet word (`EmptyValue`), one word per kind of value:
@@ -262,7 +265,7 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
     the period in words: "AI calls, last 30 days".
   - Compound words are written as separate words, or as one word where that is the usual spelling: follow up,
     sign in, no show, check in, walk in, two step sign in, auto reload, pay as you go, read only; callback, checkup,
-    roundup, setup, Ecommerce.
+    roundup, setup, Ecommerce. The billing words in the exception above keep their hyphen.
   - Phone numbers use spaces: (555) 010 2040.
   - Code is not text: class names, routes, keys, stored values, file names, web addresses and locale tags keep theirs.
   - Wording pass (owner, 25 Nov 2026), both apps: labels are sentence case, never spaced capitals; "still working" is
@@ -273,9 +276,10 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
     "&". Admin screens never show file names or database talk: a missing setup note says what isn't switched on, with
     any file name in the note's hover tip.
 - `npm run lint` runs `web/scripts/check-dashes.mjs`, which fails on any dash or hyphen in the app's text
-  (`npm run check:writing` lists them): a hyphen after a letter or a number ("follow-up", "6-digit"), in JSX text
+  (`npm run check:writing` lists them): a hyphen after a letter or a number ("follow-up", "8-digit"), in JSX text
   between tags, next to an expression, or on lines of its own inside an element, and in label props given as an
-  expression (`title={...}`). Its tests are in `web/tests/checkDashes.test.mjs`.
+  expression (`title={...}`). The owner's billing words above pass, whole and in any case (`ALLOWED_HYPHENS` in the
+  script). Its tests are in `web/tests/checkDashes.test.mjs`.
 
 ## Writing guide (owner, 27 Nov 2026; notifications changed 28 Nov 2026)
 
@@ -350,8 +354,8 @@ month", not "/ month". Places in the app read "Settings, Billing". Times use 12 
 | inquiry | enquiry |
 | on call schedule; weekly schedule | rota |
 | auto reload | auto-reload, autoreload |
-| follow up, no show, walk in, check in, sign in, opt out, two step sign in, pay as you go | follow-up, no-show, walk-in, check-in, sign-in, opt-out |
-| six digit code | 6-digit code |
+| follow up, no show, walk in, check in, sign in, opt out, two step sign in, pay as you go | follow-up, no-show, walk-in, check-in, opt-out (sign-in is allowed, owner, 4 Dec 2026) |
+| six digit code, or 6-digit code (owner, 4 Dec 2026) | any other number with a hyphen: 8-digit code |
 | Not available yet; Coming soon | isn't built, isn't wired, needs a database update |
 | and (in the CRM) | & (in the CRM) |
 

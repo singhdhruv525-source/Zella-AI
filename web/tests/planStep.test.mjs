@@ -79,7 +79,7 @@ test("summary amounts in cents: setup fee plus the first month, or the first yea
   assert.equal(s.title, "Nova, billed monthly");
   assert.equal(s.amounts.planFee, 49900);
   assert.equal(s.amounts.first, 84800);
-  assert.deepEqual(s.rows.map((r) => [r.label, r.value]), [["Plan fee", "$499.00/month"], ["Setup fee (one time)", "$349.00"], ["Languages", "English, included"]]);
+  assert.deepEqual(s.rows.map((r) => [r.label, r.value]), [["Plan fee", "$499.00/month"], ["Setup fee (one-time)", "$349.00"], ["Languages", "English, included"]]);
   assert.equal(s.total.label, "Due at signup");
   assert.equal(s.total.amount, "$848.00");
   assert.deepEqual(s.total.lines, ["Setup fee plus first month. Renews at $499.00/month."]);
@@ -265,14 +265,14 @@ test("Custom status bands: not sent, waiting, approved, declined, from the serve
 test("one primary action per state, disabled with its reason", () => {
   assert.deepEqual(primaryAction({ phase: "loading" }), { label: "Save plan and continue", phone: "Save and continue", disabled: true, why: "Waiting for the price list." });
   assert.equal(primaryAction({ phase: "error" }).why, "Prices didn't load. Try again above.");
-  assert.equal(primaryAction({ phase: "ready", readOnly: true }).label, "Continue to add ons");
+  assert.equal(primaryAction({ phase: "ready", readOnly: true }).label, "Continue to add-ons");
   assert.equal(primaryAction({ phase: "ready", tier: "" }).disabled, true);
   assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: true }).label, "Save plan and continue");
-  assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: false, hasPlan: true }).label, "Continue to add ons");
+  assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: false, hasPlan: true }).label, "Continue to add-ons");
   assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "draft" }).label, "Send for approval");
   assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "declined" }).label, "Send for approval");
   const w = primaryAction({ phase: "ready", tier: "custom", customStatus: "waiting" });
-  assert.equal(w.label, "Continue to add ons");
+  assert.equal(w.label, "Continue to add-ons");
   assert.equal(w.why, "You can carry on. Setup can finish once the Custom plan is approved.");
   assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "waiting", editing: true }).label, "Send for approval");
   assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: true, nextLabel: "Locations" }).label, "Save plan and continue");
@@ -342,7 +342,7 @@ test("R1 the trial lines name no date and no today: $0 when the owner signs up, 
   const t = summaryView({ options: o, tier: "nova", interval: "yearly", trial: true, trialDays: 5, languages: ["en"] });
   assert.equal(t.total.label, "Due at signup");
   assert.equal(t.total.amount, "$0.00");
-  assert.deepEqual(t.total.lines, ["First charge when the 5 day trial ends: $5,339.00", "Setup fee plus first year, unless canceled during the trial. Renews at $4,990.00/year."]);
+  assert.deepEqual(t.total.lines, ["First charge when the 5-day trial ends: $5,339.00", "Setup fee plus first year, unless canceled during the trial. Renews at $4,990.00/year."]);
   assert.ok(!t.total.lines.join(" ").match(/today|Dec|2026/));
   // no trial length from the server: no number is made up
   assert.equal(summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, languages: ["en"] }).total.lines[0], "First charge when the trial ends: $848.00");
@@ -418,7 +418,7 @@ test("R8 the server's 'reason required' holds only for the terms it refused", ()
 });
 
 test("R9, R10 profit check wording; the discount card isn't removed on Custom (not an owner decision yet)", () => {
-  assert.match(src("plan/PlanSummary.jsx"), /Visible only to approvers/);
+  assert.match(src("plan/PlanSummary.jsx"), /Visible only to the Zella Voice owner and approvers they choose\./);
   assert.match(src("plan/PlanSummary.jsx"), /Target margin: \$\{m\.target\}%/);
   assert.doesNotMatch(src("plan/PlanSummary.jsx"), /Only you and the partner see this|Only approvers see this/);
   assert.doesNotMatch(src("plan/PlanOptions.jsx"), /Custom plans have no discount/);
@@ -527,7 +527,7 @@ test("U12 numbers show thousands separators when the field isn't focused", () =>
 });
 
 test("U1 right after a save, the summary says saved and offers Continue, never 'Not saved yet'", () => {
-  assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: true, justSaved: true }).label, "Continue to add ons");
+  assert.equal(primaryAction({ phase: "ready", tier: "nova", dirty: true, justSaved: true }).label, "Continue to add-ons");
   assert.match(src("plan/PlanSummary.jsx"), /justSaved/);
 });
 
@@ -549,4 +549,65 @@ test("U4, U9, U13 labels: business size, included in the plan, the Custom card, 
   assert.ok(!cards.includes("Billed yearly"));
   const o = src("plan/PlanOptions.jsx");
   for (const t of ["English, Spanish or both, included in every plan.", "Request discount", "Amounts appear after the plan is saved.", "Saved plan: ", "Discounts aren't available yet."]) assert.ok(o.includes(t), t);
+});
+
+// ---------- final design review fixes (4 Dec 2026) ----------
+const css = () => readFileSync(new URL("../src/plan/planStep.css", import.meta.url), "utf8");
+// the body of the first "@container ps (<query>) { ... }" block, braces balanced
+function containerBlock(text, query) {
+  const at = text.indexOf(`@container ps (${query})`);
+  if (at < 0) return null;
+  let i = text.indexOf("{", at) + 1, depth = 1;
+  const start = i;
+  for (; depth && i < text.length; i++) depth += text[i] === "{" ? 1 : text[i] === "}" ? -1 : 0;
+  return text.slice(start, i - 1);
+}
+
+test("F1 the pinned bar and the hidden summary action start under 900px (the wizard's 760px step); the carousel stays at 640px", () => {
+  const mid = containerBlock(css(), "max-width: 899px"), narrow = containerBlock(css(), "max-width: 640px");
+  assert.ok(mid, "an @container ps (max-width: 899px) block");
+  assert.match(mid, /\.ps-bar \{ display: flex;/);
+  assert.match(mid, /\.ps-summary \.ps-act \{ display: none; \}/);
+  assert.doesNotMatch(narrow, /\.ps-bar \{|\.ps-summary \.ps-act/, "moved, not copied");
+  // the action's reason and the save's answer go with the action, or a refusal would be hidden at 640 to 899px
+  assert.match(mid, /\.ps-phone-note \{ display: block; \}/);
+  for (const kept of [".ps-plans { display: flex", ".ps-plan { flex: 0 0 70cqw", ".ps-grid, .ps-disc { grid-template-columns: minmax(0, 1fr); }"])
+    assert.ok(narrow.includes(kept), `640 keeps ${kept}`);
+  // room for the bar: content scrolled into view stops above it (and above the wizard's footer)
+  assert.match(mid, /scroll-margin-bottom: calc\(var\(--ps-bar-h\) \+ var\(--ps-bar-bottom\)/);
+  // inside the wizard the bar sits above the wizard's own pinned footer (Back), never on top of it
+  assert.match(css(), /\.wiz \.ps \{[^}]*--ps-bar-bottom: var\(--wiz-footer-h, 0px\)/);
+  assert.match(mid, /\.ps-bar \{[^}]*bottom: var\(--ps-bar-bottom\)/);
+  assert.match(src("CreateBusinessWizard.jsx"), /--wiz-footer-h/);
+});
+
+test("F2, F3 who sees the profit check, and the warning dialog without 'the server'", () => {
+  assert.match(src("plan/PlanSummary.jsx"), />Visible only to the Zella Voice owner and approvers they choose\.</);
+  assert.ok(src("plan/PlanDialogs.jsx").includes("It can be saved only with a written reason, kept in the audit record. Nothing has been saved yet."));
+  assert.ok(!src("plan/PlanDialogs.jsx").includes("The server saves it only"));
+});
+
+test("F4 the plan step uses the owner's billing words (4 Dec 2026): add-ons, one-time, 6-digit code, 5-day trial, sign-in step", () => {
+  assert.equal(primaryAction({ phase: "ready", readOnly: true }).label, "Continue to add-ons");
+  // the wizard names the next step "Add ons"; the button still reads the billing word
+  assert.equal(primaryAction({ phase: "ready", readOnly: true, nextLabel: "Add ons" }).label, "Continue to add-ons");
+  assert.equal(primaryAction({ phase: "ready", readOnly: true, nextLabel: "Review" }).label, "Continue to review");
+  assert.match(src("PlanStep.jsx"), /can change the add-ons this business has\./);
+  assert.match(src("plan/CustomForm.jsx"), /suffix: "one-time"/);
+  const d = src("plan/PlanDialogs.jsx");
+  assert.ok(d.includes("Saving a plan needs a second sign-in step. Enter the 6-digit code from your authenticator app."), "the step up words");
+  assert.ok(d.includes('label="6-digit code"'));
+  assert.equal(refusalView({ message: "MFA_REQUIRED", code: "P0001" }).text, "Saving a plan needs a second sign-in step. Nothing has been saved yet.");
+  // only "5-day" is an allowed word: another trial length keeps the words apart
+  const o = readPlanInfo(RAW).options;
+  const t7 = summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, trialDays: 7, languages: ["en"] });
+  assert.match(t7.total.lines[0], /^First charge when the 7 day trial ends: /);
+  const t5 = summaryView({ options: o, tier: "nova", interval: "monthly", trial: true, trialDays: 5, languages: ["en"] });
+  assert.match(t5.total.lines[0], /^First charge when the 5-day trial ends: /);
+  for (const f of ["PlanStep.jsx", "plan/planModel.js", "plan/PlanCards.jsx", "plan/CustomForm.jsx", "plan/PlanOptions.jsx", "plan/PlanSummary.jsx", "plan/PlanDialogs.jsx"])
+  {
+    // what people read: quoted strings and JSX text (the "add ons" step name the wizard passes in is matched in code)
+    const strings = src(f).replace(/\/\/[^\n]*/g, "").match(/"[^"\n]*"|`[^`]*`|>[^<>{}\n]+</g) ?? [];
+    assert.ok(!strings.some((t) => /\badd ons\b|\bone time\b|\b6 digit\b|second sign in step/.test(t)), `${f}: ${strings.filter((t) => /\badd ons\b|\bone time\b|\b6 digit\b|second sign in step/.test(t)).join(" | ")}`);
+  }
 });

@@ -46,6 +46,16 @@ const docsReadyOf = (s) => !s.documentsAvailable
 
 // startStep: a step key (wizardProgress.js) to open a saved business at, from an Edit button on its page; without it a
 // saved business opens where its setup resumes.
+// The pinned footer's height on the wizard (--wiz-footer-h), so a step's own pinned bar rests on top of it instead of
+// over it (plan/planStep.css --ps-bar-bottom). Kept current as the footer grows (an error line) or shrinks.
+function footerHeight(el) {
+  const root = el?.closest(".wiz");
+  if (!root || typeof ResizeObserver === "undefined") return undefined;
+  const observer = new ResizeObserver(() => root.style.setProperty("--wiz-footer-h", `${el.offsetHeight}px`));
+  observer.observe(el);
+  return () => { observer.disconnect(); root.style.removeProperty("--wiz-footer-h"); };
+}
+
 export default function CreateBusinessWizard({ businessId: initialBusinessId, startStep = null, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
@@ -759,7 +769,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
-          {!opening && <div className="wiz-footer">
+          {!opening && <div className="wiz-footer" ref={footerHeight}>
             {error && <p className="wiz-footer-error">{error}</p>}
             {isLast && blockers.length > 0 && (
               <ul className="wiz-blockers" id="wiz-finish-why">

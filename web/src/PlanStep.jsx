@@ -101,7 +101,7 @@ function startCustom(info) {
   return customFormFrom(null, info.options?.custom?.defaults, "", info.actuals);
 }
 
-function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add ons", billingHref }) {
+function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add-ons", billingHref }) {
   const start = useMemo(() => startChoice(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
   const startForm = useMemo(() => startCustom(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [choice, setChoice] = useState(start);
@@ -246,7 +246,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
           <PlanCards options={info.options} tier={tier} interval={interval} phase="ready" disabled={readOnly} changedAt={changedAt}
             onTier={(t) => pick({ tier: t })} onInterval={(i) => pick({ interval: i })} />
           {addonsNote && (
-            <Banner tone="caution" icon="warning" title={`Changing from ${tierLabel(info.plan.tier)} to ${tierLabel(tier)} can change the add ons this business has.`}>
+            <Banner tone="caution" icon="warning" title={`Changing from ${tierLabel(info.plan.tier)} to ${tierLabel(tier)} can change the add-ons this business has.`}>
               The {nextLabel} step shows what is kept, removed or now included before anything changes there.
             </Banner>
           )}
