@@ -197,6 +197,38 @@ wait
 srv "select public.zella_live_switch_cancel('${U}2', '$RREV')" > /dev/null
 rm -rf "$TMPD"
 
+# Review 6194568225: a decision waiting for a revocation doesn't hold the switch's lock, so a switch off (INC-1) is not
+# held up behind it; the off cancels the request, and the decision is then refused.
+q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
+ROFF=$(req "${U}2" calls_live null "'Ready after a second review'")
+TMPD=$(mktemp -d)
+( PGAPPNAME=zrev3 "${P[@]}" -c "begin" -c "set local role service_role" -c "$revoke_sql" \
+    -c "select pg_sleep(3)" -c "commit" > "$TMPD/revoke" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev3' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zrev4 "${P[@]}" -c "set role service_role" \
+    -c "select public.zella_live_switch_decide('${U}5', '$ROFF', true, 'ON', null)" > "$TMPD/approve" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zrev4' and b.application_name = 'zrev3'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+OFFV=$("${P[@]}" -c "set client_min_messages = warning" -c "set statement_timeout = '1500ms'" -c "set role service_role" \
+    -c "select public.zella_live_switch_off('${U}3', 'calls_live', null, 'OFF', 'Stop calls now') ->> 'requests_cancelled'" 2>&1 | head -1)
+REVOKE_DONE=$([ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrev3'")" = 0 ] && echo yes || echo no)
+wait
+[ "$UP/$AW/$REVOKE_DONE" = yes/yes/no ] && [ "$OFFV" = 1 ] && grep -qx false "$TMPD/revoke" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/approve" \
+  && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$ROFF'")" = cancelled ] \
+  && ok "a switch off isn't held up by a decision waiting for a revocation; it cancels the request and the decision is refused" \
+  || bad "off during a revocation wait: $UP/$AW/$REVOKE_DONE off=$OFFV $(cat "$TMPD/revoke" "$TMPD/approve")"
+srv "select public.zella_live_switch_cancel('${U}2', '$ROFF')" > /dev/null   # only when the check above failed
+rm -rf "$TMPD"
+
+# Review 6194568225: expiry is the moment of the decision, not the start of its transaction.
+q "update public.platform_admins set can_approve = true where user_id = '${U}5'" > /dev/null
+RLATE=$(req "${U}2" calls_live null "'Ready, just in time'")
+v=$("${P[@]}" -c "set client_min_messages = warning" -c "begin" \
+    -c "update public.live_switch_requests set expires_at = now() + interval '1 second' where id = '$RLATE'" -c "select pg_sleep(1.5)" \
+    -c "set local role service_role" -c "select public.zella_live_switch_decide('${U}5', '$RLATE', true, 'ON', null) ->> 'status'" -c "commit" 2>&1 | grep -v '^$' | tail -1)
+[ "$v" = expired ] && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RLATE'")" = expired ] \
+  && ok "a request that expires while its decision runs expires instead of applying" || bad "expiry during the decision: $v value=$(val calls_live)"
+q "update public.platform_settings set value = 'false' where key = 'calls_live'" > /dev/null 2>&1
+
 # the page's read
 v=$(srv "select (j ->> 'can_turn_off') || (j ->> 'can_request') || (j ->> 'approver') || '/' || jsonb_array_length(j -> 'switches') from public.zella_live_switches('${U}3') j")
 [ "$v" = "truefalsefalse/17" ] && ok "the page read says what on call may do, with 17 listed switches" || bad "read: $v"
