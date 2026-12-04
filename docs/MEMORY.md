@@ -589,6 +589,13 @@ most often needed:
   turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
   calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
   change is reviewed separately.
+- **Google profile sign-in (owner, 4 Dec 2026, D-87 and D-90):** plan approved (`docs/plans/2026-12-04-google-profile-sign-in.md`,
+  #265). Only the business's owner connects Google; one profile per business until Locations; approved replies wait
+  while disconnected, post only to the same profile, and are marked "not posted" after **7 days**
+  (`google_reply_wait_days`, the owner's number, not a recommendation); the broader "manage your Business Profile"
+  permission is accepted, code limited to reading and approved replies (§39); the Google user must be an owner or
+  manager of a Google-verified profile. Built in four draft PRs, one at a time: database first
+  (`sql/zella_google_profile_sign_in.sql`).
 - **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
   first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
   email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for

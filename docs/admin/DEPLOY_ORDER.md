@@ -229,3 +229,23 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## Google profile sign-in (owner decisions D-87 and D-90, 4 Dec 2026; plan `docs/plans/2026-12-04-google-profile-sign-in.md`)
+
+Four pull requests, in order: the database (`sql/zella_google_profile_sign_in.sql`), the `google-profile` edge
+function, the n8n Review Replies workflow, then the Reviews page. `reviews_live` stays off through all four and is
+turned on only by the owner, one business first. Each step needs the owner's approval (`NN-4`):
+
+1. Read only, before applying: run `tests/google_profile/pre_apply_check.sql` on production. It returns four values
+   and nothing else: old typed-in links (each becomes unverified and inert, and its owners get one alert), businesses
+   whose typed-in location another business also typed in, approved Google replies not yet posted (they wait and are
+   marked "not posted" after 7 days unless the owner links the same profile), and whether `reviews_live` is on (it
+   must be off). Also confirm read only that the ten functions the file changes have the md5s in its header.
+2. Apply `sql/zella_google_profile_sign_in.sql` (read committed; it takes the schema change lock). Verify:
+   `select count(*) from public.zella_function_archive where migration = 'zella_google_profile_sign_in';` is 10, and
+   `select count(*) from public.review_sources where verification = 'google_sign_in';` is 0.
+   Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
+3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
+   if a function changed since; keeps connections and links once anyone connected).
+4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
+   either order's version; the mailbox file accepts only production's, so if this file goes first, the mailbox file's
+   guard needs this file's version (`7e97f7aa…`) and its provider list needs `google_profile` before it is applied.
