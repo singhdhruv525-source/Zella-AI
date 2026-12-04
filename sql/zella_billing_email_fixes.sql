@@ -31,7 +31,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_billing_email_common(uuid)": ["b6f8560d7cf2999a3379d966dceb7a02", "a18483fa3f285ca33bbe16efb6677829"],
+    "public.zella_billing_email_common(uuid)": ["b6f8560d7cf2999a3379d966dceb7a02", "6ce5944587f224dfceefb5b3e9406e7c"],
     "public.zella_billing_email_invoice_trg()": ["cc75a8987f19e2ae96c066395b79af45", "99a227f5a5d3ccdb061917bc2e52e4d9"],
     "public.zella_billing_email_subscription_trg()": ["6129b20726a9fa4e7a24940582a5943b", "8130723234b64a042764106d636eb830"],
     "public.zella_billing_email_pack_trg()": ["160bccec10e7dd48cdd6997409cb7f38", "18ab24fcfc544512f4446e9fdf1cb0a4"],
@@ -40,6 +40,7 @@ declare s text; d text;
     "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["6efab25581c8aef537953a460a763f4d", "27fa5c9cc7756be6c83a823ddb5a1865"]
   }';
   owned constant jsonb := '{
+    "public.zella_billing_card(uuid)": "1ebed3586c6d3a65bdb8f558210bee02",
     "public.zella_billing_email_business_trg()": "f26af68a5a5ae3a7ed49414dada2910c",
     "public.zella_billing_email_discount_trg()": "4f162e34b35a2bd7641ab6a9f120af09",
     "public.zella_billing_email_plan_trg()": "6c92eba6ae004e758ea86144a35c99a2",
@@ -70,16 +71,27 @@ end $$;
 -- 1. The facts every billing email may use: the business, the plan, the card (brand and last 4) and the fallback
 --    number, each with a flag saying whether it is known
 -- ---------------------------------------------------------------------------------------------------------------
+-- The saved card in one place (NN-9: brand and last 4 digits only, as Stripe sent them), for the emails, the business
+-- owner's confirm card and the admin view; words "Visa ending 4242", or "No card on file".
+create or replace function public.zella_billing_card(p_business_id uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when s.metadata ->> 'card_last4' ~ '^[0-9]{4}$' then
+      jsonb_build_object('has_card', true, 'last4', s.metadata ->> 'card_last4',
+        'brand', case lower(s.metadata ->> 'card_brand') when 'amex' then 'American Express' when 'mastercard' then 'Mastercard'
+                   when 'visa' then 'Visa' when 'discover' then 'Discover' else 'Card' end)
+      || jsonb_build_object('words', case lower(s.metadata ->> 'card_brand') when 'amex' then 'American Express' when 'mastercard' then 'Mastercard'
+                   when 'visa' then 'Visa' when 'discover' then 'Discover' else 'Card' end || ' ending ' || (s.metadata ->> 'card_last4'))
+    else jsonb_build_object('has_card', false, 'words', 'No card on file') end
+    from (select 1) one left join public.subscriptions s on s.business_id = p_business_id and s.provider = 'stripe';
+$$;
+
 create or replace function public.zella_billing_email_common(p_business_id uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_strip_nulls(jsonb_build_object('business', b.name, 'plan', initcap(p.tier),
-    'card', case when s.metadata ->> 'card_last4' ~ '^[0-9]{4}$' then s.metadata ->> 'card_last4' end,
-    'cardBrand', case when s.metadata ->> 'card_last4' ~ '^[0-9]{4}$' then case lower(s.metadata ->> 'card_brand') when 'amex' then 'American Express' when 'mastercard' then 'Mastercard'
-      when 'visa' then 'Visa' when 'discover' then 'Discover' else 'Card' end end,
-    'fallbackPhone', f.n))
-    || jsonb_build_object('hasCard', coalesce(s.metadata ->> 'card_last4' ~ '^[0-9]{4}$', false), 'hasFallback', f.n is not null)
+    'card', c ->> 'last4', 'cardBrand', c ->> 'brand', 'fallbackPhone', f.n))
+    || jsonb_build_object('hasCard', (c ->> 'has_card')::boolean, 'hasFallback', f.n is not null)
     from public.businesses b left join lateral (select * from public.business_plans x where x.business_id = b.id order by x.version desc limit 1) p on true
-    left join public.subscriptions s on s.business_id = b.id and s.provider = 'stripe'
+    cross join lateral (select public.zella_billing_card(b.id) c) k
     left join lateral (select nullif(cfg.escalation_rules ->> 'fallback_number', '') as n from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
                         where ag.business_id = b.id and ag.is_default limit 1) f on true
    where b.id = p_business_id;
@@ -308,7 +320,7 @@ create trigger zella_location_email_declined after update of status on public.nu
 
 do $$ declare f text; begin
   -- the replaced functions keep their grants (create or replace); the new ones are server only
-  foreach f in array array['zella_billing_email_business_trg()', 'zella_billing_email_plan_trg()', 'zella_billing_email_discount_trg()'] loop
+  foreach f in array array['zella_billing_email_business_trg()', 'zella_billing_email_plan_trg()', 'zella_billing_email_discount_trg()', 'zella_billing_card(uuid)'] loop
     execute format('revoke execute on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

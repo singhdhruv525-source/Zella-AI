@@ -1676,6 +1676,22 @@ during a scheduled downgrade also updates the schedule's next phase; a paid extr
 (claude/business-addons-backend) can still start an extra number without this approval and confirmation: see that
 branch's merge note.
 
+**The business Billing tab's reads (mock-up MA5; `sql/zella_billing_tab_reads.sql`, built, not applied).** Every
+total on the tab comes from the database in integer cents: the standing (paid up, payment failed, read only, paused,
+canceled, or suspended by Zella Voice with its reason category and date: the payment stage only; an open dispute shows on its own, MA5; read only comes from `sql/zella_billing_read_only.sql` on claude/business-manage-backend when that
+file is applied, before or after this one), days unpaid and when service pauses, the owed
+total, the plan, its discount and whether Stripe's price matches, every line with its end date, the card (brand and last 4
+only; no expiry is kept or returned, NN-9), the paid extras open and closed, the Payments list with owed and in dispute totals and each
+invoice's documents, disputes with their respond-by date, a timeline that names the role that acted, never a person
+(B4: the role recorded at the time when the audit row kept one, else the person's role now), packs, rollover and spend
+above the plan. Every paged list (extras, payments, timeline) has a unique order (time, then source and row id), so pages
+never repeat or skip a row. Stripe's next bill preview is a provider read through the billing-api action
+`next_bill_preview`, cached 15 minutes, never asked while payments are off (ARC-8), and marked `lines_truncated` when
+Stripe said more lines exist. A card reminder queues the existing "update your card" email as a billing email intent at
+most once a day per business (audited as `billing.card_reminder_queued`); it reports "queued", never "sent" (NN-11),
+and an intent the outbox held does not block a further one that day. Delivery tracking for the reminder is not built. Cost and margin per period are for the
+owner and the partner only (O3).
+
 ### 17.4 How usage is counted
 
 | ID | Requirement |
