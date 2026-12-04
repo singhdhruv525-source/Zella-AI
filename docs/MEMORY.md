@@ -622,7 +622,7 @@ most often needed:
 - **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
   person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency
   services, records the emergency, and alerts the business at once with a pop-up in the app and CRM plus a text to the
-  business (REQ-VOX-04b). Alert channels: to confirm against what's built.
+  business (REQ-VOX-04b). Built: the pop-up in the app and the CRM already exists (`staff_notifications`, read every 20 seconds); the alert text already exists and comes from the Zella Voice platform number, as the owner chose (`COM-11`'s own-number rule is for customer messages); push to the phone is not built yet (D-40 open); a fix pull request is coming for the missing dry-run record when texting is switched off (`ARC-8`).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
