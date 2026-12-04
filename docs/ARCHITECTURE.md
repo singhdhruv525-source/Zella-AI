@@ -2012,6 +2012,10 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
   what is on screen. The primary action has a kind (`continue`, `save` or `send`), never matched by its words. A save
   answered after the admin left the step refreshes the plan but never moves the wizard. A plan read that finishes with
   no data is an error with Try again; Try again after a failed read shows loading, never the last prices as current.
+- **The visit's draft:** the unsaved choices and Custom form are kept for the visit, so a refresh that starts the step
+  again (a new plan version from an earlier save, a failed read and its Try again) shows them again. A save of the
+  visit's own ends the draft. While the step's read is on its way again, saving and sending wait ("Waiting for the
+  latest prices."); Continue does not.
 - **Discount in the summary:** the saved discount comes off only the list price it was worked out on
   (`plan_fee.list_minor`); after a price list change it says "Worked out once the plan is saved".
 - **Discounts:** every discount, Custom included, waits for approval, and the card says so.

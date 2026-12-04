@@ -112,6 +112,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const createAnyway = useRef(false);
   const [planInfo, setPlanInfo] = useState(null);       // the plan's details (billing admins, Plan step only)
   const [planError, setPlanError] = useState("");
+  const [planLoading, setPlanLoading] = useState(false);   // the plan's read is on its way (the step's saving waits)
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
   const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
@@ -170,9 +171,10 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       // held no draft then (the error frame replaced it)
       if (planError) setPlanInfo(null);
       setPlanError("");
+      setPlanLoading(true);
       loadPlanInfo(businessId).then(
-        (info) => { if (id === planRequest.current) setPlanInfo(info); },
-        (err) => { if (id === planRequest.current) setPlanError(err.message); });
+        (info) => { if (id === planRequest.current) { setPlanInfo(info); setPlanLoading(false); } },
+        (err) => { if (id === planRequest.current) { setPlanError(err.message); setPlanLoading(false); } });
     }
   };
   useEffect(() => {
@@ -758,7 +760,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
             {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}
             {STEPS[step].key === "plan" && (
-              <PlanStep businessId={businessId} businessName={setup.business?.name} info={planInfo} loadError={planError} onReload={reloadPlan} onSaved={reloadPlan}
+              <PlanStep businessId={businessId} businessName={setup.business?.name} info={planInfo} loadError={planError} refreshing={planLoading} onReload={reloadPlan} onSaved={reloadPlan}
                 onDirty={setPlanDirty} onContinue={(saved) => (saved ? goTo(Math.min(step + 1, STEPS.length - 1)) : request(step + 1))} nextLabel={STEPS[step + 1]?.label ?? "Review"} />
             )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}

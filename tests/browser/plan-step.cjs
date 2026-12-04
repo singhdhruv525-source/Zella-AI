@@ -119,7 +119,12 @@ const S = {
   // PR #227 review: in the wizard, Try again after a failed reload shows loading, never the old prices as ready
   wizardretry: { info: BASE, wizard: true, gets: ["fail", "hold"], save: ["PRICE_LOCKED"] },
   // PR #227 review: a save started on an earlier visit to the step never moves the wizard on a later visit
-  wizardstale: { info: BASE, wizard: true, gate: true },
+  wizardstale: { info: BASE, wizard: true, gate: true, after: { ...BASE, plan: novaPlan(1), versions: versions(1) } },
+  // PR #227 review: after PRICE_LOCKED the refresh is pending: saving waits for it; then the new list
+  wizardrefresh: { info: BASE, wizard: true, after: { ...BASE, options: NEW_LIST }, save: ["PRICE_LOCKED"], getGate: true },
+  // PR #227 review: a failed refresh, then Try again: the unsaved choices (and a Custom form) are still there
+  wizarddraft: { info: BASE, wizard: true, gets: ["fail"], save: ["PRICE_LOCKED"] },
+  wizarddraftcustom: { info: BASE, wizard: true, gets: ["fail"], save: ["PRICE_LOCKED"] },
 };
 
 function evaluate(values, noCosts = false) {
@@ -156,6 +161,9 @@ async function open(browser, name, phone) {
   // a held save: answered only once the check calls release()
   let release = () => {};
   const gate = sc.gate ? new Promise((r) => { release = r; }) : null;
+  // a held plan read after a save: answered only once the check calls releaseGet()
+  let releaseGet = () => {};
+  const getGate = sc.getGate ? new Promise((r) => { releaseGet = r; }) : null;
   await ctx.route((url) => ["http:", "https:"].includes(url.protocol), async (route) => {
     const url = new URL(route.request().url());
     if (["localhost", "127.0.0.1"].includes(url.hostname)) return route.continue();
@@ -178,13 +186,15 @@ async function open(browser, name, phone) {
       if (g === "hold") return;
       if (g === "fail") return json({ message: "upstream failed" }, 503);
       log.gets = (log.gets ?? 0) + 1;
-      return json(log.saves.length && sc.after ? sc.after : sc.info);
+      if (getGate && log.answered) await getGate;
+      return json(log.answered && sc.after ? sc.after : sc.info);
     }
     if (url.pathname === "/rest/v1/rpc/zella_setup_plan_saved") return json({ saved: false, version: null });
     if (url.pathname === "/rest/v1/rpc/zella_plan_evaluate") { log.evaluates++; return json(evaluate(body.p_values, Boolean(sc.noCosts))); }
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_save") {
       log.saves.push(body);
       if (gate) await gate;
+      log.answered = (log.answered ?? 0) + 1;
       const next = saves.shift() ?? "saved";
       if (next === "lost") return route.abort("failed");
       // the real rule (backend 38f94335): a Custom request needs custom_reason, 5 to 1,000 characters
@@ -207,7 +217,7 @@ async function open(browser, name, phone) {
   await page.goto(`http://127.0.0.1:${PORT}/${sc.theme ? `?theme=${sc.theme}` : sc.wizard ? "?wizard=1" : ""}`);
   if (!sc.hold) await page.locator(".ps").first().waitFor();
   await page.waitForTimeout(400);
-  return { ctx, page, errors, log, release: () => release() };
+  return { ctx, page, errors, log, release: () => release(), releaseGet: () => releaseGet() };
 }
 
 // the steps that bring each state on screen
@@ -215,7 +225,8 @@ async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
   if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard", "checkoutrefused",
-    "busylock", "wizardretry", "wizardstale"].includes(name)) await pickTier("Nova");
+    "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft"].includes(name)) await pickTier("Nova");
+  if (name === "wizarddraft") { await page.getByRole("radio", { name: /Yearly/ }).click(); await page.waitForTimeout(300); }
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
     await page.getByRole("switch").click();
@@ -224,13 +235,13 @@ async function act(page, name, phone) {
   if (name === "compare") await page.getByRole("button", { name: /Compare plans/ }).click();
   if (name === "addons") await pickTier("Core");
   if (name === "trialrefused") await page.getByRole("switch").click();
-  if (name === "custom") {
+  if (name === "custom" || name === "wizarddraftcustom") {
     await pickTier("Custom");
     const fill = async (label, v) => { await page.getByLabel(label, { exact: true }).fill(v); };
     await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Overage rate", "0.30");
     // the business's size: users and locations come from its setup (business_actuals); the minutes are typed
     const size = page.getByRole("group", { name: "Business size" });
-    check(`custom ${phone ? "390" : "1280"}: size prefilled from the business's actuals (locations not counted yet)`, (await size.getByLabel("Current users").inputValue()) === "8" && (await size.getByLabel("Current locations").inputValue()) === "");
+    if (name === "custom") check(`custom ${phone ? "390" : "1280"}: size prefilled from the business's actuals (locations not counted yet)`, (await size.getByLabel("Current users").inputValue()) === "8" && (await size.getByLabel("Current locations").inputValue()) === "");
     await size.getByLabel("Current locations").fill("3");
     await size.getByLabel("Expected AI minutes/month").fill("2500");
     await page.getByLabel(/^Why Custom \(required\)/).fill("Three clinics today and a fourth in March; one contract for every site.");
@@ -241,9 +252,10 @@ async function act(page, name, phone) {
     await page.getByRole("button", { name: "Change the request" }).click();
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
-  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused", "busylock", "wizardretry", "wizardstale"].includes(name) || name === "replace" || name === "replacechanged") {
+  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom"].includes(name)
+    || name === "replace" || name === "replacechanged") {
     await page.waitForTimeout(450);
-    const label = name === "replace" || name === "replacechanged" ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
+    const label = ["replace", "replacechanged", "wizarddraftcustom"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
     const bar = phone || S[name].wizard;   // the wizard at 1280 gives the step under 900px: the pinned bar
     await page.locator(bar ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: bar && label === "Save plan and continue" ? "Save and continue" : label }).click();
     await page.waitForTimeout(600);
@@ -265,6 +277,38 @@ async function shoot(page, file, fullPage) {
   await page.screenshot({ path: file, fullPage });
 }
 
+// the tap targets under root smaller than 44px on either side. A label counts for a control only when it is that
+// control's own label (label.control), since only then does a tap on it reach the control
+function smallTargets(page, root) {
+  return page.evaluate((root) => {
+    const sel = "button, a[href], [role=radio], [role=switch], [role=checkbox], input:not([type=checkbox]), textarea, summary, label.ps-check";
+    const small = [];
+    for (const el of document.querySelector(root).querySelectorAll(sel)) {
+      const b = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      if (b.width === 0 || b.height === 0 || st.visibility === "hidden" || st.display === "none") continue;
+      const big = (r) => r.width >= 44 - 0.5 && r.height >= 44 - 0.5;
+      const lab = el.closest("label");
+      if (big(b) || (lab && lab !== el && lab.control === el && big(lab.getBoundingClientRect()))) continue;
+      small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.width)}x${Math.round(b.height)}px`);
+    }
+    return small;
+  }, root);
+}
+
+// the checker itself: inside one big label, its own small input counts as big (the label reaches it); a small button
+// beside it does not (the label's control is the input, not the button)
+async function smallTargetsSelfTest(page, label) {
+  await page.evaluate(() => {
+    const d = document.createElement("div"); d.id = "zz-fixture";
+    d.innerHTML = '<label style="display:block;width:200px;height:60px"><input id="zz-own" style="width:30px;height:20px"><button type="button" id="zz-other" style="width:20px;height:20px">x</button></label>';
+    document.body.append(d);
+  });
+  const small = await smallTargets(page, "#zz-fixture");
+  await page.evaluate(() => document.getElementById("zz-fixture").remove());
+  check(`${label}: the 44px check counts a label only for its own control`, small.length === 1 && /^button/.test(small[0]), small.join("; "));
+}
+
 async function layoutChecks(page, label) {
   const r = await page.evaluate(() => {
     const doc = document.documentElement;
@@ -273,20 +317,9 @@ async function layoutChecks(page, label) {
     const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === "auto" || o === "scroll" || o === "hidden") return true; } return false; };
     const out = [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > doc.clientWidth + 0.5 && !scrolls(el))
       .slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} right=${Math.round(el.getBoundingClientRect().right)}`);
-    const sel = "button, a[href], [role=radio], [role=switch], [role=checkbox], input:not([type=checkbox]), textarea, summary, label.ps-check";
-    const small = [];
-    for (const el of document.querySelectorAll(sel)) {
-      const b = el.getBoundingClientRect();
-      const st = getComputedStyle(el);
-      if (b.width === 0 || b.height === 0 || st.visibility === "hidden" || st.display === "none") continue;
-      // both sides of the element that takes the tap; a wrapping label counts, since a tap on it reaches the control
-      const big = (r) => r.width >= 44 - 0.5 && r.height >= 44 - 0.5;
-      const lab = el.closest("label");
-      if (big(b) || (lab && lab !== el && big(lab.getBoundingClientRect()))) continue;
-      small.push(`${el.tagName.toLowerCase()}${el.className ? "." + String(el.className).split(" ")[0] : ""} "${(el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 30)}" ${Math.round(b.width)}x${Math.round(b.height)}px`);
-    }
-    return { sideways, small, out };
+    return { sideways, out };
   });
+  r.small = await smallTargets(page, "body");
   check(`${label}: no sideways page scroll`, r.sideways <= 0, `scrollWidth - clientWidth = ${r.sideways}${r.out.length ? `; past the edge: ${r.out.join(", ")}` : ""}`);
   check(`${label}: every target at least 44px`, r.small.length === 0, r.small.join("; "));
 }
@@ -342,7 +375,7 @@ async function finish(ctx, errors, label) {
     for (const name of Object.keys(S).filter((n) => !only.length || only.includes(n))) {
       for (const phone of [false, true]) {
         const label = `${name} ${phone ? "390" : "1280"}`;
-        const { ctx, page, errors, log, release } = await open(browser, name, phone);
+        const { ctx, page, errors, log, release, releaseGet } = await open(browser, name, phone);
         try { await act(page, name, phone); } catch (e) {
           await page.screenshot({ path: path.join(OUT, `FAILED-${name}-${phone ? "phone" : "desktop"}.png`) });
           // the widest elements, to find what pushed the layout
@@ -416,9 +449,44 @@ async function finish(ctx, errors, label) {
           await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /^\s*(\d+\s*)?Plan\b/.test(x.innerText) && !x.closest(".ps")); b?.click(); });
           await page.locator(".ps").first().waitFor();
           await page.waitForTimeout(400);
+          // an edit on this visit: Apex chosen, not saved
+          await page.locator(".ps-plans [role=radio]", { hasText: "Apex" }).first().click();
+          await page.waitForTimeout(300);
+          const getsBefore = log.gets;
           release();
-          await page.waitForTimeout(900);
+          await page.waitForTimeout(1200);
           check(`${label}: the earlier visit's save never moves the wizard on`, (await page.locator(".ps").count()) > 0 && /Choose a plan/.test(await page.locator(".ps").first().innerText()));
+          const chosen = await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText().catch(() => "");
+          check(`${label}: the refresh brought plan version 1, and this visit's unsaved Apex is still chosen`, log.gets > getsBefore && /Version 1|version 1/.test(await page.locator(".ps").first().innerText())
+            && /Apex/.test(chosen) && /Unsaved changes on this step/.test(await page.locator("body").innerText()), `gets ${getsBefore}->${log.gets}, chosen ${chosen.slice(0, 20)}`);
+        }
+        if (name === "wizardrefresh") {
+          // the refresh after PRICE_LOCKED is still on its way: the old prices are on screen, saving waits
+          const btn = page.locator(".ps-bar .owner-primary-button");
+          const words = await page.locator(".ps").first().innerText();
+          check(`${label}: while the new prices load, saving waits (disabled, with why)`, (await btn.getAttribute("aria-disabled")) === "true" && /Waiting for the latest prices\./.test(words), (await btn.innerText()) + " | " + (words.match(/Waiting.{0,40}/)?.[0] ?? ""));
+          const n = log.saves.length;
+          await btn.click({ force: true }); await page.waitForTimeout(300);
+          check(`${label}: a click while it loads sends nothing`, log.saves.length === n, `${log.saves.length} saves`);
+          releaseGet();
+          await page.waitForTimeout(800);
+          check(`${label}: once the new list is in, saving is back and shows the new price`, (await btn.getAttribute("aria-disabled", { timeout: 3000 }).catch(() => "gone")) === null && /\$529/.test(await page.locator(".ps").first().innerText()));
+        }
+        if (name === "wizarddraft" || name === "wizarddraftcustom") {
+          check(`${label}: the refresh failed: error with Try again`, /The price list didn't load\./.test(text));
+          await page.locator(".ps").getByRole("button", { name: "Try again" }).first().click();
+          await page.waitForTimeout(900);
+          const t2 = await page.locator(".ps").first().innerText();
+          if (name === "wizarddraft") {
+            const chosen = await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText().catch(() => "");
+            const yearly = await page.getByRole("radio", { name: /Yearly/ }).getAttribute("aria-checked");
+            check(`${label}: after Try again the unsaved choices are still there (Nova, yearly)`, /Nova/.test(chosen) && yearly === "true", `${chosen.slice(0, 20)} yearly=${yearly}`);
+          } else {
+            check(`${label}: after Try again the unsaved Custom form is still there`, /Custom/.test(await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText().catch(() => ""))
+              && (await page.getByLabel("Price per month", { exact: true }).inputValue()) === "2,900"
+              && /fourth in March/.test(await page.getByLabel(/^Why Custom \(required\)/).inputValue()), t2.slice(0, 120).replace(/\s+/g, " "));
+          }
+          check(`${label}: "Unsaved changes" is true: the draft is on screen`, /Unsaved changes on this step/.test(await page.locator("body").innerText()));
         }
         if (name === "approved") check(`${label}: approved terms and amounts`, /Approved on/.test(text) && /\$4,899\.00/.test(text));
         if (name === "declined") check(`${label}: declined with the approver's reason`, /Declined on/.test(text) && /Their reason: "For four sites/.test(text) && /Nothing was charged/.test(text));
@@ -507,6 +575,7 @@ async function finish(ctx, errors, label) {
         // who approves is zella_can_approve: never "the owner or the partner approves" (owner decision, 4 Dec 2026)
         check(`${label}: approvals named as an approver, never the owner or the partner`, !/owner or the partner (approves|can)/i.test(text), text.match(/.{0,40}owner or the partner.{0,40}/i)?.[0]);
         if (phone && name !== "loading") await layoutChecks(page, label);
+        if (phone && name === "ready") await smallTargetsSelfTest(page, label);
         if (phone && name === "loading") await layoutChecks(page, label);
 
         await shoot(page, path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`), true);

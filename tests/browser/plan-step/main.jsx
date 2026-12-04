@@ -23,7 +23,9 @@ const BIZ = "00000000-0000-0000-0000-0000000000b1";
 function Harness() {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
-  const load = () => { setError(""); loadPlanInfo(BIZ).then(setInfo, (e) => setError(e.message || "The plan didn't load.")); };
+  const [refreshing, setRefreshing] = useState(false);
+  const load = () => { setError(""); setRefreshing(true);
+    loadPlanInfo(BIZ).then((i) => { setInfo(i); setRefreshing(false); }, (e) => { setError(e.message || "The plan didn't load."); setRefreshing(false); }); };
   useEffect(load, []);
   return (
     // as in the admin: .owner-app is a row (sidebar, main); the step sits in the one main column
@@ -34,7 +36,7 @@ function Harness() {
       </header>
       {/* the admin's own content area and its padding, as the wizard sits in it */}
       <main className="owner-content">
-        <PlanStep businessId={BIZ} businessName="Test Pipe Pros" info={info} loadError={error} onReload={load}
+        <PlanStep businessId={BIZ} businessName="Test Pipe Pros" info={info} loadError={error} refreshing={refreshing} onReload={load}
           onSaved={() => { document.body.dataset.saved = "1"; }} onDirty={(d) => { document.body.dataset.dirty = d ? "1" : "0"; }}
           onContinue={(saved) => { document.body.dataset.continued = saved ? "saved" : "plain"; }} nextLabel="Add ons" billingHref="#billing" />
         <div style={{ marginTop: 16 }}><button type="button" className="owner-secondary-button" style={{ minHeight: 44 }}>Back</button></div>

@@ -69,6 +69,9 @@ export default function PlanStep(props) {
   const visit = useRef(true);
   useEffect(() => { visit.current = true; return () => { visit.current = false; }; }, []);
   const onContinue = useCallback((saved) => { if (visit.current) continueTo?.(saved); }, [continueTo]);
+  // this visit's unsaved choices, kept here so a refresh that starts the step again (a new plan version, a failed
+  // read and its Try again) shows them again instead of dropping them (PR #227 review)
+  const [draft, setDraft] = useState(null);
   if (!loadError && info && !info.denied && info.priceList === "none") return <Frame phase="nolist" onReload={onReload} />;
   if (loadError || (info && !info.denied && !info.options)) return <Frame phase="error" onReload={onReload} />;
   if (!info) return <Frame phase="loading" />;
@@ -82,7 +85,7 @@ export default function PlanStep(props) {
     );
   }
   // a new plan version or a new or decided Custom request starts the step again from what the server now holds
-  return <PlanStepBody key={stepKey(info)} {...props} info={info} onContinue={onContinue} />;
+  return <PlanStepBody key={stepKey(info)} {...props} info={info} onContinue={onContinue} draft={info.readOnlyReason === null ? draft : null} onDraft={setDraft} />;
 }
 
 const langsOf = (l) => (Array.isArray(l) && l.length ? [...l].sort() : ["en"]);
@@ -108,12 +111,14 @@ function startCustom(info) {
   return customFormFrom(null, info.options?.custom?.defaults, "", info.actuals);
 }
 
-function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add-ons", billingHref }) {
+// refreshing: the step's read is on its way again (after a refusal or a save); saving waits for it (PR #227 review)
+function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onReload, onContinue, nextLabel = "Add-ons", billingHref, refreshing = false, draft = null, onDraft }) {
   const start = useMemo(() => startChoice(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
   const startForm = useMemo(() => startCustom(info), []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [choice, setChoice] = useState(start);
-  const [form, setForm] = useState(startForm);
-  const [editing, setEditing] = useState(false);
+  // the visit's unsaved draft, when the step starts again from a refresh; compared with what the server now holds
+  const [choice, setChoice] = useState(() => draft?.choice ?? start);
+  const [form, setForm] = useState(() => draft?.form ?? startForm);
+  const [editing, setEditing] = useState(() => draft?.editing ?? false);
   const [check, setCheck] = useState(null);
   const [checking, setChecking] = useState(false);
   const [pricing, setPricing] = useState(null);
@@ -123,7 +128,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const [showErrors, setShowErrors] = useState(false);
   const [reasonError, setReasonError] = useState(false);
   const [forcedKey, setForcedKey] = useState(null);   // the terms the server refused for a missing reason
-  const [changedAt, setChangedAt] = useState("");
+  const [changedAt, setChangedAt] = useState(() => draft?.changedAt ?? "");
   const [justSaved, setJustSaved] = useState("");   // the save's words until the saved plan loads
   const held = useRef(null);       // { json, key }: one idempotency key per request body (BE-4)
   const last = useRef(null);       // { payload, acks }: the save a dialog continues
@@ -143,6 +148,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
 
   const dirty = JSON.stringify(choice) !== JSON.stringify(start) || (isCustom && formEditable && JSON.stringify(form) !== JSON.stringify(startForm));
   useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
+  // kept with the visit while unsaved; a save of this visit's own (saved or sent) ends it
+  const settled = useRef(false);
+  useEffect(() => { if (!settled.current) onDraft?.(dirty ? { choice, form, editing, changedAt } : null); }, [dirty, choice, form, editing, changedAt, onDraft]);
 
   // the server's check as the choices change (debounced; only the newest answer counts): the profit check for the
   // owner and the partner, and the Custom minimum for everyone
@@ -167,7 +175,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, languages,
     discount: discountForSummary(pricing, tier, interval), customStatus: isCustom && editing ? "draft" : status.status, customValues: approvedValues });
   const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null, idle: !payload });
-  const action = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing, nextLabel, justSaved: Boolean(justSaved) });
+  const shown = primaryAction({ phase: "ready", readOnly, tier, dirty, hasPlan: Boolean(info.plan), customStatus: status.status, editing, nextLabel, justSaved: Boolean(justSaved) });
+  // while the read is on its way again the prices on screen may be old: Continue stays, saving and sending wait
+  const action = refreshing && shown.kind !== "continue" ? { ...shown, disabled: true, why: "Waiting for the latest prices." } : shown;
   const bar = phoneBarView(s, { tier, interval, trial });
   const changed = priceListChanged(info) || Boolean(changedAt);
 
@@ -193,6 +203,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     if (r.state === "unknown") { setSaid({ kind: "lost", text: r.text }); return; }
     if (r.state === "declined") { held.current = null; setDialog(null); setSaid({ kind: "refused", text: r.text }); onReload?.(); return; }
     held.current = null; last.current = null; setDialog(null);
+    settled.current = true; onDraft?.(null);
     setSaid({ kind: "done", text: r.text });
     if (r.state === "saved") { setJustSaved(r.text); onSaved?.(); onContinue?.(true); return; }
     // a Custom request waits for approval: the step shows where it stands, and the admin can carry on
