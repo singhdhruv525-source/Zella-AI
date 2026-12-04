@@ -484,15 +484,27 @@ day you already have."
      from public.businesses b cross join generate_series(0, 2) g
    on conflict (key, window_start) do update set hits = greatest(public.rate_limits.hits, 1000);
    ```
-   Check it: `select public.zella_rate_limit('invite-email:business:<a business id>:3600', 30, 3600);` answers false.
-   `tests/invite_cutover_pause/run.sh` runs these two blocks, exactly as written here, on an isolated database.
+   The hold covers fixed hourly windows, so it lapses two to three hours after it runs, and a stalled deploy can
+   outlive it. **Hard rule: every step from 3 to 5 begins with this check, and if it answers more than 0, run the hold
+   again first** (it is safe to run again: it extends to the windows from now on and never lowers a counter):
+   ```sql
+   -- invite-email pause: check (businesses not held for this hour and the next; must be 0)
+   select count(*) from public.businesses b
+    where (select count(*) from public.rate_limits r
+            where r.key = 'invite-email:business:' || b.id::text || ':3600' and r.hits >= 1000
+              and r.window_start in (to_timestamp(floor(extract(epoch from now()) / 3600) * 3600),
+                                     to_timestamp((floor(extract(epoch from now()) / 3600) + 1) * 3600))) < 2;
+   ```
+   If a step runs long, check again every hour until step 5 releases the hold.
+   `tests/invite_cutover_pause/run.sh` runs these blocks, exactly as written here, on an isolated database, including
+   a window that rolls over.
    **Drain before step 3.** A `staff-invite` request that passed its limit check just before the hold can still send.
    Supabase's documented limits (supabase.com/docs/guides/functions/limits) give a request idle timeout of 150 seconds
    and a longer worker wall clock limit (400 seconds on paid plans), so wait **10 minutes** after the hold: that covers
    the longest a request can still be running, with margin. Then check the `staff-invite` invocation logs (Edge
    Functions, staff-invite, Logs) show no request that started before the hold and is still open; if the logs can't
    show that, the 10 minutes alone is the drain.
-3. Deploy `owner-provision-business` and `staff-invite` together, **before** `zella_invite_emails_switch.sql` is
+3. First the hold check (step 2). Deploy `owner-provision-business` and `staff-invite` together, **before** `zella_invite_emails_switch.sql` is
    applied. They share `staff-invite/deps.ts`. Until the migration lands, both new senders find no
    `zella_invite_email_gate` and fail closed: the invitation is saved, the answer is `NOT_INSTALLED`, and no email is
    sent (`staff-invite/deps_test.ts` and `logic_test.ts` test this for both modes). With the hold from step 2 in place,
@@ -501,10 +513,10 @@ day you already have."
    seconds wall clock, plus margin) and check the `owner-provision-business` and `staff-invite` invocation logs: where
    they show the function's version, none may come from the previous version in the last 10 minutes; where they
    don't, the 10 minutes alone is the drain. Only then apply step 4. The hold stays on through both drains, so nothing is sent while you wait.
-4. Apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
+4. First the hold check (step 2). Apply `zella_invite_emails_switch.sql` (`zella_invite_email_gate` and the `auth_invite_emails_live` setting, added
    as off). From then on the senders record a dry run instead of `NOT_INSTALLED`, and still send nothing. Leave
    `auth_invite_emails_live` off.
-5. Release the hold. From now on the switch, which is off, is what keeps invitation emails from going out.
+5. First the hold check (step 2). Then confirm the switch is in place and off: `select value from public.platform_settings where key = 'auth_invite_emails_live';` answers `false`. Only then release the hold. From now on the switch, which is off, is what keeps invitation emails from going out.
    ```sql
    -- invite-email pause: release (removes exactly the hold's rows; safe to run twice)
    delete from public.rate_limits where key like 'invite-email:business:%:3600' and hits >= 1000;

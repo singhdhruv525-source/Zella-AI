@@ -18,8 +18,8 @@ q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 DOC="$REPO/docs/admin/MANAGE_BACKEND.md"
 block() { awk -v tag="$1" '/^ *```sql$/ { inb = 1; buf = ""; next } /^ *```$/ && inb { if (buf ~ tag) print buf; inb = 0; next } inb { sub(/^   /, ""); buf = buf $0 "\n" }' "$DOC"; }
-HOLD=$(block "invite-email pause: hold"); RELEASE=$(block "invite-email pause: release")
-[ -n "$HOLD" ] && [ -n "$RELEASE" ] && ok "the document has the hold and the release" || { bad "the document has no pause blocks"; echo "$fails failed"; exit 1; }
+HOLD=$(block "invite-email pause: hold"); RELEASE=$(block "invite-email pause: release"); CHECK=$(block "invite-email pause: check")
+[ -n "$HOLD" ] && [ -n "$RELEASE" ] && [ -n "$CHECK" ] && ok "the document has the hold, the check and the release" || { bad "the document has no pause blocks"; echo "$fails failed"; exit 1; }
 BA=$(q "insert into public.businesses (name) values ('Pause Alpha') returning id" | head -1)
 BB=$(q "insert into public.businesses (name) values ('Pause Beta') returning id" | head -1)
 # what every sender asks before an email (staff-invite/logic.ts SEND_LIMITS: the business's 30 an hour)
@@ -33,6 +33,14 @@ q "select public.zella_rate_limit('invite:business:$BA:h', 20, 3600)" > /dev/nul
   && ok "the hold covers this hour and the next two (a deploy that crosses the hour stays paused)" || bad "hold windows"
 "${P[@]}" -c "$HOLD" > /dev/null && [ "$(send_ok "$BA")" = f ] && ok "the hold runs twice" || bad "second hold"
 [ "$(q "select hits from public.rate_limits where key = 'invite:business:$BA:h'")" = 1 ] && ok "other limits' counters are untouched" || bad "other limit changed"
+# PR #169 review: the hold fills fixed hourly windows, so a stalled deploy outlives it. Every step from 3 to 5 starts with
+# the check (businesses not held for this hour and the next) and re-applies the hold when it answers more than 0.
+chk() { "${P[@]}" -c "$CHECK"; }
+[ "$(chk)" = 0 ] && ok "the check: every business is held for this hour and the next" || bad "check after hold: $(chk)"
+# three hours pass: move the hold's windows back, as if the clock rolled over
+q "update public.rate_limits set window_start = window_start - interval '3 hours' where key like 'invite-email:business:%:3600' and hits >= 1000" > /dev/null
+[ "$(send_ok "$BA")" = t ] && [ "$(chk)" = 2 ] && ok "after the windows roll over the hold has lapsed, and the check says so (2 businesses)" || bad "rollover: send $(send_ok "$BA"), check $(chk)"
+"${P[@]}" -c "$HOLD" > /dev/null && [ "$(chk)" = 0 ] && [ "$(send_ok "$BA")$(send_ok "$BB")" = ff ] && ok "re-applying the hold extends it to the new windows" || bad "re-apply: $(chk)"
 "${P[@]}" -c "$RELEASE" > /dev/null && ok "the release runs" || bad "release: $("${P[@]}" -c "$RELEASE" 2>&1 | grep -m1 ERROR)"
 [ "$(q "select count(*) from public.rate_limits where key like 'invite-email:business:%' and hits >= 1000")" = 0 ] && ok "the release removes the hold's rows" || bad "rows left"
 [ "$(send_ok "$BA")$(send_ok "$BB")" = tt ] && ok "after the release invitation emails are allowed again" || bad "still refused"
