@@ -142,6 +142,75 @@ begin
   assert not exists (select 1 from public.calls where external_call_id = 'zt-call-b3' and needs_human), 'an unticked reason marked the call';
   update public.ai_agent_configs set escalation_rules = escalation_rules - 'triggers' where agent_id = 'f3000000-0000-0000-0000-00000000000a';
 
+  -- review 6195918628 (Major): a stored transfer is never handed back once transfers are switched off. F transfers a
+  -- caller; then F switches transfer_to_human off; the Brain's retry with the same key gets the refusal path (call
+  -- marked, one callback), never the stored number, and no destination is given any more
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f2000000-0000-0000-0000-00000000000f', 'inbound', 'answered', 'zt-call-r1', '+15555550131');
+  r := public.zella_ai_tool('zt-call-r1', 'f2000000-0000-0000-0000-00000000000f', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-r1');
+  assert r ->> 'status' = 'transfer', 'F''s first transfer: ' || r::text;
+  update public.ai_agent_configs set business_context = '{"disabled_tools": ["transfer_to_human"]}' where agent_id = 'f3000000-0000-0000-0000-00000000000f';
+  r := public.zella_ai_tool('zt-call-r1', 'f2000000-0000-0000-0000-00000000000f', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-r1');
+  assert r ->> 'status' = 'no_one_available' and not (r ? 'transfer_number'), 'a stored transfer was replayed after transfers were switched off: ' || r::text;
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-r1' and needs_human), 'replay refused: the call was not marked';
+  r := public.zella_ai_tool('zt-call-r1', 'f2000000-0000-0000-0000-00000000000f', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-r1');
+  assert (select count(*) from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550131') and reason = 'needs_human') = 1,
+    'replay refused: not exactly one callback';
+  r := public.zella_transfer_destination('zt-call-r1', null, null, null);
+  assert r ->> 'ok' = 'false', 'a destination was given while transfers are switched off: ' || r::text;
+  update public.ai_agent_configs set business_context = '{}' where agent_id = 'f3000000-0000-0000-0000-00000000000f';
+  -- still allowed: the replay and the destination work as before
+  r := public.zella_ai_tool('zt-call-r1', 'f2000000-0000-0000-0000-00000000000f', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-r1');
+  assert r ->> 'status' = 'transfer' and r ->> 'repeated' = 'true', 'an allowed replay changed: ' || r::text;
+  assert public.zella_transfer_destination('zt-call-r1', null, null, null) ->> 'ok' = 'true', 'an allowed destination was refused';
+
+  -- owner decision D-81: an emergency never overrides a switched off transfer, also at the destination check (A's
+  -- emergency call zt-call-a3 carries the emergency marker; A has a transfer number but switched transfers off)
+  r := public.zella_transfer_destination('zt-call-a3', null, null, null);
+  assert r ->> 'ok' = 'false', 'the emergency marker bought a destination while transfers are off: ' || r::text;
+  -- control: F passes calls to a person, and its emergency still gets the destination
+  assert public.zella_transfer_destination('zt-call-f1', null, null, null) ->> 'ok' = 'true', 'F''s emergency lost its destination';
+
+  -- owner decision D-83: with transfers ON and the business closed, an emergency still tries the on call person. G is
+  -- closed today, passes calls to a person (open hours only) and has someone on call now
+  insert into public.businesses (id, name, timezone) values ('f2000000-0000-0000-0000-000000000010', 'Closed G', 'America/Chicago');
+  insert into public.ai_agents (id, business_id, name, agent_type, is_default) values
+    ('f3000000-0000-0000-0000-000000000010', 'f2000000-0000-0000-0000-000000000010', 'Receptionist', 'receptionist', true);
+  insert into public.ai_agent_configs (agent_id, business_id, business_context, escalation_rules) values
+    ('f3000000-0000-0000-0000-000000000010', 'f2000000-0000-0000-0000-000000000010', '{}',
+     '{"transfer_enabled": true, "transfer_number": "+15555550194", "transfer_open_hours_only": true}');
+  insert into public.business_closures (business_id, starts_on, ends_on, label)
+  values ('f2000000-0000-0000-0000-000000000010', (now() at time zone 'America/Chicago')::date, (now() at time zone 'America/Chicago')::date, 'Test closure');
+  insert into public.staff_members (id, business_id, name, phone) values ('f4000000-0000-0000-0000-000000000010', 'f2000000-0000-0000-0000-000000000010', 'On call', '+15555550193');
+  insert into public.on_call_settings (business_id, enabled, scope) values ('f2000000-0000-0000-0000-000000000010', true, 'after_hours');
+  insert into public.on_call_shifts (business_id, staff_id, kind, starts_at, ends_at)
+  values ('f2000000-0000-0000-0000-000000000010', 'f4000000-0000-0000-0000-000000000010', 'cover', now() - interval '1 hour', now() + interval '1 hour');
+  assert (public.zella_business_open('f2000000-0000-0000-0000-000000000010') ->> 'open') = 'false', 'G is not closed for the test';
+  r := public.zella_ai_voice('zt-call-g1', 'f2000000-0000-0000-0000-000000000010', 'emergency', '{"phone": "+15555550134", "caller_number": "+15555550134", "summary": "Burst pipe"}');
+  r := public.zella_transfer_destination('zt-call-g1', null, null, null);
+  assert r ->> 'ok' = 'true' and r ->> 'number' = '+15555550193' and r ->> 'on_call' = 'true', 'D-83: a closed business''s emergency did not try the on call person: ' || r::text;
+  -- ... and with transfers OFF, never (D-81): the same closed business, the same on call person
+  update public.ai_agent_configs set business_context = '{"disabled_tools": ["transfer_to_human"]}' where agent_id = 'f3000000-0000-0000-0000-000000000010';
+  r := public.zella_ai_voice('zt-call-g2', 'f2000000-0000-0000-0000-000000000010', 'emergency', '{"phone": "+15555550135", "caller_number": "+15555550135", "summary": "Burst pipe"}');
+  assert r ->> 'status' = 'alerted', 'D-81: the emergency was set up for a transfer: ' || r::text;
+  r := public.zella_transfer_destination('zt-call-g2', null, null, null);
+  assert r ->> 'ok' = 'false', 'D-81: a closed business''s emergency reached the on call person with transfers off: ' || r::text;
+  -- a call that isn't an emergency, while closed with transfers on, keeps today's answer (the on call scope decides)
+  update public.ai_agent_configs set business_context = '{}' where agent_id = 'f3000000-0000-0000-0000-000000000010';
+
+  -- review 6195918628: a refusal processed after the provider reported the transfer's outcome keeps that outcome,
+  -- and still marks the call and queues the callback
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status) values
+    ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-o1', '+15555550132', 'connected'),
+    ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-o2', '+15555550133', 'failed');
+  r := public.zella_ai_voice('zt-call-o1', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "customer_requests_human", "phone": "+15555550132"}');
+  r := public.zella_ai_voice('zt-call-o2', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "customer_requests_human", "phone": "+15555550133"}');
+  assert (select string_agg(external_call_id || '=' || transfer_status || ':' || needs_human, ',' order by external_call_id) from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'))
+         = 'zt-call-o1=connected:true,zt-call-o2=failed:true', 'a reported outcome was erased: '
+         || (select string_agg(external_call_id || '=' || coalesce(transfer_status, 'null'), ',') from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'));
+  assert (select count(*) from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550132'), public.zella_digits('+15555550133')) and reason = 'needs_human') = 2,
+    'the follow up was not queued';
+
   -- B's message goes through
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000b', 'message', '{"phone": "+15555550101", "message": "Call me"}');
   assert coalesce(r ->> 'status', '') <> 'not_available', 'B refused: ' || r::text;

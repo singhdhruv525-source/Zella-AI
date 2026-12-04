@@ -21,3 +21,14 @@ before=$(fp)
 echo "PASS rollback twice restores production's structure exactly"
 "${P[@]}" -f "$F"
 echo "PASS applies again after the rollback"
+# sql/zella_transfer_numbers_us.sql's zella_transfer_destination (built, not applied): patched the same way, and the
+# rollback gives it back
+md() { "${P[@]}" -c "select md5(pg_get_functiondef('public.zella_transfer_destination(text,text,text,text)'::regprocedure))"; }
+"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
+awk '/^-- at call time a saved transfer/,/^end \$\$;/' "$REPO/sql/zella_transfer_numbers_us.sql" | "${P[@]}" -f - > /dev/null
+[ "$(md)" = "9d3e7323b6afb696564d1fbad550ed9d" ] || { echo "FAIL the transfer_numbers_us version is not the expected one"; exit 1; }
+"${P[@]}" -f "$F"
+[ "$(md)" = "0ea3527d90777272974bb2d83ec7eec6" ] || { echo "FAIL the transfer_numbers_us version was not patched as expected"; exit 1; }
+"$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q
+[ "$(md)" = "9d3e7323b6afb696564d1fbad550ed9d" ] || { echo "FAIL the rollback did not give the transfer_numbers_us version back"; exit 1; }
+echo "PASS patches sql/zella_transfer_numbers_us.sql's transfer destination too, and rolls back to it"
