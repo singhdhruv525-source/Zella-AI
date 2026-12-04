@@ -106,10 +106,11 @@ q "insert into public.subscriptions (business_id, status, provider, external_sub
 
 CORE='{"tier":"core","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
 NOVA='{"tier":"nova","billing_interval":"monthly","languages":["en"],"trial_enabled":false}'
-# Custom: 12 users and 5 locations (meets the minimum); SMALL: 3 users, 1 location, 500 minutes (below it)
-CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5}'
-SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1}'
-BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":3000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1}'
+# Custom: a business of 12 users and 5 locations (meets the minimum); SMALL: 3 users, 1 location, 500 minutes a month
+# (below it); BYMIN: 3,000 minutes a month expected (meets it). The minimum is the business's size, not the allowances.
+CUST='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":300000,"setup_fee_cents":199900,"minutes":5000,"texts":4000,"emails":10000,"team_seats":12,"phone_numbers":2,"locations":5,"business_users":12,"business_locations":5,"business_minutes_per_month":5000}'
+SMALL='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":500,"texts":1000,"emails":2000,"team_seats":3,"phone_numbers":1,"locations":1,"business_users":3,"business_locations":1,"business_minutes_per_month":500}'
+BYMIN='{"tier":"custom","billing_interval":"monthly","languages":["en"],"trial_enabled":false,"price_cents":260000,"setup_fee_cents":199900,"minutes":1000,"texts":1000,"emails":2000,"team_seats":2,"phone_numbers":1,"locations":1,"business_users":2,"business_locations":1,"business_minutes_per_month":3000}'
 NOACK='{}'
 COSTKEYS='monthly_cost_cents|margin_percent|target_margin_percent|margin_after_discount|costs_not_configured|below_target_margin|overage_below_cost'
 
@@ -200,8 +201,32 @@ RA=$(echo "$CR" | jq -r .request_id)
 [ "$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '{\"custom_below_minimum\": \"no\"}', 'key-smal-0002')")" = CUSTOM_REASON_REQUIRED ] && ok "a reason shorter than 5 characters is no reason" || bad "short reason"
 [ "$(q "select count(*) from custom_plan_requests where business_id = '$BB'")" = 0 ] && ok "nothing saved by the refused requests" || bad "refused request saved"
 [ "$(as 3 "select public.zella_plan_evaluate('$SMALL') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "evaluate warns custom_below_minimum, so the screen asks for the reason" || bad "warning missing"
-[ "$(as 3 "select public.zella_plan_evaluate('$BYMIN') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "3,000 minutes meets the minimum" || bad "minutes rule"
+[ "$(as 3 "select public.zella_plan_evaluate('$BYMIN') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "3,000 expected minutes a month meets the minimum" || bad "minutes rule"
 [ "$(as 3 "select public.zella_plan_evaluate('$CUST') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "12 users and 5 locations meet the minimum" || bad "users rule"
+# the business's size, not the allowances, decides
+BIGALLOW=$(echo "$SMALL" | jq -c '.team_seats = 20 | .locations = 8 | .minutes = 6000')
+[ "$(as 3 "select public.zella_plan_evaluate('$BIGALLOW') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "large allowances for a small business: still below the minimum" || bad "allowances decided"
+SMALLALLOW=$(echo "$CUST" | jq -c '.team_seats = 2 | .locations = 1 | .minutes = 500')
+[ "$(as 3 "select public.zella_plan_evaluate('$SMALLALLOW') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "small allowances for a large business: meets the minimum" || bad "allowances decided (2)"
+for k in business_users business_locations business_minutes_per_month; do
+  [ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c "del(.$k)")') -> 'errors'" | jq -r --arg k $k 'index($k) != null')" = true ] || bad "missing $k not an error"
+done
+[ "$(as 3 "select public.zella_admin_plan_save('$BB', '$(echo "$CUST" | jq -c 'del(.business_users)')', '{}', 'key-size-0001')")" = INVALID_PLAN ] && ok "Custom without the business's size: INVALID_PLAN (business_users, business_locations, business_minutes_per_month required)" || bad "size required"
+for bad_v in '.business_users = 0' '.business_users = 100001' '.business_locations = 0' '.business_locations = 10001' '.business_minutes_per_month = -1' '.business_minutes_per_month = 10000001' '.business_users = 2.5' '.business_users = "12"'; do
+  [ "$(as 3 "select public.zella_plan_evaluate('$(echo "$CUST" | jq -c "$bad_v")') ->> 'ok'")" = false ] || bad "accepted $bad_v"
+done
+ok "sizes outside 1 to 100,000 users, 1 to 10,000 locations, 0 to 10,000,000 minutes, or not whole numbers, are errors"
+[ "$(as 3 "select public.zella_plan_evaluate('$(echo "$SMALL" | jq -c '.business_actuals = {"users": 50, "locations": 50}')') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") != null')" = true ] && ok "a business_actuals sent by the caller is ignored" || bad "caller actuals trusted"
+# what the business really has today counts when it is more than stated: 10 active members, stated 2
+BR=$(mk 'Test Step Real')
+for n in 0 1 2 3 4 5 6 7 8 9; do q "insert into auth.users (id, email, invited_at) values ('c9500000-0000-0000-0000-00000000000$n', 'member$n@example.com', now());
+  insert into public.business_members (business_id, user_id, role, status) values ('$BR', 'c9500000-0000-0000-0000-00000000000$n', 'staff', 'active')" > /dev/null; done
+REAL=$(echo "$SMALL" | jq -c --arg b "$BR" '.business_users = 2 | .business_locations = 4 | .business_id = $b')
+[ "$(as 3 "select public.zella_admin_plan_get('$BR') -> 'business_actuals' ->> 'users'")" = 10 ] && ok "the read gives the business's real size (10 active members)" || bad "business_actuals"
+[ "$(as 3 "select public.zella_plan_evaluate('$REAL') -> 'warnings'" | jq -r 'map(.code) | index("custom_below_minimum") == null')" = true ] && ok "evaluate with business_id: 10 real members and 4 locations meet the minimum though 2 users were stated" || bad "real members not counted"
+RR=$(as 3 "select public.zella_admin_plan_save('$BR', '$(echo "$REAL" | jq -c 'del(.business_id)')', '{}', 'key-real-0001')")
+[ "$(echo "$RR" | jq -r .result)" = pending_approval ] && ok "the save counts the real members too: no reason needed" || bad "save real size: $RR"
+[ "$(q "select plan_values -> 'business_actuals' ->> 'users' from custom_plan_requests where id = '$(echo "$RR" | jq -r .request_id)'")" = 10 ] && ok "the request keeps the real size seen when it was made" || bad "actuals on request"
 SR=$(as 3 "select public.zella_admin_plan_save('$BB', '$SMALL', '{\"custom_below_minimum\": \"Fake: a long-standing partner deal\"}', 'key-smal-0003')")
 RB_ID=$(echo "$SR" | jq -r .request_id)
 [ "$(echo "$SR" | jq -r .result)" = pending_approval ] && ok "with a written reason it becomes a request" || bad "below minimum with reason: $SR"
@@ -209,6 +234,9 @@ RB_ID=$(echo "$SR" | jq -r .request_id)
 [ "$(q "select new_data ->> 'below_minimum_reason' from audit_logs where action = 'billing.custom_plan_requested' and entity_id = '$RB_ID'")" = "Fake: a long-standing partner deal" ] && ok "the reason is in the audit record" || bad "reason in audit"
 [ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -r --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail.below_minimum_reason')" = "Fake: a long-standing partner deal" ] && ok "the approver sees the reason in the approvals list" || bad "reason for approver"
 [ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' ->> 'below_minimum_reason'")" = "Fake: a long-standing partner deal" ] && ok "the plan step shows the reason with the waiting request" || bad "reason in read"
+[ "$(as 3 "select public.zella_admin_plan_get('$BB') -> 'custom_request' -> 'values'" | jq -c '[.business_users, .business_locations, .business_minutes_per_month]')" = "[3,1,500]" ] && ok "the read returns the stated business size with the request" || bad "size in read"
+[ "$(as 2 "select public.zella_admin_approvals_page('{}')" | jq -c --arg id "$RB_ID" '.rows[] | select(.id == $id) | .detail | [.business_users, .business_locations, .business_minutes_per_month, .business_actuals.users]')" = "[3,1,500,0]" ] && ok "the approver sees the stated size and the real one" || bad "size for approver"
+[ "$(q "select new_data -> 'values' ->> 'business_minutes_per_month' from audit_logs where action = 'billing.custom_plan_requested' and entity_id = '$RB_ID'")" = 500 ] && ok "the size is in the audit record" || bad "size in audit"
 echo "$(as 3 "select public.zella_admin_approvals_page('{}')")" | grep -Eq "$COSTKEYS" && bad "approvals list gives a billing admin costs" || ok "approvals list: no cost for a billing admin"
 
 # a request id from business B can't touch business A
@@ -252,6 +280,12 @@ AL=$(q "select title || ' | ' || detail from platform_alerts where kind = 'disco
 [ "$(as 3 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve',null)")" = APPROVER_ONLY ] && ok "a billing admin can't approve a discount" || bad "discount approver"
 [ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \
   && [ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 22705 ] && ok "approved by the partner, the fee is 5% off (239.00 to 227.05)" || bad "approved discount"
+
+# a Custom plan can have a plan-fee discount, approved like every discount (owner, 4 Dec 2026)
+DC=$(as 3 "select public.zella_admin_plan_discount_set('$BB', 500, 'key-disc-cust')")
+[ "$(echo "$DC" | jq -r '.approval.status')" = pending ] && ok "a 5% discount on a Custom plan waits for approval" || bad "custom discount: $DC"
+[ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$DC" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \
+  && [ "$(q "select (public.zella_plan_effective_price('$BB') ->> 'amount_minor')")" = 247000 ] && ok "approved, the Custom fee is 5% off (2,600.00 to 2,470.00)" || bad "custom discount approved"
 
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
