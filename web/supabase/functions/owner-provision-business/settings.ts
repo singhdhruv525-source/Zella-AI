@@ -505,21 +505,27 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
       const vapi = k.text(fields.vapiPhoneNumberId, 100) || null;
       const id = k.text(fields.id, 64);
       const row = { business_id: businessId, e164, vapi_phone_number_id: vapi, label: k.text(fields.label, 60) || null };
+      // a registered number and its saved voice provider ID are how calls find the business: never changed in place
+      // (sql/zella_phone_routing_identity.sql refuses it too)
+      const identityLocked = () => new k.InputError("A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409);
       let before = null;
       if (id) {
-        before = check(await admin.from("business_phone_numbers").select("business_id, e164, status").eq("id", k.requireId(id, "number")).maybeSingle());
+        before = check(await admin.from("business_phone_numbers").select("business_id, e164, vapi_phone_number_id, status").eq("id", k.requireId(id, "number")).maybeSingle());
         if (!before) throw new k.InputError("Number not found", 404);
         // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
         // partner, a 24 hour hold), never an edit here
-        if ((before as { business_id?: string }).business_id !== businessId) {
+        const was = before as { business_id?: string; e164?: string; vapi_phone_number_id?: string | null };
+        if (was.business_id !== businessId) {
           throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by the owner or the partner.", 409);
         }
+        if (was.e164 !== e164 || (was.vapi_phone_number_id != null && was.vapi_phone_number_id !== vapi)) throw identityLocked();
       }
       // the update also matches the business, so a move completed meanwhile is never undone by this edit
       const res = id ? await admin.from("business_phone_numbers").update(row).eq("id", id).eq("business_id", businessId).select("id").single()
         : await admin.from("business_phone_numbers").insert({ ...row, status: "active" }).select("id").single();
       if (res.error) {
         const m = String((res.error as { message?: string }).message ?? "");
+        if (m.includes("PHONE_ROUTING_ID_IMMUTABLE")) throw identityLocked();   // changed by someone else meanwhile
         if (m.includes("PHONE_NUMBER_LIMIT_REACHED")) throw new k.InputError("That business's plan doesn't include another phone number", 409);
         if (m.includes("duplicate")) throw new k.InputError("This number is already assigned", 409);
         // sql/zella_number_orders.sql: a number with an open release order can't be given to a business
