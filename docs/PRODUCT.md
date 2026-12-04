@@ -527,6 +527,20 @@ move too. What each section shows and what an admin can do there:
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
   (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan & pricing step). The proposed Stripe plan guard allows it only once the server confirms
   the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
+  the screen itself is not built yet. For billing admins with a two step sign in, the owner and the partner (never
+  support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
+  pauses, Read only once that stage is applied, Paused, Canceled or Suspended by Zella Voice with its reason and date;
+  an open dispute shows on its own, never as the standing), the amount owed, the plan with its discount and whether
+  Stripe's price matches it, every line with its end date, the card as brand and last 4 only (never its expiry, NN-9),
+  paid extras split into open and closed and paged, the payments with owed and in dispute totals and each invoice's
+  documents (a fresh document link is audited, and says when no link could be made), disputes with the respond-by date
+  on the business's clock, and a timeline of billing events that names the role that acted, never a person. Stripe's
+  next bill preview is cached for 15 minutes, never asked while payments are off, and marked partial when Stripe sent
+  only part of its lines. Packs, rollover and spend above the plan come from the overview. **Send card reminder**
+  (`billing.manage`, the owner or the partner) queues the existing "update your card" email at most once a day on the
+  business's clock and says "queued", never "sent"; one the outbox held does not count. Cost and margin per period are
+  for the owner and the partner only.
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
@@ -738,6 +752,8 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Emails from Zella Voice to businesses: 92 emails (account and setup, sign in, summaries, alerts, usage, service, billing) in one catalogue and layout, with an admin preview (Admin, Messaging, Emails to businesses). The outbox there filters by business, status and email; a row opens the email itself (sandboxed preview and plain text, each view audited), and an email held after 5 failed tries can be released (back in the queue, tries reset) or discarded (shown as Discarded) with a reason, under `comms.manage`, which also closes its held alert (COM-18, COM-22) | Built; sending not connected (`docs/BUSINESS_EMAILS.md`); release, discard and the drawer need `sql/zella_platform_email_actions.sql` (built, not applied) |
 | Platform outbox for those emails: sent once per key, test mode while email sending is off, retries then held for a person | Built and applied 15 Nov 2026 (`sql/zella_platform_emails.sql`); empty until delivery is set up, email sending off |
 | Email delivery for notifications (summaries, warnings, urgent alerts): written from the catalogue, queued once per person, sent through Resend by the `platform-emails` edge function, which the database wakes only when there is work; replaces the n8n Owner Emails path | Built, not applied or deployed (`sql/zella_email_delivery.sql`, `platform-emails`); sending also needs `email_live`, a sender address and the Resend key |
+| Paying for an extra location or an extra phone number: once the Zella Voice owner or a partner approves the request, the business owner sees Stripe's prorated amount and confirms, and the extra is granted only once that invoice is paid at that amount; closing one ends it at the period end, with no refund | Built, not applied (`sql/zella_location_number_billing.sql`); needs payments switched on |
+| Business emails in one layout (owner decision MA4): the Must emails (service, access and safety), usage emails at 80% and 100%, and the data deletion notice sent just before a purge; receipts and confirmations are links to a printable page (`/documents`) that opens without signing in for 7 days, never attachments | Built, not applied (`sql/zella_email_must.sql`, `sql/zella_email_documents.sql`, `sql/zella_email_purge_notice.sql`); sending needs `email_live`, a sender address and the Resend key |
 
 ---
 

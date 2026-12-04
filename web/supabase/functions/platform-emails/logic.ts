@@ -3,8 +3,9 @@
 //   1. notifications that go by email (zella_claim_notification_emails) are written from the shared catalogue
 //      (email N1, strict: a missing fact stops that email) and queued in the outbox (zella_queue_platform_email),
 //      keyed email:N1:<notification>:<person>, so a retry never queues twice
-//   1b. location and number emails (zella_location_email_claim, codes P1 to P15 and S7) are written from the same
-//      catalogue, strict, one copy per person, keyed email:<code>:<event>:<person>; a missing fact holds the intent
+//   1b. every email intent (zella_billing_email_claim: billing codes A to I, location and number codes P and S7) is
+//      written by the one shared worker (_shared/billingEmails.ts), strict, one copy per person, keyed
+//      email:<code>:<object>:<person>; a missing fact holds the intent
 //   2. due outbox emails (zella_claim_platform_emails) are sent through Resend with Idempotency-Key
 //      <business>:<key>, and finished with the claim token they came with (zella_finish_platform_email)
 // While email_live is off the database hands out nothing to send (rows become test mode). Without a sender address or
@@ -13,6 +14,7 @@
 import { renderEmail } from "../_shared/businessEmails.js";
 // @ts-ignore: plain JavaScript module shared with the web app
 import { appPath } from "../_shared/pageKeys.js";
+import { queueBillingEmails } from "../_shared/billingEmails.ts";
 
 export type Json = Record<string, unknown>;
 export type Rpc = (fn: string, args: Json) => Promise<{ data: unknown; error: unknown }>;
@@ -23,35 +25,34 @@ export type Deps = {
   canSend: boolean;             // the provider key is set
   appUrl: string | null;        // ZELLA_APP_URL, for the button
   supportEmail: string | null;  // platform_settings.support_email
+  legalAddress?: string | null; // platform_settings.legal_postal_address, the footer's postal address once set (AA30)
 };
-export type Stats = { notifications: number; queued: number; queueFailed: number; locationQueued: number; locationHeld: number; sent: number; sendFailed: number; skippedSend: string | null };
+export type Stats = { notifications: number; queued: number; queueFailed: number; intentsQueued: number; intentsHeld: number; intentsFailed: number; sent: number; sendFailed: number; skippedSend: string | null; purgeSent?: number; purgeFailed?: number };
 
 const arr = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Json[] : []);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 // the email for one notification and one person
-export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null) {
-  // optional facts are left out when missing (the catalogue then leaves them out of the email)
-  const data: Json = { business: str(n.business_name), role: str(n.role), title: str(n.title), severity: str(n.severity),
+export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null, legalAddress: string | null = null) {
+  // only the kind and severity: never the notification's own title or text, which can hold a customer's name or words
+  // (COM-5, PRV-3). The email says what kind of thing needs the reader, in neutral words, and links into the app.
+  const data: Json = { business: str(n.business_name), role: str(n.role), kind: str(n.kind), severity: str(n.severity),
     pagePath: appPath(str(n.page_key), str(n.business_id)), mandatory: n.severity === "urgent" };
-  if (str(n.body)) data.body = str(n.body);
   if (appUrl) data.appUrl = appUrl;
   if (supportEmail) data.supportEmail = supportEmail;
+  if (legalAddress) data.legalAddress = legalAddress;
   return renderEmail("N1", data as never, { strict: true });
 }
 
-// one location or number email for one person: the intent's facts, the person's role, strict (a missing fact throws)
-export function locationEmail(it: Json, person: Json, appUrl: string | null, supportEmail: string | null) {
-  // a fact stored as null is a missing fact (strict holds the email), never the word "null" in the text
-  const facts = Object.entries(it.data && typeof it.data === "object" ? it.data as Json : {}).filter(([, v]) => v !== null && v !== undefined);
-  const data: Json = { ...Object.fromEntries(facts), role: str(person.role) };
-  if (appUrl) data.appUrl = appUrl;
-  if (supportEmail) data.supportEmail = supportEmail;
-  return renderEmail(str(it.code), data as never, { strict: true });
+// A failure as a fixed code: our own codes (MISSING_FIELD:M18:date) as they are, anything else (a provider's or the
+// network's text, which can carry an address) as SEND_FAILED.
+function fixedCode(e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  return m.length <= 60 && /^[A-Z][A-Z0-9_]*(:[A-Za-z0-9_]+)*$/.test(m) ? m : "SEND_FAILED";
 }
 
 export async function runOnce(d: Deps): Promise<Stats> {
-  const st: Stats = { notifications: 0, queued: 0, queueFailed: 0, locationQueued: 0, locationHeld: 0, sent: 0, sendFailed: 0, skippedSend: null };
+  const st: Stats = { notifications: 0, queued: 0, queueFailed: 0, intentsQueued: 0, intentsHeld: 0, intentsFailed: 0, sent: 0, sendFailed: 0, skippedSend: null };
 
   // 1. notifications -> outbox
   const claimed = await d.rpc("zella_claim_notification_emails", { p_limit: 20 });
@@ -63,7 +64,7 @@ export async function runOnce(d: Deps): Promise<Stats> {
     let allQueued = true;
     for (const it of people) {
       try {
-        const m = notificationEmail(it, d.appUrl, d.supportEmail);
+        const m = notificationEmail(it, d.appUrl, d.supportEmail, d.legalAddress ?? null);
         const q = await d.rpc("zella_queue_platform_email", {
           p_business: it.business_id, p_code: "N1", p_dedupe_key: `email:N1:${noteId}:${str(it.user_id)}`, p_to: it.to,
           p_subject: m.subject, p_html: m.html, p_text: m.text, p_mandatory: m.mandatory, p_user: it.user_id, p_cc: [],
@@ -80,29 +81,40 @@ export async function runOnce(d: Deps): Promise<Stats> {
     if (allQueued) await d.rpc("zella_finish_owner_email", { p_id: noteId, p_result: "sent", p_note: "queued in the platform outbox" });
   }
 
-  // 1b. location and number emails -> outbox
-  const intents = await d.rpc("zella_location_email_claim", { p_limit: 20 });
-  for (const it of intents.error ? [] : arr(intents.data)) {
-    let status = "queued"; let error: string | null = null;
-    try {
-      const people = arr(it.recipients);
-      if (!people.length) throw new Error("NO_RECIPIENT");
-      const rendered = people.map((p) => ({ p, m: locationEmail(it, p, d.appUrl, d.supportEmail) }));   // all or none: a gap stops every copy
-      for (const { p, m } of rendered) {
-        const q = await d.rpc("zella_queue_platform_email", {
-          p_business: it.business_id, p_code: it.code, p_dedupe_key: `${str(it.dedupe_key)}:${str(p.key)}`, p_to: p.email,
-          p_subject: m.subject, p_html: m.html, p_text: m.text, p_mandatory: m.mandatory, p_user: p.user_id ?? null, p_cc: [],
-        });
-        if (q.error) throw new Error("QUEUE_FAILED");
-        st.locationQueued++;
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "unknown";
-      status = msg.startsWith("MISSING_FIELD") || msg === "NO_RECIPIENT" ? "held" : "retry"; error = msg.slice(0, 300);
-      if (status === "held") st.locationHeld++;
+  // 1b. every email intent (billing A to I, locations and numbers P and S7) -> outbox, through the one shared worker
+  try {
+    const c = await queueBillingEmails(async (fn, args) => {
+      const r = await d.rpc(fn, args);
+      if (r.error) throw new Error(fn === "zella_queue_platform_email" ? "QUEUE_FAILED" : "RPC_FAILED");
+      return r.data;
+    });
+    // pending: a failure that will be tried again (a missing fact is held instead)
+    st.intentsQueued = c.queued ?? 0; st.intentsHeld = c.held ?? 0; st.intentsFailed = c.pending ?? 0;
+  } catch { st.intentsFailed = 1; }
+
+  // 1c. the data deletion notice (M18, owner decision AA29): queued by the purge itself just before the business is
+  // deleted, so it can't wait in the business's own outbox. Sent straight to the owner from its own small queue
+  // (zella_purge_notice_claim; nothing is handed out while email_live is off), and the database erases the address as
+  // soon as the notice is finished, sent or given up (zella_purge_notice_finish). Without a provider key or a sender
+  // nothing is claimed: a claim would spend a try, and five would give the notice up unsent. The error kept is a fixed
+  // code (HTTP_422, SEND_FAILED, a render code), never the provider's text, which can carry the address being erased.
+  try {
+    const pn = d.canSend && d.from ? await d.rpc("zella_purge_notice_claim", { p_limit: 20 }) : null;
+    for (const n of pn && !pn.error ? arr(pn.data) : []) {
+      let r: { ok: boolean; status: number; id?: string; error?: string };
+      try {
+        const data: Json = { ...(n.data && typeof n.data === "object" ? n.data as Json : {}), role: "owner", recipientEmail: str(n.to_email) };
+        if (d.appUrl) data.appUrl = d.appUrl;
+        if (d.supportEmail) data.supportEmail = d.supportEmail;
+        if (d.legalAddress) data.legalAddress = d.legalAddress;
+        const m = renderEmail("M18", data as never, { strict: true });
+        const s = await d.send({ from: d.from!, to: [str(n.to_email)], subject: m.subject, html: m.html, text: m.text }, `purge:${str(n.id)}`);
+        r = s.ok ? s : { ok: false, status: s.status, error: s.status ? `HTTP_${s.status}` : "SEND_FAILED" };
+      } catch (e) { r = { ok: false, status: 0, error: fixedCode(e) }; }
+      await d.rpc("zella_purge_notice_finish", { p_id: n.id, p_claim_token: n.claim_token, p_ok: r.ok, p_provider_id: r.id ?? null, p_error: r.ok ? null : (r.error ?? "SEND_FAILED") });
+      if (r.ok) st.purgeSent = (st.purgeSent ?? 0) + 1; else st.purgeFailed = (st.purgeFailed ?? 0) + 1;
     }
-    await d.rpc("zella_location_email_done", { p_id: it.id, p_status: status, p_error: error });
-  }
+  } catch { st.purgeFailed = (st.purgeFailed ?? 0) + 1; }
 
   // 2. outbox -> provider
   if (!d.canSend || !d.from) { st.skippedSend = !d.canSend ? "no_provider_key" : "no_sender_address"; return st; }
