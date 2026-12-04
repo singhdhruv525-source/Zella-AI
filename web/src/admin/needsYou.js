@@ -10,8 +10,8 @@ export const NEEDS_YOU = Object.freeze({
   billing_held: { label: "Payments waiting for a person", page: "Plans & subscriptions", path: "/plans" },
   refund_requested: { label: "Refunds to decide", page: "Plans & subscriptions", path: "/plans" },
   document_review: { label: "Documents to review", page: "Verification", path: "/verification" },
-  number_order_check: { label: "Number orders to check", page: "Voice & numbers", path: "/voice/providers" },
-  number_order_decide: { label: "Number orders to decide", page: "Voice & numbers", path: "/voice/providers" },
+  number_order_check: { label: "Number orders to check", page: "AI and phone", path: "/ai-phone/numbers" },
+  number_order_decide: { label: "Number orders to decide", page: "AI and phone", path: "/ai-phone/numbers" },
   deletion_requested: { label: "Account deletions to confirm", page: "Settings", path: "/settings/security/retention" },
   export_requested: { label: "Data exports to approve", page: "Settings", path: "/settings/tenants/data" },
   retention_requested: { label: "Retention runs to approve", page: "Settings", path: "/settings/security/retention" },
@@ -25,6 +25,13 @@ export const NEEDS_YOU = Object.freeze({
 export const URGENT = new Set(["alert_urgent", "incident_open"]);
 
 const isCount = (n) => Number.isInteger(n) && n > 0;
+
+// zella_admin_attention's answer as read: anything but a list is a failed read, so the Overview never says
+// nothing is waiting when it couldn't tell (UX-1).
+export function attentionAnswer(rows) {
+  if (!Array.isArray(rows)) throw new Error("The list of what needs you couldn't be read.");
+  return rows;
+}
 
 // items: zella_admin_attention's answer ([{ kind, count, oldest_at }], in the database's order) or null when it
 // couldn't be read. blocked: how many businesses can't go live (the Overview's own list), or null when unknown.

@@ -2,8 +2,9 @@
 // to what it does.
 import { PhoneField } from "../formFields";
 import { Badge, ConnectionRow, Field, Section, Toggle } from "./fields";
+import BusinessEmailSetup from "../BusinessEmailSetup";
 
-export function IntegrationsStep({ value, onChange, showErrors }) {
+export function IntegrationsStep({ value, onChange, showErrors, businessId }) {
   const setPhone = (patch) => onChange({ ...value, phone: { ...value.phone, ...patch } });
   const setLead = (key, on) => onChange({ ...value, leadSources: { ...value.leadSources, [key]: on } });
 
@@ -12,10 +13,10 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
     <>
       <div className="wiz-note">
         This step records what the business needs. Each service shows <strong>Not connected</strong> until
-        it is actually connected and verified after setup.
+        it's connected and verified after setup.
       </div>
 
-      <Section title="Phone setup (Telnyx)" description="How callers will reach the AI receptionist.">
+      <Section title="Phone setup" description="How callers will reach the AI receptionist.">
         <div className="wiz-choice-row">
           {[
             ["new_number", "Get a new Zella Voice number", "Zella Voice gives the business a new local number to publish"],
@@ -50,7 +51,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
           )}
           <Field
             label={value.phone.mode === "new_number" ? "Preferred area code" : "Zella Voice number area code"}
-            hint={value.phone.mode === "new_number" ? "3 digits, optional" : "Calls are forwarded to a Zella Voice number; 3 digits, optional"}
+            hint={value.phone.mode === "new_number" ? "Optional, 3 digits." : "The business forwards its calls to this Zella Voice number. Optional, 3 digits."}
           >
             <input inputMode="numeric" maxLength={3} value={value.phone.areaCode} onChange={(e) => setPhone({ areaCode: e.target.value.replace(/\D/g, "") })} />
           </Field>
@@ -73,7 +74,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
         </div>
       </Section>
 
-      <Section title="Calendar & email">
+      <Section title="Calendar and email">
         <div className="owner-form-grid">
           <Field label="Calendar for bookings">
             <select value={value.calendar} onChange={(e) => onChange({ ...value, calendar: e.target.value })}>
@@ -82,7 +83,7 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
               <option value="outlook">Outlook Calendar</option>
             </select>
           </Field>
-          <Field label="Email">
+          <Field label="Mailbox the business uses" hint="Recorded for the team. The sending address is set up below.">
             <select value={value.email} onChange={(e) => onChange({ ...value, email: e.target.value })}>
               <option value="none">None yet</option>
               <option value="gmail">Gmail</option>
@@ -92,7 +93,11 @@ export function IntegrationsStep({ value, onChange, showErrors }) {
         </div>
       </Section>
 
-      <Section title="Lead sources" description="New leads from these sources go into the CRM and can trigger an automatic AI callback.">
+      <Section title="Business email address" description="Emails to the business's customers (reminders, confirmations, follow ups, marketing) come from its own name and address, on every plan. Set up one way. Until then they come from the business name at Zella Voice's address, with replies going to the business's email.">
+        <BusinessEmailSetup businessId={businessId} Badge={Badge} />
+      </Section>
+
+            <Section title="Lead sources" description="New leads from these sources go into the CRM. If New lead callback is on, the AI receptionist calls each lead that passes the consent checks.">
         <ConnectionRow name="Meta lead ads" detail="Facebook and Instagram lead forms">
           <Toggle checked={value.leadSources.meta} label="Meta lead ads" onChange={(on) => setLead("meta", on)} />
         </ConnectionRow>

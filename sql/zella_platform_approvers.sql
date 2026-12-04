@@ -51,15 +51,16 @@ declare
     "public.zella_live_switch_stop_dismiss(uuid,uuid,text)": "ffe524c7e10b9f19f59927a08f210794",
     "public.zella_platform_vote_counts(uuid,text,timestamp with time zone)": "65c4fcf103a5cae18c54e2677ba7ef8b",
     "public.zella_platform_partner_named()": "e3d543349a930db930050a6a8371efcb",
-    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275"
+    "public.zella_platform_partner_guard()": "e3191875f67a5478244efdfe9dba6275",
+    "public.zella_live_switch_direct_off_trg()": "c8a5829b5f66981c3ba005fba890ce64"
   }';
   -- signature, its version before this file (sql/zella_admin_access_safety.sql, sql/zella_live_switches.sql), this file's
   replaced constant jsonb := '{
     "public.zella_actor_is_approver(uuid)": ["f255e089602bf18745a4d0a2a5deae90", "4a4e3b6de0051cdc1086a097e8162cc2"],
     "public.zella_admin_access_set(uuid,uuid,text,boolean,text,boolean,text,boolean)": ["97ecd4a86bba3e36992d08098f7d8e04", "e89b14b3cc486389828446775f0a7d92"],
-    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["f5e40bdb92459f579079cc6f787509b3", "b3c304b3a56cdbea63856866e2f5f62a"],
-    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["536a0f0171cd55222d3f1f3a7ed35259", "cd7d02cdc6f99c2c20f82bb1aa55c1ce"],
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["87b150e5300c51cc4b9dae2bd77e1f5d", "4f9cf2f4dd9658cf993a0cc9cd96c108"],
+    "public.zella_live_switch_off(uuid,text,uuid,text,text)": ["8244d5d1f3edeb9d5d134761da49ae44", "9b4b56a56de1ded957a81eeaba0dea90"],
+    "public.zella_live_switch_request_on(uuid,text,uuid,text)": ["8ade1352b4f6aa5de1577458acc2d44a", "b824d2db878752c0b21849b62680cb49"],
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": ["13c12894076f958c1a63606de8d814e8", "f008463c518d16fb1f5d00391c569598"],
     "public.zella_live_switches(uuid)": ["3c816a7b46f8f6ded74516cff2f16c92", "c9ffe0b83917c6a3e375c6be5f4cad94"]
   }';
 begin
@@ -288,6 +289,9 @@ begin
   if not public.zella_platform_is_approver(p_actor) then raise exception 'APPROVER_REQUIRED'; end if;
   if upper(btrim(coalesce(p_confirm, ''))) <> 'OFF' then raise exception 'CONFIRM_MISMATCH'; end if;
   v_reason := public.zella_admin_reason(p_reason);
+  -- then the switch's own lock (sql/zella_live_switches.sql), the one an approval takes before anything it reads: an
+  -- approval in flight finishes first, also when the setting row doesn't exist yet (review 6182355085)
+  perform public.zella_live_switch_lock(p_key, p_business);
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     if not exists (select 1 from public.businesses where id = p_business) then raise exception 'BUSINESS_NOT_FOUND'; end if;
@@ -297,7 +301,7 @@ begin
     insert into public.business_message_only (business_id, reason, set_by) values (p_business, v_reason, p_actor) on conflict (business_id) do nothing;
     v_changed := found;
     -- a waiting request to return it to full service is cancelled even when it already was in message only
-    update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
+    update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = left('Switched off: ' || v_reason, 300)
      where switch_key = 'full_service' and business_id = p_business and status = 'requested';
     get diagnostics v_cancelled = row_count;
     if not v_changed then
@@ -313,7 +317,7 @@ begin
   perform public.zella_resolve_platform_alerts('live_switch_stop_asked', null, p_key, 'Switched off');
   select value into v_was from public.platform_settings where key = p_key for update;
   -- a waiting request to switch it on is cancelled even when the switch already is off
-  update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = 'Switched off: ' || v_reason
+  update public.live_switch_requests set status = 'cancelled', decided_by = p_actor, decided_at = now(), decision_reason = left('Switched off: ' || v_reason, 300)
    where switch_key = p_key and business_id is null and status = 'requested';
   get diagnostics v_cancelled = row_count;
   if v_was is distinct from 'true'::jsonb then return jsonb_build_object('key', p_key, 'on', false, 'changed', false, 'requests_cancelled', v_cancelled); end if;
@@ -382,6 +386,13 @@ declare v_reason text; v_id uuid; v_kind text;
 begin
   if not (public.zella_actor_can(p_actor, 'platform.configure') or public.zella_platform_is_approver(p_actor)) then raise exception 'NOT_ALLOWED'; end if;
   v_reason := public.zella_admin_reason(p_reason);
+  perform public.zella_live_switch_lock(p_key, p_business);
+  -- the requests table first, as the rollbacks take it: one in flight finishes first and this request then finds the
+  -- switch list gone (NOT_INSTALLED, nothing written)
+  lock table public.live_switch_requests in row exclusive mode;
+  if to_regclass('public.live_switch_catalog') is null or to_regprocedure('public.zella_live_switch_stop_dismiss(uuid,uuid,text)') is null then
+    raise exception 'NOT_INSTALLED';
+  end if;
   if p_business is not null then
     if p_key is distinct from 'full_service' then raise exception 'UNKNOWN_SWITCH'; end if;
     if not public.zella_message_only(p_business) then raise exception 'ALREADY_ON'; end if;
@@ -418,8 +429,11 @@ begin
   v_kind := public.zella_platform_approver_kind(p_actor);
   if v_kind is null then raise exception 'APPROVER_REQUIRED'; end if;
   if p_approve is null then raise exception 'DECISION_REQUIRED'; end if;
-  select * into r from public.live_switch_requests where id = p_id for update;
+  -- the switch's lock first (the one switching off takes), then the request, read again under it (review 6182355085)
+  select * into r from public.live_switch_requests where id = p_id;
   if r.id is null then raise exception 'NOT_FOUND'; end if;
+  perform public.zella_live_switch_lock(r.switch_key, r.business_id);
+  select * into r from public.live_switch_requests where id = p_id for update;
   -- and a role change of anyone whose yes is counted waits too; then read who this admin is again
   perform 1 from public.platform_admins
    where user_id = p_actor or user_id in (select a.approver from public.live_switch_approvals a where a.request_id = r.id) for share;
@@ -427,7 +441,7 @@ begin
   if v_kind is null then raise exception 'APPROVER_REQUIRED'; end if;
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = p_actor then raise exception 'OWN_REQUEST'; end if;
-  if r.expires_at < now() then
+  if r.expires_at <= clock_timestamp() then   -- the moment of the decision, after the locks (not the call's start)
     update public.live_switch_requests set status = 'expired' where id = r.id;
     return jsonb_build_object('id', r.id, 'status', 'expired');
   end if;
@@ -523,6 +537,24 @@ begin
                               from (select a.*, public.zella_platform_vote_counts(a.approver, a.approver_kind, a.approved_at) counts
                                       from public.live_switch_approvals a where a.request_id = r.id) a) y), '[]'::jsonb));
 end $$;
+
+-- a supported direct write that switches a listed switch off (the server key may; off is always safe) closes its open
+-- asks to stop and resolves their alert, as zella_live_switch_off does; a write that leaves it on closes nothing. The
+-- asks lock first, the order asking to stop takes it (review 6182355085)
+create or replace function public.zella_live_switch_direct_off_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.value = 'true'::jsonb or old.value is distinct from 'true'::jsonb then return null; end if;
+  if not exists (select 1 from public.live_switch_catalog where key = new.key) then return null; end if;
+  lock table public.live_switch_stop_asks in share row exclusive mode;
+  update public.live_switch_stop_asks set status = 'switched_off', closed_at = now(), close_reason = 'Switched off directly'
+   where switch_key = new.key and business_id is null and status = 'open';
+  perform public.zella_resolve_platform_alerts('live_switch_stop_asked', null, new.key, 'Switched off');
+  return null;
+end $$;
+drop trigger if exists zella_live_switch_direct_off on public.platform_settings;
+create trigger zella_live_switch_direct_off after update of value on public.platform_settings for each row execute function public.zella_live_switch_direct_off_trg();
+revoke all on function public.zella_live_switch_direct_off_trg() from public, anon, authenticated, service_role;
 
 revoke all on function public.zella_platform_partner_guard() from public, anon, authenticated, service_role;
 revoke all on function public.zella_platform_approver_kind(uuid), public.zella_platform_is_approver(uuid), public.zella_actor_is_approver(uuid),

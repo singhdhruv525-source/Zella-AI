@@ -338,3 +338,11 @@ test("after a claim changes, the claims card reloads at once and never shows the
   // the card keys its answer to the offer, page and refresh it was read for: anything older reads as loading
   assert.match(d, /const data = got\.key === key \? got\.value : undefined;/);
 });
+
+// review 6176095590: Go back in the claim dialog closes the way Escape does, so a typed reason opens the guard first
+test("the claim dialog's Go back goes through the unsaved guard and waits while saving", () => {
+  const s = readFileSync(new URL("../src/OffersPage.jsx", import.meta.url), "utf8");
+  const claim = s.slice(s.indexOf("function ClaimDialog"));
+  assert.match(claim, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
+  assert.doesNotMatch(claim.slice(0, claim.indexOf("</Popup>")), /onClick=\{onClose\} disabled=\{busy\}>Go back/);
+});

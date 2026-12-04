@@ -60,11 +60,40 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 6. Check the audit log for admin invitations or role changes made between step 1 and step 4. Send each such invitation
    again from Users and access, and check the admin appears with the intended role.
 
+## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
+
+Each step needs its own approval; none turns a switch or a timed job on. After `zella_platform_approvers.sql`:
+
+1. `sql/zella_setup_test_calls.sql`, `sql/zella_number_order_approvers.sql`, `sql/zella_number_moves.sql`,
+   `sql/zella_emergency_ack.sql`, `sql/zella_call_samples.sql`, `sql/zella_call_search.sql`,
+   `sql/zella_knowledge_gap_counts.sql`, `sql/zella_ai_rollouts.sql` (needs `zella_ai_model_gate.sql`),
+   `sql/zella_provider_rates.sql`, in that order.
+2. `sql/zella_aiphone_today.sql` (needs every file in step 1).
+3. Deploy `owner-provision-business` (`aiphone.ts`; number order decisions and provider rates now ask the database for
+   the owner or the partner). Provider rates and the usage summary fail closed until step 1 is applied.
+4. The four timed jobs (`zella_number_orders_remind`, `zella_emergency_ack_check`, `zella_call_samples_build`,
+   `zella_ai_rollouts_tick`) are created switched off; each is switched on separately with the owner's approval.
+
+Rollback: newest first, each file's `sql/rollback/` counterpart, after redeploying the previous edge function.
+
+The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 and with its own approval, so the new
+area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
+the previous web build first.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
 `sql/rollback/` (newest first). The identity rollback refuses while an owner has changed an industry's colors
 (`ROLLBACK_WOULD_LOSE_EDITS`).
+
+## Texting sender (owner decisions D1 and D8, separate from the steps above)
+
+Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
+`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`. Each refuses to
+run before the one it needs (`VERSION_MISMATCH`). Before step 2, record the registration of every business that may
+text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
+approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
+of order. Details: `docs/admin/TEXTING_SENDER.md`.
 
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 

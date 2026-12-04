@@ -12,8 +12,10 @@
 
 // The admin dashboard's top level pages (the paths in NAVIGATION, OwnerDashboard.jsx). A signed out admin who opens a
 // saved address for one of them gets the sign in, then that page. The test checks this list against NAVIGATION.
-export const ADMIN_PAGES = ["businesses", "verification", "industries", "modules", "plans", "offers", "agents", "voice",
+export const ADMIN_PAGES = ["businesses", "verification", "industries", "modules", "plans", "offers", "ai-phone",
   "messaging", "operations", "automations", "integrations", "support", "security-abuse", "users", "audit-logs", "settings"];
+// Old addresses the dashboard still opens and sends on (AI receptionists and Voice and numbers, now AI and phone: AP1).
+export const LEGACY_ADMIN_PAGES = ["agents", "voice"];
 
 export function publicRoute(pathname, hostname = "") {
   const path = typeof pathname === "string" && pathname ? pathname : "/";
@@ -27,8 +29,8 @@ export function publicRoute(pathname, hostname = "") {
   if (/^\/documents\/?$/.test(path)) return "documents";
   if (/^\/u\/[0-9a-fA-F]{32}\/?$/.test(path)) return "unsubscribe";
   if (/^\/w\/[0-9a-fA-F]{64}\/?$/.test(path)) return "waitlist";
-  if (/^\/(app|welcome)(\/|$)/.test(path)) return "business";
+  if (/^\/(app|welcome|pay)(\/|$)/.test(path)) return "business";   // /pay: older Pay now links, redirected into the CRM
   const first = path.split("/")[1] ?? "";
-  if (ADMIN_PAGES.includes(first)) return "admin";
+  if (ADMIN_PAGES.includes(first) || LEGACY_ADMIN_PAGES.includes(first)) return "admin";
   return "unknown";
 }

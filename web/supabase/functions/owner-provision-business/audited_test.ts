@@ -11,18 +11,10 @@ const { AUDITED, AUDIT_WARNING, writeAudit } = await import("./index.ts");
 const BIZ = "3e000000-0000-0000-0000-00000000b000";
 const life = (o: Record<string, unknown>) => ({ is_active: true, onboarding_status: "active", suspended_at: null, cancel_at: null, cancelled_at: null, ...o });
 
-// [action, request fields, handler result with its before values]
+// [action, request fields, handler result with its before values]. The nine setup saves write their own audit rows in
+// their database transaction (sql/zella_setup_saves.sql); tests/setup_saves/run.sh checks the same rules for them.
 const CASES: [string, Record<string, unknown>, Record<string, unknown>][] = [
-  ["setup_save_business", {}, withBefore({ businessId: BIZ, created: false, industryChanged: false,
-    values: { name: "New name", email: "front@shop.example", phone: "+15550100100", city: "Austin", timezone: "America/Chicago" } },
-    { name: "Old name", email: "old@shop.example", phone: "+15550100199", city: "Austin", timezone: "America/New_York" })],
-  ["setup_save_owner", { owner: { name: "Ola Owner", email: "ola@people.example" } }, withBefore({ businessId: BIZ }, { email: "old@people.example", status: "pending" })],
-  ["setup_save_terminology", { overrides: { customer: "client" } }, withBefore({ businessId: BIZ }, { overrides: { customer: "patient" } })],
   ["setup_save_modules", { enabledModuleIds: ["3e000000-0000-0000-0000-0000000000c1"] }, withBefore({ businessId: BIZ, enabledModules: 1 }, { enabled_module_ids: [] })],
-  ["setup_save_receptionist", { receptionist: { personality: "warm" } }, withBefore({ businessId: BIZ, services: 3, faqs: 2, configHash: "b2" }, { services: 1, faqs: 2, personality: "friendly", config_hash: "a1" })],
-  ["setup_save_integrations", { integrations: { phone: { mode: "new_number" }, calendar: "google", email: "gmail", leadSources: {} } },
-    withBefore({ businessId: BIZ }, { phone_mode: "call_forwarding", calendar: null, email: null, lead_sources: null })],
-  ["setup_save_automations", { automations: { appointment_reminder: { enabled: true } } }, withBefore({ businessId: BIZ }, { enabled: [] })],
   ["business_suspend", {}, withBefore({ businessId: BIZ, reason: "Payment problem", after: life({ suspended_at: "2026-11-16T10:00:00Z", is_active: false }) }, life({}))],
   ["business_reactivate", {}, withBefore({ businessId: BIZ, after: life({}) }, life({ suspended_at: "2026-11-16T10:00:00Z" }))],
   ["business_cancel", {}, withBefore({ businessId: BIZ, cancelAt: "2026-12-01T00:00:00Z", reason: "", emailSent: true, emailError: null }, { cancel_at: null, cancellation_reason: null })],
@@ -48,9 +40,7 @@ Deno.test("audit rows hold no full email or phone number (DB-13, PRV-2)", () => 
     assertFalse(FULL_EMAIL.test(text), `${action}: ${text}`);
     assertFalse(PHONE.test(text.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "").replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "")), `${action}: ${text}`);
   }
-  const business = AUDITED.setup_save_business({}, CASES[0][2]);
-  assertEquals((business.new_data as Record<string, unknown>).contact_fields_changed, ["email", "phone"]);
-  assertEquals(business.old_data, { name: "Old name", timezone: "America/New_York" });
+  // the nine setup saves write their audit rows in their database transaction: tests/setup_saves/run.sh checks them
 });
 
 Deno.test("before values never reach the browser: the response JSON leaves them out", () => {
@@ -61,10 +51,7 @@ Deno.test("before values never reach the browser: the response JSON leaves them 
   }
 });
 
-Deno.test("receptionist edits record which configuration calls got before and after (COM-04)", () => {
-  const e = AUDITED.setup_save_receptionist(CASES[4][1], CASES[4][2]);
-  assertEquals([(e.old_data as Record<string, unknown>).config_hash, (e.new_data as Record<string, unknown>).config_hash], ["a1", "b2"]);
-});
+// receptionist edits record which configuration calls got before and after (COM-04): tests/setup_saves/run.sh
 
 Deno.test("a failed audit write raises an audit_write_failed alert and reports it", async () => {
   const calls: { name: string; args: Record<string, unknown> }[] = [];

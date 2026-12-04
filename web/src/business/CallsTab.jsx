@@ -22,10 +22,10 @@ export default function CallsTab({ data, businessId }) {
   const own = data.numbers?.rows?.[0]?.e164 ?? null;
   return (
     <Card title="Calls" description={`Calls from the last year (${data.callCount} in all). Callers' numbers are masked.`}
-      action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/voice/calls")}>See all in Voice &amp; numbers</button>}>
+      action={<button type="button" className="owner-secondary-button op-small" onClick={() => navigate("/ai-phone/calls")}>See all in AI and phone</button>}>
       <ErrorNote error={list.error} onRetry={list.reload} />
       <DataTable error={list.error} loading={list.loading} rows={list.data?.rows}
-        empty="No calls in the last year. Calls appear once the phone number and AI receptionist are connected; older ones are in Voice & numbers."
+        empty="No calls in the last year. Calls appear once the phone number and AI receptionist are connected; older ones are in AI and phone."
         columns={[
           ["When", (r) => formatDateTime(r.started_at ?? r.created_at)],
           ["Direction", (r) => words(r.direction)],

@@ -6,11 +6,15 @@ import { callOwnerFunction } from "./CreateBusinessWizard";
 import { Pill } from "./OwnerOverview";
 import { formatDate } from "./ownerFormat";
 import IndustryRecords from "./IndustryRecords";
-import { ReasonDialog, friendlyError } from "./admin/adminOps";
+import { friendlyError } from "./admin/adminOps";
 import { businessWord, modulesLosingUsers, readIndustriesAnswer, switchesOff } from "./industryModules";
 import { CATALOG } from "./automationCatalog";
 import { emptyAutomations } from "./industryAutomations";
 import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
+import { ReasonConfirm } from "./ui/ConfirmPopup";
+import TopTabs from "./ui/TopTabs";
+import IndustryArt from "./admin/spaces/IndustryArt.jsx";
+import { identityOf } from "./admin/spaces/identity.js";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -92,6 +96,56 @@ function ModuleRow({ module, users, onChange, onRemove }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// The industry picker in the header band (owner decision MA6): one button with the open industry, opening a panel with
+// the filter and every industry with its businesses and modules counts. Escape or a click outside closes it and puts
+// focus back on the button; choosing an industry asks first when there are unsaved changes (select, below).
+function IndustryPicker({ industries, visible, filter, onFilter, selectedId, loading, loadFailed, onPick }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const button = useRef(null);
+  const input = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    input.current?.focus();
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const close = () => { setOpen(false); button.current?.focus(); };
+  return (
+    <div className="ic-picker" ref={box} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } }}>
+      <button ref={button} type="button" className="owner-secondary-button" aria-expanded={open} aria-controls="ic-picker-panel"
+        onClick={() => setOpen((o) => !o)} disabled={loading && !industries.length}>
+        <Icon name="swap_horiz" size="sm" />{loading && !industries.length ? "Loading industries…" : "Change industry"}
+      </button>
+      {open && (
+        <div className="owner-panel ic-list ic-picker-panel" id="ic-picker-panel" role="group" aria-label="Industries">
+          <div className="ic-list-search">
+            <input ref={input} value={filter} onChange={(e) => onFilter(e.target.value)} placeholder="Filter industries" aria-label="Filter industries" />
+          </div>
+          {loadFailed && !loading ? <div className="op-empty" role="alert">Industries didn't load.</div>
+            : visible.length ? (
+              <ul>
+                {visible.map((industry) => (
+                  <li key={industry.id}>
+                    <button type="button" className={industry.id === selectedId ? "active" : ""} aria-current={industry.id === selectedId ? "true" : undefined}
+                      onClick={() => { setOpen(false); button.current?.focus(); onPick(industry.id); }}>
+                      <strong>{industry.name}{!industry.is_active && <> <Pill tone="warning">Inactive</Pill></>}</strong>
+                      <span>
+                        {businessWord(industry.businessCount)},{" "}
+                        {industry.modules.filter((m) => m.is_active).length} modules
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <div className="op-empty">{industries.length ? "No matching industries." : "No industries yet."}</div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -184,7 +238,11 @@ export default function IndustryConfiguration() {
   const unsaved = dirty || identityDirty;
 
   function select(id) {
-    if (id === selectedId) return;
+    // the industry that was open before New industry: go back to it, its draft as it was
+    if (id === selectedId) {
+      if (creating) { setCreating(false); setNotice(""); setError(""); }
+      return;
+    }
     if (unsaved) {
       setPendingReload(false);
       setPendingId(id);
@@ -206,6 +264,7 @@ export default function IndustryConfiguration() {
     setDraftState(toDraft(industry));
     setPendingId(null);
     setNotice("");
+    setCreating(false);   // from the New industry form: the industry chosen opens (review thread 4794443375)
   }
 
   // Try again after a failed refresh: a successful answer replaces the open draft, so unsaved changes are confirmed first.
@@ -311,72 +370,55 @@ export default function IndustryConfiguration() {
   const activeModules = draft?.modules.filter((m) => m.isActive).length ?? 0;
 
   return (
-    <section className="owner-page">
-      <div className="owner-page-heading">
-        <div>
-          <div className="owner-eyebrow">Configuration</div>
-          <h1>Industry configuration</h1>
-          <p>Default terminology, AI voice wording and CRM modules each industry starts with.</p>
-        </div>
-        <button
-          type="button"
-          className="owner-primary-button"
-          onClick={() => {
-            setCreating(true);
-            setNotice("");
-            setError("");
-          }}
-          disabled={saving}
-        >
-          <Icon name="add" size="sm" />New industry
-        </button>
-      </div>
+    <section className="owner-page ic-page">
+      {/* Industry configuration in the top tabs shell (owner decision MA6): the open industry in its own colors in the
+          header band, and a searchable industry picker where the list used to be (28 industries are too many for tabs). */}
+      <TopTabs
+        tint={selected && !creating ? "ind" : "calm"}
+        tintStyle={selected && !creating ? { "--zt-t": identityOf(selected).tint, "--zt-k": identityOf(selected).ink, "--zt-d": identityOf(selected).deep } : undefined}
+        label="Industry configuration"
+        mark={selected && !creating ? <IndustryArt identity={selected.identity} className="zt-art" /> : <Icon name="category" />}
+        eyebrow="Industry configuration"
+        title={creating ? "New industry" : selected?.name ?? "Industries"}
+        line={creating ? "Default terminology, AI voice wording and CRM modules each industry starts with." : selected ? [
+          businessWord(selected.businessCount),
+          selected.configUpdatedAt ? `Updated ${formatDate(selected.configUpdatedAt)}` : "",
+          !selected.is_active ? "Not offered when a business is created" : "",
+        ].filter(Boolean).join(", ") : "Default terminology, AI voice wording and CRM modules each industry starts with."}
+        chips={selected && !creating && !selected.is_active ? [<Pill key="inactive" tone="warning">Inactive</Pill>] : []}
+        actions={[
+          {
+            key: "pick",
+            node: (
+              <IndustryPicker industries={industries} visible={visible} filter={filter} onFilter={setFilter} selectedId={creating ? null : selectedId}
+                loading={loading} loadFailed={loadFailed} onPick={select} />
+            ),
+          },
+          {
+            key: "new",
+            node: (
+              <button type="button" className="owner-primary-button" onClick={() => { setCreating(true); setNotice(""); setError(""); }} disabled={saving}>
+                <Icon name="add" size="sm" />New industry
+              </button>
+            ),
+          },
+        ]}
+      />
 
       {notice && <div className="ic-notice" role="status">{notice}</div>}
       {error && <div className="owner-form-error op-gap" role="alert">{error}</div>}
 
-      <div className="ic-layout">
-        <aside className="owner-panel ic-list">
-          <div className="ic-list-search">
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter industries"
-              aria-label="Filter industries"
-            />
-          </div>
-          {loading && !industries.length ? (
-            <div className="op-empty">Loading industries…</div>
-          ) : loadFailed && !loading ? (
-            <div className="op-empty" role="alert">
-              Industries didn't load.{" "}
-              <button type="button" className="owner-secondary-button" onClick={retry}>Try again</button>
-            </div>
-          ) : visible.length ? (
-            <ul>
-              {visible.map((industry) => (
-                <li key={industry.id}>
-                  <button
-                    type="button"
-                    className={industry.id === selectedId && !creating ? "active" : ""}
-                    onClick={() => select(industry.id)}
-                  >
-                    <strong>{industry.name}{!industry.is_active && <> <Pill tone="warning">Inactive</Pill></>}</strong>
-                    <span>
-                      {businessWord(industry.businessCount)},{" "}
-                      {industry.modules.filter((m) => m.is_active).length} modules
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="op-empty">{industries.length ? "No matching industries." : (
-              <>No industries yet.{" "}<button type="button" className="owner-secondary-button op-small" disabled={saving} onClick={() => { setCreating(true); setNotice(""); setError(""); }}>New industry</button></>
-            )}</div>
-          )}
-        </aside>
+      {loadFailed && !loading && (
+        <div className="owner-panel"><div className="op-empty" role="alert">
+          Industries didn't load.{" "}
+          <button type="button" className="owner-secondary-button" onClick={retry}>Try again</button>
+        </div></div>
+      )}
+      {!loading && !loadFailed && !industries.length && !creating && (
+        <div className="owner-panel"><div className="op-empty">No industries yet.{" "}<button type="button" className="owner-secondary-button op-small" disabled={saving} onClick={() => { setCreating(true); setNotice(""); setError(""); }}>New industry</button></div></div>
+      )}
 
+      <div className="ic-layout">
         <div className="ic-editor">
           {pendingId && (
             <div className="ic-warning">
@@ -455,19 +497,9 @@ export default function IndustryConfiguration() {
             (loadFailed && !loading ? null : <div className="owner-panel"><div className="op-empty">{loading ? "Loading…" : "Select an industry."}</div></div>)
           ) : (
             <>
-              <header className="ic-detail-head">
-                <div className="ic-detail-title">
-                  <h2>
-                    {selected.name}
-                    {!selected.is_active && <Pill tone="warning">Inactive</Pill>}
-                  </h2>
-                  <p className="ic-detail-meta">
-                    {businessWord(selected.businessCount)}
-                    {selected.configUpdatedAt ? `, Updated ${formatDate(selected.configUpdatedAt)}` : ""}
-                    {!selected.is_active && ", Not offered when a business is created"}
-                  </p>
-                </div>
-                {!selected.is_active && (
+              {!selected.is_active && (
+                <header className="ic-detail-head">
+                  <p className="ic-detail-meta">Inactive: not offered when a business is created.</p>
                   <div className="ic-detail-actions">
                     {dirty && <span className="ic-disabled-reason">Save or discard your changes first</span>}
                     <button
@@ -479,8 +511,8 @@ export default function IndustryConfiguration() {
                       Reactivate
                     </button>
                   </div>
-                )}
-              </header>
+                </header>
+              )}
 
               {selected.businessCount > 0 && (
                 <div className="ic-apply" role="note">
@@ -717,7 +749,7 @@ export default function IndustryConfiguration() {
               )}
 
               {confirm?.kind === "modules" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title="Switch modules off for every business?"
                   icon="toggle_off"
                   danger
@@ -730,10 +762,10 @@ export default function IndustryConfiguration() {
                     {confirm.losing.map((m) => <li key={m.id}><strong>{businessWord(m.businesses)}</strong> lose {m.name}</li>)}
                   </ul>
                   <p>Their data stays. Switching a module back on gives it back to them.</p>
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
               {confirm?.kind === "sensitive" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title={confirm.sensitive ? `Make ${selected.name} sensitive?` : `Turn off sensitive for ${selected.name}?`}
                   icon={confirm.sensitive ? "lock" : "lock_open"}
                   danger={!confirm.sensitive}
@@ -745,10 +777,10 @@ export default function IndustryConfiguration() {
                   {confirm.sensitive
                     ? <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} will no longer see call transcripts.</p>
                     : <p>Staff in the {businessWord(selected.businessCount)} in {selected.name} may then read call transcripts, where each owner allows it. Only do this after checking the industry handles no private health, legal or financial details.</p>}
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
               {confirm?.kind === "active" && (
-                <ReasonDialog
+                <ReasonConfirm
                   title={confirm.active ? `Reactivate ${selected.name}?` : `Deactivate ${selected.name}?`}
                   icon={confirm.active ? "toggle_on" : "toggle_off"}
                   danger={!confirm.active}
@@ -759,7 +791,7 @@ export default function IndustryConfiguration() {
                   {confirm.active
                     ? <p>{selected.name} will be offered again when a business is created.</p>
                     : <p>{selected.name} won't be offered when a business is created. The {businessWord(selected.businessCount)} already in it keep working as they are, with their modules and words.</p>}
-                </ReasonDialog>
+                </ReasonConfirm>
               )}
             </>
           )}
