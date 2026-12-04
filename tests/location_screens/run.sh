@@ -123,6 +123,10 @@ as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[
 [ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', array[null]::uuid[])")/$(as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH', null]::uuid[])")" = "BAD_INPUT/BAD_INPUT" ] \
   && [ "$(q "select string_agg(location_id::text, ',') from public.staff_locations where staff_id = '$S1'")" = "$LCH" ] \
   && ok "a list of only missing locations, or one with a missing location, is refused (BAD_INPUT); the saved link stays" || bad "null staff link: $(q "select count(*) from public.staff_locations where staff_id = '$S1'")"
+# owner decision (4 Dec 2026): a staff link save names the links it was made against; changed since: STALE, nothing changes
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', '{}'::uuid[], null, '{}'::uuid[])")/$(q "select string_agg(location_id::text, ',') from public.staff_locations where staff_id = '$S1'")" = "STALE/$LCH" ] \
+  && ok "a staff link saved against an outdated view (expected all, now one location) is refused (STALE); the link stays" || bad "staff stale"
+[ "$(as "${U}02" "select public.zella_staff_locations_set('$S1', array['$LCH']::uuid[], null, '{}'::uuid[]) ->> 'changed'")" = false ] && ok "saving the same links is still no change" || bad "staff no change"
 as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LCH']::uuid[])" > /dev/null
 st() { as "${U}01" "select public.zella_location_card('$1') -> 'staff' ->> '$2'"; }
 [ "$(st "$LCH" staff)/$(st "$LCH" bookable)/$(st "$LCH" staff_only_here)/$(st "$LCH" members_only_here)" = "2/1/1/1" ] \

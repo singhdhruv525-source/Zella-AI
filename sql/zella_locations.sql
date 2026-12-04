@@ -26,7 +26,7 @@
 --      here (DB-5): zella_location_backfill(table, batch) fills them in batches once the owner approves.
 --   5. Functions (authorize first, pinned search_path, stable codes, DB-12): zella_locations_list(business, limit,
 --      offset), zella_location_settings(location), zella_location_setting_set(location, key, value, reason),
---      zella_location_setting_reset(location, key, reason), zella_member_locations_set(member, locations[], reason),
+--      zella_location_setting_reset(location, key, reason), zella_member_locations_set(member, locations[], reason, expected[]: STALE when they changed since),
 --      zella_member_locations(business). Writes: the business's owner or admin, or a platform admin with
 --      businesses.manage, a verified two step sign in and a reason (LO9, TEN-6). Every write is audited (DB-13);
 --      transfer numbers are recorded as "changed" only.
@@ -71,7 +71,7 @@ declare f record;
     "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
     "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
     "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",
-    "public.zella_member_locations_set(uuid,uuid[],text)": "24919e3266c24ab9b35faaf797fd1f11",
+    "public.zella_member_locations_set(uuid,uuid[],text,uuid[])": "f8d39cbf96550923e7e71f296f3980f5",
     "public.zella_member_locations(uuid)": "09092ea24589e169f04f4c0ea6034557",
     "public.zella_member_locations_body(uuid)": "811cf9f6b967c0eb8f372dcfcad41056",
     "public.zella_location_backfill(text,integer)": "d02885514fa2011c91279ef691524794"
@@ -570,7 +570,9 @@ revoke all on function public.zella_location_setting_reset(uuid, text, text) fro
 grant execute on function public.zella_location_setting_reset(uuid, text, text) to authenticated;
 
 -- limit a manager, staff member or viewer to chosen locations; an empty list (or null) means every location again
-create or replace function public.zella_member_locations_set(p_member uuid, p_locations uuid[], p_reason text default null)
+-- p_expected: the locations the person saw (empty: all); if the saved ones differ now, STALE and nothing changes (owner
+-- decision, 4 Dec 2026). Null: not checked (older callers)
+create or replace function public.zella_member_locations_set(p_member uuid, p_locations uuid[], p_reason text default null, p_expected uuid[] default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare m public.business_members; a jsonb; v_old uuid[]; v_new uuid[];
 begin
@@ -593,6 +595,9 @@ begin
   v_old := (select array_agg(x.location_id order by x.location_id) from public.member_locations x where x.member_id = m.id);
   -- answered with the body, not the view-gated read: an operator with businesses.manage alone gets the answer too
   if v_old is not distinct from v_new then return public.zella_member_locations_body(m.business_id); end if;
+  if p_expected is not null and v_old is distinct from (select array_agg(distinct x order by x) from unnest(p_expected) x where x is not null) then
+    raise exception 'STALE' using hint = 'Where this person works changed since you opened it. Reload and try again.';
+  end if;
   delete from public.member_locations x where x.member_id = m.id;
   insert into public.member_locations (business_id, member_id, location_id, created_by)
   select m.business_id, m.id, x, auth.uid() from unnest(coalesce(v_new, '{}')) x;
@@ -601,8 +606,8 @@ begin
     'by', a ->> 'kind', 'reason', a ->> 'reason'));
   return public.zella_member_locations_body(m.business_id);
 end $$;
-revoke all on function public.zella_member_locations_set(uuid, uuid[], text) from public, anon;
-grant execute on function public.zella_member_locations_set(uuid, uuid[], text) to authenticated;
+revoke all on function public.zella_member_locations_set(uuid, uuid[], text, uuid[]) from public, anon;
+grant execute on function public.zella_member_locations_set(uuid, uuid[], text, uuid[]) to authenticated;
 
 -- who is limited where (server helper; callers authorize first)
 create or replace function public.zella_member_locations_body(p_business uuid)

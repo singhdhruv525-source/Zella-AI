@@ -188,6 +188,15 @@ as "${U}02" "select public.zella_member_locations_set('$MSA', '{}')" > /dev/null
 [ "$(as "${U}04" "select count(*) from public.locations")" = 2 ] && [ "$(q "select count(*) from public.audit_logs where action = 'location.member_limits_changed'")" = 2 ] \
   && ok "an empty list gives every location back; both changes audited" || bad "unlimit"
 [ "$(as "${U}06" "select count(*) from public.locations where business_id = '$BA'")" = 0 ] && ok "another business's owner sees none of these rows" || bad "cross rls"
+# owner decision (4 Dec 2026): a save names the locations it was made against; if they changed since, it is refused
+# (STALE) and nothing changes; the same list again is still no change
+as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], null, '{}'::uuid[])" > /dev/null
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA']::uuid[], null, '{}'::uuid[])")/$(q "select string_agg(location_id::text, ',') from public.member_locations where member_id = '$MSA'")" = "STALE/$LA2" ] \
+  && ok "a member limit saved against an outdated view (expected all, now Uptown) is refused (STALE); the limit stays" || bad "member stale: $(q "select count(*) from public.member_locations where member_id = '$MSA'")"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], null, '{}'::uuid[]) -> 'members' -> 3 -> 'locations' ->> 0")" = "$LA2" ] \
+  && ok "saving the list it already has is still no change, whatever was expected" || bad "member no change"
+[ "$(as "${U}02" "select public.zella_member_locations_set('$MSA', '{}'::uuid[], null, array['$LA2']::uuid[]) -> 'members' -> 3 ->> 'locations'")" = all ] \
+  && ok "with the current list as expected, the save applies" || bad "member expected save"
 # review 6182355085: a platform operator with businesses.manage but not businesses.view saves a limit and gets its answer
 q "delete from public.platform_role_permissions where role = 'platform_operations' and permission = 'businesses.view'" > /dev/null
 R=$(as "${U}09" "select public.zella_member_locations_set('$MSA', array['$LA2']::uuid[], 'Owner asked by phone') -> 'members' -> 3 -> 'locations' ->> 0" aal2)

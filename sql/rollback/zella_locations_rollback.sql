@@ -26,7 +26,7 @@ declare f record; t text; v boolean;
     "public.zella_location_settings(uuid)": "30551b2bbee28ac17c766bb53cdee524",
     "public.zella_location_setting_set(uuid,text,jsonb,text)": "920af8176004bfca7b0f169a3a25d1b6",
     "public.zella_location_setting_reset(uuid,text,text)": "b58261b47ea1b383aa1cd7569fa9ddee",
-    "public.zella_member_locations_set(uuid,uuid[],text)": "24919e3266c24ab9b35faaf797fd1f11",
+    "public.zella_member_locations_set(uuid,uuid[],text,uuid[])": "f8d39cbf96550923e7e71f296f3980f5",
     "public.zella_member_locations(uuid)": "09092ea24589e169f04f4c0ea6034557",
     "public.zella_member_locations_body(uuid)": "811cf9f6b967c0eb8f372dcfcad41056",
     "public.zella_location_backfill(text,integer)": "d02885514fa2011c91279ef691524794"
@@ -83,7 +83,7 @@ drop trigger if exists zella_location_new_business on public.businesses;
 
 drop function if exists public.zella_member_locations(uuid);
 drop function if exists public.zella_member_locations_body(uuid);
-drop function if exists public.zella_member_locations_set(uuid, uuid[], text);
+drop function if exists public.zella_member_locations_set(uuid, uuid[], text, uuid[]);
 drop function if exists public.zella_location_setting_reset(uuid, text, text);
 drop function if exists public.zella_location_setting_set(uuid, text, jsonb, text);
 drop function if exists public.zella_location_settings(uuid);

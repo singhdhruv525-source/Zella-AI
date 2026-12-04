@@ -28,7 +28,7 @@ begin;
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_staff_locations_set(uuid,uuid[],text)": "83bcf76e86fa41e77c64ae59f38acb48",
+    "public.zella_staff_locations_set(uuid,uuid[],text,uuid[])": "620b8d3d26bbad89e83dcfcabc3eee4a",
     "public.zella_location_period_next(date,time,time,text,timestamptz)": "0b3bcbca77679b3c66307d23f1f99c74",
     "public.zella_location_local_first(timestamp,text,timestamptz)": "b56a5cb83290ac5b9001c29244cd6134",
     "public.zella_location_open_at(uuid,timestamptz)": "10ae1448a7d77d4d06b68a6228a2ddb1",
@@ -68,7 +68,9 @@ grant select on table public.staff_locations to authenticated;
 drop policy if exists staff_locations_member_read on public.staff_locations;
 create policy staff_locations_member_read on public.staff_locations for select to authenticated using (public.is_business_member(business_id));
 
-create or replace function public.zella_staff_locations_set(p_staff uuid, p_locations uuid[], p_reason text default null)
+-- p_expected: the links the person saw (empty: all); if the saved ones differ now, STALE and nothing changes (owner
+-- decision, 4 Dec 2026). Null: not checked (older callers)
+create or replace function public.zella_staff_locations_set(p_staff uuid, p_locations uuid[], p_reason text default null, p_expected uuid[] default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.staff_members; a jsonb; v_old uuid[]; v_new uuid[];
 begin
@@ -87,14 +89,17 @@ begin
   perform 1 from public.staff_members where id = s.id for update;
   v_old := (select array_agg(location_id order by location_id) from public.staff_locations where staff_id = s.id);
   if v_old is not distinct from v_new then return jsonb_build_object('staff_id', s.id, 'locations', coalesce(to_jsonb(v_new), '"all"'), 'changed', false); end if;
+  if p_expected is not null and v_old is distinct from (select array_agg(distinct x order by x) from unnest(p_expected) x where x is not null) then
+    raise exception 'STALE' using hint = 'Where this staff member works changed since you opened it. Reload and try again.';
+  end if;
   delete from public.staff_locations where staff_id = s.id;
   insert into public.staff_locations (business_id, staff_id, location_id, created_by) select s.business_id, s.id, x, auth.uid() from unnest(coalesce(v_new, '{}')) x;
   perform public.zella_actor_audit(auth.uid(), 'location.staff_links_changed', 'staff_member', s.id, s.business_id,
     jsonb_build_object('locations', coalesce(to_jsonb(v_old), '"all"')), jsonb_build_object('locations', coalesce(to_jsonb(v_new), '"all"'), 'by', a ->> 'kind', 'reason', a ->> 'reason'));
   return jsonb_build_object('staff_id', s.id, 'locations', coalesce(to_jsonb(v_new), '"all"'), 'changed', true);
 end $$;
-revoke all on function public.zella_staff_locations_set(uuid, uuid[], text) from public, anon;
-grant execute on function public.zella_staff_locations_set(uuid, uuid[], text) to authenticated;
+revoke all on function public.zella_staff_locations_set(uuid, uuid[], text, uuid[]) from public, anon;
+grant execute on function public.zella_staff_locations_set(uuid, uuid[], text, uuid[]) to authenticated;
 
 -- the first moment after p_after that a local wall time happens in p_tz (server helper). A time the clock repeats when
 -- it falls back has two moments, whatever the size of the change (an hour, or 30 minutes on Lord Howe Island): both
