@@ -413,7 +413,7 @@ is applied, Plan & pricing (`zella_admin_plan_save`) refuses a new version for a
 isn't cancelled or expired (`STRIPE_PLAN_MANAGED`). Change plan offers the existing saved versions, subject to the other
 plan-change checks (same billing interval, another price, no downgrade already scheduled);
 `zella_admin_plan_change_start` doesn't look at when a version was saved. Owner decision of 4 Dec 2026: plan changes
-for a business paying through Stripe will be built on the plans branch (#177), as a catalog plan (Core, Nova or Apex),
+for a business paying through Stripe will be built in a later PR, after #169 and #177 merge, as a catalog plan (Core, Nova or Apex),
 whose price comes from the catalog, plus Custom only through its request and approval flow. No typed prices or
 allowances. Until then `STRIPE_PLAN_MANAGED` keeps refusing new local versions, and this branch builds no way around it.
 

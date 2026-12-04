@@ -702,8 +702,8 @@ most often needed:
      (`docs/admin/MANAGE_BACKEND.md`, deploy order). Documented only; nothing was run against production.
 - **Plan changes for businesses paying through Stripe (owner, 4 Dec 2026):** no typed prices or allowances. Such a
   business changes plan by picking a catalog plan (Core, Nova or Apex), whose price comes from the catalog; a price set
-  by hand only through the Custom plan request and approval flow. It will be built on the plans branch (#177), which
-  has the catalog (#172, #173) and the Custom approval flow; until then `STRIPE_PLAN_MANAGED` keeps refusing new local
+  by hand only through the Custom plan request and approval flow. It will be built in a later PR, after #169 and #177
+  merge (they bring the catalog, #172 and #173, and the Custom approval flow; owner correction, 4 Dec 2026); until then `STRIPE_PLAN_MANAGED` keeps refusing new local
   versions. The "New version through Stripe" action first built on #169 (and its default that a typed reason
   acknowledges every price review warning) was removed from #169 the same day.
 - **PR #169 third review (owner, 4 Dec 2026):** a number move names the owner the page showed (STALE otherwise); a provider-key report is believed for 24 hours; each
