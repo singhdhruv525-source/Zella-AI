@@ -11,7 +11,7 @@
 --   - zella_prepare_sms: picks that sender in the database at prepare time. A customer text for a business without
 --     one is refused with that reason; the n8n workers already turn a refusal into "skipped" with the reason kept on
 --     the reminder (error) or follow-up task (outcome), visible (AUT-4). It is never sent from the shared number.
---     Everything else is exactly production's version.
+--     Everything else is exactly sql/zella_contact_window.sql's version (messaging safety order, below).
 --   - zella_log_outbound_sms (the last database step before the provider, the dispatch boundary): a live text
 --     ('queued') is refused unless "from" is still the business's own sender and its registration still approved;
 --     the claimed reminder or task named in p_meta is finished as skipped with the reason, and the answer is
@@ -29,9 +29,17 @@
 -- Live effect: until a business has an active own number AND an approved registration, its customer texts are
 -- skipped (in dry run too). texting_registrations starts empty, so that is every business until an admin records an
 -- approval. Texting is off in production (sms_live false), so no real text stops today; dry-run records become skips.
--- Guarded: zella_prepare_sms and zella_log_outbound_sms must be production's versions (archived for the rollback in
--- zella_function_archive) or this file's; new functions absent or this file's; texting_registrations must exist.
--- Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice. Needs the owner's approval before it is applied.
+-- Messaging safety order (owner approval, 4 Dec 2026): sql/zella_live_switches.sql (message only) and
+-- sql/zella_contact_window.sql (contact hours) change zella_prepare_sms first, in that order, and this file goes on
+-- top. Its zella_prepare_sms is contact window's version with only the sender changed: message only still refuses
+-- before the plan gate, opt-out and do not contact still refuse (no_consent), a marketing text outside its window is
+-- still refused with 'outside_contact_hours' and its retry_at, and the live switch (sms_live) still decides 'live'.
+-- Guarded: zella_prepare_sms must be contact window's version (archived for the rollback in zella_function_archive)
+-- or this file's; production's or live switches' version stops it with VERSION_MISMATCH naming the file to apply
+-- first. zella_log_outbound_sms must be production's version (archived) or this file's (neither earlier file changes
+-- it). New functions absent or this file's; texting_registrations must exist. Otherwise VERSION_MISMATCH and nothing
+-- changes. Safe to run twice. Needs the owner's approval before it is applied. Tests also:
+-- tests/messaging_safety_order/run.sh.
 -- Verify: select public.zella_text_sender(id) from public.businesses limit 5;
 -- Rollback: sql/rollback/zella_texting_sender_rollback.sql. Tests: tests/texting_sender/run.sh.
 begin;
@@ -43,12 +51,22 @@ begin
      or to_regclass('public.business_phone_numbers') is null then
     raise exception 'VERSION_MISMATCH: texting_registrations (sql/zella_texting_registration.sql) or zella_function_archive is missing';
   end if;
+  -- messaging safety order: zella_prepare_sms must be sql/zella_contact_window.sql's version (on sql/zella_live_switches.sql's)
+  d := pg_get_functiondef(to_regprocedure('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)'));
+  if md5(d) = '8d7704f5f3400e7242fe00caede48b90' then
+    raise exception 'VERSION_MISMATCH: zella_prepare_sms is production''s version (apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first)';
+  elsif md5(d) = 'd4d29b8c4ae326b01873024e20180de1' then
+    raise exception 'VERSION_MISMATCH: zella_prepare_sms is sql/zella_live_switches.sql''s version (apply sql/zella_contact_window.sql first)';
+  end if;
   for f in select * from (values
-      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '8d7704f5f3400e7242fe00caede48b90', 'e1ea44e8e141a5bddc23075d4de67b3d'),
-      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f')) v(sig, prod, mine) loop
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'),
+      ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)', 'cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f')) v(sig, prior, mine) loop
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(to_regprocedure(f.sig));
-    if md5(d) = f.prod then
+    if md5(d) = f.prior then
+      if exists (select 1 from public.zella_function_archive where migration = 'zella_texting_sender' and signature = f.sig and definition_md5 <> f.prior) then
+        raise exception 'VERSION_MISMATCH: zella_function_archive holds another version of % for this file; nothing changed', f.sig;
+      end if;
       insert into public.zella_function_archive (migration, signature, definition, definition_md5)
       values ('zella_texting_sender', f.sig, d, md5(d)) on conflict (migration, signature) do nothing;
     elsif md5(d) <> f.mine then
@@ -129,6 +147,7 @@ begin
   if b.suspended_at is not null or b.cancelled_at is not null then
     return jsonb_build_object('allowed', false, 'reason', 'business_not_available', 'live', v_live);
   end if;
+  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'live', v_live, 'reason',   /* zella_message_gate_no_plan: say why */
       case when public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);
@@ -156,11 +175,14 @@ begin
   if v_purpose = 'marketing' and coalesce(public.zella_setting('sms_marketing_allowed', 'false'::jsonb) = 'true'::jsonb, false) = false then
     return jsonb_build_object('allowed', false, 'reason', 'sms_marketing_off', 'live', v_live);
   end if;
-  if v_purpose = 'marketing' then
-    v_hour := extract(hour from (now() at time zone coalesce(b.timezone, 'America/New_York')));
-    if v_hour < 8 or v_hour >= 21 then
-      return jsonb_build_object('allowed', false, 'reason', 'quiet_hours', 'live', v_live);
-    end if;
+  /* zella_contact_window: marketing goes 09:00-19:00 on the business's clock, the customer's night check on top (COM-3);
+     outside it the text is moved by zella_skip_followup_task, never dropped */
+  if v_purpose = 'marketing' and public.zella_contact_next('marketing', p_business_id, p_customer_id, now()) is null then   /* AA26 */
+    return jsonb_build_object('allowed', false, 'reason', 'no_allowed_time', 'live', v_live);
+  end if;
+  if v_purpose = 'marketing' and public.zella_contact_window('marketing', p_business_id, p_customer_id, now()) > now() then
+    return jsonb_build_object('allowed', false, 'reason', 'outside_contact_hours', 'live', v_live,
+      'retry_at', public.zella_contact_window('marketing', p_business_id, p_customer_id, now()));
   end if;
 
   select * into t from public.zella_resolve_template(p_business_id, p_template_key, 'sms', 'en-US');

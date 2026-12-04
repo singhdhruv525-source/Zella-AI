@@ -63,16 +63,24 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 ## Messaging safety order (owner approval, 4 Dec 2026)
 
 `sql/zella_live_switches.sql` (message only, `ARC-8`, `NN-3`) and `sql/zella_contact_window.sql` (contact hours,
-`COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. They stack in one
-order, each step with its own approval (`NN-4`, `DEC-1`):
+`COM-3`) both change `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`;
+`sql/zella_texting_sender.sql` (each business's own number, owner decision D1, `COM-11`) changes `zella_prepare_sms`
+too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
 
 1. `sql/zella_admin_access_safety.sql`, then `sql/zella_live_switches.sql` (Admin safety steps 1 and 2 above).
 2. `sql/zella_customer_timezone.sql`, `sql/zella_reminder_times.sql`, `sql/zella_usage_month.sql` (PR #168), if not
    applied yet.
 3. `sql/zella_contact_window.sql`. Before step 1 it refuses (`VERSION_MISMATCH`, "apply sql/zella_live_switches.sql
    first") and changes nothing.
-4. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
-   and the rest of the date and time zone list.
+4. `sql/zella_texting_registration.sql`, then `sql/zella_texting_sender.sql` (Texting sender steps 1 and 2, below).
+   Before step 3 the sender file refuses and changes nothing: on production's `zella_prepare_sms` with
+   `VERSION_MISMATCH` "apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first", on live switches'
+   with "apply sql/zella_contact_window.sql first". Its `zella_prepare_sms` is contact window's with only the sender
+   changed, so message only, opt-out, do not contact, the contact window and the dry run with the texting switch off
+   all still hold. Then the rest of the texting list (range guard, inbound) in its own order.
+5. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
+   and the rest of the date and time zone list. None of them changes `zella_prepare_sms`, so step 4 and step 5 don't
+   depend on each other.
 
 Why live switches first: three other chains already stack on it unchanged (`sql/zella_platform_approvers.sql`, the AI
 and phone files, the locations files), while only contact window's own tests and the date and time zone tests apply
@@ -81,13 +89,19 @@ live switches, its rollback and every chain built on it. With both applied, mess
 contact still stop a contact on their own, and the window still moves work, never drops it
 (`docs/ARCHITECTURE.md` §18.5a, "Message only and contact hours together").
 
-Rollback, newest first: `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three
-functions back exactly (md5 checked, refuses on drift), then `sql/rollback/zella_live_switches_rollback.sql`, which
-refuses (`ROLLBACK_DRIFT`) while contact window is still applied. Tests: `tests/messaging_safety_order/run.sh`.
+Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing while a later file is still applied:
 
-Open question for the owner: `sql/zella_texting_sender.sql` (Texting sender, below) also changes `zella_prepare_sms`
-from production's version, so it refuses once `sql/zella_live_switches.sql` is applied, with or without contact window.
-It needs the same stacking before it can be applied after these two.
+1. The texting files above the sender, newest first (`sql/rollback/zella_texting_inbound_rollback.sql`, then
+   `sql/rollback/zella_texting_range_guard_rollback.sql`).
+2. `sql/rollback/zella_texting_sender_rollback.sql` puts contact window's `zella_prepare_sms` and production's
+   `zella_log_outbound_sms` back exactly (from `zella_function_archive`, md5 checked before and after the restore,
+   refuses on drift).
+3. `sql/rollback/zella_contact_window_rollback.sql` puts live switches' version of the three functions back exactly (md5
+   checked, refuses on drift).
+4. `sql/rollback/zella_live_switches_rollback.sql` puts production's version back.
+
+Tests: `tests/messaging_safety_order/run.sh` (all three files), `tests/texting_sender/run.sh` (the four texting files on
+top of live switches and contact window).
 
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 
@@ -119,7 +133,8 @@ In reverse order: redeploy the previous web build, then the previous edge functi
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
 `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`. Each refuses to
-run before the one it needs (`VERSION_MISMATCH`). Before step 2, record the registration of every business that may
+run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zella_live_switches.sql` and then
+`sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.

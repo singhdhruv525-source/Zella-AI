@@ -408,7 +408,7 @@ Every business has independent:
 | REQ-COM-ISO-03 | Opt-outs and consent are recorded **per business**: a STOP to Business A does not opt the person out of Business B. Platform-level legal blocks are a separate, explicit list. |
 | REQ-COM-ISO-04 | Changing A's missed-call template never changes B's; templates resolve platform → industry → **A's own override**. |
 | REQ-COM-ISO-05 | Platform-wide spam intelligence may use counts across businesses (e.g. "seen at 3 businesses") but never exposes another business's data or customer identity. |
-| REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). |
+| REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). Applied after `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`, whose rules it keeps (§18.5a, "Message only and contact hours together"). |
 | REQ-COM-ISO-07 | **Inbound texts (built, not applied: `sql/zella_texting_inbound.sql`).** `zella_receive_inbound_sms` binds a text to the business that owns the number it was sent to. The one exception to REQ-COM-ISO-03: a STOP to the shared platform number, which every business used before REQ-COM-ISO-06, opts the sender out of texts from every business that really texted them in the last 90 days, with an alert; nothing else to the shared number, and nothing to an unowned number, is given to any business (quarantined with an alert in `platform_alerts`). No provider webhook calls it yet. |
 | REQ-COM-ISO-08 | **Text pumping guard (owner decision D8, built, not applied: `sql/zella_texting_range_guard.sql`).** More than 20 live texts to one number range (+1, area code, exchange) within 10 minutes pauses that range (`sms_range_holds`) with an urgent `sms_range_paused` alert; texts to it are held (back to pending with the reason) until an admin with comms.manage lifts the pause with a reason (audited). |
 
@@ -2524,17 +2524,20 @@ open question for the owner in `docs/SCHEMA_STATUS.md`.
 `ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
 `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
 contact window on top; contact window refuses on production's version of the three ("apply
-`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly. With both applied the
-checks run in this order, so every rule of both holds at once:
+`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly.
+`sql/zella_texting_sender.sql` (REQ-COM-ISO-06, owner decision D1, `COM-11`) changes `zella_prepare_sms` too and goes
+third, on contact window's version: it refuses on production's or live switches' version, naming the file to apply
+first, and its rollback puts contact window's version back exactly (`docs/admin/DEPLOY_ORDER.md`). With all three
+applied the checks run in this order, so every rule holds at once:
 
 | Function | Order of checks |
 |---|---|
-| `zella_prepare_sms` | business unknown or suspended; **message only** (`message_only`); plan gate; customer; **consent and opt-out** (`no_consent`); phone; marketing switch; **contact hours** for marketing (`outside_contact_hours` with `retry_at`, the text moved by `zella_skip_followup_task`, or `no_allowed_time`); template. Allowed with `live` false while `sms_live` is off: the worker records a **dry run**. |
+| `zella_prepare_sms` | business unknown or suspended; **message only** (`message_only`); plan gate; **the business's own sender** (`no_own_number`, `texting_registration_not_approved`; with the texting sender applied); customer; **consent and opt-out** (`no_consent`); phone; marketing switch; **contact hours** for marketing (`outside_contact_hours` with `retry_at`, the text moved by `zella_skip_followup_task`, or `no_allowed_time`); template. Allowed with `live` false while `sms_live` is off: the worker records a **dry run**. The answer's `from` is the business's own number, never the shared `sms_from_number` (with the texting sender applied). |
 | `zella_claim_callbacks` | business inactive; **do not contact or call opt-out** (cancelled, `do_not_contact`); **message only** (`needs_review`, `message_only`: a person calls back); **contact hours** (moved to the next calling window, or `needs_review` `no_allowed_time`); then handed over |
 | `zella_claim_followup_calls` | business inactive; **message only** (skipped, `message_only`); **consent and do not contact** (moved to a text or email the customer allows, else skipped `do_not_contact`); **contact hours** (moved, or skipped `no_allowed_time`); then handed over |
 
-Message only and an opt-out each stop the contact on their own; whichever is checked first only names the reason.
-Tests: `tests/messaging_safety_order/run.sh`.
+Message only, a missing sender and an opt-out each stop the contact on their own; whichever is checked first only
+names the reason. Tests: `tests/messaging_safety_order/run.sh`.
 
 ### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
 
