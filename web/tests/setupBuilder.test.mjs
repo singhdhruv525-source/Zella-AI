@@ -352,9 +352,10 @@ test("a reopened draft picks its resume step only after the plan check for that 
   assert.equal((w.match(/zella_setup_plan_saved/g) ?? []).length, 1, "one plan check, used by both");
   const opening = w.slice(w.indexOf("const [opening, setOpening]"), w.indexOf("const loadRequest"));
   assert.match(opening, /setStep\(STEP\[startStep\] \?\? /, "an Edit button's step wins first");
-  assert.ok(opening.indexOf("planSettled(planStatus)") > 0 && opening.indexOf("planSettled(planStatus)") < opening.indexOf("progressOf(next)"),
+  assert.ok(opening.indexOf("planSettled(planStatus)") > 0 && opening.indexOf("planSettled(planStatus)") < opening.indexOf("resumeOf(next)"),
     "chooses the step only once the check has answered");
-  assert.match(w, /function progressOf\(s, plan = planStatus\) \{/);
+  // the resume step (savedResume, owner decision 4 Dec 2026) takes the plan from the current check
+  assert.match(w, /planSaved: planStatus\?\.state === "ok" && Boolean\(planStatus\.saved\) \}\);/);
 });
 
 test("a loaded draft picks its step only after the saved-plan check answers, and an older load never lands last", () => {
