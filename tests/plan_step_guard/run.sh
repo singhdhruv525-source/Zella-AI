@@ -245,6 +245,9 @@ as 3 "select public.zella_admin_plan_save('$BE', '$CORE', '{}', 'key-epsi-0001')
 D=$(as 3 "select public.zella_admin_plan_discount_set('$BE', 500, 'key-disc-0001')")
 [ "$(echo "$D" | jq -r '.approval.status')" = pending ] && ok "a 5% discount waits for approval" || bad "5% discount: $D"
 [ "$(q "select (public.zella_plan_effective_price('$BE') ->> 'amount_minor')")" = 23900 ] && ok "until approved, the fee stays the list price" || bad "pending discount applied"
+AL=$(q "select title || ' | ' || detail from platform_alerts where kind = 'discount_approval_needed' and dedupe_key = 'discount_approval:$(echo "$D" | jq -r .approval.id)'")
+[ "$AL" = "A discount is waiting for your approval | Every discount needs approval. A discount was entered; it applies only once an approver (the owner or an admin the owner chose) approves it." ] \
+  && ok "the approvers' alert says every discount needs approval" || bad "alert text: $AL"
 [ "$(as 1 "select public.zella_admin_discount_policy_save('{\"approval_above_bp\": 1000}')")" = INVALID_INPUT ] && ok "the threshold can't be raised again (INVALID_INPUT)" || bad "policy raise"
 [ "$(as 3 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve',null)")" = APPROVER_ONLY ] && ok "a billing admin can't approve a discount" || bad "discount approver"
 [ "$(as 2 "select public.zella_admin_discount_decide('$(echo "$D" | jq -r .approval.id)','approve','Fake approval') ->> 'status'")" = approved ] \

@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_plan_step_guard.sql: puts zella_plan_evaluate_internal, zella_plan_evaluate,
--- zella_admin_plan_save, zella_admin_plan_get, zella_admin_custom_plan_decide, zella_admin_approvals_page and
--- zella_admin_discount_policy_save back exactly as archived, drops zella_plan_step_options, and restores the discount
+-- zella_admin_plan_save, zella_admin_plan_get, zella_admin_custom_plan_decide, zella_admin_approvals_page,
+-- zella_admin_discount_policy_save and zella_discount_approval_request back exactly as archived, drops zella_plan_step_options, and restores the discount
 -- threshold (value and column default) that was in force before. Keeps every plan version, Custom request (with its
 -- reason) and discount approval: nothing is deleted (DB-4); a discount entered meanwhile keeps waiting for its approver.
 -- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the one it replaced, if an archived
@@ -19,7 +19,8 @@ declare s text; d text; a jsonb;
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f2e38d987661cf7867a22053b01d6350"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
-    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"]
+    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;

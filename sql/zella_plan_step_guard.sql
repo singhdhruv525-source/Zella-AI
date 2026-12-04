@@ -18,7 +18,8 @@
 --        (TRIAL_OWNER_ONLY for anyone else). A trial already on in the plan in force may be kept by a later save.
 --      - Discounts: every plan-fee discount waits for an approver: billing_discount_policy.approval_above_bp becomes 0
 --        (default 0), and zella_admin_discount_policy_save accepts only 0 (INVALID_INPUT otherwise). The value before
---        is kept in zella_function_archive for the rollback.
+--        is kept in zella_function_archive for the rollback. The approvers' alert (zella_discount_approval_request)
+--        now says "Every discount needs approval".
 --      - Profit check: costs and margins only for approvers (costs_visible) in zella_plan_evaluate,
 --        zella_admin_plan_get, zella_admin_plan_save and zella_admin_approvals_page (was: the Zella Voice owner only).
 --      - Custom below the minimum: the minimum is (at least eligibility_min_users users AND eligibility_min_locations
@@ -69,7 +70,8 @@ declare s text;
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f2e38d987661cf7867a22053b01d6350"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "37cd83179a54cc9c9a64df765e903727"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "e7888533b7380a9b31807a7354002c2b"],
-    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"]
+    "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
   }';
   owned constant jsonb := '{"public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54"}';
 begin
@@ -105,6 +107,10 @@ alter table public.billing_discount_policy alter column approval_above_bp set de
 select pg_temp.zella_plan_step_swap('public.zella_admin_discount_policy_save(jsonb)', '1d0158d5e78d19293b4b42633c3d6d0a',
   $o$"approval_above_bp": [0, 10000]$o$,
   $n$"approval_above_bp": [0, 0]$n$);
+-- the approvers' alert says the rule as it now is
+select pg_temp.zella_plan_step_swap('public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)', '33ce4cf01c5ea5cc29a4609d220eb6ab',
+  $o$'A discount above the approval limit was entered. It applies only once$o$,
+  $n$'Every discount needs approval. A discount was entered; it applies only once$n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 2. Custom below the minimum: a caution the save turns into a required reason
@@ -255,7 +261,8 @@ declare s text;
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "37cd83179a54cc9c9a64df765e903727",
     "public.zella_admin_approvals_page(jsonb)": "e7888533b7380a9b31807a7354002c2b",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
-    "public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54"
+    "public.zella_plan_step_options()": "bc3f16c224b0dfa9d5adf6504d7bcb54",
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
   }';
 begin
   for s in select jsonb_object_keys(made) loop
