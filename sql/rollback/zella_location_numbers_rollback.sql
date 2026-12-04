@@ -6,13 +6,15 @@ begin;
 do $$
 declare f record; d text; a text; v boolean;
   owned constant jsonb := '{
-    "public.zella_location_number_choose(uuid,text,text,text)": "3a679f6036e39bfbaea348404ac9574e",
+    "public.zella_location_number_choose(uuid,text,text,text)": "2361c5c38cc5cc0687ad6950719e4180",
     "public.zella_location_add_with_number(uuid,text,text,jsonb,uuid,text,text,text)": "c97527c539acdce80ed0d005a0376325",
-    "public.zella_location_number_order(uuid,text,text,uuid)": "09d612614c428a1fdd15d8d139fe3a66",
-    "public.zella_location_chosen_number_trg()": "aba5f9bcc88b784c2d7ff09d0ec5ad1a",
+    "public.zella_location_number_order(uuid,text,text,uuid)": "3cb0211e8dd2c342fcb2171ff2c730d0",
+    "public.zella_location_chosen_number_trg()": "19170e7159282f4e1560ba4f74f9adfb",
     "public.zella_location_forward_verified_trg()": "43d2f05feed7c47129b908b7e50454de",
     "public.zella_location_choice_revision_trg()": "a267bf265f9357537459d806875b72af",
-    "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d"
+    "public.zella_location_test_call_choice_trg()": "83c768cff8ef7d3f9d4454ea1d08512d",
+    "public.zella_location_number_clash(uuid)": "52f0363abd0131f955fbf8f6afad15c3",
+    "public.zella_location_closed_orders_trg()": "b9a754fabd86371faa606543500338a3"
   }';
 begin
   if to_regclass('public.location_email_intents') is not null then raise exception 'ROLLBACK_ORDER: roll back sql/zella_location_emails.sql first'; end if;
@@ -48,6 +50,9 @@ drop trigger if exists zella_location_chosen_number on public.business_phone_num
 drop function if exists public.zella_location_forward_verified_trg();
 drop function if exists public.zella_location_chosen_number_trg();
 drop function if exists public.zella_location_number_order(uuid, text, text, uuid);
+drop function if exists public.zella_location_number_clash(uuid);
+drop trigger if exists zella_location_closed_orders on public.locations;
+drop function if exists public.zella_location_closed_orders_trg();
 drop function if exists public.zella_location_add_with_number(uuid, text, text, jsonb, uuid, text, text, text);
 drop function if exists public.zella_location_number_choose(uuid, text, text, text);
 drop table if exists public.location_number_choices;

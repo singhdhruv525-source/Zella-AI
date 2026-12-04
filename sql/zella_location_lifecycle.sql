@@ -52,9 +52,9 @@ declare f record;
     "public.zella_location_allowance(uuid)": "16309d15281aaa6f7fa88c9c0ff5696e",
     "public.zella_location_create(uuid,text,text,jsonb,uuid,uuid,boolean)": "419bdefc1972aa2ab48a037dc3cf8bc7",
     "public.zella_location_add(uuid,text,text,jsonb,uuid,text)": "1ad31e887dc67d1c68e13a5103d83a42",
-    "public.zella_location_request_decide(uuid,boolean,text)": "f1992bdc0af16bbc696cdff71d4066e7",
+    "public.zella_location_request_decide(uuid,boolean,text)": "0adc52db4b28a5386b83f18d55e94f0b",
     "public.zella_location_request_cancel(uuid,text)": "538563159b1d967eb25a5e337c14dfab",
-    "public.zella_location_requests(uuid)": "ec80df5f433da7ac75f0677dc0053bb0",
+    "public.zella_location_requests(uuid)": "fd894352400973af1c965de4e9bc15f6",
     "public.zella_location_rename(uuid,text,text)": "6f5ae4fe5b308f8ff469221603123807",
     "public.zella_location_pause(uuid,timestamptz,text)": "f51fc152171cfedca781f7260a715088",
     "public.zella_location_resume(uuid,text)": "7d0a0180ada1456794293dcee6cb0b2b",
@@ -284,7 +284,7 @@ begin
   select * into r from public.location_requests where id = p_request for update;   -- read again under both locks
   if r.status <> 'requested' then raise exception 'NOT_REQUESTED'; end if;
   if r.requested_by = auth.uid() then raise exception 'OWN_REQUEST'; end if;
-  if r.expires_at < now() then
+  if r.expires_at <= clock_timestamp() then   -- the moment of the decision, after the locks (not the call's start)
     update public.location_requests set status = 'expired' where id = r.id;
     raise exception 'REQUEST_EXPIRED';
   end if;
@@ -338,9 +338,11 @@ begin
     select jsonb_agg(jsonb_build_object('id', r.id, 'business_id', r.business_id, 'business_name', b.name, 'name', r.name, 'price_cents', r.price_cents,
              'currency', r.currency, 'reason', r.reason, 'requested_as', r.requested_as, 'status', case when r.status = 'requested' and r.expires_at < now() then 'expired' else r.status end,
              'created_at', r.created_at, 'expires_at', r.expires_at, 'decided_at', r.decided_at, 'location_id', r.location_id,
-             'can_decide', r.requested_by <> auth.uid() and public.zella_platform_is_approver(auth.uid())) order by r.created_at desc)
+             'can_decide', r.status = 'requested' and r.expires_at > now() and r.requested_by <> auth.uid() and public.zella_platform_is_approver(auth.uid()))
+             order by r.created_at desc)
       from (select * from public.location_requests x
-             where (p_business is null and x.status = 'requested') or x.business_id = p_business
+             -- the approvers' list: only requests that can still be decided (an expired one stays in the business's history)
+             where (p_business is null and x.status = 'requested' and x.expires_at > now()) or x.business_id = p_business
              order by x.created_at desc limit 100) r join public.businesses b on b.id = r.business_id), '[]'));
 end $$;
 revoke all on function public.zella_location_requests(uuid) from public, anon;

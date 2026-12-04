@@ -25,8 +25,8 @@ begin;
 do $$
 declare f record; d text;
   owned constant jsonb := '{
-    "public.zella_book_anyway_trg()": "989fddc335723ec900422140d2f2f226",
-    "public.zella_book_anyway_record()": "a596dc57378d49452c34df8f067b1265",
+    "public.zella_book_anyway_trg()": "51119fcdcd435a253f5c410670f7b496",
+    "public.zella_book_anyway_record()": "cc9dc4ee96bce8c3756dafcc09e5357b",
     "public.zella_book_anyway_set(uuid,boolean,text)": "0a25f99aab623b3ccc8918ebedd96dcb",
     "public.zella_book_anyway_uses(uuid,integer)": "6e50b73c275df862c6882ab7c8903949"
   }';
@@ -36,10 +36,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_location_reservations.sql first';
   end if;
   d := pg_get_functiondef('public.zella_reservation_sync()'::regprocedure);
-  if md5(d) not in ('9492cb62782b0f2dc0cfb4b142d5ecc2', '2fa1c008ed42fcf3e8d4c07ae8829fe9') then
+  if md5(d) not in ('f459d80fa37ca49454d68a8b4b5a59b5', 'ace7d7f928ede6c34281ad03f65566a3') then
     raise exception 'VERSION_MISMATCH: zella_reservation_sync is not a version this file was written for';
   end if;
-  if md5(d) = '9492cb62782b0f2dc0cfb4b142d5ecc2' then
+  if md5(d) = 'f459d80fa37ca49454d68a8b4b5a59b5' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_location_book_anyway', 'public.zella_reservation_sync()', d, md5(d)) on conflict (migration, signature) do nothing;
   end if;
@@ -85,9 +85,10 @@ create or replace function public.zella_book_anyway_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if not coalesce(new.metadata ? 'allow_overlap', false) then return new; end if;
-  -- off, or any spelling but true (the guard would read TRUE, t, yes, on or 1 as true too): checked like any other booking
+  -- off, or anything but the JSON boolean true (the guard would read "true", TRUE, t, yes, on or 1 as true too): checked
+  -- like any other booking
   if not exists (select 1 from public.business_book_anyway where business_id = new.business_id)
-     or (new.metadata ->> 'allow_overlap') is distinct from 'true' then
+     or (new.metadata -> 'allow_overlap') is distinct from 'true'::jsonb then
     new.metadata := new.metadata - 'allow_overlap';
     return new;
   end if;
@@ -109,21 +110,22 @@ begin
      where business_id = new.business_id and appointment_id = new.id and superseded_at is null
        and (start_time, end_time, staff_id) is distinct from (new.start_time, new.end_time, new.staff_id);
   end if;
+  -- other rooms or crew: a use was for what was booked then, so it no longer counts for the new ones (the holders that
+  -- already overlapped keep their mark while the time is unchanged, zella_reservation_sync)
+  if tg_op = 'UPDATE' and (new.resource_ids, new.crew_staff_ids) is distinct from (old.resource_ids, old.crew_staff_ids) then
+    update public.book_anyway_uses set superseded_at = now()
+     where business_id = new.business_id and appointment_id = new.id and superseded_at is null;
+  end if;
   if position(new.id::text || ',' in coalesce(current_setting('zella.book_anyway_ids', true), '')) = 0 then return null; end if;
   perform set_config('zella.book_anyway_ids', replace(current_setting('zella.book_anyway_ids', true), new.id::text || ',', ''), true);
-  -- the guard appends a note on each override; once the note is at its 500 character cap the text stays the same, so a
-  -- moved booking with a full note is still a new use
   -- only an override the conflict guard accepted: the booking holds time in the future, the guard consumed the flag
-  -- (it removes it when it accepts) and the person can edit this business; a cancelled booking records nothing
+  -- (it removes it when it accepts, for a person who can edit this business, and appends a note, which can already be
+  -- at its 500 character cap) and the person can edit this business; a cancelled booking records nothing
   if not public.zella_appointment_holds_time(new.status, new.booking_state, new.hold_expires_at) or new.end_time <= now()
      or coalesce(new.metadata ? 'allow_overlap', false) or not public.zella_can_edit(new.business_id) then
     return null;
   end if;
-  if auth.uid() is null or new.conflict_note is null
-     or (tg_op = 'UPDATE' and new.conflict_note is not distinct from old.conflict_note
-         and not (length(new.conflict_note) >= 500 and (new.start_time, new.end_time, new.staff_id) is distinct from (old.start_time, old.end_time, old.staff_id))) then
-    return null;
-  end if;
+  if auth.uid() is null or new.conflict_note is null then return null; end if;
   insert into public.book_anyway_uses (business_id, appointment_id, staff_id, start_time, end_time, used_by)
   values (new.business_id, new.id, new.staff_id, new.start_time, new.end_time, auth.uid());
   perform public.zella_actor_audit(auth.uid(), 'booking.book_anyway_used', 'appointment', new.id, new.business_id, null,

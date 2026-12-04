@@ -41,10 +41,11 @@ declare f record;
     "public.zella_location_email_numbers_trg()": "7574191aa581d223a47dfae0401f69b5",
     "public.zella_location_email_phone_trg()": "d4ca352437607622903afc60e3677efd",
     "public.zella_location_email_orders_trg()": "6995734b234b6845afa2aa436928d1ef",
-    "public.zella_location_email_people_trg()": "4fcff17cc3d94cf877e4aa6bdf2e36d9",
+    "public.zella_location_email_people_trg()": "5dd0ce1c58bffb2a2fb6c6273271acea",
     "public.zella_location_email_sweep()": "d502649d18b94b4817b1c744ab6742ca",
     "public.zella_location_email_claim(integer)": "a3d1d13075f4a6c310db3db58a5d5435",
-    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36"
+    "public.zella_location_email_done(uuid,text,text)": "2b8765868ee8e797e24aeb6de7f4ee36",
+    "public.zella_location_email_requeue(uuid,uuid,text)": "f14fe066aeb62793d6a909999c5f9826"
   }';
 begin
   if to_regprocedure('public.zella_queue_platform_email(uuid,text,text,text,text,text,text,boolean,uuid,text[])') is null
@@ -277,20 +278,27 @@ create trigger zella_location_email after update of status on public.number_orde
 -- where a person works (P15): only to that person, once per change (statement level, keyed by the transaction)
 create or replace function public.zella_location_email_people_trg()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare r record; v_by text;
+declare r record; v_by text; v_list text;
 begin
   v_by := coalesce((select nullif(btrim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') from public.profiles p where p.id = auth.uid()), 'Your team');
   if tg_table_name = 'member_locations' then
     for r in select distinct m.id, m.business_id, m.user_id, m.role from changed c join public.business_members m on m.id = c.member_id where m.status = 'active' loop
+      v_list := coalesce((select string_agg(l.name, ', ' order by l.name) from public.member_locations x join public.locations l on l.id = x.location_id and l.business_id = x.business_id
+                           where x.member_id = r.id), 'All locations');
       perform public.zella_location_email(r.business_id, 'P15', 'member:' || r.id || ':' || txid_current(), jsonb_build_object('changedBy', v_by,
-        'locations', coalesce((select string_agg(l.name, ', ' order by l.name) from public.member_locations x join public.locations l on l.id = x.location_id where x.member_id = r.id),
-                              'All locations')), jsonb_build_array(jsonb_build_object('user_id', r.user_id, 'role', r.role)));
+        'locations', v_list), jsonb_build_array(jsonb_build_object('user_id', r.user_id, 'role', r.role)));
+      -- a replacement is a delete then an insert in one transaction: the one email keeps the list as it is after the last
+      update public.location_email_intents set data = data || jsonb_build_object('locations', v_list)
+       where business_id = r.business_id and dedupe_key = 'email:P15:member:' || r.id || ':' || txid_current() and status = 'pending';
     end loop;
   else
     for r in select distinct s.id, s.business_id from changed c join public.staff_members s on s.id = c.staff_id where s.email is not null and s.is_active loop
+      v_list := coalesce((select string_agg(l.name, ', ' order by l.name) from public.staff_locations x join public.locations l on l.id = x.location_id and l.business_id = x.business_id
+                           where x.staff_id = r.id), 'All locations');
       perform public.zella_location_email(r.business_id, 'P15', 'staff:' || r.id || ':' || txid_current(), jsonb_build_object('changedBy', v_by,
-        'locations', coalesce((select string_agg(l.name, ', ' order by l.name) from public.staff_locations x join public.locations l on l.id = x.location_id where x.staff_id = r.id),
-                              'All locations')), jsonb_build_array(jsonb_build_object('staff_id', r.id, 'role', 'staff')));
+        'locations', v_list), jsonb_build_array(jsonb_build_object('staff_id', r.id, 'role', 'staff')));
+      update public.location_email_intents set data = data || jsonb_build_object('locations', v_list)
+       where business_id = r.business_id and dedupe_key = 'email:P15:staff:' || r.id || ':' || txid_current() and status = 'pending';
     end loop;
   end if;
   return null;
@@ -359,6 +367,28 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.zella_location_email_claim(integer), public.zella_location_email_done(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.zella_location_email_claim(integer), public.zella_location_email_done(uuid, text, text) to service_role;
+
+-- a held intent back to the worker (owner decision, 4 Dec 2026): server only, for an admin with businesses.manage who
+-- fixed what held it, with a reason; audited. It goes back to pending, so the worker reads its people and facts again
+-- and the outbox runs every consent, opt-out and dispatch check again. Idempotent: one already waiting is left as it
+-- is; one already in the outbox (queued) is never sent again
+create or replace function public.zella_location_email_requeue(p_actor uuid, p_id uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare i public.location_email_intents; v_reason text;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  v_reason := public.zella_admin_reason(p_reason);
+  select * into i from public.location_email_intents where id = p_id for update;
+  if i.id is null then raise exception 'NOT_FOUND'; end if;
+  if i.status = 'queued' then return jsonb_build_object('id', i.id, 'result', 'already_sent'); end if;
+  if i.status <> 'held' then return jsonb_build_object('id', i.id, 'result', 'already_waiting'); end if;
+  update public.location_email_intents set status = 'pending', error = null, claimed_at = null where id = i.id;
+  perform public.zella_actor_audit(p_actor, 'location.email_requeued', 'location_email_intent', i.id, i.business_id,
+    jsonb_build_object('status', 'held', 'error', i.error), jsonb_build_object('status', 'pending', 'code', i.code, 'reason', v_reason));
+  return jsonb_build_object('id', i.id, 'result', 'requeued');
+end $$;
+revoke all on function public.zella_location_email_requeue(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_location_email_requeue(uuid, uuid, text) to service_role;
 
 do $$ begin
   if to_regclass('cron.job') is not null then   -- nested: cron.job is read only where pg_cron is installed
