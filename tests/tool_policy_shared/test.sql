@@ -9,7 +9,7 @@ insert into public.ai_agents (id, business_id, name, agent_type, is_default) val
 -- A switched off messages, transfers and (not allowed) emergency reporting; B switched nothing off
 -- A also switched emergency handling off (escalation_rules.emergency_enabled false): neither may stop emergencies
 insert into public.ai_agent_configs (agent_id, business_id, business_context, escalation_rules) values
-  ('f3000000-0000-0000-0000-00000000000a', 'f2000000-0000-0000-0000-00000000000a', '{"disabled_tools": ["take_message", "transfer_to_human", "report_emergency"]}', '{"emergency_enabled": false}'),
+  ('f3000000-0000-0000-0000-00000000000a', 'f2000000-0000-0000-0000-00000000000a', '{"disabled_tools": ["take_message", "transfer_to_human", "report_emergency"]}', '{"emergency_enabled": false, "transfer_enabled": true, "transfer_number": "+15555550191", "transfer_open_hours_only": false}'),
   ('f3000000-0000-0000-0000-00000000000b', 'f2000000-0000-0000-0000-00000000000b', '{}', '{}');
 insert into public.businesses (id, name) values
   ('f2000000-0000-0000-0000-00000000000c', 'Screened C'), ('f2000000-0000-0000-0000-00000000000d', 'Setup off D'),
@@ -24,6 +24,9 @@ insert into public.ai_agent_configs (agent_id, business_id, business_context, ap
   ('f3000000-0000-0000-0000-00000000000d', 'f2000000-0000-0000-0000-00000000000d', '{}', '{"can_book": false}'),
   ('f3000000-0000-0000-0000-00000000000e', 'f2000000-0000-0000-0000-00000000000e', '{}', '{}'),
   ('f3000000-0000-0000-0000-00000000000f', 'f2000000-0000-0000-0000-00000000000f', '{}', '{}');
+-- F passes calls to a person: an emergency there is transferred (the control for the case below)
+update public.ai_agent_configs set escalation_rules = '{"transfer_enabled": true, "transfer_number": "+15555550192", "transfer_open_hours_only": false}'
+ where agent_id = 'f3000000-0000-0000-0000-00000000000f';
 insert into public.business_capabilities (business_id, capability, enabled) values ('f2000000-0000-0000-0000-00000000000e', 'scheduling', false);
 insert into public.spam_list_entries (business_id, list, channel, value_type, value, reason) values
   ('f2000000-0000-0000-0000-00000000000c', 'block', 'call', 'phone', public.zella_digits('+15555550177'), 'Test block');
@@ -62,6 +65,17 @@ begin
   assert coalesce(r ->> 'status', '') not in ('not_available', 'not_enabled'), 'legacy emergency refused: ' || r::text;
   assert exists (select 1 from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a' and kind = 'emergency' and message = 'Water everywhere'), 'the emergency was not recorded';
 
+  -- an earlier transfer attempt on the call is kept: the fallback marks the call for a person and queues the callback
+  -- without turning 'attempted' into 'no_one_available'
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status)
+  values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-a2', '+15555550104', 'attempted');
+  r := public.zella_ai_voice('zt-call-a2', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"phone": "+15555550104", "caller_number": "+15555550104", "reason": "customer_requests_human"}');
+  assert r ->> 'status' = 'no_one_available', 'legacy transfer A again: ' || r::text;
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-a2' and transfer_status = 'attempted' and needs_human), 'an attempted transfer was overwritten: '
+    || (select transfer_status || '/' || needs_human from public.calls where external_call_id = 'zt-call-a2');
+  assert exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = 'zt-call-a2'
+                   and b.reason = 'needs_human' and b.priority in ('high', 'urgent')), 'no callback after an earlier attempt';
+
   -- the caller screening decision still wins over the business's policy (C switched messages and transfers off, and
   -- this caller is blocked): "end the call", never "offer a message"
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000c', 'message', '{"caller_number": "+15555550177", "phone": "+15555550177", "message": "Call me"}');
@@ -83,6 +97,19 @@ begin
 
   -- the screens ask the server whether emergencies are always on
   assert public.zella_emergencies_always_on(), 'the server does not say emergencies are always on';
+
+  -- owner decision (4 Dec 2026): an emergency never overrides a switched off "pass calls to a person". A has a transfer
+  -- number but switched transfer_to_human off: the emergency is recorded and alerted, and nobody is connected
+  r := public.zella_ai_voice('zt-call-a3', 'f2000000-0000-0000-0000-00000000000a', 'emergency', '{"phone": "+15555550105", "caller_number": "+15555550105", "summary": "Smoke in the hall"}');
+  assert r ->> 'status' = 'alerted' and r ->> 'say' like '%call emergency services%' and not (r ? 'transfer_number'), 'an emergency overrode the switched off transfer: ' || r::text;
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-a3' and escalation_reason = 'emergency' and needs_human
+                   and transfer_status is distinct from 'attempted'), 'the emergency call was set up for a transfer';
+  assert exists (select 1 from public.call_messages where business_id = 'f2000000-0000-0000-0000-00000000000a' and message = 'Smoke in the hall'), 'the emergency was not recorded';
+  r := public.zella_ai_tool('zt-call-a4', 'f2000000-0000-0000-0000-00000000000a', 'report_emergency', '{"phone": "+15555550106", "summary": "Gas smell"}', 'zt-em-a4');
+  assert r::text not like '%transfer_number%', 'the Brain''s emergency overrode the switched off transfer: ' || r::text;
+  -- F passes calls to a person: the emergency is transferred as before
+  r := public.zella_ai_voice('zt-call-f1', 'f2000000-0000-0000-0000-00000000000f', 'emergency', '{"phone": "+15555550107", "caller_number": "+15555550107", "summary": "Flooding"}');
+  assert r ->> 'status' = 'transfer' and r ->> 'transfer_number' = '+15555550192', 'F''s emergency was not transferred: ' || r::text;
 
   -- B's message goes through
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000b', 'message', '{"phone": "+15555550101", "message": "Call me"}');

@@ -150,9 +150,14 @@ step 2 (AI-15).
    settings summary says On or Off from it. Nothing about emergencies changes.
 2. Apply `sql/zella_tool_policy_shared.sql`. From then on emergencies are always recorded and alerted; the screens ask
    the server, show "always urgent", and the editor stops writing `emergency_enabled` (a stored value is kept as it is).
+   Screens already open update after a reload, or when their window comes back into view (they ask again at most every
+   30 seconds); the editor also asks right before every save and writes the setting only if the server still uses it,
+   so a screen opened before the migration never saves the old switch afterwards. An emergency never overrides a
+   switched off "pass calls to a person" (owner, 4 Dec 2026): it is recorded and alerted, and nobody is connected.
    Verify: `select public.zella_emergencies_always_on();` returns true, and
    `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
 3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. It drops `zella_emergencies_always_on`,
    so the screens show the switch again and the business's stored setting decides again, matching what the server then
-   does. The web app can stay; no data needs changing either way.
+   does (open screens after a reload or when their window comes back into view). The web app can stay; no data needs
+   changing either way.
 

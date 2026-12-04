@@ -13,8 +13,9 @@
 --   2. zella_ai_tool calls it in place of its three inline checks; nothing else changes.
 --   3. zella_ai_voice: the legacy message and transfer actions ask it (as take_message and transfer_to_human) after the
 --      call row is set up and after caller screening, which still wins ("end the call" for a screened caller). A
---      refused message writes nothing; a refused transfer goes the base way: the call is marked for a person and a high
---      priority callback is queued for a caller with a number. The emergency and rules actions are never refused by it.
+--      refused message writes nothing; a refused transfer connects nobody: the call is marked for a person (an earlier
+--      'attempted' transfer status is kept) and a high priority callback is queued for a caller with a number. The
+--      emergency and rules actions are never refused by it.
 --   4. zella_ai_voice's emergency action (also the Brain's report_emergency, which calls it) no longer depends on the
 --      business setting escalation_rules.emergency_enabled: an emergency is always recorded, the owners alerted and an
 --      urgent callback created (AI-4, owner 4 Dec 2026). The rules action's "use action emergency" line no longer
@@ -41,7 +42,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_ai_tool(text,uuid,text,jsonb,text)', '292cb59edd14074f69b90a74572ac16b', '852305f8db75fc13b42a40cecc6b3ad1'),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', '1dbfc6343b0c7ac1ea6a9fa3d011e19e')) v(sig, prod, mine) loop
+      ('public.zella_ai_voice(text,uuid,text,jsonb)', '923639e65151324cdeb431e26367fea1', 'a33d5962c03608b92ec8f3cc91f548c0')) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h is null or h not in (f.prod, f.mine) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
     if h = f.prod then
@@ -151,7 +152,7 @@ $old$, $new$  -- the business's tool policy, one place for the Brain and the leg
 $new$);
   end if;
   d := pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure);
-  if md5(d) <> '1dbfc6343b0c7ac1ea6a9fa3d011e19e' then
+  if md5(d) <> 'a33d5962c03608b92ec8f3cc91f548c0' then
     if (length(d) - length(replace(d, $old$  if p_action = 'rules' then
 $old$, ''))) / length($old$  if p_action = 'rules' then
 $old$) <> 1 then
@@ -165,7 +166,20 @@ $old$, $new$  -- zella_tool_policy_shared: the legacy actions follow the Brain's
     return public.zella_tool_refusal(v_biz, 'take_message');
   end if;
   if p_action = 'transfer' and public.zella_tool_refusal(v_biz, 'transfer_to_human') is not null then
-    v_transfer_on := false;
+    -- nobody is connected. An earlier handoff state stays as it is ('attempted' is never overwritten); the call is
+    -- marked for a person and the high priority follow up is queued, as the base path's "nobody available" step does
+    if v_call.id is not null then
+      update public.calls set needs_human = true,
+             transfer_status = case when transfer_status = 'attempted' then transfer_status else 'no_one_available' end, updated_at = now()
+       where id = v_call.id;
+    end if;
+    v_why := nullif(trim(left(coalesce(v_args ->> 'reason', ''), 300)), '');
+    v_cphone := coalesce(nullif(trim(left(coalesce(v_args ->> 'phone', ''), 30)), ''), v_call.from_number);
+    if public.zella_digits(v_cphone) is not null then
+      perform public.zella_create_callback(v_biz, v_cphone, 'needs_human', 'high', left(coalesce(v_why, 'Caller asked for a person.'), 500), null, null, v_call.id, null, 'phone_assistant', null);
+    end if;
+    return jsonb_build_object('ok', true, 'status', 'no_one_available',
+      'say', 'Nobody can take the call right now. Say sorry, tell the caller the team will call back' || coalesce(case when not v_is_open then ' when they open ' || v_next end, '') || ', and offer to take a message.');
   end if;
 
   if p_action = 'rules' then
@@ -188,10 +202,20 @@ $new$);
       raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
     end if;
     d := replace(d, $old$case when v_em_on and cardinality(v_keywords) > 0 then$old$, $new$case when cardinality(v_keywords) > 0 then$new$);
+    if (length(d) - length(replace(d, $old$    if v_transfer_on and v_number is not null then
+$old$, ''))) / length($old$    if v_transfer_on and v_number is not null then
+$old$) <> 1 then
+      raise exception 'VERSION_MISMATCH: zella_ai_voice does not have a part this file changes exactly once';
+    end if;
+    d := replace(d, $old$    if v_transfer_on and v_number is not null then
+$old$, $new$    -- owner decision, 4 Dec 2026: an emergency never overrides a switched off "pass calls to a person" (the business's
+    -- tool policy); the emergency is recorded and alerted above, the caller is told to call emergency services
+    if v_transfer_on and v_number is not null and public.zella_tool_refusal(v_biz, 'transfer_to_human') is null then
+$new$);
     execute d;
   end if;
   if md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure)) <> '852305f8db75fc13b42a40cecc6b3ad1'
-     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> '1dbfc6343b0c7ac1ea6a9fa3d011e19e' then
+     or md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) <> 'a33d5962c03608b92ec8f3cc91f548c0' then
     raise exception 'PATCH_FAILED: zella_ai_tool or zella_ai_voice is not this file''s version';
   end if;
 end $$;

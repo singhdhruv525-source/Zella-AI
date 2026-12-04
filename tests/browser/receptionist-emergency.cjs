@@ -102,8 +102,53 @@ async function visit(browser, state, width, { failCheck = false } = {}) {
     const flag = lastDraftFlag();
     // setting: the switch's value is written; always and unknown: the stored value passes through untouched
     k.check(`${tag}: the saved emergency setting is ${state === "setting" ? "the switch's (false)" : "the stored one, untouched (false)"}`, flag === "false", flag);
+    if (state === "setting") {
+      // ticking the switch and saving writes true
+      await box.check();
+      const n = drafts();
+      await p.getByRole("button", { name: "Save and check" }).click();
+      for (let i = 0; i < 40 && drafts() === n; i++) await p.waitForTimeout(250);
+      k.check(`${tag}: ticking the switch and saving writes true`, drafts() === n + 1 && lastDraftFlag() === "true", lastDraftFlag());
+    }
   }
   k.check(`${tag}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
+  await ctx.close();
+}
+
+// A screen opened before the migration and left open across it: the save asks the server again and never writes the
+// setting it no longer uses; a summary left open catches up when the window comes back into view.
+async function openAcrossTheMigration(browser) {
+  const ctx = await k.context(browser, 1280, 900, 2);
+  const p = await k.page(ctx);
+  await k.signIn(p, EMAIL, "/app");
+  await p.goto(k.APP + "/app/settings/receptionist/voice");
+  const box = p.getByLabel("Treat emergencies as urgent (flag the call and alert the owners at once)");
+  await box.waitFor();
+  await box.check();   // ticked on the old screen
+  file("sql/zella_tool_policy_shared.sql"); await reloadSchema();
+  const n = drafts();
+  await p.getByRole("button", { name: "Save and check" }).click();
+  for (let i = 0; i < 40 && drafts() === n; i++) await p.waitForTimeout(250);
+  k.check("open across the migration: the save made a draft", drafts() === n + 1);
+  k.check("open across the migration: the save left the stored emergency setting untouched (false)", lastDraftFlag() === "false", lastDraftFlag());
+  await p.getByText("Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.").waitFor({ timeout: 10000 }).catch(() => {});
+  k.check("open across the migration: after the save the screen says always urgent and hides the switch",
+    (await p.getByText("Emergencies are always treated as urgent").count()) === 1 && (await box.count()) === 0);
+  await p.screenshot({ path: path.join(SHOTS, "editor-open-across-migration-1280.png") });
+  file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
+
+  // the summary, open before the migration, catches up when the window comes back (asked at most every 30 seconds)
+  await p.goto(k.APP + "/app/settings/receptionist/escalation");
+  await p.getByText("Emergencies", { exact: true }).first().waitFor();
+  await p.waitForFunction(() => !document.body.innerText.includes("Checking…"), null, { timeout: 15000 }).catch(() => {});
+  k.check("summary open across the migration: says Off first", (await p.locator("body").innerText()).includes("Off"));
+  file("sql/zella_tool_policy_shared.sql"); await reloadSchema();
+  await p.waitForTimeout(31000);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.getByText("Always on: flags the call", { exact: false }).waitFor({ timeout: 10000 }).catch(() => {});
+  k.check("summary open across the migration: after the window comes back it says Always on", (await p.locator("body").innerText()).includes("Always on: flags the call"));
+  file("sql/rollback/zella_tool_policy_shared_rollback.sql"); await reloadSchema();
+  k.check("open across the migration: no page errors", p.errors.length === 0, p.errors.join(" | "));
   await ctx.close();
 }
 
@@ -114,6 +159,7 @@ async function visit(browser, state, width, { failCheck = false } = {}) {
     fixtures();
     for (const w of [1280, 360]) await visit(browser, "setting", w);
     for (const w of [1280, 360]) await visit(browser, "loading", w);
+    await openAcrossTheMigration(browser);
     file("sql/zella_tool_policy_shared.sql"); await reloadSchema();
     for (const w of [1280, 360]) await visit(browser, "always", w);
     for (const w of [1280, 360]) await visit(browser, "unknown", w, { failCheck: true });

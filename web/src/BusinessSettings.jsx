@@ -365,7 +365,7 @@ function ReceptionistEdit({ w, onNotice }) {
 
 function ConfigFacts({ w, onGo, pick }) {
   const state = useAgent(w);
-  const emergencyPolicy = useEmergencyPolicy();   // the Emergencies line says what the server does (UX-1)
+  const [emergencyPolicy] = useEmergencyPolicy();   // the Emergencies line says what the server does (UX-1)
   return (
     <LoadState state={state}>{(d) => {
       if (!roleIn(w, LEAD)) return <Banner tone="warn">An owner, admin or manager can see and change how calls are handled.</Banner>;

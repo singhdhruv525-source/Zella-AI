@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emergencyFact, emergencyPolicyFrom, handoverEmergencyNote } from "./emergencyPolicy.js";
+import { emergencyFact, emergencyPolicyFrom, handoverEmergencyNote, recheckDue } from "./emergencyPolicy.js";
 
 // The screens say what the server does (UX-1, NN-11): with sql/zella_tool_policy_shared.sql applied the server answers
 // zella_emergencies_always_on() = true; before it is applied (or after its rollback) the function doesn't exist and the
@@ -11,6 +11,12 @@ test("the server says emergencies are always on", () => {
 test("the function is missing: the business's setting still decides", () => {
   assert.equal(emergencyPolicyFrom({ data: null, error: { code: "PGRST202", message: "Could not find the function public.zella_emergencies_always_on" } }), "setting");
   assert.equal(emergencyPolicyFrom({ data: null, error: { code: "42883", message: "function public.zella_emergencies_always_on() does not exist" } }), "setting");
+});
+test("only that function being missing counts: any other missing function or error is unknown", () => {
+  // a helper the function calls is missing: the function exists, so nothing is known about the setting
+  assert.equal(emergencyPolicyFrom({ data: null, error: { code: "42883", message: "function public.zella_some_helper(uuid) does not exist" } }), "unknown");
+  assert.equal(emergencyPolicyFrom({ data: null, error: { message: "relation public.something does not exist" } }), "unknown");
+  assert.equal(emergencyPolicyFrom({ data: null, error: { code: "42501", message: "permission denied for function zella_emergencies_always_on" } }), "unknown");
 });
 test("any other failure is unknown", () => {
   assert.equal(emergencyPolicyFrom({ data: null, error: { message: "Failed to fetch" } }), "unknown");
@@ -31,4 +37,10 @@ test("the hand over section mentions the emergency setting only while it is show
   // loading or unknown: the setting isn't shown, so nothing refers to it and nothing is promised
   assert.equal(handoverEmergencyNote(null), "");
   assert.equal(handoverEmergencyNote("unknown"), "");
+});
+test("the screens ask again when the window comes back, at most every 30 seconds", () => {
+  assert.equal(recheckDue(null, 1000), true);          // never asked
+  assert.equal(recheckDue(1000, 20000), false);        // asked 19 s ago
+  assert.equal(recheckDue(1000, 31000), true);         // asked 30 s ago
+  assert.equal(recheckDue(1000, 31000, 60000), false); // a longer gap when asked for
 });

@@ -64,7 +64,7 @@ function Editor({ agent, base, onSaved }) {
   const [problem, setProblem] = useState("");
   // how the server handles emergencies (UX-1): "always" once sql/zella_tool_policy_shared.sql is applied, "setting"
   // before (or after its rollback), "unknown" when it couldn't be asked, null while asking
-  const emergencyPolicy = useEmergencyPolicy();
+  const [emergencyPolicy, recheckEmergencyPolicy] = useEmergencyPolicy();
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e });
 
   async function saveAndCheck(event) {
@@ -76,6 +76,8 @@ function Editor({ agent, base, onSaved }) {
     setProblem("");
     setResult(null);
     try {
+      // asked again right before saving: a screen opened before the migration never writes the setting it no longer uses
+      const policyNow = await recheckEmergencyPolicy();
       const config = {
         ...base,
         system_prompt: form.system_prompt.trim(), personality: form.personality.trim() || null, tone: form.tone.trim() || null,
@@ -83,7 +85,7 @@ function Editor({ agent, base, onSaved }) {
           ...rules, transfer_enabled: form.transfer_enabled, transfer_number: form.transfer_enabled ? form.transfer_number : rules.transfer_number ?? null,
           after_hours_mode: form.after_hours_mode,
           // written only while the business's setting still decides; otherwise the stored value passes through untouched
-          ...(emergencyPolicy === "setting" ? { emergency_enabled: form.emergency_enabled } : {}),
+          ...(policyNow === "setting" ? { emergency_enabled: form.emergency_enabled } : {}),
           triggers: form.triggers,
         },
         knowledge_base: { ...(base.knowledge_base ?? {}), restrictions: form.restrictions.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 50) },

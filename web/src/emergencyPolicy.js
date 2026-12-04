@@ -7,7 +7,11 @@ export function emergencyPolicyFrom(result) {
   if (!result) return "unknown";
   const { data, error } = result;
   if (error) {
-    const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function|does not exist/i.test(error.message ?? "");
+    // missing means THIS function is missing (the migration isn't applied): PostgREST's PGRST202, or a message that
+    // names it; another missing function, a missing table or a refusal says nothing about the setting
+    const message = error.message ?? "";
+    const missing = error.code === "PGRST202"
+      || (/zella_emergencies_always_on/.test(message) && /could not find the function|does not exist/i.test(message) && !/permission denied/i.test(message));
     return missing ? "setting" : "unknown";
   }
   return data === true ? "always" : "unknown";
@@ -28,4 +32,10 @@ export function handoverEmergencyNote(policy) {
   if (policy === "setting") return "Emergencies follow the setting above.";
   if (policy === "always") return "Emergencies are always passed on as urgent.";
   return "";
+}
+
+// Whether a screen asks the server again (when the window comes back into view): never asked, or asked at least
+// minGapMs ago (30 seconds by default), so a stale answer can't stay up and focus changes can't flood the server.
+export function recheckDue(lastAskedAt, now, minGapMs = 30000) {
+  return lastAskedAt === null || lastAskedAt === undefined || now - lastAskedAt >= minGapMs;
 }
