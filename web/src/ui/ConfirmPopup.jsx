@@ -25,7 +25,7 @@ const plainError = (e) => e?.message ?? String(e);
 export function ConfirmPopup({
   title, icon = "task_alt", tint, danger = false, eyebrow = null, sub = null, size = "dialog", what = null, children = null,
   reason = null, word = "", wordVerb = "confirm", caseless = false, wordMessage = null, check = "disable", mfa = false, ready = true,
-  confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel = "Working", errorText = plainError, after = null, dirty = false,
+  confirmLabel = "Confirm", cancelLabel = "Cancel", busyLabel = "Working", errorText = plainError, errorTitle = null, after = null, dirty = false,
   onConfirm, onClose,
 }) {
   const formId = useId();
@@ -34,6 +34,8 @@ export function ConfirmPopup({
   const [code, setCode] = useState(null);   // null until the server asks for a new authenticator code
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // errorTitle (optional): the alert's title for an error; every caller without it keeps "Not done"
+  const [errTitle, setErrTitle] = useState("Not done");
   const codeRef = useRef(null);
   const askingCode = code !== null;
   // when the server asks for a code, focus moves to the new field (once it is enabled again)
@@ -60,8 +62,8 @@ export function ConfirmPopup({
       if (next?.done) { setBusy(false); return; }
       onClose();
     } catch (e) {
-      if (mfa && needsFreshCode(e)) { setCode(""); setError("For this change, enter a new code from your authenticator app."); }
-      else setError(errorText(e));
+      if (mfa && needsFreshCode(e)) { setCode(""); setErrTitle("Not done"); setError("For this change, enter a new code from your authenticator app."); }
+      else { setErrTitle(errorTitle?.(e) ?? "Not done"); setError(errorText(e)); }
       setBusy(false);
     }
   }
@@ -94,7 +96,7 @@ export function ConfirmPopup({
             <input ref={codeRef} value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={busy} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
           </Field>
         )}
-        {error && <Alert tone="d" title="Not done">{error}</Alert>}
+        {error && <Alert tone="d" title={errTitle}>{error}</Alert>}
       </form>
     </Popup>
   );

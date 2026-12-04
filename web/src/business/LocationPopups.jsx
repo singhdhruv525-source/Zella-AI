@@ -10,20 +10,21 @@ import { Icon } from "../BusinessUI";
 import { moneyText } from "../lib/money.js";
 import { formatPhone } from "../lib/format.js";
 import { api } from "./locationsApi";
-import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, hoursText, outcomeUnknown, pauseLines, planName, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
+import { addGate, addGuardText, addResultOf, addUnknownWords, errorWords, failTitle, hoursText, locConfirmError, locConfirmTitle, outcomeUnknown, pauseLines, planName, slotNote, weekdayIn, zoneAbbr, zoneDiffers, zoneMidnight, zoneWord } from "./locations.js";
 import { screenZone } from "../lib/time";
 
 const ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 const price = (al) => moneyText(al?.extra_price_cents, al?.currency ?? "USD").replace(/\.00$/, "");
 
 // A change with a reason (the server requires it and audits it): ReasonConfirm, with the server's refusal in words.
-export function LocConfirm({ title, icon = "task_alt", lines = [], button, danger = false, ready = true, onRun, onDone, onClose, terms, children = null }) {
+// onUnknown: called when the reply was lost, so the screen reads again instead of showing what may no longer be true.
+export function LocConfirm({ title, icon = "task_alt", lines = [], button, danger = false, ready = true, onRun, onDone, onClose, onUnknown, terms, children = null }) {
   return (
-    <ReasonConfirm title={title} icon={icon} tint={danger ? "danger" : "biz"} danger={danger} confirmLabel={button} ready={ready} onClose={onClose}
+    <ReasonConfirm title={title} icon={icon} tint={danger ? "danger" : "biz"} danger={danger} confirmLabel={button} ready={ready} onClose={onClose} errorTitle={locConfirmTitle}
       what={lines.length ? lines.map((t) => (Array.isArray(t) ? t : ["info", t])) : null}
       onConfirm={async (reason) => {
         let result;
-        try { result = await onRun(reason); } catch (e) { throw new Error(errorWords(e.code, terms)); }
+        try { result = await onRun(reason); } catch (e) { if (outcomeUnknown(e?.code)) onUnknown?.(); throw locConfirmError(e, terms); }   // a lost reply: Not confirmed
         onDone(result);
       }}>
       {children}
@@ -34,13 +35,14 @@ export function LocConfirm({ title, icon = "task_alt", lines = [], button, dange
 const bizEyebrow = (b, al) => <><span>{b.name}</span>{al?.tier && <span className="zp-chip">{planName(al.tier)}</span>}{b.city && <span>{b.city}</span>}</>;
 
 // Pause (LO4, AA18): a narrow panel with what happens, until when, and the reason
-export function PausePopup({ l, b, al, terms, onClose, onDone }) {
+export function PausePopup({ l, b, al, terms, onClose, onDone, onUnknown }) {
   const [until, setUntil] = useState("open");
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const lines = pauseLines(l.name, terms, al);
+  const [errCode, setErrCode] = useState("");   // a lost reply is titled Not confirmed, never Not paused
+  const lines = pauseLines(l.name, terms, al, l.is_extra);
   async function run() {
     if (reason.trim().length < 3) { setErr("Add a reason. Nothing was changed."); return; }
     if (until === "date" && !zoneMidnight(date, l.time_zone)) { setErr("Choose the date it resumes. Nothing was changed."); return; }
@@ -49,7 +51,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone }) {
       // the chosen date's midnight in the location's own zone, sent with its offset (never read in the server's zone)
       const r = await api.pause(l.id, until === "date" ? zoneMidnight(date, l.time_zone) : null, reason.trim());
       onDone(`${l.name} paused. Callers hear it's closed for now and can leave a message.${Number.isFinite(r?.future_bookings) ? ` ${r.future_bookings} future ${terms.appointments} stay.` : ""}`);
-    } catch (e) { setErr(errorWords(e.code, terms)); setBusy(false); }
+    } catch (e) { if (outcomeUnknown(e.code)) onUnknown?.(); setErrCode(e.code ?? ""); setErr(errorWords(e.code, terms)); setBusy(false); }
   }
   return (
     <Popup size="narrow" tint="biz" icon="storefront" eyebrow={bizEyebrow(b, al)} title={`Pause ${l.name}`} sub={<Tag tone="on">Live now</Tag>}
@@ -73,7 +75,7 @@ export function PausePopup({ l, b, al, terms, onClose, onDone }) {
         <Field label="Reason" icon="chat" hint="Kept in the audit log. At least 3 characters." error={err && reason.trim().length < 3 ? "Add a reason. Nothing was changed." : null}>
           <textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Who asked, and why" />
         </Field>
-        {err && reason.trim().length >= 3 && <Alert tone="d" title="Not paused">{err}</Alert>}
+        {err && reason.trim().length >= 3 && <Alert tone="d" title={failTitle(errCode, "Not paused")}>{err}</Alert>}
       </div>
     </Popup>
   );
@@ -251,7 +253,6 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   );
   else {
     const used = Number(al?.used) || 0, inc = Number(al?.included) || 0;
-    const names = open.map((l) => l.name);
     body = (
       <div className="zp-fg">
         {err.text && err.field !== "reason" && <Alert tone="d" title={err.unknown ? "Not confirmed" : "Not sent"}>{err.text}{err.field === "name" ? " Change the name on step 1." : ""}</Alert>}
@@ -262,7 +263,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           <Mini label="Number" value={f.num === "new" ? "New Zella Voice number" : formatPhone(f.fwd.trim()) || "Its own, forwarded"} />
         </Minis></div>
         <Slots label={`${plan} includes ${inc} locations, ${used} used. ${Nm} ${paid ? "is a paid extra location" : "is included"}.`}
-          items={[...names.map((n, k) => ({ name: n, note: k < inc ? "Included" : `Paid, ${price(al)} a month` })),
+          items={[...open.map((l) => ({ name: l.name, note: slotNote(l, price(al)) })),
             ...Array.from({ length: Math.max(0, inc - used - 1) }, () => ({ name: "Free", note: "Included", icon: "add" })),
             { name: Nm, note: paid ? `Paid, ${price(al)} a month` : "Included", icon: "location_on", paid }]} />
         <div className="lc-rv">

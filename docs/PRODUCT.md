@@ -637,6 +637,23 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   suspended nor cancelled. Once the owner turns on `ZELLA_AUTOMATIONS_START_ON_SAVE`, an automation turned on for a live
   business starts at once; one turned on while it is suspended starts again when it is reactivated; before go live it
   waits and starts at go live. Until the switch is on, saving behaves as before (built, off).
+- **Locations** (`/businesses/<id>/locations`, one location at `/locations/<locationId>`, its close flow at
+  `/locations/<locationId>/close`; owner decisions LO1 to LO15; **Partial**: the screens are built, the Locations
+  database functions are built and not applied, and only the Locations pilot business can have more than one). The
+  section shows only when the server says the business can have more than one location; while that read is loading or
+  has failed, a chosen Locations page stays with its own loading or error state and Try again. The list sorts the
+  locations by what needs action first, with tiles for locations, live, open now and waiting (a read that failed or
+  came back empty shows "Couldn't load", never 0), number holds the owner decides, paid locations sent for approval,
+  and closed locations with their history. One location's page shows its go live checks and next step, hours,
+  number and texting, greeting, transfers, location knowledge, staff, address and time zone, and its history. What an
+  admin with `businesses.manage` can do, each with a reason kept in the audit log: **Add location** (included, or a
+  paid extra location sent to the Zella Voice owner or partner for approval), **Rename**, **Make main**, **Pause**
+  (until someone resumes it, or until a date, which starts at midnight on the location's own clock) and **Resume**,
+  change a setting for this location or go back to the business's, choose and order its number, request a test call,
+  go live, and **Close location**: a full page flow that moves future bookings and open callbacks to another live
+  location (clashes are canceled only when chosen), moves team members who work only there, holds its number for 30
+  days and needs the location's name typed to confirm. A reply that is lost says it can't be confirmed and reads the
+  page again; a save of several people that stops part way says how many were saved.
 
 ---
 

@@ -522,6 +522,13 @@ most often needed:
   the rollback removes the function that retries and confirms that work, so a pending routing or language update is
   then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
+- **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
+  (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
+  because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
+  in the close flow reads the list and preview again, the move and team save buttons follow `canManage`, history pages
+  by `next_before` and `next_before_id`, "Not confirmed" titles for lost replies, the slot note from `is_extra`, reads that
+  fail say so without "Nothing was changed" (`readErrorWords`), holds and requests answers without items read as unread,
+  and the `MAIN_RENAME_NOT_ENABLED` words.
 - **PR #175 on the AI and phone area (owner, 4 Dec 2026):** Voice & numbers is gone (AP1), so #175's honest numbers
   moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
   routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the

@@ -5,7 +5,7 @@
 // into words with errorWords (locations.js).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
-import { collectPages, readChecked } from "./locations.js";
+import { collectPages, historyArgs, itemsOrNull, readChecked } from "./locations.js";
 
 export async function locRpc(name, args = {}) {
   let res;
@@ -43,7 +43,8 @@ export const api = {
   decideNumber: (h, choice, target, reason) => locRpc("zella_location_number_decide", { p_hold: h, p_choice: choice, p_target: target, p_reason: reason }),
   card: (l) => locRpc("zella_location_card", { p_location: l }),
   cards: (b) => locRpc("zella_location_cards", { p_business: b, p_limit: 50, p_offset: 0 }),
-  history: (l, before) => locRpc("zella_location_history", { p_location: l, p_limit: 10, p_before: before ?? null }),
+  // cursor: { before, beforeId } from historyCursor (locations.js), or null for the newest page
+  history: (l, cursor) => locRpc("zella_location_history", historyArgs(l, cursor)),
   staffSet: (s, ids, reason) => locRpc("zella_staff_locations_set", { p_staff: s, p_locations: ids, p_reason: reason }),
   closePreview: (l, target) => locRpc("zella_location_close_preview", { p_location: l, p_target: target }),
   // clashes: the ids of the clashes the preview showed, sent when cancelling them (the server cancels none if they changed)
@@ -69,8 +70,11 @@ export function useLocations(businessId) {
     const current = () => live.current && mine === gen.current;
     try {
       const [allowance, list] = await Promise.all([api.allowance(businessId), api.list(businessId)]);
+      // a missing allowance is a failed read, never "ready" with nothing in it (UX-1)
+      if (!allowance || typeof allowance !== "object") throw Object.assign(new Error("BAD_RESPONSE"), { code: "BAD_RESPONSE" });
       // holds and requests are owner and admin reads; a refusal leaves them unread (null), never empty
-      const [holds, requests] = await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)]);
+      // an answer without an items list counts as unread too (itemsOrNull, PR #184)
+      const [holds, requests] = (await Promise.all([api.holds(businessId).catch(() => null), api.requests(businessId).catch(() => null)])).map(itemsOrNull);
       if (current()) setS({ status: "ready", allowance, list, holds, requests, at: Date.now(), failedAt: null, error: "" });
       return readChecked({ list, requests });   // false when the requests read failed: a paid add can't be checked
     } catch (e) {

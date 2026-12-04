@@ -232,9 +232,13 @@ test("platform Overview card from the pilot business's list", () => {
 
 test("pause, close billing and number hold lines", () => {
   const t = { appointments: "appointments" };
-  assert.deepEqual(pauseLines("Bayview", t, { tier: "apex", included: 3 }), {
+  assert.deepEqual(pauseLines("Bayview", t, { tier: "apex", included: 3 }, false), {
     yes: ["Calls are still answered: callers hear Bayview is closed for now and can leave a message.", "Future appointments stay, and their reminders still go out."],
     no: ["No new appointments at Bayview."], counts: "Bayview still counts as one of the 3 locations Apex includes." });
+  // a paid extra location is never called included; when the server doesn't say which it is, neither is claimed
+  assert.equal(pauseLines("Bayview", t, { tier: "apex", included: 3 }, true).counts, "Bayview still counts as a paid extra location while it's paused.");
+  assert.equal(pauseLines("Bayview", t, { tier: "apex", included: 3 }).counts, "Bayview still counts toward the business's locations while it's paused.");
+  assert.equal(closeBilling({}, "Bayview", { tier: "apex", included: 3 }), "If Bayview is a paid extra location, its charge stops at the end of this billing period. If it's included, the bill doesn't change.");
   assert.equal(closeBilling({ is_extra: false }, "Bayview", { tier: "apex", included: 3 }), "Bayview is one of the 3 locations Apex includes. The bill doesn't change.");
   assert.equal(closeBilling({ is_extra: true }, "Bayview", { tier: "apex", included: 3 }), "The extra location charge stops at the end of this billing period.");
   assert.equal(holdLine({ status: "held", e164: "+15555550177", held_until: "2026-12-20T15:00:00Z" }), "Number (555) 555 0177 held until Dec 20, then the owner chooses to keep, move or release it.");
@@ -660,4 +664,294 @@ test("the move binds to the clashes the preview showed: their ids, only when can
 test("the backend's new refusals have words, as on #184", () => {
   assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
   assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+});
+
+// ---- PR #184 tests for its behaviour kept beside main's (merged 4 Dec 2026) ----
+
+test("a pause date resumes at midnight in the location's own time zone, whatever the browser's zone", () => {
+  assert.equal(zoneMidnight("2026-12-20", "America/Chicago"), "2026-12-20T06:00:00.000Z");
+  assert.equal(zoneMidnight("2026-07-04", "America/New_York"), "2026-07-04T04:00:00.000Z", "daylight saving time");
+  assert.equal(zoneMidnight("2026-12-20", "Pacific/Honolulu"), "2026-12-20T10:00:00.000Z");
+  assert.equal(zoneMidnight("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z", "the day clocks change, before 2 AM");
+  assert.equal(zoneMidnight("", "America/Chicago"), null);
+  assert.equal(zoneMidnight("not a date", "America/Chicago"), null);
+});
+
+// PR 184 review: truthful outcomes on the Locations screens (UX-1, UX-2, UX-10, NN-11)
+import { readErrorWords, addResultOf, slotNote, resumeDay, historyCursor, historyArgs, failTitle, partialStopWords, numberRoute, locConfirmError, locConfirmTitle, requestsNotice, itemsOrNull } from "../src/business/locations.js";
+
+test("a lost reply is an unknown outcome; a failed read says nothing about saving", () => {
+  for (const c of ["network", "Failed to fetch", "timed out"]) assert.equal(outcomeUnknown(c), true);
+  assert.equal(outcomeUnknown("NOT_ALLOWED"), false);
+  assert.equal(readErrorWords("network"), "Couldn't reach the server. Check your connection and try again.");
+  assert.equal(readErrorWords("NOT_ALLOWED"), errorWords("NOT_ALLOWED"));
+});
+
+test("a paused location's resume day is on the location's own clock", () => {
+  // 05:00 UTC on Dec 4 is midnight Dec 4 in New York and still Dec 3 in Los Angeles
+  assert.equal(resumeDay("2026-12-04T05:00:00Z", "America/New_York"), "Dec 4");
+  assert.equal(resumeDay("2026-12-04T05:00:00Z", "America/Los_Angeles"), "Dec 3");
+  assert.equal(openNowView({ open: false, reason: "paused", next_open: "2026-12-04T05:00:00Z", time_zone: "America/New_York" }, "").note, "Paused, resumes Dec 4");
+  assert.equal(resumeDay("not a date", "America/New_York"), "");
+});
+
+test("Add location reports added or sent only when the server says so", () => {
+  assert.deepEqual(addResultOf({ result: "added", number: { status: "waiting_for_order" } }), { ok: true, requested: false, number: { status: "waiting_for_order" } });
+  assert.deepEqual(addResultOf({ result: "requested" }), { ok: true, requested: true, number: undefined });
+  assert.equal(addResultOf(null).ok, false);
+  assert.equal(addResultOf({ result: "something" }).ok, false);
+});
+
+test("the receipt's slots use each location's own billing, never its place in the list", () => {
+  assert.equal(slotNote({ is_extra: true }, "$49"), "Paid, $49 a month");
+  assert.equal(slotNote({ is_extra: false }, "$49"), "Included");
+  assert.equal(slotNote({}, "$49"), "In use");
+});
+
+
+
+test("the list reads every page, and a missing answer is a failed read, never an empty list", async () => {
+  const all = Array.from({ length: 230 }, (_, k) => ({ id: `l${k}` }));
+  const calls = [];
+  const page = async (limit, offset) => { calls.push([limit, offset]); return { business_id: "b", total: all.length, all_locations: all.length, items: all.slice(offset, offset + limit) }; };
+  const r = await collectPages(page);
+  assert.equal(r.items.length, 230);
+  assert.equal(r.total, 230);
+  assert.deepEqual(calls, [[100, 0], [100, 100], [100, 200]]);
+  await assert.rejects(collectPages(async () => null), { code: "BAD_RESPONSE" });
+  await assert.rejects(collectPages(async () => ({ total: 0 })), { code: "BAD_RESPONSE" });
+  assert.deepEqual((await collectPages(async () => ({ total: 0, items: [] }))).items, []);
+});
+
+test("History pages back with both parts of the server's cursor, so rows at the same moment are never skipped or repeated", () => {
+  const at = "2026-11-20T15:00:00Z";
+  assert.deepEqual(historyCursor({ items: [{}], next_before: at, next_before_id: "a1" }), { before: at, beforeId: "a1" });
+  assert.equal(historyCursor({ items: [], next_before: null, next_before_id: null }), null);
+  assert.equal(historyCursor(null), null);
+  // an older server without the id still pages by time alone
+  assert.deepEqual(historyCursor({ next_before: at }), { before: at, beforeId: null });
+  assert.deepEqual(historyArgs("L1", null), { p_location: "L1", p_limit: 10, p_before: null, p_before_id: null });
+  assert.deepEqual(historyArgs("L1", { before: at, beforeId: "a1" }), { p_location: "L1", p_limit: 10, p_before: at, p_before_id: "a1" });
+});
+
+test("History paging with tied timestamps: every change once, none skipped", () => {
+  // a stand in for zella_location_history: newest first by (at, id), the cursor is the last row's (at, id)
+  const t1 = "2026-11-20T15:00:00Z", t2 = "2026-11-19T15:00:00Z";
+  const rows = [...Array.from({ length: 13 }, (_, k) => ({ at: t1, id: `a${String(k).padStart(2, "0")}` })), { at: t2, id: "b00" }, { at: t2, id: "b01" }]
+    .sort((x, y) => (y.at.localeCompare(x.at)) || y.id.localeCompare(x.id));
+  const server = ({ p_limit, p_before, p_before_id }) => {
+    const older = rows.filter((r) => !p_before || r.at < p_before || (r.at === p_before && p_before_id !== null && r.id < p_before_id));
+    const items = older.slice(0, p_limit), last = items[items.length - 1];
+    return { items, next_before: older.length > p_limit ? last.at : null, next_before_id: older.length > p_limit ? last.id : null };
+  };
+  const seen = [];
+  let cursor = null, pages = 0;
+  do { const r = server(historyArgs("L1", cursor)); seen.push(...r.items.map((x) => x.id)); cursor = historyCursor(r); pages += 1; } while (cursor && pages < 10);
+  assert.equal(pages, 2);
+  assert.deepEqual(seen, rows.map((r) => r.id));
+  assert.equal(new Set(seen).size, rows.length);
+});
+
+test("a lost pause reply is titled as not confirmed, never 'Not paused'", () => {
+  assert.equal(failTitle("network", "Not paused"), "Not confirmed");
+  assert.equal(failTitle("Failed to fetch", "Not sent"), "Not confirmed");
+  assert.equal(failTitle("NOT_ACTIVE", "Not paused"), "Not paused");
+  assert.doesNotMatch(errorWords("network"), /Nothing was changed|Not paused/);
+});
+
+test("a partial staff update whose next reply was lost never says the others weren't saved", () => {
+  const refused = partialStopWords(1, 3, "NOT_ALLOWED", {}, "people", "work");
+  assert.match(refused, /^Saved where 1 of 3 people work, then this stopped: Your admin role doesn't allow this/);
+  assert.match(refused, /The others weren't saved\./);
+  const lost = partialStopWords(1, 3, "network", {}, "people", "work");
+  assert.match(lost, /^Saved where 1 of 3 people work\./);
+  assert.doesNotMatch(lost, /weren't saved|Nothing was changed/);
+  assert.match(lost, /may have been saved/);
+});
+
+test("Add location: an unknown outcome says whether the list could be checked", () => {
+  assert.match(addUnknownWords(true), /may have been added or sent\. The Locations list is refreshed: check it before trying again\./);
+  assert.match(addUnknownWords(false), /couldn't be refreshed either/);
+  assert.doesNotMatch(addUnknownWords(true) + addUnknownWords(false), /Not sent|Nothing was/);
+});
+
+test("the list keeps paging past 10,000 until the total is covered, and a short list is a failed read", async () => {
+  const all = Array.from({ length: 10050 }, (_, k) => ({ id: `l${k}` }));
+  const page = async (limit, offset) => ({ total: all.length, items: all.slice(offset, offset + limit) });
+  assert.equal((await collectPages(page)).items.length, 10050);
+  await assert.rejects(collectPages(page, 100, 50), { code: "LIST_TOO_LONG" });
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 500, items: offset < 200 ? all.slice(offset, offset + limit) : [] })), { code: "LIST_INCOMPLETE" });
+});
+
+test("the number step goes to numberNext only for the choice states it has words for", () => {
+  for (const c of ["forward_unverified", "waiting_for_order", "ordered"]) assert.equal(numberRoute(c, true), "numberNext");
+  assert.equal(numberRoute(undefined, false), "numberNext");
+  // a chosen number that isn't active yet: "isn't active yet", never "has no number yet"
+  assert.equal(numberRoute("assigned", true), "nextStepView");
+  assert.equal(numberRoute("forward_verified", true), "nextStepView");
+  assert.equal(numberRoute(undefined, true), "nextStepView");
+  assert.match(nextStepView({ next: "number" }, { name: "Bayview", number: "+15555550102", numberActive: false }).title, /isn't active yet/);
+});
+
+test("Add location after an unknown outcome: Add waits for a checked list, and a failed check offers Try again", () => {
+  // (b) the reload is checked only when the list and the requests were both read
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(readChecked({ list: { items: [] }, requests: null }), false);
+  assert.equal(readChecked({ list: null, requests: { items: [] } }), false);
+  // (a) Add stays off while checking and after a failed check; the failed check offers Try again for the read
+  assert.deepEqual(addGate("checking"), { canAdd: false, note: "Checking the Locations list", retry: false });
+  assert.equal(addGate("failed").canAdd, false);
+  assert.equal(addGate("failed").retry, true);
+  assert.equal(addGate("ok").canAdd, true);
+  assert.equal(addGate(null).canAdd, true);
+  // (c) the leave guard never says nothing was sent after an unknown outcome
+  assert.doesNotMatch(addGuardText(true), /Nothing was sent/);
+  assert.match(addGuardText(true), /may already have been added or sent/);
+  assert.match(addGuardText(false), /Nothing was sent/);
+});
+
+test("the close flow is keyed by its location, so a preview or clash choice from another location never comes back", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/BusinessDetails.jsx", import.meta.url), "utf8");
+  assert.match(src, /<LocationClose key=\{locId\} [^>]*locationId=\{locId\}/);
+});
+
+test("a lost reply in a Locations confirm pop-up is titled Not confirmed; a refusal keeps Not done", async () => {
+  assert.equal(locConfirmTitle(locConfirmError({ code: "network" })), "Not confirmed");
+  assert.equal(locConfirmTitle(locConfirmError({ code: "NOT_ALLOWED" })), "Not done");
+  assert.match(locConfirmError({ code: "NOT_ALLOWED" }).message, /Nothing was changed/);
+  assert.equal(locConfirmError({ code: "x", words: "Saved for 1 of 2." }).message, "Saved for 1 of 2.");
+  // the shared pop-up keeps "Not done" for every other caller: the title is an opt in
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(src, /errorTitle = null/);
+  assert.match(src, /errorTitle\?\.\(e\) \?\? "Not done"/);
+});
+
+test("a list page with a missing, null or non-numeric total is a failed read", async () => {
+  for (const total of [undefined, null, "", "many", -1]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, String(total));
+  }
+  assert.equal((await collectPages(async () => ({ total: "1", items: [{ id: "a" }] }))).items.length, 1);
+});
+
+test("Add location's gate lives with the page, not the panel, and a failed requests read is said on the list", async () => {
+  const { readFileSync } = await import("node:fs");
+  const pop = readFileSync(new URL("../src/business/LocationPopups.jsx", import.meta.url), "utf8");
+  const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
+  const apiSrc = readFileSync(new URL("../src/business/locationsApi.js", import.meta.url), "utf8");
+  // the panel takes its gate from props (reopening it can't reset it) and the page's read holds it
+  assert.doesNotMatch(pop, /const \[check, setCheck\] = useState/);
+  assert.match(pop, /check = null, setCheck = /);
+  assert.match(tab, /check=\{locs\.addCheck \?\? null\} setCheck=\{locs\.setAddCheck\}/);
+  assert.match(apiSrc, /addCheck, setAddCheck/);
+  assert.match(requestsNotice(null), /couldn't load/);
+  assert.equal(requestsNotice({ items: [] }), "");
+});
+
+test("a list total that is a boolean or a blank string is a failed read; a numeric string still works", async () => {
+  for (const total of [false, true, " ", "\t", "  \n"]) {
+    await assert.rejects(collectPages(async () => ({ total, items: [{ id: "a" }] })), { code: "LIST_INCOMPLETE" }, JSON.stringify(total));
+  }
+  assert.equal((await collectPages(async () => ({ total: " 1 ", items: [{ id: "a" }] }))).items.length, 1);
+  assert.equal((await collectPages(async () => ({ total: 0, items: [] }))).items.length, 0);
+});
+
+test("with is_extra from zella_locations_list, the slot bar and the pause and close lines say included or paid", () => {
+  const t = { appointments: "appointments" }, al = { tier: "apex", included: 2 };
+  const list = [loc({ name: "Main", is_main: true, is_extra: false }), loc({ name: "Bayview", is_extra: false }), loc({ name: "Westside", is_extra: true })];
+  assert.deepEqual(list.map((l) => slotNote(l, "$30")), ["Included", "Included", "Paid, $30 a month"]);
+  assert.equal(pauseLines("Westside", t, al, list[2].is_extra).counts, "Westside still counts as a paid extra location while it's paused.");
+  assert.equal(pauseLines("Bayview", t, al, list[1].is_extra).counts, "Bayview still counts as one of the 2 locations Apex includes.");
+  assert.equal(closeBilling(list[2], "Westside", al), "The extra location charge stops at the end of this billing period.");
+  assert.equal(closeBilling(list[1], "Bayview", al), "Bayview is one of the 2 locations Apex includes. The bill doesn't change.");
+});
+
+test("is_extra from the list response reaches the pause lines, included and paid", async () => {
+  // the shape zella_locations_list returns with is_extra (locations-backend cd1a8026)
+  const page = async () => ({ business_id: "b", total: 2, all_locations: 2, limit: 100, offset: 0, items: [
+    { id: "L1", name: "Main", is_main: true, is_extra: false, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [] },
+    { id: "L4", name: "Harbor", is_main: false, is_extra: true, status: "active", time_zone: "America/New_York", numbers: [], changed_settings: [] }] });
+  const list = await collectPages(page);
+  const t = { appointments: "appointments" }, al = { tier: "apex", included: 1 };
+  const [main, harbor] = list.items;
+  // PausePopup passes the list item's is_extra (pauseLines(l.name, terms, al, l.is_extra))
+  assert.equal(pauseLines(main.name, t, al, main.is_extra).counts, "Main still counts as one of the 1 locations Apex includes.");
+  assert.equal(pauseLines(harbor.name, t, al, harbor.is_extra).counts, "Harbor still counts as a paid extra location while it's paused.");
+});
+
+test("a requests answer without an items list is unread: Add stays off and the list says so", () => {
+  assert.equal(readChecked({ list: { items: [] }, requests: {} }), false);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: "x" } }), false);
+  assert.equal(readChecked({ list: {}, requests: { items: [] } }), false);
+  assert.equal(readChecked({ list: { items: [] }, requests: { items: [] } }), true);
+  assert.equal(itemsOrNull({}), null);
+  assert.deepEqual(itemsOrNull({ items: [] }), { items: [] });
+  assert.match(requestsNotice({}), /couldn't load/);
+});
+
+// review 6176171196 (PR #184) and the PR #188 review: the 3 Dec 2026 fixes
+import { closedAfterUnknown } from "../src/business/locations.js";
+import { readFileSync } from "node:fs";
+const srcOf = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+
+test("Arizona keeps its own time: Phoenix differs from Denver during daylight time", () => {
+  assert.equal(zoneDiffers("America/Phoenix", "America/Denver"), true);
+  assert.equal(zoneDiffers("US/Arizona", "America/Phoenix"), false);
+  assert.equal(zoneWord("America/Phoenix"), "Arizona time");
+  assert.equal(zoneAbbr("America/Phoenix"), "MST");
+  assert.equal(zoneWord("America/Denver"), "Mountain time");
+});
+
+
+
+test("the number hold's Move to starts on an option the select lists", () => {
+  assert.equal(holdTarget([{ id: "m", is_main: true }, { id: "b", is_main: false }]), "b");
+  assert.equal(holdTarget([{ id: "m", is_main: true }]), "m");
+  assert.equal(holdTarget([]), "");
+  assert.match(srcOf("business/LocationsTab.jsx"), /useState\(holdTarget\(open\)\)/);
+});
+
+test("close screen: actions follow canManage, callbacks alone still choose a destination, a lost close reply is checked", () => {
+  const s = srcOf("business/LocationClose.jsx");
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| reason\.trim\(\)\.length < 3\}\s*onClick=\{\(\) => act\(\(\) => api\.makeMain/);
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| !preview \|\| moveReason\.trim\(\)\.length < 3\}/);
+  assert.match(s, /disabled=\{busy \|\| !canManage \|\| reason\.trim\(\)\.length < 3\}\s*onClick=\{saveMembers\}/);
+  assert.match(s, /!bookings\.length && <>\{destSelect\}/);
+  assert.equal(closedAfterUnknown(true, { status: "closed" }), true);
+  assert.equal(closedAfterUnknown(true, { status: "active" }), false);
+  assert.equal(closedAfterUnknown(false, { status: "closed" }), false);
+  assert.match(s, /closedAfterUnknown\(closeTried, l\)/);
+});
+
+test("renaming the main location outside the pilot has its own words (owner decision, 3 Dec 2026)", () => {
+  assert.equal(errorWords("MAIN_RENAME_NOT_ENABLED"), "The main location keeps its name until Locations is switched on for this business. Nothing was changed.");
+});
+
+// as on #189 (a581ebab): one location's name, state and number come from the list, so a failed list refresh is said on
+// its page too, with Try again, the same line the list shows (UX-1)
+test("one location's page says when the list couldn't refresh, with Try again, like the list does", async () => {
+  const { readFileSync } = await import("node:fs");
+  const tab = readFileSync(new URL("../src/business/LocationsTab.jsx", import.meta.url), "utf8");
+  const detail = tab.slice(tab.indexOf("export function LocationDetail"), tab.indexOf("function History("));
+  assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
+  assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('className={`lc-hero'), "above the location's name");
+});
+
+// review thread 4794445581 (PR #189, the same helper): the total stays the same on every page and each page holds what
+// its offset says, else the read failed (a later page with a smaller total never makes a short list look complete)
+test("collectPages: a total that changes between pages, or a page that doesn't match its offset, is a failed read", async () => {
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 200, items: Array.from({ length: 50 }, (_, k) => ({ id: `a${k}` })) } : { total: 50, items: [] })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 230, items: Array.from({ length: 100 }, (_, k) => ({ id: `b${k}` })) } : { total: 130, items: Array.from({ length: 30 }, (_, k) => ({ id: `c${k}` })) })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async () => ({ total: 230, items: Array.from({ length: 60 }, (_, k) => ({ id: `d${k}` })) })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async () => ({ total: 1, items: [{ id: "a" }, { id: "b" }] })), { code: "LIST_INCOMPLETE" });
+  const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
+  assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+});
+
+test("new refusals have words: staff only here, a number another business has", () => {
+  assert.match(errorWords("STAFF_ONLY_HERE"), /staff/i);
+  assert.match(errorWords("NUMBER_NOT_IN_BUSINESS"), /no longer belongs/);
+  assert.equal(holdLine({ status: "number_left", e164: "+15555550177" }), "Number (555) 555 0177 moved to another business.");
 });
