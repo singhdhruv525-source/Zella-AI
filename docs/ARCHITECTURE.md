@@ -2539,19 +2539,25 @@ isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `doc
   their own request: offers (the other owner now counts the partner), number orders, AI models, exports, access
   requests, and purge runs.
 - **Purge runs (owner decision, 4 Dec 2026).** A data deletion run is approved by one approval from a Zella Voice owner
-  who didn't ask: one owner asks, the other owner approves. The asker is refused (`OWN_REQUEST`). An admin with
-  `security.manage` who isn't an owner may ask, never approve (`OWNER_REQUIRED`), so their run still needs an owner. This
-  replaces the earlier two-approver rule; the approving owner runs it. A run an owner half approved under that rule is
-  completed by the other owner's one approval.
+  who didn't ask: an admin asks (either owner, or an admin with `security.manage`), and one owner who didn't ask approves.
+  The asker is refused (`OWN_REQUEST`). An admin who isn't an owner may ask, never approve (`OWNER_REQUIRED`), so their
+  run still needs an owner. This replaces the earlier two-approver rule; the approving owner runs it. A run an owner half
+  approved under that rule is completed by the other owner's one approval, or by that owner confirming their recorded
+  yes while still an owner and not the asker (review 6194759454).
 - **Removing or demoting an owner needs both owners.** Deactivating, demoting or deleting either owner, and clearing or
   replacing the partner, is a `platform_access_requests` row of kind `owner_change` (`target_role` `deactivate`,
   `clear_partner`, or the owner role account's new role). One owner asks (about the other, or about themselves); the
-  other confirms in `zella_access_decide` (the owner it is about may confirm; the asker never does); audited
-  `admin.owner_changed`. Doing it directly is refused: `zella_admin_access_set` and `zella_platform_partner_set` answer
+  other confirms in `zella_access_decide` (the owner it is about may confirm; the asker never does; the confirming owner is
+  checked again after the owner removal lock, so one removed meanwhile is refused); audited `admin.owner_changed`. Doing it directly is refused: `zella_admin_access_set` and `zella_platform_partner_set` answer
   `OWNER_CHANGE_NEEDS_REQUEST`, and the trigger `zella_owner_change_guard` refuses an API role's direct write. Naming a
   partner while none is named stays one owner's action.
 - **Keep an owner.** `zella_keep_an_owner_trg` counts both owners; `zella_keep_an_owner_partner` refuses clearing the
   partner when no other owner is left (`LAST_OWNER`). Every removal takes the turn `zella_keep_an_owner_turn` takes first.
+- **Rollback (review 6194759454).** `sql/rollback/zella_partner_equal_owner_rollback.sql` refuses, changing nothing, while
+  no active admin holds the owner role (`ROLLBACK_NO_OWNER_ROLE`: the earlier functions let in only that role) and while
+  a purge run approved by one owner waits to run (`ROLLBACK_ONE_APPROVAL_RUN`: the earlier executor runs any approved
+  run). If an `owner_change` request was ever made, its rows and the widened constraint that allows them are kept, a
+  documented exception to an exact restore (`sql/rollback/README.md`).
 - **Screens ask, never decide.** `owner-provision-business` asks the rule once per request (`owner_flag.ts`, fails closed;
   only while the function is missing does the earlier rule, the owner role, apply) and every owner-only check compares
   that flag. `me_admin` and `admins_list` return it as `platform_owner`; the web app reads it (`web/src/lib/platformOwner.js`)

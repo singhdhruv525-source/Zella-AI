@@ -79,7 +79,14 @@ a switch on.
 
 Rollback, newest first: the previous web build, the previous edge function, then
 `sql/rollback/zella_partner_equal_owner_pending_rollback.sql`, then `sql/rollback/zella_partner_equal_owner_rollback.sql`
-(it refuses while an `owner_change` request waits). Roll both back before rolling back any file they changed.
+(it refuses while an `owner_change` request waits, while no active admin holds the owner role, or while a purge run
+approved by one owner waits to run). Roll both back before rolling back any file they changed.
+**Before the first step**, check read only that an active admin holds the owner role and that no purge run approved by
+one owner waits (`select count(*) from platform_admins where role = 'zella_owner' and is_active` is at least 1;
+`select count(*) from retention_purge_runs where status = 'approved' and (owner_approved_by is null or
+second_approved_by is null)` is 0). The previous web build and edge function already treat only the owner role as an
+owner, so if the partner is the only owner, give an admin the owner role first, with the owner's written approval
+(review 6194759454). Run or cancel a waiting one approval run first.
 
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 
