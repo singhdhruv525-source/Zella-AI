@@ -38,9 +38,9 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_customer_timeline(uuid,uuid,integer)', '9bf10c8f87ed904f4cd783bbb2cd7939', 'MD5_TIMELINE'),
-      ('public.zella_export_customer_data(uuid,uuid)', '9cd0f01fcb8d814394d3070d76001c5c', 'MD5_EXPORT'),
-      ('public.zella_admin_message_detail(text,uuid,boolean)', 'b50368af28d43198d519f69799705596', 'MD5_DETAIL')) v(sig, prod, mine) loop
+      ('public.zella_customer_timeline(uuid,uuid,integer)', '9bf10c8f87ed904f4cd783bbb2cd7939', '50474c644843f99f009704c922a482e5'),
+      ('public.zella_export_customer_data(uuid,uuid)', '9cd0f01fcb8d814394d3070d76001c5c', '7a8465080a749ac93b98bfbe361a3cd7'),
+      ('public.zella_admin_message_detail(text,uuid,boolean)', 'b50368af28d43198d519f69799705596', 'cab55531a0d6e395d60a19393008930b')) v(sig, prod, mine) loop
     h := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     if h is null or h not in (f.prod, f.mine) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', f.sig, h; end if;
     if h = f.prod then
@@ -49,7 +49,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_mask_booking_codes(text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_mask_booking_codes(text)'))) <> 'MD5_MASK' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_mask_booking_codes(text)'))) <> '17a155436fe200aa38e027c2cc234942' then
     raise exception 'VERSION_MISMATCH: a different zella_mask_booking_codes(text) already exists';
   end if;
 end $$;
@@ -84,13 +84,13 @@ do $$
 declare f record; d text; r record;
 begin
   for f in select * from (values
-      ('public.zella_customer_timeline(uuid,uuid,integer)', 'MD5_TIMELINE', jsonb_build_array(
+      ('public.zella_customer_timeline(uuid,uuid,integer)', '50474c644843f99f009704c922a482e5', jsonb_build_array(
          jsonb_build_array($a$'detail', left(coalesce(message_body, ''), 200)$a$, $b$'detail', left(public.zella_mask_booking_codes(coalesce(message_body, '')), 200)$b$),
          jsonb_build_array($a$'detail', left(coalesce(subject, ''), 200)$a$, $b$'detail', left(public.zella_mask_booking_codes(coalesce(subject, '')), 200)$b$))),
-      ('public.zella_export_customer_data(uuid,uuid)', 'MD5_EXPORT', jsonb_build_array(
+      ('public.zella_export_customer_data(uuid,uuid)', '7a8465080a749ac93b98bfbe361a3cd7', jsonb_build_array(
          jsonb_build_array($a$'body', m.message_body,$a$, $b$'body', public.zella_mask_booking_codes(m.message_body),$b$),
          jsonb_build_array($a$'subject', m.subject, 'body', m.body_text,$a$, $b$'subject', public.zella_mask_booking_codes(m.subject), 'body', public.zella_mask_booking_codes(m.body_text),$b$))),
-      ('public.zella_admin_message_detail(text,uuid,boolean)', 'MD5_DETAIL', jsonb_build_array(
+      ('public.zella_admin_message_detail(text,uuid,boolean)', 'cab55531a0d6e395d60a19393008930b', jsonb_build_array(
          jsonb_build_array($a$jsonb_build_object('body', s.message_body)$a$, $b$jsonb_build_object('body', public.zella_mask_booking_codes(s.message_body))$b$),
          jsonb_build_array($a$'subject', e.subject,$a$, $b$'subject', public.zella_mask_booking_codes(e.subject),$b$),
          jsonb_build_array($a$jsonb_build_object('body', e.body_text)$a$, $b$jsonb_build_object('body', public.zella_mask_booking_codes(e.body_text))$b$)))

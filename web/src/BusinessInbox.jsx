@@ -51,8 +51,8 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
     const [msgs, notes, sms, mail] = await Promise.all([
       supabase.from("conversation_messages").select("*").eq("conversation_id", c.id).order("created_at").limit(300),
       supabase.from("conversation_notes").select("*").eq("conversation_id", c.id).order("created_at").limit(100),
-      supabase.from("sms_messages").select("*").eq("conversation_id", c.id).order("created_at").limit(300),
-      supabase.from("email_messages").select("*").eq("conversation_id", c.id).order("created_at").limit(100),
+      supabase.from("sms_message_log").select("*").eq("conversation_id", c.id).order("created_at").limit(300),
+      supabase.from("email_message_log").select("*").eq("conversation_id", c.id).order("created_at").limit(100),
     ]);
     return threadFrom({ msgs, notes, sms, mail });
   }, [c.id]);
