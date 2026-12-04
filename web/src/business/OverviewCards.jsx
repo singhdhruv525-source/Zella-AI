@@ -9,54 +9,73 @@ import { navigate } from "../router";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { humanize } from "../copy/labels";
 import { Card, Check, Empty } from "./shared";
-import { RUNG_LABELS, readinessRows } from "./readiness";
+import { RUNG_LABELS } from "./readiness";
+import { GROUPS, goLiveRows, goLiveSummary } from "./goLiveReadiness";
 
 const NOT_AVAILABLE = "Not available right now. The Zella Voice team can check why.";
 
-export function ReadinessCard({ readiness }) {
-  if (!readiness) return null;
-  if (!readiness.available) return <Card title="Readiness"><Empty>{NOT_AVAILABLE}</Empty></Card>;
-  const { state, rows } = readinessRows(readiness.report);
+// The one "Go live readiness" panel (admin dashboard review, 30 Nov 2026): the readiness ladder and the go live
+// checklist as one list in three groups, with progress. Every row is the server's answer (goLiveReadiness.js).
+export function GoLiveReadinessCard({ readiness, activation }) {
+  const ladder = readiness?.available ? readiness.report : null;
+  const list = activation?.available && !activation.notAllowed ? activation.report : null;
+  const g = goLiveRows(ladder, list);
+  if (!g) {
+    if (!readiness && (!activation || activation.notAllowed)) return null;
+    return <section className="owner-panel op-card op-wide"><div className="owner-panel-heading"><div><h2>Go live readiness</h2></div></div><div className="op-card-body"><Empty>{NOT_AVAILABLE}</Empty></div></section>;
+  }
+  const pct = g.total ? Math.round((100 * g.done) / g.total) : 0;
   return (
-    <Card title="Readiness" description={`Where this business stands, worked out by the server: ${RUNG_LABELS[state] ?? humanize(state)}.`}>
-      <ul className="op-checks">
-        {rows.map((r) => <Check key={r.key} ok={r.ok} title={r.title} detail={r.detail} />)}
-      </ul>
-      <p className="op-muted bd-hint">Voice connection stays unticked until the first call connection is recorded.</p>
-    </Card>
-  );
-}
-
-export function GoLiveCard({ activation }) {
-  if (!activation || activation.notAllowed) return null;
-  if (!activation.available) return <Card title="Go live checklist"><Empty>{NOT_AVAILABLE}</Empty></Card>;
-  const report = activation.report ?? {};
-  return (
-    <Card title="Go live checklist" description={report.live ? "This business is live." : report.ready ? "Everything needed to go live is in place." : "What still has to pass before this business can go live. Read only."}>
-      <ul className="op-checks">
-        {(report.checks ?? []).map((c) => <Check key={c.key} ok={c.ok} title={c.label} detail={c.ok ? "Done" : "Not yet"} />)}
-      </ul>
-      <p className="op-muted bd-hint">
-        Last test call: {activation.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+    <section className="owner-panel op-card op-wide bd-golive" aria-labelledby="bd-golive-title">
+      <div className="owner-panel-heading">
+        <div>
+          <h2 id="bd-golive-title">Go live readiness</h2>
+          <p>{goLiveSummary(g)}{g.state ? ` Setup stage: ${RUNG_LABELS[g.state] ?? humanize(g.state)}.` : ""}</p>
+        </div>
+        <div className="bd-golive-progress">
+          <strong>{g.done} of {g.total} done</strong>
+          <div className="bd-progress" role="progressbar" aria-label="Go live checks done" aria-valuemin={0} aria-valuemax={g.total} aria-valuenow={g.done}>
+            <div style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+      </div>
+      <div className="op-card-body bd-golive-groups">
+        {GROUPS.map(([key, label]) => {
+          const rows = g.rows.filter((r) => r.group === key);
+          if (!rows.length) return null;
+          return (
+            <div key={key} className="bd-golive-group">
+              <h3>{label} <span>{rows.filter((r) => r.ok).length} of {rows.length}</span></h3>
+              <ul className="op-checks">
+                {rows.map((r) => <Check key={r.key} ok={r.ok} notNeeded={r.notNeeded} title={r.title} detail={r.detail} />)}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <p className="op-muted bd-hint bd-golive-foot">
+        Last test call: {activation?.lastTest ? `${activation.lastTest.ok ? "passed" : "failed"} ${formatDateTime(activation.lastTest.created_at)}` : "none yet"}.
+        {" "}The voice connection is ticked once the first call connection is recorded.
       </p>
-    </Card>
+    </section>
   );
 }
 
 const money = (cents) => (typeof cents === "number" ? `$${(cents / 100).toFixed(2)}` : null);
 
-export function PlanCard({ plan }) {
+// action: Change plan on the Billing tab (the setup wizard's Plan & pricing step), when this admin may edit setup.
+export function PlanCard({ plan, action }) {
   if (!plan) return null;
   if (!plan.available) return <Card title="Plan"><Empty>{NOT_AVAILABLE}</Empty></Card>;
   const p = plan.plan;
   return (
-    <Card title="Plan" description="This business's own plan, saved in Plan & pricing.">
+    <Card title="Plan" description="This business's own plan, saved in Plan & pricing." action={action}>
       {p ? (
         <dl className="op-facts">
-          <div><dt>Plan</dt><dd>{humanize(p.tier)} · {humanize(p.billing_interval)} · version {p.version}</dd></div>
+          <div><dt>Plan</dt><dd>{humanize(p.tier)}, {humanize(p.billing_interval)}, version {p.version}</dd></div>
           {plan.pricesShown && <div><dt>Price</dt><dd>{money(p.price_cents) ?? "Not set"}</dd></div>}
-          <div><dt>Included each month</dt><dd>{p.minutes} minutes · {p.texts} texts · {p.emails} emails</dd></div>
-          <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats · {p.phone_numbers} numbers · {p.locations} locations</dd></div>
+          <div><dt>Included each month</dt><dd>{p.minutes} minutes, {p.texts} texts, {p.emails} emails</dd></div>
+          <div><dt>Seats and numbers</dt><dd>{p.team_seats} seats, {p.phone_numbers} numbers, {p.locations} locations</dd></div>
           {!plan.pricesShown && <div><dt>Price</dt><dd className="op-muted">Shown to admins who can see billing</dd></div>}
         </dl>
       ) : <Empty>No plan saved yet. A billing admin saves one in Plan & pricing.</Empty>}
@@ -75,7 +94,7 @@ export function UsageCard({ usage, action }) {
           {rows.map(([resource, t]) => (
             <div key={resource}>
               <dt>{humanize(resource)}</dt>
-              <dd>{t.used} used of {t.granted} · {t.remaining} left{t.reserve ? ` · reserve ${t.reserveRemaining} of ${t.reserve}` : ""}</dd>
+              <dd>{t.used} used of {t.granted}, {t.remaining} left{t.reserve ? `, reserve ${t.reserveRemaining} of ${t.reserve}` : ""}</dd>
             </div>
           ))}
         </dl>
@@ -99,7 +118,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
       {numbers.rows.length ? (
         <ul className="op-list">
           {numbers.rows.map((n) => (
-            <li key={n.id}><div><strong>{n.e164}</strong><span>{n.label || "No label"} · {humanize(n.status)}</span></div></li>
+            <li key={n.id}><div><strong>{n.e164}</strong><span>{n.label || "No label"}, {humanize(n.status)}</span></div></li>
           ))}
           {fallbackRow}
         </ul>
@@ -125,7 +144,7 @@ export function AlertsCard({ alerts }) {
             <li key={a.id}>
               <div>
                 <strong>{a.title}</strong>
-                <span><Pill tone={a.severity === "urgent" ? "danger" : "warning"}>{humanize(a.severity)}</Pill> · {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}</span>
+                <span><Pill tone={a.severity === "urgent" ? "danger" : "warning"}>{humanize(a.severity)}</Pill>, {formatDateTime(a.last_seen_at)}{a.occurrences > 1 ? `, ${a.occurrences} times` : ""}</span>
               </div>
             </li>
           ))}

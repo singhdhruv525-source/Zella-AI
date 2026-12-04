@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
+import { gateState } from "./mfaGate.js";
 
 // Two-step sign-in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
@@ -7,27 +9,44 @@ import { supabase } from "./supabase";
 
 // "ok" | "needs_code" | "checking" | "error"
 export function useMfaGate(session) {
-  const [state, setState] = useState("checking");
-  const check = useCallback(async () => {
-    if (!session) { setState("ok"); return; }
-    setState("checking");
-    try {
-      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (error || !data || !["aal1", "aal2"].includes(data.currentLevel) || !["aal1", "aal2"].includes(data.nextLevel)) { setState("error"); return; }
-      setState(data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "needs_code" : "ok");
-    } catch {
-      setState("error");
-    }
-  }, [session]);
-  useEffect(() => { check(); }, [check]);
-  return { state, recheck: check };
+  // the answer belongs to one person: when another account signs in, it reads "checking" until that person's check ends
+  const uid = session?.user?.id ?? null;
+  const [answer, setAnswer] = useState({ uid: null, state: "checking" });
+  const activeCheck = useRef(null);
+  const check = useCallback(() => activeCheck.current?.(), []);
+  useEffect(() => {
+    const runs = latestOnly();
+    const run = async () => {
+      const request = runs.start();
+      const setState = (state) => {
+        if (runs.isCurrent(request)) setAnswer({ uid, state });
+      };
+      if (!session) { setState("ok"); return; }
+      setState("checking");
+      try {
+        const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (error || !data || !["aal1", "aal2"].includes(data.currentLevel) || !["aal1", "aal2"].includes(data.nextLevel)) { setState("error"); return; }
+        setState(data.nextLevel === "aal2" && data.currentLevel !== "aal2" ? "needs_code" : "ok");
+      } catch {
+        setState("error");
+      }
+    };
+    activeCheck.current = run;
+    run();
+    return () => {
+      runs.invalidate();
+      activeCheck.current = null;
+    };
+  }, [session, uid]);
+  return { state: gateState(answer, uid, Boolean(session)), recheck: check };
 }
+
 
 // Checks a code against the given authenticator, or, when none is given, against each of the person's verified
 // authenticators in turn, so a code from any of their apps works (not only the first one set up).
 export async function verifyMfaCode(code, factorId = null) {
   const clean = String(code ?? "").replace(/\s/g, "");
-  if (!/^\d{6}$/.test(clean)) throw new Error("Enter the 6-digit code from your authenticator app.");
+  if (!/^\d{6}$/.test(clean)) throw new Error("Enter the six digit code from your authenticator app.");
   const { data, error } = await supabase.auth.mfa.listFactors();
   if (error) throw error;
   const verified = (data?.totp ?? []).filter((f) => f.status === "verified" && (!factorId || f.id === factorId));
@@ -63,7 +82,7 @@ export async function startMfaEnrollment() {
 
 export async function finishMfaEnrollment(factorId, code) {
   const clean = String(code ?? "").replace(/\s/g, "");
-  if (!/^\d{6}$/.test(clean)) throw new Error("Enter the 6-digit code from your authenticator app.");
+  if (!/^\d{6}$/.test(clean)) throw new Error("Enter the six digit code from your authenticator app.");
   // the account setting it up and whether it is an admin, known before the code is checked; an admin's authenticator
   // is put on the retry list first, so even a lost answer to the check below leaves it to be recorded
   const owner = await currentUserId().catch(() => null);

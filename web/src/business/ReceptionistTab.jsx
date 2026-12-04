@@ -7,12 +7,12 @@ import { LanguagesCard } from "./LanguagesCard";
 import { CallersGetCard, RoutingCard } from "./ReceptionistCards";
 import { Card, Facts, Empty, label, DAYS, POLICY_LABELS } from "./shared";
 
-export default function ReceptionistTab({ data, r, kb, esc, voice, term, businessId }) {
+export default function ReceptionistTab({ data, r, kb, esc, voice, term, businessId, edit = () => null }) {
   const [languagesSaved, setLanguagesSaved] = useState(0);
   return (
     <div className="op-stack">
       <div className="op-grid">
-        <Card title="Identity & voice">
+        <Card title="Identity & voice" action={edit("receptionist")}>
           <Facts items={[
             ["Status", r.status === "active" ? "Live" : "Off (not connected)"],
             ["Name", r.name],
@@ -22,7 +22,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
             ["Extra instructions", r.tone],
           ]} />
         </Card>
-        <Card title="About & hours">
+        <Card title="About & hours" action={edit("operations")}>
           <Facts items={[
             ["Description", kb.about],
             ["Service area", kb.service_area],
@@ -42,7 +42,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
       <div className="zs ao-embed"><LanguagesCard businessId={businessId} onSaved={() => setLanguagesSaved((n) => n + 1)} /></div>
       <div className="zs ao-embed"><VoicePanel key={languagesSaved} businessId={businessId} /></div>
 
-      <Card title={term("services")} description={`${kb.services?.length || 0} added`}>
+      <Card title={term("services")} description={`${kb.services?.length || 0} added`} action={edit("operations")}>
         {kb.services?.length ? (
           <div className="owner-table-wrap" tabIndex={0}>
             <table className="owner-table">
@@ -57,7 +57,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
         ) : <Empty>No {term("services").toLowerCase()} added yet.</Empty>}
       </Card>
 
-      <Card title="FAQs" description={`${kb.faqs?.length || 0} added`}>
+      <Card title="FAQs" description={`${kb.faqs?.length || 0} added`} action={edit("receptionist")}>
         {kb.faqs?.length ? (
           <div className="op-faqs">
             {kb.faqs.map((f, i) => (
@@ -71,7 +71,7 @@ export default function ReceptionistTab({ data, r, kb, esc, voice, term, busines
       </Card>
 
       <div className="op-grid">
-        <Card title="Policies">
+        <Card title="Policies" action={edit("receptionist")}>
           {Object.keys(kb.policies || {}).length ? (
             <Facts items={Object.entries(kb.policies).map(([k, v]) => [POLICY_LABELS[k] ?? k, v])} />
           ) : <Empty>No policies added yet.</Empty>}

@@ -250,6 +250,7 @@ GROUPS = [
         "business_report_runs": "Reports produced.",
         "support_tickets": "Support requests from businesses.",
         "support_ticket_notes": "Zella Voice admins' internal notes on support tickets (server only: the business never sees them).",
+        "business_staff_notes": "Zella Voice staff's private notes about a business, kept when removed (server only: the business never sees them).",
         "business_recording_policies": "Recording on or off per business (no row means off); can't be on until a Zella Voice owner records legal approval (server only).",
         "data_retention_policies": "How long each kind of data is kept, the architecture's proposal and its legal review status (server only).",
         "retention_removed_files": "Verification files removed under retention: the document row and its outcome stay (server only).",

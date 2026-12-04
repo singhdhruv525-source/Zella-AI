@@ -10,6 +10,7 @@ import { ReasonDialog, friendlyError } from "./admin/adminOps";
 import { businessWord, modulesLosingUsers, readIndustriesAnswer, switchesOff } from "./industryModules";
 import { CATALOG } from "./automationCatalog";
 import { emptyAutomations } from "./industryAutomations";
+import IdentityEditor from "./admin/spaces/IdentityEditor.jsx";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -71,7 +72,7 @@ function ModuleRow({ module, users, onChange, onRemove }) {
           <>
             <span className="op-muted">
               {module.isActive ? "Offered" : "Not offered"}
-              {users !== undefined && ` · ${users ? `on for ${businessWord(users)}` : "no business has it on"}`}
+              {users !== undefined && `, ${users ? `on for ${businessWord(users)}` : "no business has it on"}`}
             </span>
             <button
               type="button"
@@ -114,6 +115,8 @@ export default function IndustryConfiguration() {
   const [confirm, setConfirm] = useState(null);       // { kind: "modules" | "active" | "sensitive", ... }
   const [me, setMe] = useState(null);
   const [industryData, setIndustryData] = useState(false);   // the industry data migration is applied
+  const [identityDirty, setIdentityDirty] = useState(false);   // the Colors and picture card has unsaved changes
+  const [identityReset, setIdentityReset] = useState(0);       // a new value starts that card afresh (Discard and reload)
   useEffect(() => {
     let live = true;
     callOwnerFunction("me_admin").then((m) => live && setMe(m)).catch(() => live && setMe(null));
@@ -177,10 +180,12 @@ export default function IndustryConfiguration() {
     if (!selected || !draft) return false;
     return JSON.stringify(toDraft(selected)) !== JSON.stringify(draft);
   }, [selected, draft]);
+  // anything unsaved on the page, the colors card included: switching industry or reloading asks first
+  const unsaved = dirty || identityDirty;
 
   function select(id) {
     if (id === selectedId) return;
-    if (dirty) {
+    if (unsaved) {
       setPendingReload(false);
       setPendingId(id);
       return;
@@ -205,7 +210,7 @@ export default function IndustryConfiguration() {
 
   // Try again after a failed refresh: a successful answer replaces the open draft, so unsaved changes are confirmed first.
   function retry() {
-    if (dirty) {
+    if (unsaved) {
       setPendingId(null);
       setPendingReload(true);
       return;
@@ -215,6 +220,7 @@ export default function IndustryConfiguration() {
 
   function discardAndReload() {
     setPendingReload(false);
+    setIdentityReset((n) => n + 1);
     setNotice("");
     load(selectedId);
   }
@@ -357,7 +363,7 @@ export default function IndustryConfiguration() {
                   >
                     <strong>{industry.name}{!industry.is_active && <> <Pill tone="warning">Inactive</Pill></>}</strong>
                     <span>
-                      {businessWord(industry.businessCount)} ·{" "}
+                      {businessWord(industry.businessCount)},{" "}
                       {industry.modules.filter((m) => m.is_active).length} modules
                     </span>
                   </button>
@@ -386,7 +392,7 @@ export default function IndustryConfiguration() {
             </div>
           )}
 
-          {pendingReload && dirty && (
+          {pendingReload && unsaved && (
             <div className="ic-warning">
               <span>You have unsaved changes to {selected?.name}. Loading the list again replaces them.</span>
               <div>
@@ -457,8 +463,8 @@ export default function IndustryConfiguration() {
                   </h2>
                   <p className="ic-detail-meta">
                     {businessWord(selected.businessCount)}
-                    {selected.configUpdatedAt ? ` · Updated ${formatDate(selected.configUpdatedAt)}` : ""}
-                    {!selected.is_active && " · Not offered when a business is created"}
+                    {selected.configUpdatedAt ? `, Updated ${formatDate(selected.configUpdatedAt)}` : ""}
+                    {!selected.is_active && ", Not offered when a business is created"}
                   </p>
                 </div>
                 {!selected.is_active && (
@@ -578,7 +584,7 @@ export default function IndustryConfiguration() {
                 <div className="wiz-section-head">
                   <div>
                     <h3>AI receptionist defaults</h3>
-                    <p>Starting wording for new businesses' receptionists. Each business can change its own greeting.</p>
+                    <p>Starting wording for new businesses' AI receptionists. Each business can change its own greeting.</p>
                   </div>
                 </div>
                 <div className="owner-form-grid">
@@ -679,6 +685,8 @@ export default function IndustryConfiguration() {
                   </button>
                 </div>
               </div>
+
+              <IdentityEditor key={`identity-${selected.id}-${identityReset}`} industry={selected} onDirtyChange={setIdentityDirty} canEdit={Boolean(me?.permissions?.includes("platform.configure"))} onSaved={(identity) => setIndustries((list) => list.map((i) => (i.id === selected.id ? { ...i, identity } : i)))} />
 
               <IndustryRecords key={selected.id} industryId={selected.id} industryName={selected.name} />
 

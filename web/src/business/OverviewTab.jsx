@@ -1,4 +1,4 @@
-// One business's page, Overview tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
+// One business's page, Overview tab (moved from BusinessDetails.jsx, BIZ-30; reordered 29 Nov 2026). The page shell passes
 // what it worked out from business_detail.
 import { useEffect, useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
@@ -6,7 +6,8 @@ import { friendlyError } from "../admin/adminOps";
 import { navigate } from "../router";
 import { formatDate } from "../ownerFormat";
 import { Card, Facts, Empty, Check, label } from "./shared";
-import { AlertsCard, GoLiveCard, GrantPack, NumbersCard, PlanCard, ReadinessCard, UsageCard } from "./OverviewCards";
+import { AlertsCard, GoLiveReadinessCard, NumbersCard } from "./OverviewCards";
+import NotesCard from "./NotesCard";
 
 // Small, Medium or Large: set by a Zella Voice admin, never guessed from the industry. Offers can target it.
 // Saved through the admin function (business_size_save: businesses.manage, two step checked, audited; BIZ-08, UI-05).
@@ -55,14 +56,47 @@ function BusinessSizeCard({ businessId, size, onSaved, canEdit }) {
   );
 }
 
-export default function OverviewTab({ can, data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup, businessId, load, telnyx, hoursSet, address }) {
+export default function OverviewTab({ data, b, r, kb, term, invitation, phone, enabledModules, isCancelled, onOpenSetup, businessId, load, telnyx, hoursSet, address, canManage, edit }) {
+  // What needs attention first (alerts, the team's own notes, readiness, go live), then the facts. Plan and usage are on the Billing tab;
+  // suspend and cancel are in the header's Manage menu.
   return (
     <div className="op-grid">
+      {/* go-live readiness first and full width: the one list of what's done and what's left (30 Nov 2026) */}
+      {(data.readiness || data.activation) ? <GoLiveReadinessCard readiness={data.readiness} activation={data.activation} /> : (
+      <Card title="Setup progress" description="What's done and what's left before this business goes live.">
+        <ul className="op-checks">
+          <Check ok title="Business details" detail={`${data.industryName}, ${b.timezone}`} />
+          <Check
+            ok={Boolean(invitation)}
+            title="Owner"
+            detail={invitation ? `${invitation.owner_name}, invitation ${invitation.status}` : "Owner not added"}
+          />
+          <Check ok={enabledModules.length > 0} title="Modules" detail={`${enabledModules.length} of ${data.modules.length} enabled`} />
+          <Check
+            ok={(kb.services?.length || 0) + (kb.faqs?.length || 0) > 0}
+            later
+            title="AI receptionist knowledge"
+            detail={`${kb.services?.length || 0} ${term("services").toLowerCase()}, ${kb.faqs?.length || 0} FAQs, hours ${hoursSet ? "set" : "not set"}`}
+          />
+          <Check ok={Boolean(phone)} later title="Phone setup choice" detail={phone ? label(phone.mode) : "Not chosen"} />
+          <Check
+            ok={Boolean(telnyx)}
+            later
+            title="Phone number connected"
+            detail={telnyx ? `Connected${telnyx.account_email ? `, ${telnyx.account_email}` : ""}` : "Not connected yet"}
+          />
+          <Check ok={r.status === "active"} later title="AI receptionist live" detail={r.status === "active" ? "Answering calls" : "Off until the phone number and AI receptionist are connected"} />
+          <Check ok={invitation?.status === "accepted"} later title="Owner accepted invitation" detail={invitation?.status === "accepted" ? `Accepted ${formatDate(invitation.accepted_at)}` : "Not yet"} />
+        </ul>
+      </Card>
+      )}
+      <AlertsCard alerts={data.alerts} />
+      <NotesCard businessId={businessId} />
       <Card title="Verification" description="The business's registration and the owner's photo ID."
         action={canManage && !isCancelled && (data.documents?.length
           // BIZ-31: Review opens the verification queue for this business; Upload keeps the wizard's step
           ? <button type="button" className="owner-secondary-button" onClick={() => navigate(`/verification?business=${businessId}`)}>Review</button>
-          : <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(businessId)}>Upload</button>)}>
+          : <button type="button" className="owner-secondary-button" onClick={() => onOpenSetup(businessId, "owner")}>Upload</button>)}>
         {data.documentsAvailable === false ? (
           <Empty>Document storage isn't set up yet. Ask the Zella Voice team to finish it.</Empty>
         ) : (
@@ -75,41 +109,7 @@ export default function OverviewTab({ can, data, b, r, kb, term, invitation, pho
           </ul>
         )}
       </Card>
-      {data.readiness ? <ReadinessCard readiness={data.readiness} /> : (
-      <Card title="Setup progress" description="What's done and what's left before this business goes live.">
-        <ul className="op-checks">
-          <Check ok title="Business details" detail={`${data.industryName}, ${b.timezone}`} />
-          <Check
-            ok={Boolean(invitation)}
-            title="Owner"
-            detail={invitation ? `${invitation.owner_name} · invitation ${invitation.status}` : "Owner not added"}
-          />
-          <Check ok={enabledModules.length > 0} title="Modules" detail={`${enabledModules.length} of ${data.modules.length} enabled`} />
-          <Check
-            ok={(kb.services?.length || 0) + (kb.faqs?.length || 0) > 0}
-            later
-            title="AI receptionist knowledge"
-            detail={`${kb.services?.length || 0} ${term("services").toLowerCase()} · ${kb.faqs?.length || 0} FAQs · hours ${hoursSet ? "set" : "not set"}`}
-          />
-          <Check ok={Boolean(phone)} later title="Phone setup choice" detail={phone ? label(phone.mode) : "Not chosen"} />
-          <Check
-            ok={Boolean(telnyx)}
-            later
-            title="Phone number connected"
-            detail={telnyx ? `Connected${telnyx.account_email ? ` · ${telnyx.account_email}` : ""}` : "Not connected yet"}
-          />
-          <Check ok={r.status === "active"} later title="AI receptionist live" detail={r.status === "active" ? "Answering calls" : "Off until phone and voice agent are connected"} />
-          <Check ok={invitation?.status === "accepted"} later title="Owner accepted invitation" detail={invitation?.status === "accepted" ? `Accepted ${formatDate(invitation.accepted_at)}` : "Not yet"} />
-        </ul>
-      </Card>
-      )}
-      <GoLiveCard activation={data.activation} />
-
-      <PlanCard plan={data.plan} />
-      <UsageCard usage={data.usage} action={can?.("billing.manage") && <GrantPack businessId={businessId} onGranted={() => load()} />} />
-      <NumbersCard numbers={data.numbers} />
-      <AlertsCard alerts={data.alerts} />
-      <Card title="Business information">
+      <Card title="Business information" action={edit("business")}>
         <Facts items={[
           ["Business name", b.name],
           ["Legal name", b.legal_name],
@@ -124,41 +124,8 @@ export default function OverviewTab({ can, data, b, r, kb, term, invitation, pho
           ["Support tickets", String(data.tickets.length)],
         ]} />
       </Card>
-
+      <NumbersCard numbers={data.numbers} />
       <BusinessSizeCard businessId={businessId} size={b.business_size} onSaved={load} canEdit={canManage} />
-
-      {!isCancelled && canLifecycle && (
-        <Card title="Manage business" description="Stop a business now, or end its membership when its month is over.">
-          <div className="bd-manage">
-            {isSuspended ? (
-              <div>
-                <strong>Reactivate</strong>
-                <span>Start everything that was running before the suspension.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("reactivate")} disabled={busy}>Reactivate</button>
-              </div>
-            ) : (
-              <div>
-                <strong>Suspend now</strong>
-                <span>Stops the workspace, receptionist and automations immediately. For example, a payment problem.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("suspend")} disabled={busy}>Suspend</button>
-              </div>
-            )}
-            {b.cancel_at ? (
-              <div>
-                <strong>Undo cancellation</strong>
-                <span>Currently cancels on {formatDate(b.cancel_at)}.</span>
-                <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("undo")} disabled={busy}>Undo</button>
-              </div>
-            ) : (
-              <div>
-                <strong>Cancel membership</strong>
-                <span>Keeps working until the end of their current month, then stops automatically.</span>
-                <button type="button" className="wiz-link-danger bd-inline" onClick={() => setPending("cancel")} disabled={busy}>Cancel at end of month</button>
-              </div>
-            )}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

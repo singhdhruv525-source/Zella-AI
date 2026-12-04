@@ -490,3 +490,22 @@ do $$ declare src uuid := gen_random_uuid(); r jsonb; may_roll numeric; begin
            where p.business_id = 'b1000000-0000-4000-8000-00000000000d' and p.period_start = '2026-04-30 00:00+00' and k.kind = 'rollover') = 60, 'give-back did not restore the rollover: ' || r::text;
   raise notice 'PASS a late charge to last month lowers this month''s rollover (60 to 20), and giving it back restores it (20 to 60)';
 end $$;
+
+-- A Stripe subscription must not diverge from its local plan, even with a stale editor or a direct RPC call.
+\ir ../../sql/zella_stripe_plan_guard.sql
+begin;
+do $$ declare b uuid := 'b1000000-0000-4000-8000-00000000000a'; v jsonb := pg_temp.plan(500, 1000, 10000, 29900); begin
+  perform pg_temp.as_user('b1300000-0000-4000-8000-000000000009');
+  assert public.zella_admin_plan_get(b) ->> 'stripe_managed' = 'false';
+  assert public.zella_admin_plan_save(b, v, '{}', 'before-stripe') ->> 'result' = 'saved';
+  update subscriptions set provider = 'stripe', external_subscription_id = 'sub_test' where business_id = b;
+  assert public.zella_admin_plan_get(b) ->> 'stripe_managed' = 'true';
+  assert public.zella_admin_plan_save(b, v, '{}', 'before-stripe') ->> 'result' = 'duplicate';
+  begin
+    perform public.zella_admin_plan_save(b, v, '{}', 'after-stripe');
+    raise exception 'saved a local plan for a Stripe subscriber';
+  exception when raise_exception then if sqlerrm <> 'STRIPE_PLAN_MANAGED' then raise; end if; end;
+  raise notice 'PASS Stripe plans: existing retries succeed; new local versions are refused';
+end $$;
+rollback;
+\ir ../../sql/rollback/zella_stripe_plan_guard_rollback.sql

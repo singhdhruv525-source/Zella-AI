@@ -1,0 +1,146 @@
+# Zella Voice: the order in which production got its database, after the schema baseline (sql/baseline, captured
+# read only on 4 Nov 2026, before zella_invitation_hardening). One file of sql/ per line, without ".sql".
+#
+# Source: production's migration log (read only, 30 Nov 2026), in its order, plus the files production got without a
+# log entry, each placed where production got it (marked "# not in the log"). Production's log entry
+# zella_platform_admin_email_check has no file of its own: its function is in zella_invitation_hardening.sql.
+#
+# Proof: tests/lib/live_check.sh builds the baseline plus every line below on an ISOLATED Postgres and compares its
+# fingerprint (sql/live/fingerprint.sql) with production's (sql/live/production.fingerprint). On 30 Nov 2026 all
+# 4,919 items matched: every function body, column, trigger, policy and index of the app's own schema.
+#
+# Rules: append a line in the same pull request that records a file as applied to production, never reorder or
+# remove a line (DB-7), and refresh sql/live/production.fingerprint read only after every production apply.
+zella_invitation_hardening
+zella_billing_hardening
+zella_mfa_enforcement
+zella_platform_alerts_policy_fix
+zella_industries_seed                    # not in the log
+zella_viewer_read_only
+zella_staff_add_lead
+zella_call_content_privacy
+zella_capabilities
+zella_record_links_secrets
+zella_money
+zella_presets_v2
+zella_automation_presets_v2
+zella_receptionist_industry_rules
+zella_readiness
+zella_appointment_records
+zella_record_files
+zella_ai_caller_fixes
+zella_message_courtesy
+zella_google_leads
+zella_calendar_providers
+zella_store_orders
+zella_setup_enforcement
+zella_message_settings_fix
+zella_order_lookup_assurance
+zella_platform_roles_fix
+zella_booking_buffers
+zella_channel_review
+zella_escalation_rules
+zella_knowledge_live
+zella_order_lookup_v2
+zella_config_migration
+zella_report_schedules
+zella_knowledge_learning
+zella_assistant_delivery
+zella_plan_languages
+zella_holiday_availability
+zella_delivery_evidence
+zella_arrival_windows                    # not in the log
+zella_tables                             # not in the log
+zella_relationships                      # not in the log
+zella_scheduling                         # not in the log
+zella_batch1_security
+zella_batch3_pagination
+zella_slots_resource_blocks
+zella_record_workflows
+zella_brand_name
+zella_rollback_security
+zella_n8n_webhook_auth
+zella_record_files_purge_retry
+zella_replace_business_hours             # not in the log
+zella_order_lookup_reservations          # not in the log
+zella_review_sql_fixes                   # not in the log
+zella_seating_handoff                    # not in the log
+zella_fk_indexes
+zella_model_defaults
+zella_unsubscribe_limit
+zella_tenant_business_id
+zella_billing_allowances
+zella_business_moments
+zella_platform_emails
+zella_usage_enforcement
+zella_writing_cleanup
+zella_email_delivery
+zella_retry_event_safe
+zella_cancellations_scheduled
+zella_admin_permissions
+zella_support_notes
+zella_status_honest
+zella_stripe_pipeline
+zella_owner_onboarding
+zella_stripe_checkout
+zella_stripe_renewals
+zella_stripe_packs
+zella_stripe_refunds
+zella_stripe_cancel
+zella_stripe_invoices
+zella_stripe_disputes
+zella_stripe_emails
+zella_stripe_reconcile
+zella_stripe_plan_change
+zella_stripe_payment_gate
+zella_stripe_usage_emails
+zella_business_creation_key
+zella_draft_delete
+zella_document_orphans
+zella_document_requests
+zella_provisioning_retry
+zella_business_export
+zella_platform_email_actions
+zella_admin_templates_manage
+zella_admin_contact_lookup
+zella_admin_sessions
+zella_support_replies
+zella_incident_updates
+zella_connection_state
+zella_agent_delivery_admin
+zella_industry_data
+zella_brain_safety_rules
+zella_ai_eval_admin
+zella_business_member_admin
+zella_job_intent
+zella_dispatch_response
+zella_go_live_reads
+zella_automations_resume_all
+zella_voice_admin
+zella_admin_routing_missing
+zella_alert_rules
+zella_alert_rules_email
+zella_weekly_platform_report
+zella_business_moments_job
+zella_create_business_revoke
+zella_number_orders
+zella_recording_policy
+zella_data_retention
+zella_retention_purge
+zella_business_purge
+zella_call_disclosure
+zella_privacy_retention
+zella_account_deletion
+zella_admin_pause_sticky
+zella_caller_verification
+zella_oauth_states
+zella_website_fetch_guard
+zella_invitation_limits
+zella_call_limits
+zella_cartesia_voices
+zella_silence_timeout
+zella_admin_languages
+zella_voice_samples
+zella_admin_mfa
+zella_billing_retry_escalation
+zella_message_gate_no_plan

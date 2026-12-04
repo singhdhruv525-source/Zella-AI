@@ -160,12 +160,12 @@ export default function BusinessesPage({ state, search, onSearch, canManage, onC
         ) : attention ? (
           <button type="button" className="owner-stat-card bl-stat-link" aria-pressed={Boolean(filters.problem)}
             onClick={() => setFilters(filters.problem ? { problem: false } : { problem: true, sort: "problems" })}>
-            <div className="owner-stat-top"><span>Need attention</span><Icon name="chevron_right" size="sm" /></div>
+            <div className="owner-stat-top"><span>With a problem</span><Icon name="chevron_right" size="sm" /></div>
             <div className={statValueClass(statValue(stats.withProblems))}>{statValue(stats.withProblems)}</div>
-            <div className="owner-stat-note">{filters.problem ? "Showing only these" : "With an open problem"}</div>
+            <div className="owner-stat-note">{filters.problem ? "Showing only these" : "Open alerts, failed invitations or errors"}</div>
           </button>
         ) : (
-          <Metric label="Need attention" value={statValue(stats?.withProblems)} note="With an open problem" />
+          <Metric label="With a problem" value={statValue(stats?.withProblems)} note="Open alerts, failed invitations or errors" />
         )}
       </div>
 

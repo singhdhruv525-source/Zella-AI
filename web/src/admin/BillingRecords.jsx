@@ -12,16 +12,17 @@ const notSetUp = (e) => /needs a database update|PGRST202/i.test(String(e ?? "")
 // A list must come back as a list: a missing or malformed answer is an error with a retry, never "nothing yet".
 const list = (name, args) => rpc(name, args).then((v) => { if (!Array.isArray(v)) throw new Error("The list didn't load. Try again."); return v; });
 
-function Invoices({ onOpenBusiness }) {
+// businessId: only that business's invoices (its page's Billing tab), without the Business column; the server filters.
+export function Invoices({ onOpenBusiness, businessId = null }) {
   const [st, setSt] = useState(null);
-  const r = useLoad(() => list("zella_admin_invoices", { p_business_id: null, p_status: st, p_limit: 200 }), [st]);
+  const r = useLoad(() => list("zella_admin_invoices", { p_business_id: businessId, p_status: st, p_limit: 200 }), [st, businessId]);
   return (
     <>
       <Filters><Select label="Status" value={st} onChange={setSt} options={Object.entries(INVOICE_STATUS).map(([k, [l]]) => [k, l])} /></Filters>
-      {notSetUp(r.error) ? <p className="op-muted">Invoices appear here once payments are set up.</p> : <ErrorNote error={r.error} onRetry={r.reload} />}
-      <DataTable loading={r.loading} error={r.error && !notSetUp(r.error)} rows={r.data ?? []} empty="No invoices yet. Stripe invoices appear here once payments are switched on."
+      <ErrorNote error={notSetUp(r.error) || notSetUp(r.errorCode) ? "Invoices are unavailable until payments are set up." : r.error} onRetry={r.reload} />
+      <DataTable loading={r.loading} error={r.error} rows={r.data} empty="No invoices yet. Stripe invoices appear here once payments are switched on."
         columns={[
-          ["Business", (x) => x.business_name],
+          ...(businessId ? [] : [["Business", (x) => x.business_name]]),
           ["Invoice", (x) => x.number ?? "Draft"],
           ["Status", (x) => status(INVOICE_STATUS, x.status)],
           ["Total", (x) => usd(x.total_minor), "op-num"],
