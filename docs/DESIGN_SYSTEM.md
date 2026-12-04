@@ -163,6 +163,21 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
   `.bd-danger-button`. In Settings, Business email address, the mailbox's limits are one more `Facts` row and the
   opened link is a `Banner`.
 
+## Google reviews on the Reviews page (owner decisions D-87 and D-90, 4 Dec 2026)
+
+- **`GoogleCard`** (`web/src/ReviewsPage.jsx`, `.rv-google*` in `BusinessApp.css`): a `ba-panel` under the review
+  counts with the state as a `Pill` (Not connected, Not verified, Choose your profile, Connected, Reconnect needed,
+  Disconnected), one sentence, and the one action this person may take. Only the business owner gets an action (Connect
+  Google, Choose your profile, Disconnect); every other role sees the plain reason instead of a hidden or dead button.
+  Loading, failed and "needs the latest update" are their own words, never a fake state. Buttons are at least 44 px and
+  fill the width under 720 px. Its words come from `googleProfile.js` (tested).
+- **Choosing the profile** (`.rv-choices`, `.rv-choice`): the profiles Google listed, as full width rows at least 56 px
+  tall in a `Modal` (a bottom sheet on a phone); a row that can't be linked is not a button and says why under its
+  address. **Disconnect** asks first in a `Modal` that says what stops and what stays, then a past tense notice.
+- **Phone references (D-82), patterns only:** UXKIN Verse "Connecting streaming service" (`j_uUereqKaGtUT`: one
+  sentence of what connecting gives with one action, then the account's items as tap rows) and Gowalla "Delete an
+  account" (`j_N7IRaUXQ3Yhx`: a confirmation that states the consequence, Cancel and Confirm, then a past tense notice).
+
 ## Components added with the owner onboarding journey
 
 - **Glass checkout** (`web/src/billing/GlassCheckout.jsx`, `.zgc` in `billing/glassCheckout.css`; owner, 27 Nov
