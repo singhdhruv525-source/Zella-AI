@@ -1885,9 +1885,11 @@ and `zella_prepare_email` refuse with reason `message_only`; a due automatic cal
 calls back; one for a do not call customer still closes as `do_not_contact` first) and a due follow up call is skipped with outcome `message_only`. Edge actions: `safety.ts` in
 `owner-provision-business`; screens: Users and access, Platform roles, System configuration (Live switches), AI
 providers. Asking for or deciding a second person's change, switching on, naming the partner and changing a model need
-a fresh authenticator code; switching off and asking to stop do not. The approvers read (`platform_approvers`) and the
-access request list (`access_requests_list`) pass the edge for `security.view`, or for the owner or the partner whatever
-their role (`APPROVER_ACTIONS`, asked of `zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
+a fresh authenticator code; switching off and asking to stop do not. The approvers read (`platform_approvers`), the
+access request list (`access_requests_list`) and deciding a live switch (`live_switch_decide`) or an access request
+(`access_request_decide`) pass the edge for their permission, or for the owner or the partner whatever their role
+(owner decision, 4 Dec 2026: the owner and the partner approve whatever their role; `APPROVER_ACTIONS`, asked of
+`zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
