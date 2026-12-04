@@ -152,7 +152,19 @@ async function state(browser, ids, name, want, { widths = [1280, 360], route, wa
     }
     // a handover not finished for everyone is never shown as emailed
     k.sql(`update public.staff_notifications set delivery_status = 'sending' where business_id = '${B}' and kind = 'emergency_call'`);
-    await state(browser, ids, "waiting-partly", "Not every email is queued yet.", { widths: [1280] });
+    await state(browser, ids, "waiting-partly", "Still handing the emails over to send.", { widths: [1280] });
+    // and a failure doesn't hide it: the label stays Waiting, the failure is still said
+    k.sql(`update public.platform_emails set status = 'failed' where business_id = '${B}' and user_id = '${ADMIN}'`);
+    await state(browser, ids, "waiting-failed", "Couldn't be sent to 1 owner or admin yet. Still handing the emails over to send.", { widths: [1280] });
+    {
+      const { ctx, p } = await open(browser, ids.call, 1280, "waiting-failed label");
+      await p.locator('[role="dialog"]').getByText("Still handing", { exact: false }).first().waitFor({ timeout: 10000 }).catch(() => {});
+      const section = (await p.locator('[role="dialog"] section', { has: p.getByRole("heading", { name: "Emergency email" }) }).allInnerTexts()).join(" ");
+      const lines = section.split("\n").map((l) => l.trim()).filter(Boolean);   // heading, then the label
+      k.check("waiting with a failure: the label is Waiting", lines[0] === "Emergency email" && lines[1] === "Waiting", lines.slice(0, 3).join(" | "));
+      await ctx.close();
+    }
+    k.sql(`update public.platform_emails set status = 'queued' where business_id = '${B}' and user_id = '${ADMIN}'`);
     k.sql(`update public.staff_notifications set delivery_status = 'sent' where business_id = '${B}' and kind = 'emergency_call'`);
     k.sql("select count(*) from public.zella_claim_platform_emails(20)");   // email_live off: recorded as a dry run
     k.check("switched off: recorded as a dry run", k.sql(`select string_agg(status, ',') from public.platform_emails where business_id = '${B}'`) === "dry_run,dry_run");

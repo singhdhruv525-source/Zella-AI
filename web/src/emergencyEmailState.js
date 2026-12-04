@@ -14,10 +14,11 @@ export function alertEmailWords(state, lastSentLabel) {
   if (dry) parts.push(`Not sent: email is switched off, so it was recorded as a test (dry run) for ${who(dry)}.`);
   if (failed) parts.push(`Couldn't be sent to ${who(failed)} yet.`);
   if (gone) parts.push(`Not sent to ${who(gone)} who left the team.`);
-  // still being handed to the outbox: never shown as done, whatever else already went (UX-2)
-  if (waiting) parts.push(parts.length ? "Not every email is queued yet." : "Waiting to be queued. Not sent yet.");
+  // still being handed over to send (some people not queued yet, or everyone queued and the last step not done): the
+  // label says Waiting, whatever else already went or failed (UX-2); a failure stays in the words and the danger tone
+  if (waiting) parts.push(parts.length ? "Still handing the emails over to send." : "Waiting to be queued. Not sent yet.");
   if (!parts.length) parts.push("No email was queued for this emergency.");
-  const label = failed ? (sent ? "Partly sent" : "Not sent") : waiting ? "Waiting" : sent && !queued && !dry && !gone ? "Emailed" : sent ? "Partly sent"
+  const label = waiting ? "Waiting" : failed ? (sent ? "Partly sent" : "Not sent") : sent && !queued && !dry && !gone ? "Emailed" : sent ? "Partly sent"
     : queued ? "Queued" : "Not sent";
   const tone = failed ? "danger" : label === "Emailed" ? "success" : label === "Queued" || label === "Waiting" ? "info" : "warning";
   return { tone, label, text: parts.join(" ") };
