@@ -74,7 +74,7 @@ Every setup save also records its step through `trackSetup` (`lifecycle.ts:237`)
 None of these check the two step sign in in the database except `zella_admin_setup_state` and the documents
 functions; the edge gate covers the edge actions only.
 
-## 4. Rules that live only in the edge or the UI (not moved yet)
+## 4. Setup rules: where each lives now (database, edge or UI) and what is still proposed
 
 | # | Rule | Where now | Proposed fix |
 |---|---|---|---|
@@ -85,8 +85,8 @@ functions; the edge gate covers the edge actions only.
 | R5 | Fallback number E.164 and not the forwarded line | `index.ts:1042-1043`, `setup_sync.ts:31`, `:55`; a SQL copy now in `zella_admin_setup_state` | One SQL helper `zella_e164(text)` used by both the save and the checks; a check constraint where it is stored |
 | R6 | Opening hours: valid times, close after open | `onboarding.ts:59` | A check constraint `closes > opens` on `business_hours` and the time checks in `zella_replace_business_hours` |
 | R7 | Booking rules ranges (default minutes, buffer, notice, days ahead, arrival windows) | `onboarding.ts:108-120` | Validate in a `zella_admin_setup_save_operations` function, or a jsonb shape check on `appointment_rules` |
-| R8 | Team list: at most 50, valid email, removed members switched off not deleted | Implemented (PR #167): `zella_setup_save_team`, one transaction, by member id (compared as UUIDs, never repeated) or the new member's client key | Done (F6) |
-| R9 | Receptionist allow-lists (personality, capabilities, escalation triggers, transfer types) and the language undo when a voice is refused | `index.ts:755-960` | One `zella_admin_setup_save_receptionist` transaction: a refused voice rolls the languages back by itself |
+| R8 | Team list: at most 50, valid email, removed members switched off not deleted | Mostly implemented (PR #167): `zella_setup_save_team` checks the 50 limit, saves in one transaction by member id (compared as UUIDs, never repeated) or the new member's client key, and switches removed members off. The email check is still edge only (`onboarding.ts`, the team handler) | Still proposed: the email format check in the database save |
+| R9 | Receptionist allow-lists (personality, capabilities, escalation triggers, transfer types) and the language undo when a voice is refused | The language undo is implemented (PR #167): `zella_setup_save_receptionist` applies the languages, then the voice, in one transaction, so a refused voice (VOICE_REFUSED) rolls the languages back. The allow-lists are still edge only (`index.ts`) | Still proposed: the allow-lists in the database save |
 | R10 | Automations start-on-save status | Implemented (PR #167): `zella_setup_automation_status`, used by `zella_setup_save_automations` | Done |
 | R11 | Spam setting ranges | `onboarding.ts:359-388` (the table has checks too) | Keep the table checks as the rule; the edge only clamps |
 | R12 | Historical (built in PR #167): setup saves ran with the server key, so the database never saw which admin acted or checked their permission | every `setup_save_*` | Each step becomes a `zella_admin_setup_save_*` function called as the admin (starts with `zella_admin_require('businesses.manage')` and `zella_mfa_satisfied()`), writing its audit row in the same transaction (DB-13), as `document_decide` does |
