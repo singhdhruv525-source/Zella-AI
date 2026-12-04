@@ -5,7 +5,8 @@
 # the dry run counts, per business, the resolution notes left on requests of customers erased before #215 (no note
 # words, no customer identifiers), lists a business on legal hold apart and never clears it; only a Zella Voice owner
 # can run either function (a platform super admin, a business owner, the server key and anonymous callers are
-# refused); a wrong or stale confirmation changes nothing; the clean up clears exactly the erased customers' notes
+# refused); a wrong or stale confirmation changes nothing, including a count preserving swap or changed words; the
+# documented backup query returns exactly the rows to clear and the dry run's confirmation; the clean up clears exactly the erased customers' notes
 # (not other customers, not another business through a mismatched marker, not a request made after the erasure), touches
 # no other column, writes one audit record per business with the field name and the count only; a second run is a no op;
 # the rollback runs twice and leaves every public function exactly as before; the file applies again after it.
@@ -113,7 +114,7 @@ DRY=$(as_user $ZO "raise notice 'R=%', public.zella_admin_erased_notes_dry_run()
 leak=0; for s in "$A_E1" "$A_E2" "$B_E" "$C_E" "$R_A_E1" "$R_B_E" "$R_C_E" "Note one" "Note two" "Note for B" "Held note" "Erased"; do [[ "$DRY" == *"$s"* ]] && leak=1; done
 [ $leak = 0 ] && [ "$(js "sorted(d.keys())" "$DRY")" = "['businesses', 'confirmation', 'on_hold', 'on_hold_total', 'total']" ] \
   && ok "dry run returns no note words, no customer or request identifiers" || bad "dry run leaks: $DRY"
-CONF=$(js "d['confirmation']" "$DRY"); [[ "$CONF" =~ ^CLEAR\ 3\ [0-9a-f]{12}$ ]] && ok "dry run gives the confirmation to type: $CONF" || bad "confirmation: $CONF"
+CONF=$(js "d['confirmation']" "$DRY"); [[ "$CONF" =~ ^CLEAR\ 3\ [0-9a-f]{16}$ ]] && ok "dry run gives the confirmation to type: $CONF" || bad "confirmation: $CONF"
 [ "$(q "select count(*) || ':' || bool_and(user_id = '$ZO' and business_id is null and new_data = '{\"notes\": 3, \"businesses\": 2, \"on_hold_notes\": 1}'::jsonb)
   from public.audit_logs where action = 'privacy.erased_notes_dry_run'")" = "1:true" ] && ok "the dry run is audited once, counts only (TEN-6)" || bad "dry run audit"
 [ "$(notes)" = "$NOTES_BEFORE" ] && ok "the dry run changes nothing" || bad "dry run changed notes"
@@ -131,6 +132,37 @@ r=$(as_user $ZO "raise notice 'R=%', public.zella_admin_erased_notes_clear('$CON
 [ "$r" = "ERR:CONFIRM_MISMATCH" ] && [ "$(q "select count(*) from public.customer_requests where resolution_note = '[removed]'")" = 1 ] \
   && ok "a stale confirmation (the set changed since the dry run) is refused" || bad "stale: $r"
 q "update public.customer_requests set resolution_note = null where id = '$R_A_E1_NULL'" > /dev/null
+# CodeRabbit #231: the confirmation binds the rows and their words, not only the counts
+clear_conf() { as_user $ZO "raise notice 'R=%', public.zella_admin_erased_notes_clear('$CONF');"; }
+q "update public.customer_requests set resolution_note = null where id = '$R_A_E2';
+   update public.customer_requests set resolution_note = 'Swapped in after the dry run' where id = '$R_A_E1_NULL'" > /dev/null
+r=$(clear_conf); [ "$r" = "ERR:CONFIRM_MISMATCH" ] && [ "$(q "select count(*) from public.customer_requests where resolution_note = '[removed]'")" = 1 ] \
+  && ok "a count preserving swap (one note gone, another newly eligible in the same business) is refused" || bad "swap: $r"
+q "update public.customer_requests set resolution_note = 'Note two for A' where id = '$R_A_E2';
+   update public.customer_requests set resolution_note = null where id = '$R_A_E1_NULL'" > /dev/null
+q "update public.customer_requests set resolution_note = 'Note two for A, edited' where id = '$R_A_E2'" > /dev/null
+r=$(clear_conf); [ "$r" = "ERR:CONFIRM_MISMATCH" ] && [ "$(q "select resolution_note from public.customer_requests where id = '$R_A_E2'")" = "Note two for A, edited" ] \
+  && ok "a note whose words changed after the dry run (same row, same count) is refused" || bad "text change: $r"
+q "update public.customer_requests set resolution_note = 'Note two for A' where id = '$R_A_E2'" > /dev/null
+[ "$(notes)" = "$NOTES_BEFORE" ] && [ "$(others)" = "$OTHERS_BEFORE" ] || bad "restore after the refused swaps"
+
+# the backup query written in the file's header, run exactly as written (to a temporary file, synthetic data only):
+# its rows are exactly what the clean up will overwrite, and it carries the dry run's confirmation
+BK=$(mktemp -d); BQ=$(grep -m1 '^--   \\copy ' "$F" | sed -e 's/^--   //' -e "s|'erased_notes_backup.csv'|'$BK/backup.csv'|")
+if [ -n "$BQ" ] && "${P[@]}" -c "$BQ" > /dev/null 2>&1; then
+  v=$(python3 -I - "$BK/backup.csv" "$CONF" <<'PY'
+import csv, hashlib, sys
+rows = list(csv.DictReader(open(sys.argv[1])))
+md5 = lambda t: hashlib.md5(t.encode()).hexdigest()
+ok = all(md5(r['resolution_note']) == r['note_md5'] for r in rows)
+fp = md5(','.join(r['id'] + ':' + r['business_id'] + ':' + r['note_md5'] for r in sorted(rows, key=lambda r: r['id'])))[:16]
+conf = 'CLEAR %d %s' % (len(rows), fp)
+print('%d:%s:%s:%s' % (len(rows), ok, conf == sys.argv[2], all(r['confirmation'] == sys.argv[2] for r in rows)))
+PY
+)
+  [ "$v" = "3:True:True:True" ] && ok "the documented backup holds exactly the 3 rows to clear, and recomputes to the dry run's confirmation" || bad "backup check: $v"
+else bad "the backup query in the header did not run: $BQ"; fi
+rm -rf "$BK"
 
 # the clean up
 r=$(as_user $ZO "raise notice 'R=%', public.zella_admin_erased_notes_clear('$CONF');")

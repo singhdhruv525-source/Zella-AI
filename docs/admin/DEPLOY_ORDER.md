@@ -138,6 +138,17 @@ Built, not applied. Each step needs the owner's approval on its own, with a back
    the notes, so it goes only to the owner's encrypted backup store), then run
    `zella_admin_erased_notes_clear('<the confirmation the dry run gave>')`. Clearing **cannot be undone** except from
    that backup.
+   - Before clearing, check the backup against the dry run: every row's `confirmation` column equals the dry run's
+     confirmation, and the number of rows equals its total. The confirmation is a hash of exactly which requests are
+     cleared and the words in each, and can be recomputed from the file alone (the header says how). If they differ,
+     run a new dry run and a new backup.
+   - The clean up refuses (`CONFIRM_MISMATCH`) if any of those rows or words changed after the dry run, so it never
+     clears a note that is not in the backup.
 
-Rollback: `sql/rollback/zella_erased_notes_cleanup_rollback.sql` (drops the four functions only; cleared notes stay
-cleared), then #215's rollback if needed.
+Rollback, newest first:
+
+1. `sql/rollback/zella_erased_notes_cleanup_rollback.sql` (drops the four functions only; cleared notes stay cleared).
+2. Only if `sql/zella_customer_erasure_hold.sql` (PR #223) is applied: `sql/rollback/zella_customer_erasure_hold_rollback.sql`
+   first. #215's rollback accepts only #215's version of `zella_erase_customer` and stops with `ROLLBACK_DRIFT`
+   (changing nothing) while #223 is on top of it. If #223 is not applied, skip this step.
+3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.

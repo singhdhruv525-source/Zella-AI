@@ -5,6 +5,6 @@
 begin;
 drop function if exists public.zella_admin_erased_notes_clear(text);
 drop function if exists public.zella_admin_erased_notes_dry_run();
-drop function if exists public.zella_erased_notes_confirmation(jsonb, integer);
+drop function if exists public.zella_erased_notes_confirmation(uuid[]);
 drop function if exists public.zella_erased_notes_candidates();
 commit;
