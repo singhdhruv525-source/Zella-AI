@@ -202,3 +202,17 @@ test("a confirm's own fields wait while saving, and its Cancel goes through the 
   const css = readFileSync(new URL("../src/ui/popup.css", import.meta.url), "utf8");
   assert.match(css, /\.zp-fields \{ display: grid; gap: 14px; \}/, "the fieldset keeps the form's spacing");
 });
+
+test("a reason has no length limit unless its preset sets one (the settings confirm had none before the pop-up)", async () => {
+  const { reasonMax } = await import("../src/ui/popupLogic.js");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(reasonMax({ label: "Reason", min: 3, rows: 2 }), undefined, "the settings confirm sets no maximum, so a 400 character reason reaches onConfirm whole");
+  assert.equal(reasonMax({ min: 3, max: 300 }), 300, "an explicit maximum is kept");
+  assert.equal(reasonMax({ min: 1, max: 500 }), 500);
+  assert.equal(reasonMax(null), undefined);
+  const confirm = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(confirm, /maxLength=\{reason\.max \?\? 300\}/, "no hidden 300 character default in the box itself");
+  assert.equal((confirm.match(/maxLength=\{reasonMax\(reason\)\}/g) ?? []).length, 2, "the one line and the multi line box both use the preset's maximum");
+  const kit = readFileSync(new URL("../src/settings/SettingsKit.jsx", import.meta.url), "utf8");
+  assert.match(kit, /reason=\{reason \? \{ label: "Reason", hint: "Kept in the audit log\.", min: 3, rows: 2 \} : null\}/, "the settings confirm still sets no maximum");
+});

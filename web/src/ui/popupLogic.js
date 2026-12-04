@@ -111,6 +111,10 @@ export const keepBrand = (text) => (typeof text === "string" ? text.replace(/Zel
 
 // Whether a reason is still too short: a required one needs its minimum (after trimming); an optional one takes any
 // length, empty included.
+// The longest reason a preset allows: its own maximum, else none. The settings confirm set no maximum before the
+// pop-up system and still sets none, so a long reason reaches the server whole (the server checks it again).
+export const reasonMax = (reason) => reason?.max ?? undefined;
+
 export function reasonShort(text, reason) {
   if (!reason || reason.required === false) return false;
   return String(text ?? "").trim().length < (reason.min ?? 3);

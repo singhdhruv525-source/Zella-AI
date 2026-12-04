@@ -401,7 +401,7 @@ function ReviewDialog({ review, trialDays, setReview, onConfirm, onClose, error 
       <Receipt head="Price" big={money(v.price_cents)} unit={yearly ? "a year" : "a month"} chip={<span className="zp-chip">{tierLabel(v.tier)}</span>} lines={lines} label="The plan" />
       {warnings.map((w) => (
         <Field key={w.code} label={`${(WARNING_TEXT[w.code] ?? (() => w.code))(w)} Reason`} icon="chat" hint="Required. Kept in the audit record.">
-          <textarea rows={2} value={review.reasons[w.code] ?? ""} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
+          <textarea rows={2} value={review.reasons[w.code] ?? ""} disabled={busy} onChange={(e) => setReview((r) => ({ ...r, reasons: { ...r.reasons, [w.code]: e.target.value } }))} />
         </Field>
       ))}
       {error && <Alert tone="d" title="Not saved">{error}</Alert>}

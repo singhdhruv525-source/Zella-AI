@@ -107,3 +107,16 @@ test("a business action's Go back goes through the unsaved guard and waits while
   assert.match(s, /<CloseButton disabled=\{busy\}>Go back<\/CloseButton>/);
   assert.doesNotMatch(s, /onClick=\{\(\) => \{ setPending\(null\); setReason\(""\); \}\} disabled=\{busy\}>Go back/);
 });
+
+test("a business action that fails says so inside its pop-up, and the reason waits while it saves (review of PR 182)", () => {
+  const page = src("BusinessDetails.jsx");
+  // the failure goes to the pop-up's own error, not the page error under the open pop-up
+  const run = page.slice(page.indexOf("async function runAction"), page.indexOf("if (loading && !data)"));
+  assert.match(run, /setActionError\(""\);/, "a new try clears the last failure");
+  assert.match(run, /catch \(err\) \{\s*setActionError\(friendlyError\(err\)\);\s*\}/, "a failure is shown in the pop-up");
+  assert.doesNotMatch(run, /setError\(friendlyError\(err\)\)/, "the failure is no longer shown only behind the pop-up");
+  const popup = page.slice(page.indexOf("{action && ("), page.indexOf("</Popup>", page.indexOf("{action && (")));
+  assert.match(popup, /\{actionError && <Alert tone="d" title="Not done">\{actionError\}<\/Alert>\}/, "the error is inside the open pop-up");
+  assert.match(popup, /onClose=\{\(\) => \{ setPending\(null\); setReason\(""\); setActionError\(""\); \}\}/, "closing it clears the failure");
+  assert.match(popup, /<textarea rows=\{2\} value=\{reason\} disabled=\{busy\}/, "the reason can't change after it was sent");
+});
