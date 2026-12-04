@@ -82,6 +82,31 @@ export function stepProgress(steps, rows, status, savedKeys, savedSteps, savedFr
 // Where the wizard reopens a draft: the first step in the journey order that isn't done (optional steps can wait),
 // else Review. progress: stepProgress(...).
 export const resumeKey = (steps, progress) => steps.find((s) => progress[s.key] === "todo")?.key ?? "review";
+// The status that proves a step was saved on the one way ladder (the older step order): business_info after Business,
+// owner_setup after Owner, industry_setup after Hours and services, then the SAVED_AT ones.
+const LADDER = { business: "business_info", owner: "owner_setup", operations: "industry_setup", ...SAVED_AT };
+
+// Where setup reopens, from what the server saved only (owner decision, 4 Dec 2026): the wizard opens a draft here and
+// the Businesses list names it, so the two always agree. A step is saved when its marker is in setup_data.saved_steps
+// (each save records its own, in its transaction), or, for an older draft, when the ladder (status, or saved_steps_from
+// kept with the first marker) says so; the plan by its own record (planSaved); Review by the ladder. A step whose live
+// receptionist update isn't confirmed yet (setup_data.live_sync_pending) reopens, even an optional one. Pure.
+export function savedResume(steps, { status, savedSteps, savedFrom = null, pending = null, planSaved = false }) {
+  const recorded = savedSteps && typeof savedSteps === "object" && Object.keys(savedSteps).length > 0;
+  const before = STATUS_ORDER.includes(savedFrom) ? savedFrom : null;
+  const ladder = (from, key) => Boolean(LADDER[key] && from && rank(from) >= rank(LADDER[key]));
+  for (const step of steps) {
+    if (pending && typeof pending === "object" && Object.hasOwn(pending, step.key)) return step.key;
+    let saved;
+    if (step.key === "review") saved = ladder(status, "review");
+    else if (step.key === "plan") saved = Boolean(planSaved);
+    else if (recorded) saved = Object.hasOwn(savedSteps, step.key) || ladder(before, step.key);
+    else saved = ladder(status, step.key);
+    if (!saved && !step.optional) return step.key;
+  }
+  return "review";
+}
+
 // Whether the saved-plan check has answered (ok or error). A draft reopens at resumeKey only then: before it answers,
 // Plan reads as not done and a fully saved draft would open at Plan instead of Review.
 export const planSettled = (planStatus) => planStatus?.state === "ok" || planStatus?.state === "error";

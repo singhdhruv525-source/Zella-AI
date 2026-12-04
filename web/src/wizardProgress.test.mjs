@@ -146,3 +146,26 @@ test("a partial CRM save (modules saved, terminology failed) reopens with CRM no
   // a draft begun in the journey order (baseline "started") needs the marker
   assert.notEqual(stepProgress(STEPS, rows(ok), "automation_setup", new Set(), marked, "started").crm, "done");
 });
+
+// ---- the card and the wizard agree (owner decision, 4 Dec 2026): one resume step from what the server saved
+import { savedResume } from "./wizardProgress.js";
+test("savedResume: the first step not saved in the journey order, from the markers, the ladder before them and the plan", () => {
+  const at = (status, savedSteps = {}, extra = {}) => savedResume(WIZARD_STEPS, { status, savedSteps, ...extra });
+  assert.equal(at("started"), "business");
+  // the draft of the review: Business, Owner, Phone and AI receptionist saved, the ladder stuck at communications_setup
+  assert.equal(at("communications_setup", { business: "t", owner: "t", integrations: "t", receptionist: "t" }), "operations");
+  // optional steps (Phone, Team, CRM) can wait
+  assert.equal(at("ai_setup", { business: "t", owner: "t", receptionist: "t", operations: "t" }), "automations");
+  // the plan is saved or not by its own record
+  const all = { business: "t", owner: "t", integrations: "t", receptionist: "t", operations: "t", team: "t", automations: "t", crm: "t" };
+  assert.equal(at("automation_setup", all), "plan");
+  assert.equal(at("automation_setup", all, { planSaved: true }), "review");
+  // an older draft (no markers): the ladder in the older order says what was saved
+  assert.equal(at("ai_setup"), "automations", "Phone is optional, so it can wait as the wizard lets it");
+  assert.equal(at("communications_setup", {}, {}), "automations");
+  // a first marker that kept an older ladder: what that ladder said stays saved
+  assert.equal(at("communications_setup", { integrations: "t" }, { savedFrom: "ai_setup" }), "automations");
+  // a live receptionist update not confirmed yet reopens that step
+  assert.equal(at("automation_setup", all, { planSaved: true, pending: { receptionist: "t" } }), "receptionist");
+  assert.equal(at("automation_setup", all, { planSaved: true, pending: { integrations: "t" } }), "integrations", "even an optional step");
+});

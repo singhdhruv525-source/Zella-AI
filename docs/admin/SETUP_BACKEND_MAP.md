@@ -250,11 +250,13 @@ rules read it), so a status no longer says which steps were saved.
   when it was saved in this session or is in `saved_steps`; a draft with no `saved_steps` (older, old order) still uses
   the ladder, and an older draft whose first marker was just added keeps what `saved_steps_from` (the ladder before it)
   says was saved, so its completed steps don't reopen. An early Phone save of a new draft still completes nothing else. A draft reopens at `resumeKey` (the first step not done, else Review) once the saved-plan check has answered (`planSettled`; until then the loading state stays), so a fully saved draft opens at Review, not Plan; an Edit button's step wins. Only the newest `setup_load` may change the screen.
-- **List label (`RESUME_AT`, from status only):** `owner_setup`, `industry_setup` and `ai_setup` name Phone and
-  integrations. `communications_setup` is ambiguous (journey order: Phone saved; older order: everything through Phone
-  saved) and names AI receptionist, the earlier of the two. Known disagreement (documented, not decided): a draft that
-  saved Business, Owner, Phone and integrations, then AI receptionist stays at `communications_setup` (the ladder only
-  moves forward), so the card names AI receptionist while the wizard, reading `saved_steps`, reopens at Hours and
-  services. Whether the card should read `saved_steps` is an open product choice for the owner.
+- **Where a draft reopens, card and wizard alike (owner decision, 4 Dec 2026):** both use `savedResume`
+  (`web/src/wizardProgress.js`) on what the server saved: the markers in `saved_steps`, the ladder kept as
+  `saved_steps_from` (or the status, for an older draft with no markers), whether a plan is saved, and
+  `live_sync_pending` (a step whose live receptionist update isn't confirmed reopens). The Businesses list reads these
+  for its page of drafts in one call, `zella_admin_setup_resume(p_ids)` (`sql/zella_admin_setup_state.sql`), and each row
+  shows "Next: <step>"; until that read answers, the status ladder's guess (`RESUME_AT`) stays. The rail and Review still
+  show each step's own data checks. The draft of the earlier disagreement (Business, Owner, Phone, AI receptionist saved,
+  status `communications_setup`) now reads "Next: Hours and services" on the card and opens there.
 - `zella_admin_setup_state` returns `operations` and `integrations`, not the whole `setup_data`, so it doesn't carry
   `saved_steps` yet. Left unchanged.
