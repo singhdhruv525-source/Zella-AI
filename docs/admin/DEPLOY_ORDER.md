@@ -228,7 +228,12 @@ step 2 (AI-15).
    Screens already open update after a reload, or when their window comes back into view (they ask again at most every
    30 seconds; a window that comes back sooner asks once when the 30 seconds end); the editor also asks right before every save and writes the setting only if the server still uses it,
    so a screen opened before the migration never saves the old switch afterwards. An emergency never overrides a
-   switched off "pass calls to a person" (owner, 4 Dec 2026): it is recorded and alerted, and nobody is connected.
+   switched off "pass calls to a person" (owner decision D-81, 4 Dec 2026): it is recorded and alerted, and nobody is
+   connected, also at the provider's destination check. With passing calls on and the business closed, an emergency
+   still tries the on call person (owner decision D-83); if nobody answers, the email, the pop-up and the callback
+   remain. If `sql/zella_transfer_numbers_us.sql` is to be applied too, apply it first: it refuses after this file.
+   A draft saved in the minutes around this step can still carry an edited emergency flag; it is dormant while
+   emergencies are always on, so check a draft staged then before publishing it ahead of a rollback.
    Verify: `select public.zella_emergencies_always_on();` returns true, and
    `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
 3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. It drops `zella_emergencies_always_on`,
