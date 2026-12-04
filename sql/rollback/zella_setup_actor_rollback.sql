@@ -6,6 +6,11 @@ begin;
 do $$
 declare k record; v text;
 begin
+  -- the helper first: absent (a second rollback) or exactly the migration's, else nothing is changed
+  if to_regprocedure('public.zella_request_actor()') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_request_actor()'))) <> '83f00cffa7f7a3814f67b32920b950a8' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_request_actor() changed since; nothing was changed';
+  end if;
   for k in select * from (values ('public.zella_audit_privileged()', '93bd66862ff786ba2eaabacd140cfb6b', '8f2909322446a24d4880c17a0bab98b9'), ('public.zella_set_report_schedule(uuid,text,jsonb)', '4906a3dbe92efb074828881db02f4841', '43a4babf6d6ba8c9648f38b7e530d59d'), ('public.zella_knowledge_version_log()', '5f0b61b142cef58aef60221c46e3bd04', '113af52946f5fd1b95c7bcb1e09d80b3'), ('public.zella_knowledge_guard()', 'e02314fb8882a951c154f16f57fb9396', 'c14d02095780cb04f150f165fbed9405'), ('public.zella_setup_language_apply(uuid,text,text)', '9f651a862f1dddb07030c9f039a58138', '3ff63339ea34147dcbe4eb1ba775f8ac')) x(sig, after_md5, before_md5) loop
     if to_regprocedure(k.sig) is null then raise exception 'ROLLBACK_DRIFT: % is missing; nothing was changed', k.sig; end if;
     v := md5(pg_get_functiondef(to_regprocedure(k.sig)));

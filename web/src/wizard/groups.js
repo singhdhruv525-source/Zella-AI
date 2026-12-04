@@ -79,6 +79,17 @@ export function finishBlockers({ ownerEmail, docsReady, dirty, planStatus }) {
   return out;
 }
 
+// Whether a failed call's answer guarantees it wrote nothing: a refusal the function answered (4xx), or NOT_INSTALLED
+// (the save doesn't exist yet). A gateway error (502, 504), a 500 or a lost answer may hide a save that committed.
+export const refusedAnswer = (err) => (err?.status >= 400 && err?.status < 500) || err?.code === "NOT_INSTALLED";
+// The header's state after a failed save: "partial" (an earlier write of the step went through), "refused" (nothing
+// was saved) or "unconfirmed" (it may have been saved). UX-1, UX-2.
+export function saveOutcome(err, wrote) {
+  if (wrote) return "partial";
+  return refusedAnswer(err) ? "refused" : "unconfirmed";
+}
+export const savedHeader = (outcome) => ({ refused: "Not saved", unconfirmed: "Save not confirmed", partial: "Partly saved" })[outcome] ?? "";
+
 // A save that didn't go through says whether anything was saved (UX-10). checked: stopped by the screen's own check
 // before anything was sent; partly: some of the step's writes went through before one failed; unconfirmed: the server's
 // answer never came back, so whether the last write went through isn't known (never called "Not saved").

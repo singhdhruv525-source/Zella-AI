@@ -159,14 +159,16 @@ MS=$("${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_obj
 [ "$(st "$BA" team,total)" = 2 ] && ok "other businesses' rows stay out at scale" || bad "scale leak"
 
 # ---- drift
-# an older two step sign in helper (sql/zella_mfa_enforcement.sql) lets an admin with no authenticator through at aal1:
-# the apply refuses it, so the read is only installed with the version that requires a verified second step for admins
+# the read needs a session verified with a code by itself, whatever zella_mfa_satisfied is: with the older helper (the
+# one sql/zella_admin_mfa.sql's rollback puts back, which lets an admin with no authenticator through at aal1) still in
+# place, an admin at aal1 is refused, and the read applies and works at aal2 (#182 review, MFA helper rollback order)
 MFA_DEF=$(q "select pg_get_functiondef('public.zella_mfa_satisfied()'::regprocedure)")
 q "drop function public.zella_admin_setup_state(uuid)" > /dev/null
 q "create or replace function public.zella_mfa_satisfied() returns boolean language sql stable security definer set search_path = '' as \$\$
   select case when auth.uid() is null then true when coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2' then true
   else not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified') end; \$\$" > /dev/null
-[ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && [ "$(fns)" = 0 ] && ok "apply refuses an older two step sign in helper that lets admins through at aal1" || bad "older mfa helper accepted"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 1 ] && [ "$(as 1 "select public.zella_admin_setup_state('$BA')" aal1)" = MFA_REQUIRED ] && [ "$(st "$BA" businessId)" = "$BA" ] \
+  && ok "with the older two step sign in helper, an admin at aal1 is still refused (the read checks the session itself)" || bad "older mfa helper: $(fns) / $(as 1 "select public.zella_admin_setup_state('$BA')" aal1)"
 "${P[@]}" -c "$MFA_DEF" > /dev/null && "${P[@]}" -f "$F" > /dev/null && [ "$(fns)" = 1 ] && ok "applies again with the admin two step sign in helper" || bad "re-apply after mfa check"
 q "create or replace function public.zella_admin_setup_state(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 [ "$("${P[@]}" -f "$F" 2>&1 | grep -c VERSION_MISMATCH)" -ge 1 ] && ok "apply refuses a changed function (VERSION_MISMATCH)" || bad "apply drift"

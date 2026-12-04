@@ -1,7 +1,7 @@
 // cd web/supabase/functions/owner-provision-business && deno test --no-lock --allow-read=index.ts,onboarding.ts setup_saves_test.ts
 // The nine setup saves are one database transaction each (sql/zella_setup_saves.sql; owner decision, 3 Dec 2026). The edge
 // function only authenticates, validates, calls the save as the admin, translates its answer, then runs the live sync.
-import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIVE_SYNC_WARNING, SAVE_FUNCTIONS, liveSync, setupSave } from "./setup_saves.ts";
 
@@ -62,9 +62,11 @@ Deno.test("before the database update the save is refused, never done the older 
   assertEquals(/Nothing was saved/.test(err.message), true);
 });
 
-Deno.test("any other database error is thrown as it is (the function answers its generic words)", async () => {
-  const c = caller({ error: { code: "XX000", message: "connection reset" } });
-  await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR), Error, "connection reset");
+Deno.test("any other database error becomes generic words; the database's own text stays in the server log (CWE-209)", async () => {
+  const c = caller({ error: { code: "23505", message: 'duplicate key value violates unique constraint "staff_members_pkey"' } });
+  const err = await assertRejects(() => setupSave(c.client, "setup_save_spam", { p_business_id: A, p_input: {} }, {}, InputError, ACTOR));
+  assertEquals((err as Error).message, "The setup save failed. Nothing was saved.");
+  assertEquals((err as Error).message.includes("staff_members"), false);
 });
 
 Deno.test("the live sync runs after the save: its problems are only a warning with today's words", async () => {
@@ -104,5 +106,22 @@ Deno.test("the saves are called with the server's client after the function's ow
   const permission = index.indexOf("const permission = permissionFor(action);");
   const handlers = index.indexOf("const save: Save = ");
   assertEquals(gate > 0 && permission > gate && handlers > permission, true);
+});
+
+Deno.test("owner and integrations saves answer the live sync's warning with the saved result, as the receptionist does", async () => {
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(index.match(/return \{ \.\.\.result, \.\.\.\(await liveSync\(admin, businessId\)\) \};/g)?.length, 3);
+  assertEquals(/^  await liveSync\(admin, businessId\);/m.test(index), false, "no live sync answer is dropped");
+});
+
+Deno.test("an enabled daily report needs an hour chosen: missing or empty is refused, 0 (midnight) is kept", async () => {
+  (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+  const { dailyReport } = await import("./index.ts");
+  for (const hour of [null, "", undefined, " ", "8am", 24, -1, 1.5]) {
+    assertThrows(() => dailyReport({ enabled: true, hour }), Error, "Choose the hour");
+  }
+  assertEquals(dailyReport({ enabled: true, hour: 0 }).hour, 0);
+  assertEquals(dailyReport({ enabled: true, hour: "7" }).hour, 7);
+  assertEquals(dailyReport({ enabled: false, hour: null }), { enabled: false });
 });
 

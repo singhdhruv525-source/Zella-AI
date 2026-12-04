@@ -4,7 +4,7 @@
 begin;
 do $$
 declare s text; known constant jsonb := '{
-  "public.zella_admin_setup_state(uuid)": "37f9edc86234ecdc1631504ee77a1b6c"
+  "public.zella_admin_setup_state(uuid)": "79b7543c6844aa81db97abb6d56bad5e"
 }';
 begin
   for s in select jsonb_object_keys(known) loop

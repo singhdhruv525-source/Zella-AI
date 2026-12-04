@@ -517,8 +517,8 @@ async function saveOwner(admin: SupabaseClient, fields: Json, save: Save) {
   }
 
   const result = await save("setup_save_owner", { p_business_id: businessId, p_input: { name: ownerName, email: ownerEmail, phone: ownerPhone } });
-  await liveSync(admin, businessId);   // after the save committed: its transfer number may be the one calls use (D4)
-  return result;
+  // after the save committed: its transfer number may be the one calls use (D4); a sync problem is the saved step's warning
+  return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
 async function saveTerminology(fields: Json, save: Save) {
@@ -755,8 +755,8 @@ async function saveIntegrations(admin: SupabaseClient, fields: Json, save: Save)
     choices,
     audit: { phone_mode: text(phone.mode, 40), calendar: text(input.calendar, 20), email: text(input.email, 20), lead_sources: leads },
   } });
-  await liveSync(admin, businessId);   // after the save committed: its transfer number may be the one calls use (D4)
-  return result;
+  // after the save committed: its transfer and fallback numbers reach the receptionist; a problem is the step's warning
+  return { ...result, ...(await liveSync(admin, businessId)) };
 }
 
 // The standard automations are built here from their definitions; the database function gives each its status
@@ -801,10 +801,12 @@ async function saveAutomations(fields: Json, save: Save) {
 
 // The daily report: sent at the hour chosen here (business time), never at an assumed one. Saved only when the request
 // carries the choice (older wizards don't); "off" switches an existing schedule off.
-function dailyReport(raw: unknown) {
+export function dailyReport(raw: unknown) {
   const r = obj(raw);
   const enabled = bool(r.enabled, false);
-  const hour = Number(r.hour);
+  // an hour must be chosen: a missing or empty one is never taken for midnight (Number(null) and Number("") are 0)
+  const given = typeof r.hour === "number" || (typeof r.hour === "string" && /^\d{1,2}$/.test(r.hour.trim()));
+  const hour = given ? Number(r.hour) : NaN;
   const roles = list(r.roles, 3).filter((x): x is string => ["owner", "admin", "manager"].includes(String(x)));
   if (enabled && (!Number.isInteger(hour) || hour < 0 || hour > 23)) throw new InputError("Choose the hour the daily report is sent.");
   return enabled

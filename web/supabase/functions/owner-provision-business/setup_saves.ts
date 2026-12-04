@@ -61,8 +61,10 @@ export async function setupSave(server: SupabaseClient, action: string, args: Js
   }
   const code = Object.keys(REFUSALS).find((c) => message === c || message.startsWith(`${c}:`) || message.startsWith(`${c} `));
   if (code) throw coded(code, REFUSALS[code][0], REFUSALS[code][1]);
-  // anything else: the transaction rolled back; the function logs it and answers its generic words
-  throw Object.assign(new Error(message || "The setup save failed"), { code: error.code });
+  // anything else: the transaction rolled back. The database's own text (relation and constraint names) stays in the
+  // server log; the error the function answers and records for the step says nothing internal (CWE-209)
+  console.error(`Setup save ${action} failed`, error.code, message);
+  throw Object.assign(new Error("The setup save failed. Nothing was saved."), { code: error.code });
 }
 
 // After a save committed: never throws; any problem is the warning admins already know.
