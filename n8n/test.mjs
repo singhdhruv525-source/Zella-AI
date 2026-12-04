@@ -2095,8 +2095,10 @@ test('reviews: the AI gets the review as data, with the privacy rules, and its r
   assert.equal(read('{"reply":"x"}', 500).p_draft, '');
 });
 test('reviews: only the approved reply is posted, on that exact review', () => {
-  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!' } }).json;
+  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!' } }).json;
   assert.equal(ok.url, 'https://mybusiness.googleapis.com/v4/accounts/1/locations/2/reviews/AbC_1-x/reply'); assert.deepEqual(ok.body, { comment: 'Thank you!' });
+  assert.equal(ok.business_id, 'b1', 'the business, for its own Google token (TEN-13)');
+  assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'a', reply: 'Hi' } }).json.skip, true, 'no business, no post');
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: '../x', reply: 'Hi' } }).json.skip, true);
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'a', reply: 'x'.repeat(4001) } }).json.skip, true);
   assert.deepEqual(runCode('review-post-read.js', { json: { statusCode: 200 }, nodes: { 'Plan post': { review_id: 'r1' } } }).json.record, { p_review_id: 'r1', p_status_code: 200 });
@@ -2104,9 +2106,60 @@ test('reviews: only the approved reply is posted, on that exact review', () => {
 test('reviews: the workflow posts nothing without an approved claim and ships without Google or AI credentials', () => {
   const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
   for (const name of ['Get Google reviews', 'Post reply on Google', 'Ask AI']) assert.equal(w.nodes.find((n) => n.name === name).credentials, undefined, name);
-  assert.deepEqual(w.connections['Can post'].main[0], [{ node: 'Post reply on Google', type: 'main', index: 0 }]);
   assert.equal(w.connections['Claim replies'].main[0][0].node, 'Plan post');
   assert.equal(w.active, false);
+});
+// D-87, D-90: each business's own Google sign-in, never one shared Zella Voice Google login
+test('reviews: the database hands out a business\'s Google token only for its claim; anything else stops', () => {
+  const plan = (json, PLAN) => runCode('review-token-plan.js', { json, nodes: { [PLAN]: { business_id: 'b1' } }, vars: { PLAN } }).json;
+  assert.deepEqual(plan({ statusCode: 200, body: { refresh_token: 'test-refresh' } }, 'Plan fetch'), { key_fail: null, business_id: 'b1', token_form: { refresh_token: 'test-refresh' } });
+  for (const bad of [{ statusCode: 400, body: { message: 'NOT_ALLOWED' } }, { statusCode: 200, body: {} }, { statusCode: 200, body: { refresh_token: '' } }, {}]) {
+    assert.deepEqual(plan(bad, 'Plan post'), { key_fail: 'no_key', business_id: 'b1', token_form: null }, JSON.stringify(bad));
+  }
+});
+test('reviews: the token box answer: an access token, a refused sign-in, or a failure to retry', () => {
+  const read = (json) => runCode('review-token-read.js', { json, nodes: { 'Plan fetch': { business_id: 'b1' } }, vars: { PLAN: 'Plan fetch' } }).json;
+  assert.deepEqual(read({ statusCode: 200, body: { access_token: 'test-access' } }), { token_fail: null, business_id: 'b1', access_token: 'test-access' });
+  assert.deepEqual(read({ statusCode: 400, body: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } }), { token_fail: 'sign_in', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({ statusCode: 401, body: {} }), { token_fail: 'sign_in', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({ statusCode: 503, body: {} }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({}), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+});
+test('reviews: every Google call uses the business\'s own token; no shared Google login; runs never saved', () => {
+  const w = JSON.parse(readFileSync(new URL('./workflows/zella-review-replies.json', import.meta.url), 'utf8'));
+  const n = (name) => w.nodes.find((x) => x.name === name);
+  const next = (name, i = 0) => (w.connections[name].main[i] || []).map((c) => c.node);
+  // the key comes from the database for the claimed business only, then Zella Voice's own client exchanges it
+  for (const [p, key, tok] of [['fetch', 'Get fetch key', 'Get fetch token'], ['post', 'Get post key', 'Get post token']]) {
+    assert.ok(n(key).parameters.url.endsWith('/rpc/zella_google_profile_credentials'), key);
+    assert.ok(n(key).parameters.jsonBody.includes('p_business_id: $json.business_id'), key);
+    assert.equal(n(tok).parameters.url, 'https://oauth2.googleapis.com/token', tok);
+    assert.deepEqual(n(tok).credentials, { httpCustomAuth: { id: '', name: 'Zella Google profile client' } }, tok);
+    assert.ok(JSON.stringify(n(tok).parameters.bodyParameters).includes('grant_type') && JSON.stringify(n(tok).parameters.bodyParameters).includes('refresh_token'), tok);
+  }
+  for (const name of ['Get Google reviews', 'Post reply on Google']) {
+    assert.deepEqual(n(name).parameters.headerParameters.parameters, [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }], name);
+    assert.equal(n(name).parameters.authentication, 'none', name);
+  }
+  assert.ok(!JSON.stringify(w).includes('googleOAuth2Api'), 'no shared Google OAuth2 credential anywhere');
+  // the order: claim -> plan -> key -> token -> Google; failures go to the database, a refused sign-in is reported
+  assert.deepEqual(next('Can fetch'), ['Get fetch key']); assert.deepEqual(next('Fetch key ok'), ['Get fetch token']); assert.deepEqual(next('Fetch key ok', 1), ['Read reviews']);
+  assert.deepEqual(next('Fetch token ok'), ['Get Google reviews']); assert.deepEqual(next('Fetch token ok', 1), ['Fetch sign-in refused']);
+  assert.deepEqual(next('Fetch sign-in refused'), ['Report fetch refused']); assert.deepEqual(next('Fetch sign-in refused', 1), ['Read reviews']);
+  assert.deepEqual(next('Can post'), ['Get post key']); assert.deepEqual(next('Post key ok'), ['Get post token']); assert.deepEqual(next('Post key ok', 1), ['Read result']);
+  assert.deepEqual(next('Post token ok'), ['Post reply on Google']); assert.deepEqual(next('Post token ok', 1), ['Post sign-in refused']);
+  assert.deepEqual(next('Post sign-in refused'), ['Report post refused']); assert.deepEqual(next('Report post refused'), ['Release reply']);
+  assert.deepEqual(next('Post sign-in refused', 1), ['Read result']);
+  for (const r of ['Report fetch refused', 'Report post refused']) {
+    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
+    assert.ok(n(r).parameters.jsonBody.includes("p_reason: 'invalid_grant'"), r);
+  }
+  assert.ok(n('Release reply').parameters.url.endsWith('/rpc/zella_review_post_result'));
+  assert.ok(n('Release reply').parameters.jsonBody.includes("$('Plan post').item.json.review_id") && n('Release reply').parameters.jsonBody.includes('p_status_code: null'));
+  // only Google's token endpoint and the Business Profile reviews API
+  const google = w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && !String(x.parameters.url).includes('/rest/v1/rpc/') && x.name !== 'Ask AI');
+  for (const x of google) assert.ok(['https://oauth2.googleapis.com/token', '={{ $json.url }}', "={{ $('Plan fetch').item.json.url }}", "={{ $('Plan post').item.json.url }}"].includes(x.parameters.url), x.name);
+  assert.deepEqual([w.settings.saveDataSuccessExecution, w.settings.saveDataErrorExecution, w.settings.saveManualExecutions, w.settings.saveExecutionProgress], ['none', 'none', false, false]);
 });
 
 test('a booking start without its offset gets a retry instruction it can follow', () => {
