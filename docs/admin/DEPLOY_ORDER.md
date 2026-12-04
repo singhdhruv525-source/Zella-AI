@@ -60,6 +60,27 @@ Each step needs its own approval. None of them turns a switch on or changes a se
 6. Check the audit log for admin invitations or role changes made between step 1 and step 4. Send each such invitation
    again from Users and access, and check the admin appears with the intended role.
 
+## Two owners (owner decision D-80, 4 Dec 2026)
+
+The owner and the partner get exactly the same platform rights. Each step needs its own approval (`NN-4`); none turns
+a switch on.
+
+1. After "Admin safety" step 2a (`sql/zella_platform_approvers.sql`, with pull request #240): apply
+   `sql/zella_partner_equal_owner.sql`. It refuses to run without them (`VERSION_MISMATCH`).
+2. Apply `sql/zella_partner_equal_owner_pending.sql`. It changes only the functions whose files are applied and says
+   which it skipped (`skipped ...: sql/<file>.sql is not applied yet`).
+3. Deploy `owner-provision-business` (it asks the database who is an owner, `owner_flag.ts`), then the web app (it reads
+   `platform_owner`). Before step 1 the deployed function treats only the owner role as an owner, as today.
+4. **After every later apply of one of these files, run `sql/zella_partner_equal_owner_pending.sql` again** (its own
+   approval): `zella_ai_model_gate.sql`, `zella_offers_owner_only.sql`, `zella_plan_discount_rule.sql`,
+   `zella_business_staff_notes.sql`, `zella_setup_saves.sql`, `zella_business_email.sql`,
+   `zella_business_email_mailbox_link.sql`, `zella_billing_tab_reads.sql`. Until it runs, that file's owner checks let
+   in the owner role only (the partner is refused; nobody gains anything).
+
+Rollback, newest first: the previous web build, the previous edge function, then
+`sql/rollback/zella_partner_equal_owner_pending_rollback.sql`, then `sql/rollback/zella_partner_equal_owner_rollback.sql`
+(it refuses while an `owner_change` request waits). Roll both back before rolling back any file they changed.
+
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 
 Each step needs its own approval; none turns a switch or a timed job on. After `zella_platform_approvers.sql`:

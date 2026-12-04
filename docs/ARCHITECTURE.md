@@ -2521,6 +2521,39 @@ access request list (`access_requests_list`) and deciding a live switch (`live_s
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
+### 18.5c Two owners (owner decision D-80, 4 Dec 2026)
+
+Zella Voice has two owners, the owner and the partner, with exactly the same platform rights. Built and tested on
+isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `docs/admin/DEPLOY_ORDER.md` ("Two owners").
+
+- **One rule (ARC-7).** "A Zella Voice owner" is `zella_platform_is_approver(user)`: the active `zella_owner` role account
+  or the active partner (`platform_partner`, §18.5a). The shared checks ask it, so every caller does:
+  `zella_is_zella_owner()`, `zella_admin_can`, `zella_actor_can` (an owner holds every platform permission, including
+  `admins.manage` and `roles.manage`) and `is_platform_admin()`. Checks written against the role itself ask it too
+  (`sql/zella_partner_equal_owner.sql`: data retention, recording policy, legal holds, purge runs, refunds, exports,
+  draft deletion, the setup voice, admin alert emails, admin access, access requests, the partner seat;
+  `sql/zella_partner_equal_owner_pending.sql`: AI models, plan approvals and the discount limit, offers, staff notes,
+  setup saves, business email, the billing timeline, each once its own file is applied).
+- **Two-person rules stay two people.** Switching a live switch on needs one yes from each owner (unchanged, §18.5a); the
+  partner can never also hold the owner role (`PARTNER_IS_OWNER`), so one person never fills both places. Nobody approves
+  their own request: offers (the other owner now counts the partner), number orders, AI models, exports, access
+  requests, and purge runs (`zella_retention_run_approve` refuses the asker, `OWN_REQUEST`; a purge then needs two
+  approvers other than the asker, one of them an owner).
+- **Removing or demoting an owner needs both owners.** Deactivating, demoting or deleting either owner, and clearing or
+  replacing the partner, is a `platform_access_requests` row of kind `owner_change` (`target_role` `deactivate`,
+  `clear_partner`, or the owner role account's new role). One owner asks (about the other, or about themselves); the
+  other confirms in `zella_access_decide` (the owner it is about may confirm; the asker never does); audited
+  `admin.owner_changed`. Doing it directly is refused: `zella_admin_access_set` and `zella_platform_partner_set` answer
+  `OWNER_CHANGE_NEEDS_REQUEST`, and the trigger `zella_owner_change_guard` refuses an API role's direct write. Naming a
+  partner while none is named stays one owner's action.
+- **Keep an owner.** `zella_keep_an_owner_trg` counts both owners; `zella_keep_an_owner_partner` refuses clearing the
+  partner when no other owner is left (`LAST_OWNER`). Every removal takes the turn `zella_keep_an_owner_turn` takes first.
+- **Screens ask, never decide.** `owner-provision-business` asks the rule once per request (`owner_flag.ts`, fails closed;
+  only while the function is missing does the earlier rule, the owner role, apply) and every owner-only check compares
+  that flag. `me_admin` and `admins_list` return it as `platform_owner`; the web app reads it (`web/src/lib/platformOwner.js`)
+  and never the stored role. Users and access shows both as "Zella Voice owner" and offers "Ask to remove or change"
+  (`admin_owner_change_request`) on an owner's row. The app says "a Zella Voice owner", "the two owners" or "either owner".
+
 ### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
 
 One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists, Providers and the AI and
