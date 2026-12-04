@@ -527,6 +527,15 @@ most often needed:
   payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel) and D-72 (who sees costs: the
   decision says the owner and the partner only; the plan step on `claude/plan-step-ui` shows them to every approver,
   `zella_can_approve`).
+- **Add-ons, round 3 (owner, 4 Dec 2026):** extra numbers picked in setup are added after go live, in Numbers; the first
+  number comes with setup. Call recordings on a plan without them (Core): "Not included in your plan" with an Add
+  button; the owner adds it, pays first, then it switches on with every call's recording and transcript (replaces "bill
+  only once recording is on", above); recording stays off until the legal review (`PRV-4`, `AI-21`), so the add-on stays
+  hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start; nothing is charged.
+  Open: D-74 (an add-on renewal that fails), D-47 (price hold, being re-asked), D-73 (bills: how long one stays open,
+  48 hours or 7 days; can the owner cancel an admin's bill; email, in app or both; amount as quoted if paid later),
+  D-75 (contacts limit refuses only manual adds and imports, never calls; calendar allowance needs a v12 price list
+  draft; the industry-to-pack seed list).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

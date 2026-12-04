@@ -2142,8 +2142,11 @@ fees (owner, 4 Dec 2026; closes D-65).
   are built now, then they are sold (owner, 4 Dec 2026, round 1). Hidden until switched on: Facebook and Instagram leads, call intelligence,
   custom brand voice, toll-free number, online store connection, auto knowledge refresh, website and Google leads (until
   proven) and the inbound email assistant. Not built yet: the per-add-on sellable switch.
-- **Call recordings on Core ($19 a month)** can be bought, but billing starts only when recording is switched on for the
-  business, after counsel approves recording consent; buying it never switches recording on (`BIL-4`, `PRV-4`, P4).
+- **Call recordings on a plan without them (Core; owner, 4 Dec 2026, round 3, replaces "billing starts only when
+  recording is switched on"):** the CRM shows "Not included in your plan" with an Add button. The business owner adds it,
+  pays first, then it switches on and every call's recording and transcript is shown, the same pay-first flow as every
+  add-on. Recording itself stays off until the legal review (`PRV-4`, `AI-21`), so this add-on is not sellable (hidden)
+  until counsel and the owner approve recording.
 - **Yearly plans:** add-ons are billed monthly and separately, on the same day of the month, at the monthly price; the 2
   months free applies to the plan only, never to add-ons.
 - **Upgrade:** an add-on the new plan includes is credited at once for its unused part, on the same prorated upgrade
@@ -2154,7 +2157,10 @@ fees (owner, 4 Dec 2026; closes D-65).
 - **Adding add-ons later:** a live business adds add-ons itself from its CRM, owner role only (`TEN-9`). It pays first,
   and the add-on starts once the payment is confirmed; while payments are off nothing is charged and nothing starts
   (`NN-3`, `ARC-8`). This answers D-66.
-- **Call recordings on Core** (confirmed): sellable now; billing starts only when recording is switched on.
+- **Extra phone numbers picked in setup** (round 3) are added after go live, in Numbers; the first number comes with
+  setup.
+- **A failed add-on payment** (round 3): the add-on does not start and stays off until a payment succeeds; nothing is
+  charged. What happens when the renewal of an add-on already on fails is still open (D-74).
 
 **Team decisions under the rules (4 Dec 2026, not commercial):**
 
@@ -2182,7 +2188,8 @@ fees (owner, 4 Dec 2026; closes D-65).
   once and valid for 48 hours; the business owner gets an email with the invoice and a Pay now button (only while the
   live email switch is on, `ARC-8`, `NN-3`). The add-on switches on only after the payment is confirmed (pay first, as in
   the CRM). Unpaid after 48 hours, the bill expires and nothing is switched on.
-- **Still open:** D-68 (counsel) and D-72 (who sees costs) (§23.2).
+- **Still open:** D-68 (counsel), D-72 (who sees costs), D-73 (bills: designer questions), D-74 (add-on renewal that
+  fails) and D-75 (backend questions) (§23.2).
 
 *Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
 package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
@@ -3178,6 +3185,9 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-70 | ~~Industry-to-pack mapping~~ **Decided 4 Dec 2026:** the same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's (§17.3) | owner, closed |
 | D-71 | ~~Add-on costs for the margin view~~ **Decided 4 Dec 2026:** the profit view includes add-on costs, for the owner and the partner only (§17.3) | owner, closed |
 | D-72 | Who sees costs: the owner and the partner only (decision of 4 Dec 2026), or every approver the owner chooses (earlier wording; what the plan step on `claude/plan-step-ui` does with `zella_can_approve`) | owner |
+| D-73 | Bills (designer questions, 4 Dec 2026): one rule for how long a bill stays open (48 hours for an admin-made add-on bill against the 7-day default for paid extra lines); whether the business owner can cancel a bill an admin made; how the owner is told (email, in the app, or both); whether the amount stays as quoted when paid later | owner |
+| D-74 | An add-on already on whose renewal payment fails: when it stops (a first payment that fails is decided: the add-on doesn't start) | owner |
+| D-75 | Backend questions (4 Dec 2026): at the contacts limit, refuse only manual adds and imports, never calls; the extra synced calendar allowance needs a v12 price list draft; the seed list of which automations make up each industry's own pack | owner |
 | D-68 | Add-ons for counsel: 1-year recording storage, custom brand voice consent, call intelligence mood and lead score in regulated industries, toll-free number verification, new sub-processors (Meta, mailbox access, store platforms, `PRV-8`), automation packs in regulated industries | owner + counsel |
 | D-63 | Failed payment: when answering pauses. REQ-BIL-33 says 5 days overdue; the price list v11 says 10 days unpaid (the owner has not decided, 4 Dec 2026) | owner |
 | D-48 | Trial limits: one trial per business, phone number and card (proposed) | owner |
@@ -3263,7 +3273,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Rollover | Minutes only (P7), up to 20% of the plan's minutes for one month; texts and emails never roll over | REQ-BIL-19 |
 | Add-ons | Add-ons v3: automation add-ons, service add-ons and usage packs, one price on every plan, no setup fee; the 8 most popular marked | §17.3 |
 | Add-ons at launch | Only add-ons that work today are offered. Each other add-on has its own sellable switch, off by default, turned on by the owner once proven. At launch: extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if not proven, inbound email assistant | §17.3, `ARC-8` |
-| Call recordings on Core | The $19 a month add-on can be bought, but billing starts only when recording is switched on for the business (after counsel approves recording consent); a purchase never switches recording on | §17.3, `BIL-4`, `PRV-4` |
+| Call recordings on Core | ~~The $19 a month add-on can be bought, but billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons on yearly plans | Billed monthly and separately, on the same day, at the monthly price; no 2 months free on add-ons | §17.3 |
 | Add-ons on upgrade | An add-on the new plan includes is credited at once for the unused part, on the same prorated upgrade charge (replaces "from the next bill") | §17.3, REQ-BIL-30 |
 | Billing words | Only add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen in text people read | `BRD-6`, `docs/DESIGN_SYSTEM.md` (on `claude/plan-step-ui`) |
@@ -3275,14 +3285,15 @@ Knowledge, Automations, Reports, Team, Settings.
 | Cancellation | Service continues to the end of the paid period, no refund for the rest (the price list's "promptly" is replaced) | REQ-BIL-44 |
 | First number at self sign-up | Bought instantly once the business has paid and passed the ID check, with no separate owner or partner approval for that first number; applies once payments and the ID check are live (`BIZ-9`). Extra numbers later and number moves keep their approvals (changes the 2 Dec 2026 rule for this case only) | REQ-LC-03, REQ-LC-10, rulebook "Who the owner is" |
 | Data after cancellation | Deleted 30 days after cancelling, after an export offer (`PRV-4` stands; the price list's "kept until asked" is replaced) | REQ-BIL-49, `PRV-4` |
-| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-68 (counsel items) and D-72 (who sees costs) | §23.2 |
+| Still open | The failed-payment pause (D-63), the 12-month price hold (D-47), D-58 to D-62, and on add-ons D-68 (counsel items), D-72 (who sees costs), D-73 (bills), D-74 (add-on renewal that fails) and D-75 (backend) | §23.2 |
 | Add-ons, round 1 | Extra call lines, synced calendars and CRM contacts: their limits are built now, then sold (hidden until built). A downgrade that loses a paid add-on stops it at the change unless the owner ticks "Keep as a paid add-on". The spend cap counts only extra usage, not fixed add-on fees. The add-ons step can be skipped ("Continue without add-ons"). Closes D-64, D-65, D-67 | §17.3 |
 | Add-ons, round 2 | Nova: no cap on single automations (Core keeps 2 packs or 4 singles). The same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's. The profit view includes add-on costs, for the owner and the partner only. A Zella Voice admin can add an add-on to a live business: a bill on its Billing page, valid 48 hours, an email with the invoice and Pay now (only while the live email switch is on), and the add-on switches on only after payment; unpaid, the bill expires and nothing switches on. Closes D-69, D-70, D-71; opens D-72 | §17.3 |
 | Add-ons not sold until enforced | Extra call lines, extra synced calendars and extra CRM contacts stay hidden until their limits are really enforced; each is switched on once it works | §17.3 |
 | Add-ons on Custom | The add-ons step shows only add-ons with a stated Custom price (extra numbers $15 a month; extra locations $20 a month once locations are sold); the rest is in the Custom contract | §17.3 |
 | Adding add-ons later | A live business adds add-ons from its CRM, owner role only (`TEN-9`); it pays first and the add-on starts once payment is confirmed; nothing is charged or started while payments are off (answers D-66) | §17.3 |
 | Upgrade suggestion | Monthly add-ons over $100 on Core: suggest Nova; over $200 on Nova: suggest Apex | §17.3 |
-| Core call recordings (confirmed) | Sellable now; billing starts only when recording is switched on | §17.3 |
+| Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
+| Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 
 ### 23.3 Rulebook alignment
