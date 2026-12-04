@@ -533,7 +533,7 @@ export function slotNote(l, priceText) {
 export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
   const fail = (code) => Object.assign(new Error(code), { code });
   const items = [];
-  let first = null;
+  let first = null, firstTotal = null;
   for (let n = 0; ; n += 1) {
     if (n >= maxPages) throw fail("LIST_TOO_LONG");
     const r = await fetchPage(page, n * page);
@@ -544,8 +544,14 @@ export async function collectPages(fetchPage, page = 100, maxPages = 5000) {
     // only a number, or a string holding one (booleans and blank strings would read as 0)
     const total = typeof r.total === "number" ? r.total : typeof r.total === "string" && r.total.trim() !== "" ? Number(r.total) : NaN;
     if (!Number.isFinite(total) || total < 0) throw fail("LIST_INCOMPLETE");
+    // the total is the same on every page, and each page holds exactly what its offset leaves (a full page, or the
+    // rest): a total that moved or a page that doesn't match its offset is a failed read, never a short list
+    if (n > 0 && total !== firstTotal) throw fail("LIST_INCOMPLETE");
+    firstTotal = total;
+    const offset = n * page;
+    if (r.offset !== undefined && r.offset !== null && Number(r.offset) !== offset) throw fail("LIST_INCOMPLETE");
+    if (r.items.length !== Math.max(0, Math.min(page, total - offset))) throw fail("LIST_INCOMPLETE");
     if (items.length >= total) break;
-    if (!r.items.length) throw fail("LIST_INCOMPLETE");
   }
   return { ...first, items, limit: items.length, offset: 0 };
 }

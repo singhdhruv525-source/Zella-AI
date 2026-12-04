@@ -731,3 +731,15 @@ test("one location's page says when the list couldn't refresh, with Try again, l
   assert.match(detail, /locs\.status === "stale" && \(\s*<div className="lc-warnline" role="status">Couldn't refresh at \{timeAt\(locs\.failedAt\)\}\. Showing what loaded at \{timeAt\(locs\.at\)\}\. <button type="button" className="lc-link" onClick=\{refresh\}>Try again<\/button><\/div>/);
   assert.ok(detail.indexOf('locs.status === "stale"') < detail.indexOf('className={`lc-hero'), "above the location's name");
 });
+
+// review thread 4794445581 (PR #189, the same helper): the total stays the same on every page and each page holds what
+// its offset says, else the read failed (a later page with a smaller total never makes a short list look complete)
+test("collectPages: a total that changes between pages, or a page that doesn't match its offset, is a failed read", async () => {
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 200, items: Array.from({ length: 50 }, (_, k) => ({ id: `a${k}` })) } : { total: 50, items: [] })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async (limit, offset) => (offset === 0 ? { total: 230, items: Array.from({ length: 100 }, (_, k) => ({ id: `b${k}` })) } : { total: 130, items: Array.from({ length: 30 }, (_, k) => ({ id: `c${k}` })) })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async () => ({ total: 230, items: Array.from({ length: 60 }, (_, k) => ({ id: `d${k}` })) })), { code: "LIST_INCOMPLETE" });
+  await assert.rejects(collectPages(async () => ({ total: 1, items: [{ id: "a" }, { id: "b" }] })), { code: "LIST_INCOMPLETE" });
+  const all = Array.from({ length: 150 }, (_, k) => ({ id: `e${k}` }));
+  await assert.rejects(collectPages(async (limit, offset) => ({ total: 150, offset: 0, items: all.slice(offset, offset + limit) })), { code: "LIST_INCOMPLETE" });
+  assert.equal((await collectPages(async (limit, offset) => ({ total: 150, offset, items: all.slice(offset, offset + limit) }))).items.length, 150);
+});
