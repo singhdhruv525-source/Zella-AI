@@ -5,8 +5,8 @@
 -- business's payment amounts straight from the table. TEN-9: viewers never see amounts; staff never see money
 -- settings. No browser code reads public.payments: the admin edge function reads it with the server key
 -- (owner-provision-business/settings.ts), and owners read their invoices through zella_owner_invoices.
--- WHAT: drops that one policy and revokes SELECT on public.payments from authenticated. No rows, functions or other
--- policies change; zella_mfa_required stays. Its only row is its own mark in zella_migration_values.
+-- WHAT: drops that one policy and revokes SELECT on public.payments from authenticated. No business rows, functions or other
+-- policies change; zella_mfa_required stays. It writes only its own mark in zella_migration_values.
 -- VERSION GUARD (DB-3): the policy must be exactly the baseline's (permissive, SELECT, to authenticated,
 -- is_business_member(business_id)) with the plain SELECT grant, or already gone; otherwise VERSION_MISMATCH and
 -- nothing changes. After it, authenticated and anon must hold no SELECT on any column and service_role must keep SELECT.
