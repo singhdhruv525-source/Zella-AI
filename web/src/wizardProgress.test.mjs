@@ -60,11 +60,32 @@ test("voices load again each time the Receptionist or Review step is entered (th
 
 // ---- Journey order (owner decision, 1 Dec 2026): the server records which step was saved (setup_data.saved_steps),
 // because onboarding_status stays a ladder in the old order.
-import { RESUME_AT, WIZARD_STEPS, resumeKey } from "./wizardProgress.js";
+import { RESUME_AT, WIZARD_STEPS, resumeKey, sameStep, visibleSteps } from "./wizardProgress.js";
 
 test("the wizard's steps follow the journey order", () => {
   assert.deepEqual(WIZARD_STEPS.map((s) => s.key),
-    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "review"]);
+    ["business", "owner", "integrations", "receptionist", "operations", "team", "automations", "crm", "plan", "addons", "locations", "review"]);
+});
+
+test("Locations is a step only when the server says the business can have more than one location", () => {
+  assert.deepEqual(visibleSteps(WIZARD_STEPS).map((s) => s.key).slice(-3), ["plan", "addons", "review"]);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: false }).some((s) => s.key === "locations"), false);
+  assert.deepEqual(visibleSteps(WIZARD_STEPS, { locations: true }).map((s) => s.key).slice(-4), ["plan", "addons", "locations", "review"]);
+});
+
+test("when Locations comes or goes, the step on screen stays the same step, and never points past the end", () => {
+  const without = visibleSteps(WIZARD_STEPS, { locations: false }), withIt = visibleSteps(WIZARD_STEPS, { locations: true });
+  const at = (list, key) => list.findIndex((s) => s.key === key);
+  // on Review when Locations is removed: still Review (the old index is past the end of the new list)
+  assert.equal(sameStep(withIt, at(withIt, "review"), without), at(without, "review"));
+  // on Review when Locations appears: still Review
+  assert.equal(sameStep(without, at(without, "review"), withIt), at(withIt, "review"));
+  // on Locations when it is removed: the step before it, never Review without a confirmation
+  assert.equal(sameStep(withIt, at(withIt, "locations"), without), at(without, "addons"));
+  // the same list, or an index the old list doesn't have: a valid index
+  assert.equal(sameStep(without, 3, without), 3);
+  assert.equal(sameStep(without, 99, without), without.length - 1);
+  assert.equal(sameStep(without, 0, []), 0);
 });
 
 test("with saved_steps, a step is saved only when it was saved itself, never because the ladder moved past it", () => {
@@ -118,6 +139,36 @@ test("an older draft keeps what its ladder said was saved when its first saved-s
   assert.equal(fresh.receptionist, "todo");
   assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, null).receptionist, "todo");
   assert.equal(stepProgress(WIZARD_STEPS, rows(), "communications_setup", new Set(), { business: "t", integrations: "t" }, "nonsense").receptionist, "todo");
+});
+
+test("a step asked for before the steps changed is found again by its key", async () => {
+  const { stepIndexOf } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  const asked = without[1].key;   // Review, chosen while Locations was still loading
+  assert.equal(stepIndexOf(withLoc, asked, 0), 2, "Review, not Locations at Review's old index");
+  assert.equal(stepIndexOf(without, "locations", 1), 1, "a step that went away: the fallback");
+});
+
+test("a step named in the address opens that step; it waits while the steps aren't known, never falls to resume", async () => {
+  const { namedStep } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  assert.equal(namedStep(withLoc, "locations", false), 1, "listed: open it, even before the Locations read settles");
+  assert.equal(namedStep(without, "locations", false), null, "not listed yet and the Locations read hasn't settled: wait");
+  assert.equal(namedStep(without, "locations", true), -1, "the read settled and it doesn't apply: it can't open");
+  assert.equal(namedStep(without, "review", false), 1);
+  assert.equal(namedStep(without, null, true), -1);
+});
+
+test("while a named step isn't listed yet, the wizard says it is opening that step, by its own label", async () => {
+  const { openingStep } = await import("./wizardProgress.js");
+  const without = [{ key: "addons" }, { key: "review" }];
+  const withLoc = [{ key: "addons" }, { key: "locations" }, { key: "review" }];
+  assert.equal(openingStep(without, "locations", false), "Locations", "waiting for the Locations read: Opening Locations…");
+  assert.equal(openingStep(withLoc, "locations", false), null, "listed: it opens, no waiting state");
+  assert.equal(openingStep(without, "locations", true), null, "the read settled and it can't show: the resume step opens instead");
+  assert.equal(openingStep(without, null, false), null, "no step named: no waiting state");
 });
 
 test("a draft reopens at its first step not done only once the saved-plan check has answered", async () => {

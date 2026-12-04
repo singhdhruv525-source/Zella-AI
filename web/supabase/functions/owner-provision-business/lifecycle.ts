@@ -393,11 +393,19 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     const missing = missingDocuments((docs ?? []) as { kind: string; status: string }[]);
     if (!missing.length) throw new InputError("This business has every required document.", 409);
     const tooSoon = (at: string) => new InputError(`Documents were already requested ${at} UTC. Ask again after ${DOCUMENT_REQUEST_COOLDOWN_HOURS} hours.`, 429);
-    const { data: invite } = await admin.from("business_invitations").select("email").eq("business_id", businessId).eq("role", "owner")
+    const { data: invite } = await admin.from("business_invitations").select("email, status").eq("business_id", businessId).eq("role", "owner")
       .in("status", ["pending", "sent", "accepted"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const to = text((invite as { email?: string } | null)?.email ?? b.email, 254).toLowerCase();
+    const inv = invite as { email?: string; status?: string } | null;
+    const to = text(inv?.email ?? b.email, 254).toLowerCase();
     const masked = to ? `${to.slice(0, 1)}…@${to.split("@")[1] ?? ""}` : null;
-    const m = to ? renderEmail("S4", { business: String(b.name), appUrl: Deno.env.get("ZELLA_APP_URL") ?? "" } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
+    // S4 goes to the business's owner (the owner invitation's address, or the business's own): the footer says so; an
+    // invitation not yet accepted is "invited", never "the owner"
+    const role = inv?.email && inv.status !== "accepted" ? "invited" : "owner";
+    // the footer's legal line names the postal address once it is set (AA30), as every other email does
+    const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
+    const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
+    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+      ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.
     const one = await admin.rpc("zella_request_documents", {

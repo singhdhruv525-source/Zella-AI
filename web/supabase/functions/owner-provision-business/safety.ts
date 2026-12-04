@@ -39,10 +39,13 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
   ai_model_choice_add: "ai.configure",
 };
 
-// Actions whose database function also admits the owner and the partner, whatever their role's permissions
-// (zella_platform_approvers and zella_access_requests: security.view, or an approver). For these, when the role lacks the permission, index.ts
-// asks the database whether the signed in admin is the owner or the partner, so the two checks admit the same people.
-export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list"];
+// Actions whose database function also admits the owner and the partner, whatever their role's permissions: the
+// approvers read and the access request list (security.view, or an approver), and deciding a live switch or an access
+// request (owner decision, 4 Dec 2026: the owner and the partner approve whatever their role; zella_live_switch_decide
+// and zella_access_decide check that the actor is the owner or the partner). For these, when the role lacks the
+// permission, index.ts asks the database whether the signed in admin is the owner or the partner, so the two checks
+// admit the same people.
+export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"];
 
 export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
   if (!APPROVER_ACTIONS.includes(action)) return false;

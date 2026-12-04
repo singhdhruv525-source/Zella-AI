@@ -337,6 +337,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 | **Security log** | Who did what in this business. | Built |
 | **Integrations** | Calendar (Google, Outlook), Shopify, Google leads, Meta, website. | Built (each provider stays off until approved) |
 | **Notifications** | History of in-app notifications and live pop-ups. | Built |
+| **Locations** | Every business has a main location and may add more within its plan, each with its own hours, settings, number, staff and go-live checklist; pause, resume, change the main and close (the owner types the name; the number is held 30 days); people can be limited to chosen locations (so far only the locations screens and reads honor that limit: appointments, calls and callbacks are not limited by it yet); a person, chair, room or table is never double-booked ("book anyway" is off until the owner turns it on); confirmation emails are held while email is off. Starts with one pilot business behind the `locations_pilot_enabled` switch (off). | Database built, not applied (`sql/zella_location*.sql`); the screens are on their own branch |
 | **Settings** | Business profile, team and access, AI receptionist, phone system, billing and subscription, calendar and appointments, CRM and customers, industry and workflows, automations, integrations, SMS/email/messages, notifications, security and privacy, reports and preferences, help and support, personal profile, appearance (the look; a built in default background or the person's own picture; the owner's rule, 28 Oct 2026, is that the whole look takes on the picture's colours except the Zella Voice logo, which keeps its own; built in the Glass look only so far; and the Notification sound switch). Unsaved changes are guarded. | Built |
 
 ### 8.7 Business roles
@@ -419,6 +420,8 @@ didn't load and offers Try again; empty lists offer their add button (Support "N
 Settings "Assign a number", Offers "New offer"); notes about missing setup speak to the admin, with any file name in
 the note's hover tip.
 
+**Price list and plan discount (built, not applied or deployed; branch `claude/pricing-catalog-ui`, 2 Dec 2026).** Plans & subscriptions has a Price list view next to the businesses: the v11 catalog read from the database (`sql/zella_pricing_v11.sql`, built, not applied), never typed into the page. Core is $239 a month with 200 minutes, Nova $499 with 600 and Apex $1,099 with 1,750; Custom is priced per business. Extra location $39 a month, extra phone number $15, overage 40 cents a minute, minute packs of 100 for $30 and 250 for $70 (packs last 90 days). Limits the platform doesn't enforce yet are marked "Not built yet". In a business's setup, the Plan and pricing step takes a discount on the plan fee only (0 to 100%, `billing.manage`), never on the setup fee, usage, packs or add-ons, and shows the fee after it once the server confirms.
+
 | Group | Page | What it does | Permission |
 |---|---|---|---|
 | — | **Overview** | Platform health, businesses, calls, alerts at a glance. Five numbers open their list (each only for an admin who may open that page): Businesses (the list, filters cleared), Setups in progress (the list at Stage: Draft), AI receptionists live (AI receptionists), Calls, last 30 days (Voice & numbers, Calls) and Open support tickets (Support). The list's own total is the exact count for its filter | `businesses.view` |
@@ -444,6 +447,8 @@ the note's hover tip.
 | Administration | **Settings** | 15 categories, with short names that fit the Settings menu: Platform, Businesses, Admins and roles, Plans and limits, Billing, AI, Voice and numbers, Texts and email, Integrations, Security and privacy, Alerts, Reports, Legal, Developer, Your profile. Settings holds rules for the whole platform; the pages that repeated a menu page were removed on 29 Nov 2026 (All businesses, Status and lifecycle and Business details: Businesses; Platform administrators: Users & access; the Offers category: Offers & promotions; Invoices and Refunds: Plans & subscriptions; AI receptionist registry: AI receptionists; the Service health category: Platform operations), and their old addresses open those pages (`web/src/settings/moved.js`). Platform settings are labelled in words, with the setting key as small help text; Communication templates previews the templates and links to Messaging, Templates, where they are edited. Alert rules: every alert kind the platform raises, grouped by area (AI receptionist, billing, calendar, messaging, offers, platform) with a search and an "only changed rules" switch, with its rule (on or off, severity, bell only or email to admins holding a permission, how often it may open again, quiet hours for email); saving needs `platform.configure` and a reason and is audited; urgent alerts are never switched off, lowered or delayed | per category |
 | Administration | **Settings, Business onboarding** | Every business still in setup with what it has in place and when it last changed. Every setup save records its step in provisioning_steps (pending, then done or failed; a refused input puts the step back), so Failed steps and Provisioning errors show real failures, and a failed owner invitation email is its own step (SET-ONB-RETRY part 1; built, needs the owner-provision-business deploy). A failed internal step (modules, AI receptionist, automations) has **Retry step**, which only adds what is missing and is audited; a failed invitation email has Send owner invite; anything else is finished with Continue setup. A timed retry of the internal steps (at most 3 tries each) exists but is off until the owner switches it on (SET-ONB-RETRY part 2; built, needs `sql/zella_provisioning_retry.sql`). A draft with no change for 30 days (Operational rules, `draft_abandon_days`) shows as **Abandoned** and raises one alert; nothing is deleted automatically (BIZ-13b; built, needs the owner-provision-business deploy). A Zella Voice owner or super admin can **Delete draft** for a business that never finished setup: they type its name and give a reason; the database refuses a business that is live, active, in testing or ready, cancelled, has an accepted owner, team members, calls, phone numbers, billing, a delivered receptionist or offer history. Its uploaded documents are removed; its audit history stays (audit rows are never deleted with a business: ACC-10, the owner's decision), and the deletion's own audit record keeps its id and name (BIZ-13a, ACC-10; built, needs `sql/zella_draft_delete.sql` and the owner-provision-business deploy) | `businesses.manage` and the zella_owner or super_admin role to delete |
 | Administration | **Settings, Data lifecycle** | How long a canceled business's records are kept (`retention_days`; labelled Pending legal review, since the architecture says 30 days and the database falls back to 90), every canceled business with its retention date and state, and a **Past their retention date** list. Read only: nothing is deleted automatically; a purge waits for the owner and legal (BIZ-13c; built, needs the owner-provision-business deploy) Whole business export: an admin requests it, a Zella Voice owner other than the requester approves, and it is downloadable for 7 days through signed links that end with it, for the person who asked or an owner; the Whole business export card lists exports with their state and progress. The business-export worker writes one JSON file per table plus the business's stored files and a manifest, resumes after an interruption, and leaves out secret tables and columns, recording links and sensitive industries' transcripts (SET-DL-EXPORT; built, needs `sql/zella_business_export.sql`, the business-export and owner-provision-business deploys; nothing runs until the owner turns the worker's timed call on) | `security.view` |
+
+**Plans and offers page (built, not deployed; branch `claude/admin-plans-page`, 1 Dec 2026).** Plans & subscriptions and Offers & promotions share one page titled Plans and offers, one menu section with the two pages as links; each keeps its own address, `/plans` and `/offers`. Plans: each business's own plan a page at a time with chips counted by the server (`plans_page`), the chosen plan beside the list with its saved versions and this period's balances (Refresh reads it again), and the shared plans below. A shared plan's limits apply only to a business that subscribes to it and has no plan of its own; a business with neither has no plan-based limit (`sql/zella_plan_limits_closed.sql`, built, not applied). Offers: every offer is read page by page (`offers_page`, 100 at a time, 1,000 to a view; past 1,000 the list has Previous and Next to move through the rest, and the head says which offers are shown), and Monitoring opens any offer by itself. Only a Zella Voice owner creates, approves or changes offers and applies one to a business; an admin with `billing.manage` may pause, end and archive. The payments line, the report's amounts and the apply confirmation say payments are on or off only when the server said so in the latest refresh; otherwise, or after a refresh fails, they say it isn't known.
 
 When the window is too short for the whole menu, its bottom fades and says "More below" above the Platform status
 footer, until the list is scrolled to the end.
@@ -500,17 +505,21 @@ Opened from Businesses. It is where the Zella Voice team runs one business after
 it. The tabs work with the keyboard (arrow keys, Home, End; one tab stop) and their edges fade on a phone when the row
 scrolls (BIZ-30, UI-34).
 
-The page is laid out as a side rail and a main column (owner approved redesign, 1 Dec 2026). The rail shows the business
-in its industry's colors and picture, one honest status (Live only when every go live check is done and the AI
-receptionist answers), the page's actions (Continue setup or Edit setup, Refresh, Manage) and the sections in three
-groups: **Run it** (Overview, Calls, Automations, Activity), **Set up** (AI receptionist, Phone, People, Configuration)
-and **Money and support** (Billing, Support). A section missing something the business needs carries a short hint beside
-its name, only from what the page already loaded: "No owner", "Invitation failed" or "Invitation expired" on People,
-"No number" on Phone, "No plan" on Billing, "Not set up" or "Off" on AI receptionist. The main column starts with the
-journey bar. The next step card (the screen's one primary button) and the vital tiles show only on Overview; the other
-sections show the next step as one line unless they are where it is fixed. Below 900 px the rail stacks and the
-sections run across: Left and Right move between them and Up and Down scroll the page; in the wide rail Up and Down
-move too. What each section shows and what an admin can do there:
+The page is laid out as a header band and one row of tabs above the open section at the full width (owner approved
+redesign, 1 Dec 2026; the side rail moved to the top, owner decision MA6). The band shows the business in its industry's
+colors and picture, one honest status (Live only when every go live check is done and the AI receptionist answers), the
+page's actions (Continue setup or Edit setup, Refresh, Manage) and a back link to Businesses. The tabs are grouped as
+**Run it** (Overview, Calls, Automations, Activity), **Set up** (Locations when the business can have more than one, AI
+receptionist, Phone and integrations, People, Configuration) and **Money and support** (Billing, Support). A section
+missing something the business needs carries a short hint beside its name, only from what the page already loaded:
+"No owner", "Invitation failed" or "Invitation expired" on People, "No number" on Phone, "Not set up" or "Off" on AI
+receptionist. Billing's hint is the Billing tab's own standing from the same read (zella_admin_business_billing):
+"Payment failed", "Read only", "Paused" or "Suspended", and nothing when paid up or while that read loads (UX-1); the
+old "No plan" guess is gone. The section starts with the journey bar. The next step card (the screen's one primary
+button) and the vital tiles show only on Overview; the other sections show the next step as one line unless they are
+where it is fixed. The header and tabs stay pinned while the page scrolls; past 48 px the header shrinks to one line and
+Edit setup moves into Manage (on a phone Refresh too). The tabs run across at every width: Left and Right move between
+them (wrapping across the groups), Home and End go to the ends, and Up and Down scroll the page. What each section shows and what an admin can do there:
 
 - **Header:** "Continue setup" is off while a suspended business's setup isn't finished; "Edit setup" on a live
   business asks first, because what is saved applies from its next call (BIZ-06, COM-04). A change whose audit row
@@ -529,6 +538,20 @@ move too. What each section shows and what an admin can do there:
 - **Billing:** the business's plan, usage this period with Grant a pack (`billing.manage`), and its invoices
   (`billing.view`). Change plan needs both `billing.manage` and `businesses.manage` (it opens the setup wizard's Plan & pricing step). The proposed Stripe plan guard allows it only once the server confirms
   the business has no current Stripe subscription. Payments, refunds and disputes stay on Plans & subscriptions.
+  **The Billing tab redesign (mock-up MA5)** has its server reads built, not applied (`sql/zella_billing_tab_reads.sql`);
+  the screen itself is not built yet. For billing admins with a two step sign in, the owner and the partner (never
+  support or a business member) it will show: the standing (Paid up, Payment failed with days unpaid and when service
+  pauses, Read only once that stage is applied, Paused, Canceled or Suspended by Zella Voice with its reason and date;
+  an open dispute shows on its own, never as the standing), the amount owed, the plan with its discount and whether
+  Stripe's price matches it, every line with its end date, the card as brand and last 4 only (never its expiry, NN-9),
+  paid extras split into open and closed and paged, the payments with owed and in dispute totals and each invoice's
+  documents (a fresh document link is audited, and says when no link could be made), disputes with the respond-by date
+  on the business's clock, and a timeline of billing events that names the role that acted, never a person. Stripe's
+  next bill preview is cached for 15 minutes, never asked while payments are off, and marked partial when Stripe sent
+  only part of its lines. Packs, rollover and spend above the plan come from the overview. **Send card reminder**
+  (`billing.manage`, the owner or the partner) queues the existing "update your card" email at most once a day on the
+  business's clock and says "queued", never "sent"; one the outbox held does not count. Cost and margin per period are
+  for the owner and the partner only.
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Staff notes** (Overview, built, not applied: `sql/zella_business_staff_notes.sql`): private notes the Zella Voice
@@ -740,6 +763,8 @@ secrets, never in tables, code, logs or chat (`NN-2`).
 | Emails from Zella Voice to businesses: 92 emails (account and setup, sign in, summaries, alerts, usage, service, billing) in one catalogue and layout, with an admin preview (Admin, Messaging, Emails to businesses). The outbox there filters by business, status and email; a row opens the email itself (sandboxed preview and plain text, each view audited), and an email held after 5 failed tries can be released (back in the queue, tries reset) or discarded (shown as Discarded) with a reason, under `comms.manage`, which also closes its held alert (COM-18, COM-22) | Built; sending not connected (`docs/BUSINESS_EMAILS.md`); release, discard and the email pop-up need `sql/zella_platform_email_actions.sql` (built, not applied) |
 | Platform outbox for those emails: sent once per key, test mode while email sending is off, retries then held for a person | Built and applied 15 Nov 2026 (`sql/zella_platform_emails.sql`); empty until delivery is set up, email sending off |
 | Email delivery for notifications (summaries, warnings, urgent alerts): written from the catalogue, queued once per person, sent through Resend by the `platform-emails` edge function, which the database wakes only when there is work; replaces the n8n Owner Emails path | Built, not applied or deployed (`sql/zella_email_delivery.sql`, `platform-emails`); sending also needs `email_live`, a sender address and the Resend key |
+| Paying for an extra location or an extra phone number: once the Zella Voice owner or a partner approves the request, the business owner sees Stripe's prorated amount and confirms, and the extra is granted only once that invoice is paid at that amount; closing one ends it at the period end, with no refund | Built, not applied (`sql/zella_location_number_billing.sql`); needs payments switched on |
+| Business emails in one layout (owner decision MA4): the Must emails (service, access and safety), usage emails at 80% and 100%, and the data deletion notice sent just before a purge; receipts and confirmations are links to a printable page (`/documents`) that opens without signing in for 7 days, never attachments | Built, not applied (`sql/zella_email_must.sql`, `sql/zella_email_documents.sql`, `sql/zella_email_purge_notice.sql`); sending needs `email_live`, a sender address and the Resend key |
 
 ---
 

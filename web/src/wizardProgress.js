@@ -16,8 +16,27 @@ export const WIZARD_STEPS = [
   { key: "automations", label: "Automations" },
   { key: "crm", label: "CRM setup", optional: true },
   { key: "plan", label: "Plan & pricing" },
+  // after the plan, because what they offer depends on it: the add ons the plan allows (owner decision O7, PR #177) and,
+  // only when the server says the business can have more than one location, Locations (approved mock-up MA2, D2)
+  { key: "addons", label: "Add ons", optional: true },
+  { key: "locations", label: "Locations", optional: true, onlyWhen: "locations" },
   { key: "review", label: "Review" },
 ];
+// The steps this wizard shows: a step with onlyWhen appears only when that flag is true (Locations: the server's
+// allowance says more than one location, business/locations.js showLocations). Every other step always shows.
+export const visibleSteps = (steps, flags = {}) => steps.filter((s) => !s.onlyWhen || flags[s.onlyWhen] === true);
+
+// The index in the steps now shown (to) of the step that was at index in the steps shown before (from), so a step
+// appearing or going (Locations) never moves the admin to another step or past the end. A step that went: the nearest
+// step before it that is still shown.
+export function sameStep(from, index, to) {
+  if (!to.length) return 0;
+  for (let k = Math.min(index, from.length - 1); k >= 0; k--) {
+    const i = to.findIndex((s) => s.key === from[k]?.key);
+    if (i >= 0) return i;
+  }
+  return Math.max(0, Math.min(index, to.length - 1));
+}
 
 // The next step from onboarding_status alone: the stage labels on the Businesses list name it (ownerFormat.js). The
 // wizard itself reopens at resumeKey, from what was saved. onboarding_status is a one way ladder in the older step order
@@ -25,6 +44,26 @@ export const WIZARD_STEPS = [
 // only where both orders agree. communications_setup is ambiguous: in the journey order it means Phone was saved (next:
 // AI receptionist); in the older order everything through Phone was (next: Automations). It names the earlier one,
 // "receptionist", so nothing is skipped. Any other status reopens at the first step.
+// a step chosen in one list of steps, found again by its key in the list shown now (Locations can come or go while a
+// question about unsaved changes is open); a step that went away gives the fallback
+export const stepIndexOf = (steps, key, fallback) => { const i = steps.findIndex((s) => s.key === key); return i >= 0 ? i : fallback; };
+
+// A step named in the address (or by an Edit button): its index in the steps shown; null while it isn't listed and the
+// steps may still change (the Locations read hasn't settled), so the wizard waits instead of opening another step; -1
+// once the steps are known and it isn't one of them
+export function namedStep(steps, key, stepsKnown) {
+  const i = key ? steps.findIndex((s) => s.key === key) : -1;
+  if (i >= 0) return i;
+  return stepsKnown || !key ? -1 : null;
+}
+
+// While a named step isn't listed and the steps may still change, the wizard says it is opening that step (by its
+// own label) instead of showing another step's form; null when there is nothing to wait for
+export function openingStep(steps, key, stepsKnown) {
+  if (!key || namedStep(steps, key, stepsKnown) !== null) return null;
+  return WIZARD_STEPS.find((s) => s.key === key)?.label ?? "that step";
+}
+
 export const RESUME_AT = {
   started: "business",
   business_info: "owner",

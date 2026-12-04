@@ -150,6 +150,43 @@ test("Copy uses a click only and falls back to selecting the text", () => {
   assert.match(s, /callOwnerFunction\("offer_code_switch"/);
 });
 
+// merge of PR #173 into PR #177 (3 Dec 2026): the review fixes of PR #172 in the card layout
+import { PAYMENTS_ON_OFFERS, PAYMENTS_UNKNOWN_OFFERS, chargesNote, offerFromDetail, paymentsOffersLine } from "../src/admin/offersDesk.js";
+
+test("payments on, off or unknown: unknown says it isn't available, never off", () => {
+  assert.equal(paymentsOffersLine("on"), PAYMENTS_ON_OFFERS);
+  assert.equal(paymentsOffersLine("off"), PAYMENTS_OFF_OFFERS);
+  assert.equal(paymentsOffersLine("unknown"), PAYMENTS_UNKNOWN_OFFERS);
+  assert.equal(paymentsOffersLine(undefined), PAYMENTS_UNKNOWN_OFFERS);
+  assert.doesNotMatch(PAYMENTS_UNKNOWN_OFFERS, /are off|are on/);
+  assert.equal(chargesNote("off"), "Payments are off");
+  assert.equal(chargesNote("unknown"), "Payments status unavailable");
+  const d = src("admin/OffersDesk.jsx"), o = src("OffersPage.jsx");
+  assert.match(d, /export function PaymentsNote\(\{ state \}\)/);
+  assert.match(d, /chargesNote\(payments\)/);
+  assert.doesNotMatch(o, /PaymentsNote on=/);
+  assert.match(o, /<PaymentsNote state=\{payments\} \/>/);
+});
+
+test("an offer opened by id that isn't loaded is read by id: loading or unavailable, never a placeholder's fields", () => {
+  assert.equal(offerFromDetail(null), null);
+  assert.equal(offerFromDetail({ offer: null }), null);
+  const row = offerFromDetail({ offer: { id: "o1", name: "Spring", status: "active", problems: null },
+    redemptions: [{ status: "pending" }, { status: "confirmed" }, { status: "cancelled" }, { status: "reversed" }] });
+  assert.deepEqual([row.id, row.name, row.claims, row.problems], ["o1", "Spring", 2, []]);
+  const o = src("OffersPage.jsx");
+  assert.doesNotMatch(o, /\{ id: openId \}\)/);
+  assert.match(o, /rpc\("zella_offer_detail", \{ p_id: openId \}\)/);
+  assert.match(o, /This offer isn't available/);
+  assert.match(o, /Loading the offer…/);
+});
+
+test("offers past 1,000: Previous and Next under the cards", () => {
+  const o = src("OffersPage.jsx");
+  assert.match(o, /<OfferCards offers=\{all\}[^\n]*\n\s*\{views && \(/);
+  assert.match(o, /onClick=\{\(\) => setView\(views\.previous\)\}>Previous</);
+});
+
 // review 6176095590: Go back in the claim dialog closes the way Escape does, so a typed reason opens the guard first
 test("the claim dialog's Go back goes through the unsaved guard and waits while saving", () => {
   const s = readFileSync(new URL("../src/OffersPage.jsx", import.meta.url), "utf8");

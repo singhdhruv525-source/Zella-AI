@@ -1,10 +1,11 @@
 -- Rollback of sql/zella_pricing_v11.sql: puts zella_plan_evaluate and zella_admin_plans_page back exactly as archived,
 -- the tier check back to base and pro, the pack grant prices back to the earlier list, and drops the v11 catalog
--- tables, the discount table and the five new functions.
+-- tables, the discount and receipt tables and the five new functions.
 -- Refuses, changing nothing:
 --   ROLLBACK_DRIFT    a function is neither that file's version nor the original, or a pack price is neither list's
---   ROLLBACK_BLOCKED  a business has a plan version on core, nova, apex or custom, or a discount was entered: that is
---                     customer data and a rollback never deletes it (DB-4). The owner decides first.
+--   ROLLBACK_BLOCKED  a business has a plan version on core, nova, apex or custom, a discount was entered, or a discount
+--                     save left a receipt: that is customer data and a rollback never deletes it (DB-4). The owner
+--                     decides first.
 -- The catalog itself is platform configuration written by the migration, so it is dropped with its tables. Audit rows
 -- are never removed: the rollback adds a pricing.catalog_withdrawn row. Safe to run twice.
 begin;
@@ -18,15 +19,18 @@ declare s text; d text;
   owned constant jsonb := '{
     "public.zella_plan_fee_after_discount(bigint,integer)": "843ffa2041263b41560db8d2c457b8f1",
     "public.zella_plan_effective_prices(uuid)": "555895d605d0ee92703c67cc632bc324",
-    "public.zella_admin_plan_discount_set(uuid,integer,text)": "5bd8fd46b8c234f4a867bae0ae99d43d",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "675d44f78c6504a6e002f93ff7b0fe23",
     "public.zella_admin_plan_pricing(uuid)": "dd85ce133461e92282e8c607f978d22d",
     "public.zella_admin_pricing_catalog()": "afb1efea1c57a4b65b3a0be096c5f236",
-    "public.zella_pricing_immutable_trg()": "2b79218d73e7d4f23605b73336b7a5b6"
+    "public.zella_pricing_immutable_trg()": "b3d38bce56cfdb3d4ef25a8cc6f68783"
   }';
   v_old_packs constant text := 'emails_10000:2500,emails_25000:5900,emails_50000:11500,minutes_100:2900,minutes_1000:26900,minutes_250:8900,minutes_500:14900,texts_1000:3400,texts_2500:8000,texts_500:1800,texts_5000:15000';
   v_new_packs constant text := 'emails_10000:1000,emails_25000:2200,emails_50000:4000,minutes_100:3000,minutes_1000:25000,minutes_250:7000,minutes_500:13000,texts_1000:3400,texts_2500:8000,texts_500:1800,texts_5000:15000';
   v_packs text; v_has_discounts boolean; v_had_catalog boolean := to_regclass('public.pricing_catalog_versions') is not null;
 begin
+  -- a discount entered while this runs waits until it ends, so it can't pass the check below and then be dropped
+  if to_regclass('public.business_plan_discounts') is not null then lock table public.business_plan_discounts in exclusive mode; end if;
+  if to_regclass('public.business_plan_discount_receipts') is not null then lock table public.business_plan_discount_receipts in exclusive mode; end if;
   -- every check first, so a refusal changes nothing
   for s in select jsonb_object_keys(changed) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) not in (changed -> s ->> 0, changed -> s ->> 1) then
@@ -48,6 +52,12 @@ begin
   if to_regclass('public.business_plan_discounts') is not null then
     execute 'select exists (select 1 from public.business_plan_discounts)' into v_has_discounts;
     if v_has_discounts then raise exception 'ROLLBACK_BLOCKED: a plan discount was entered for a business; the owner decides before a rollback'; end if;
+  end if;
+  -- a receipt is the record of a discount save that changed nothing (a first 0% save leaves one and no discount); it is
+  -- customer data too, never dropped (DB-4)
+  if to_regclass('public.business_plan_discount_receipts') is not null then
+    execute 'select exists (select 1 from public.business_plan_discount_receipts)' into v_has_discounts;
+    if v_has_discounts then raise exception 'ROLLBACK_BLOCKED: a discount save receipt exists for a business; the owner decides before a rollback'; end if;
   end if;
 
   for s in select jsonb_object_keys(changed) loop
@@ -71,6 +81,7 @@ begin
   drop function if exists public.zella_admin_plan_discount_set(uuid, integer, text);
   drop function if exists public.zella_plan_effective_prices(uuid);
   drop function if exists public.zella_plan_fee_after_discount(bigint, integer);
+  drop table if exists public.business_plan_discount_receipts;   -- empty: checked above
   drop table if exists public.business_plan_discounts;
   drop table if exists public.pricing_automations;
   drop table if exists public.pricing_automation_pack_plans;

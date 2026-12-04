@@ -17,6 +17,19 @@ const date = (iso, year = true) => {
 // the one honest line while payments are off (NN-11): a claim is a record, never money off a charge
 export const PAYMENTS_OFF_OFFERS = "Payments are off. Claims are recorded, but no offer is taken off any charge yet.";
 export const PAYMENTS_ON_OFFERS = "Payments are on. A claim comes off the plan fee only once a charge carries it.";
+// the server didn't say (an older server, or the last refresh failed): never shown as off (UX-1, NN-11)
+export const PAYMENTS_UNKNOWN_OFFERS = "Payments status isn't available. Claims are recorded, but no offer is taken off any charge yet.";
+export const paymentsOffersLine = (state) => (state === "on" ? PAYMENTS_ON_OFFERS : state === "off" ? PAYMENTS_OFF_OFFERS : PAYMENTS_UNKNOWN_OFFERS);
+export const chargesNote = (state) => (state === "on" ? "Offers don't reach charges yet" : state === "off" ? "Payments are off" : "Payments status unavailable");
+
+// An offer read by id (zella_offer_detail) in the shape of a listed one, with claims counted as zella_offers_list
+// counts them (pending and confirmed); null when the answer has no offer.
+export function offerFromDetail(d) {
+  const o = d?.offer;
+  if (!o || typeof o !== "object" || !o.id) return null;
+  const claims = Array.isArray(d.redemptions) ? d.redemptions.filter((r) => r?.status === "pending" || r?.status === "confirmed").length : 0;
+  return { ...o, claims, problems: Array.isArray(o.problems) ? o.problems : [] };
+}
 
 const GROUP = { active: "now", paused: "now", pending_approval: "next", scheduled: "next", draft: "next", expired: "ended", archived: "ended" };
 const ORDER = ["active", "paused", "pending_approval", "scheduled", "draft", "expired", "archived"];

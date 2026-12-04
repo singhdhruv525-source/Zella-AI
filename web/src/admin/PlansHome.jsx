@@ -1,7 +1,7 @@
 // The Plans home (admin redesign, the owner-approved Plans and offers mock-up of 2 Dec 2026): "Waiting for you" from
 // the approvers' queue, one request at a time (owner decision R1); four big numbers; the plan cards in their identity
-// tints; the four discount rules in a row; the plan detail with its rail (Overview, What's included, Limits,
-// Businesses); and, for the owner only, Approvers. Reads: pricing_catalog, plans_page, business_pricing_page,
+// tints; the four discount rules in a row; the plan detail with its top tabs (Overview, What's included, Limits,
+// Businesses; owner decision MA6); and, for the owner only, Approvers. Reads: pricing_catalog, plans_page, business_pricing_page,
 // approvals_page, discount_report and admins_list (docs/admin/PLANS_OFFERS_BACKEND.md). Every read that isn't on this
 // server yet shows as not shown, never as 0. Decisions are the server's: approve shows only where it said can_decide.
 // Words and money: admin/plansHome.js.
@@ -10,6 +10,7 @@ import "./plansOffers.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
+import TopTabs from "../ui/TopTabs";
 import {
   approverRows, bigNumbers, decideRefusal, decideText, grantText, planBusinessRows, planCards, planDetailNav,
   readApprovalsPage, waitingCards,
@@ -279,39 +280,22 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
     if (tab !== "businesses" || biz !== undefined) return;
     maybe("plans_page", { view: "business", page: 0, size: 25, tier }).then((a) => setBiz(a ?? null)).catch(() => setBiz(false));
   }, [tab, tier, biz]);
-  const keys = (e) => {
-    const i = nav.findIndex((n) => n.key === tab);
-    const to = e.key === "ArrowDown" || e.key === "ArrowRight" ? i + 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? i - 1 : null;
-    if (to === null) return;
-    e.preventDefault();
-    const n = (to + nav.length) % nav.length;
-    setTab(nav[n].key);
-    e.currentTarget.querySelectorAll('[role="tab"]')[n]?.focus();
-  };
+  const tierTint = ["core", "nova", "apex"].includes(tier) ? tier : "cust";
   return (
     <div className="po-stack">
-      <AreaTop title={card?.name ?? tier} sub={card ? `${card.from ? "From " : ""}${card.price} a month, ${card.count}` : ""}>
-        <button type="button" className="po-link" onClick={onBack}>Back to all plans</button>
-      </AreaTop>
-      <div className={`po-det ${tierClass(tier)}`}>
-        <aside className="po-rail">
-          <div className="po-rid">
-            <PlanArt tier={tier} />
-            <small>Plan</small>
-            <b className="po-ridname" tabIndex={-1} ref={titleRef}>{card?.name}</b>
-            <span className="po-price">{card?.from && <small>from </small>}{card?.price}</span>
-            <small>a month{card?.yearly ? `, or ${card.yearly}` : ""}</small>
-            {card?.setup && <small>Setup fee {card.setup}, once</small>}
-          </div>
-          <div className="po-rnav" role="tablist" aria-label={`${card?.name} sections`} aria-orientation="vertical" onKeyDown={keys}>
-            {nav.map((n) => (
-              <button key={n.key} type="button" role="tab" aria-selected={tab === n.key} tabIndex={tab === n.key ? 0 : -1} onClick={() => setTab(n.key)}>
-                <span>{n.label}</span>{n.hint && <em>{n.hint}</em>}
-              </button>
-            ))}
-          </div>
-        </aside>
-        <section className="po-stack po-m0" role="tabpanel" aria-label={nav.find((n) => n.key === tab)?.label}>
+      {/* the plan in the header band and its four sections as tabs (owner decision MA6, the price list's shell) */}
+      <TopTabs tint={tierTint} titleTag="h2" titleRef={titleRef} label={card?.name ?? tier}
+        back={{ label: "All plans", onClick: onBack }}
+        mark={<PlanArt tier={tier} />}
+        eyebrow="Plan"
+        title={card?.name ?? tier}
+        line={card ? [`${card.from ? "From " : ""}${card.price} a month`, card.yearly ? `or ${card.yearly}` : "", card.setup ? `Setup fee ${card.setup}, once` : ""].filter(Boolean).join(", ") : ""}
+        chips={card ? [<span key="count">{card.count}</span>] : []}
+        tabs={{
+          label: `${card?.name ?? tier} sections`, idPrefix: "po", current: tab, onSelect: setTab, controls: () => "po-panel",
+          groups: [{ key: "plan", label: "", tabs: nav.map((n) => ({ key: n.key, label: n.label, hint: n.hint })) }],
+        }} />
+      <section className="po-stack po-m0" id="po-panel" role="tabpanel" aria-labelledby={`po-tab-${tab}`}>
           {tab === "overview" && (
             <>
               <div className="po-nums">
@@ -363,8 +347,7 @@ function PlanDetail({ catalog, tier, card, onBack, onOpenBusiness }) {
                     })()}
             </div>
           )}
-        </section>
-      </div>
+      </section>
     </div>
   );
 }

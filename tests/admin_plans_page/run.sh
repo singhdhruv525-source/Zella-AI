@@ -138,6 +138,8 @@ O2=$(off 'Test welcome credit' fixed_discount draft fixed null 2500 null null 2)
 O3=$(off 'Test old promo' percent_discount expired percent 1000 null null null 3)
 red() { q "insert into public.offer_redemptions (offer_id, business_id, status, source, idempotency_key, discount_cents) values ('$1', '$2', '$3', 'admin', 'test-redeem-$4', $5)" > /dev/null; }
 red "$O1" "$BA" confirmed 1 300; red "$O1" "$BB" pending 2 null; red "$O1" "$BD" cancelled 3 null; red "$O3" "$BA" lapsed 4 null
+# the old promo has one confirmed redemption with a known amount and one whose amount was never worked out
+red "$O3" "$BB" confirmed 5 400; red "$O3" "$BD" confirmed 6 null
 q "insert into public.offer_events (offer_id, kind, from_status, to_status, actor, created_at) values ('$O1', 'transition', 'scheduled', 'active', '${U}1', now() - interval '1 hour')" > /dev/null
 q "insert into public.offer_events (offer_id, business_id, kind, actor, created_at) values ('$O1', '$BA', 'claimed', '${U}3', now())" > /dev/null
 ONAMES() { as 1 "select string_agg(r->>'name', ',' order by o) from jsonb_array_elements(public.zella_admin_offers_page('$1'::jsonb)->'rows') with ordinality x(r, o) where r->>'name' like 'Test %'"; }
@@ -155,6 +157,9 @@ OR=$(as 1 "select r from jsonb_array_elements(public.zella_admin_offers_page('{}
 [ "$(as 1 "select count(*) from jsonb_array_elements(public.zella_admin_offers_page('{}'::jsonb)->'rows') r where r ? 'internal_note' or r ? 'eligibility' or r::text like '%test-redeem%'")" = 0 ] && ok "no internal notes, eligibility rules or redemption keys in a row" || bad "offer row leaks"
 O2R=$(as 1 "select r from jsonb_array_elements(public.zella_admin_offers_page('{\"status\":\"draft\"}'::jsonb)->'rows') r where r->>'id' = '$O2'")
 [ "$(echo "$O2R" | jq -c '[.discount.amount_off_minor, .discount.currency, .redemptions.total, .businesses, .last_changed_by]')" = '[2500,"usd",0,0,null]' ] && ok "a draft with a fixed amount and no redemptions" || bad "draft row: $O2R"
+O3R=$(as 1 "select r from jsonb_array_elements(public.zella_admin_offers_page('{\"status\":\"expired\"}'::jsonb)->'rows') r where r->>'id' = '$O3'")
+[ "$(echo "$O3R" | jq -c '[.redemptions.confirmed, .discount_confirmed.amount_minor, .discount_confirmed.currency]')" = '[2,null,"usd"]' ] && [ "$(echo "$O2R" | jq -c '.discount_confirmed.amount_minor')" = 0 ] \
+  && ok "a confirmed redemption with an unknown amount makes the confirmed discount unknown (null), never a partial sum; none confirmed is 0" || bad "unknown confirmed discount: $(echo "$O3R" | jq -c '.discount_confirmed') / $(echo "$O2R" | jq -c '.discount_confirmed')"
 [ "$(ONAMES '{"status":"expired"}')" = "Test old promo" ] && [ "$(ONAMES '{"search":"spring"}')" = "Test spring promo" ] && [ "$(ONAMES '{"search":"testspring"}')" = "Test spring promo" ] && ok "offers: status filter, search by name or code" || bad "offer filters"
 [ "$(ONAMES '{"type":"fixed_discount"}')" = "Test welcome credit" ] && ok "offers: type filter" || bad "offer type filter"
 [ "$(ofr '{"status":"live"}')" = INVALID_INPUT ] && [ "$(ofr '{"type":"bogus"}')" = INVALID_INPUT ] && [ "$(ofr "{\"search\":\"$LONG\"}")" = INVALID_INPUT ] && ok "offers: unknown status or type, or a long search, is refused" || bad "offer input checks"
