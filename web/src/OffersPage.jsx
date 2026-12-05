@@ -23,6 +23,7 @@ import { copyStart, offerFromDetail, offerValue, stateAction } from "./admin/off
 import { addLeaveGuard } from "./router";
 import { decimalText, moneyText } from "./lib/money.js";
 import { blankOffer, offerReady, offerCountsFrom, offerViews, paymentsState, readAllOffers, readOfferRules, chipMove, deskState, offerCountText, offerCounts, offerRows, offerStatus, saveRefusal } from "./admin/plans.js";
+import { isPlatformOwner } from "./lib/platformOwner.js";
 
 // Offers & Promotions. Every rule (eligibility, limits, approvals, start and end) is enforced in the
 // database; this page only asks for changes and shows what the database decided.
@@ -231,7 +232,7 @@ export default function OffersPage({ onOpenBusiness }) {
   const payments = paymentsState(caps.billing, { stale: Boolean(error) });
   const views = offerViews(list ?? {});
   // BIL-1: creating, approving and changing offers is a Zella Voice owner's; the server refuses anyone else too
-  const isOwner = list?.is_owner === true || meAdmin?.role === "zella_owner";
+  const isOwner = list?.is_owner === true || isPlatformOwner(meAdmin);
   const canManageBilling = isOwner || Boolean(meAdmin?.permissions?.includes("billing.manage"));
   // an offer opened by id (Monitoring, a save) that isn't among the offers loaded: read by id, never a placeholder
   const listed = openId ? (rows?.find((r) => r.id === openId) ?? null) : null;

@@ -5,14 +5,26 @@
 -- function is that file's version or already back (otherwise ROLLBACK_DRIFT and nothing changes). No row is changed
 -- or deleted (DB-4): due times already moved stay as they are; reminders skipped with 'no_time_before_visit' stay
 -- skipped. Roll this back before sql/zella_reminder_times.sql. Safe to run twice.
+-- Messaging safety order (4 Dec 2026): zella_prepare_sms, zella_claim_callbacks and zella_claim_followup_calls come back
+-- as sql/zella_live_switches.sql's version (applied before this file), byte for byte, md5 checked after the restore; so
+-- roll this back before sql/rollback/zella_live_switches_rollback.sql, which refuses (ROLLBACK_DRIFT) while it sits on top.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed (the
+-- messaging safety order: contact window's rollback and the texting sender's apply never pass their checks together)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
   replaced constant jsonb := '{
     "public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)": "cb8fadf93fb9dab87547ea1e055373c0",
-    "public.zella_claim_callbacks(integer)": "d23cac717924a3aac309fb5ee95ab235",
-    "public.zella_claim_followup_calls(integer,text[])": "817a7beb82f9d8146502e50c5963978e",
+    "public.zella_claim_callbacks(integer)": "a02b3cdd66649320c5037a3447eddec9",
+    "public.zella_claim_followup_calls(integer,text[])": "b5cfa7ee6972b2509adf7ea56565327d",
     "public.zella_claim_followup_tasks(integer,text[])": "aa59264a965848f97d0656ab5d5f89c0",
     "public.zella_claim_followup_texts_base(integer,text[])": "af50f3300d7aa5589e275c3afa1b98b0",
     "public.zella_claim_followup_emails_base(integer,text[])": "88602d450b9a6bb47ab0b3ec012e8b3c",
@@ -29,7 +41,7 @@ declare s text;
     "public.zella_queue_quote_followups()": "16b2330b86057fca2ce6702ca76c63b9",
     "public.zella_queue_lead_reactivation(integer)": "055ed70e25443b1030e3546885cbbaef",
     "public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)": "916c1e48c4d6b88070088ee767b39a48",
-    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "3faea500f407e153918dc1ddf7cb45b8",
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "b2189a1192db5b1148e99993408e9c6f",
     "public.zella_skip_followup_task(uuid,text)": "717a5446e33c1bc17e07aa975c5a1106"
 }';
   added constant jsonb := '{
@@ -42,7 +54,7 @@ declare s text;
 begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
-    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)', 'e63a509d5e470897044aa65119b8ced3'), ('public.zella_claim_callbacks(integer)', 'f461b104451734eb97ab673d9dcce9e0'), ('public.zella_claim_followup_calls(integer,text[])', 'd9c7b21d02cc49765aadeea1a54a2a4d'), ('public.zella_claim_followup_tasks(integer,text[])', '62c4fae4bb407e09eda7c875e92ddf1b'), ('public.zella_claim_followup_texts_base(integer,text[])', '32705f9a7db5640db270154141e95acd'), ('public.zella_claim_followup_emails_base(integer,text[])', 'ce80e97811a22937ea241bef660586a8'), ('public.zella_claim_reminders(integer,text)', 'cbe05693c4237422400b37b7abe4dff2'), ('public.zella_schedule_reminders(uuid,jsonb,text)', 'e4e668e44e1997f202be4e6ac86ed923'), ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'f9221c13455723bc762b3f20587c5f17'), ('public.zella_record_callback_attempt(uuid,text,text,text,text)', 'c80bef3bd34071a67f5d4009a211dbac'), ('public.zella_reschedule_callback(uuid,timestamp with time zone)', '69b62a0abdb837a78d497dce20188534'), ('public.zella_update_callback(uuid,text,text,timestamp with time zone,uuid)', 'd878017a00481546093cb90b0667fa78'), ('public.zella_complete_followup_task(uuid,text,text,text,uuid,integer)', 'bb10e661454ffe7079fce5d0f0925846'), ('public.zella_handle_staff_unavailable(uuid,uuid,timestamp with time zone,timestamp with time zone,text)', '3a199b956dfd113dd55027ed257925c1'), ('public.zella_appointment_after()', '86add5aa810ddd4b8ec6dd796a3ef1f3'), ('public.zella_queue_no_show_followup()', 'f8220ae4e9a7bae694fdc7717a9397fd'), ('public.zella_queue_quote_followups()', '291b598defea46efe32881c0360f33d6'), ('public.zella_queue_lead_reactivation(integer)', '59e6ca6fcdb86322a33fc5105e25f602'), ('public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)', '9e45a6f120927b18227f9a531b3130a1'), ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '8d7704f5f3400e7242fe00caede48b90'), ('public.zella_skip_followup_task(uuid,text)', 'f663e9bb18c506febde05266dcaff389')) r(sig, before) where r.sig = s) then
+    if md5(pg_get_functiondef(to_regprocedure(s))) <> replaced ->> s and md5(pg_get_functiondef(to_regprocedure(s))) <> (select r.before from (values ('public.zella_next_call_time(timestamp with time zone,text,time without time zone,time without time zone)', 'e63a509d5e470897044aa65119b8ced3'), ('public.zella_claim_callbacks(integer)', '0852ba59a692af5bcaf267f21e2655ed'), ('public.zella_claim_followup_calls(integer,text[])', '7fb3dfcf27bb757119632a36cc8a5a4e'), ('public.zella_claim_followup_tasks(integer,text[])', '62c4fae4bb407e09eda7c875e92ddf1b'), ('public.zella_claim_followup_texts_base(integer,text[])', '32705f9a7db5640db270154141e95acd'), ('public.zella_claim_followup_emails_base(integer,text[])', 'ce80e97811a22937ea241bef660586a8'), ('public.zella_claim_reminders(integer,text)', 'cbe05693c4237422400b37b7abe4dff2'), ('public.zella_schedule_reminders(uuid,jsonb,text)', 'e4e668e44e1997f202be4e6ac86ed923'), ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)', 'f9221c13455723bc762b3f20587c5f17'), ('public.zella_record_callback_attempt(uuid,text,text,text,text)', 'c80bef3bd34071a67f5d4009a211dbac'), ('public.zella_reschedule_callback(uuid,timestamp with time zone)', '69b62a0abdb837a78d497dce20188534'), ('public.zella_update_callback(uuid,text,text,timestamp with time zone,uuid)', 'd878017a00481546093cb90b0667fa78'), ('public.zella_complete_followup_task(uuid,text,text,text,uuid,integer)', 'bb10e661454ffe7079fce5d0f0925846'), ('public.zella_handle_staff_unavailable(uuid,uuid,timestamp with time zone,timestamp with time zone,text)', '3a199b956dfd113dd55027ed257925c1'), ('public.zella_appointment_after()', '86add5aa810ddd4b8ec6dd796a3ef1f3'), ('public.zella_queue_no_show_followup()', 'f8220ae4e9a7bae694fdc7717a9397fd'), ('public.zella_queue_quote_followups()', '291b598defea46efe32881c0360f33d6'), ('public.zella_queue_lead_reactivation(integer)', '59e6ca6fcdb86322a33fc5105e25f602'), ('public.zella_offer_slot(uuid,timestamp with time zone,timestamp with time zone,uuid,uuid)', '9e45a6f120927b18227f9a531b3130a1'), ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', 'd4d29b8c4ae326b01873024e20180de1'), ('public.zella_skip_followup_task(uuid,text)', 'f663e9bb18c506febde05266dcaff389')) r(sig, before) where r.sig = s) then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
     end if;
   end loop;
@@ -112,6 +124,9 @@ begin
     if coalesce(v_cust.dnc, false) then
       update public.callbacks set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now() where id = v_cb.id; continue;
     end if;
+    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back (after do not call) */
+      update public.callbacks set status = 'needs_review', outcome = 'message_only', updated_at = now() where id = v_cb.id; continue;
+    end if;
     v_next := public.zella_next_call_time(now(), v_biz.tz);
     if v_next > now() + interval '1 minute' then
       update public.callbacks set due_at = v_next, updated_at = now() where id = v_cb.id; continue;
@@ -149,6 +164,10 @@ begin
 
     if v_biz.id is null or v_biz.suspended_at is not null or v_biz.cancelled_at is not null or not coalesce(v_biz.is_active, true) then
       update public.followup_tasks set status = 'skipped', outcome = 'business_inactive', completed_at = now(), updated_at = now() where id = v_task.id;
+      continue;
+    end if;
+    if public.zella_message_only(v_task.business_id) then   /* zella_live_switches */
+      update public.followup_tasks set status = 'skipped', outcome = 'message_only', completed_at = now(), updated_at = now() where id = v_task.id;
       continue;
     end if;
     if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose) or nullif(trim(coalesce(v_cust.phone, '')), '') is null then
@@ -942,6 +961,7 @@ begin
   if b.suspended_at is not null or b.cancelled_at is not null then
     return jsonb_build_object('allowed', false, 'reason', 'business_not_available', 'live', v_live);
   end if;
+  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'live', v_live, 'reason',   /* zella_message_gate_no_plan: say why */
       case when public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);
@@ -1070,5 +1090,20 @@ drop function if exists public.zella_contact_next(text, uuid, uuid, timestamptz,
 drop function if exists public.zella_contact_no_time(uuid, uuid, uuid, text);
 drop function if exists public.zella_contact_class(text, text);
 drop function if exists public.zella_subject_time_zone(uuid, uuid);
+
+do $$   -- messaging safety order: the three functions sql/zella_live_switches.sql also changes are its version exactly
+declare s text;
+  live_switches constant jsonb := '{
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "d4d29b8c4ae326b01873024e20180de1",
+    "public.zella_claim_callbacks(integer)": "0852ba59a692af5bcaf267f21e2655ed",
+    "public.zella_claim_followup_calls(integer,text[])": "7fb3dfcf27bb757119632a36cc8a5a4e"
+}';
+begin
+  for s in select jsonb_object_keys(live_switches) loop
+    if md5(pg_get_functiondef(to_regprocedure(s))) <> live_switches ->> s then
+      raise exception 'ROLLBACK_DRIFT: % did not come back as sql/zella_live_switches.sql''s version', s;
+    end if;
+  end loop;
+end $$;
 
 commit;

@@ -97,7 +97,7 @@ async function act(name, args) {
   if (error) throw new Error(error.message ?? "That didn't work.");
   return data;
 }
-const REFUSED = { NOT_ALLOWED: "Only billing admins, the owner and the partner can do this.", NO_SUBSCRIPTION: "This business has no Stripe subscription yet.",
+const REFUSED = { NOT_ALLOWED: "Only billing admins and the two Zella Voice owners can do this.", NO_SUBSCRIPTION: "This business has no Stripe subscription yet.",
   REASON_REQUIRED: "Give a short reason (at least 3 characters).", NOT_FOUND: "That document wasn't found." };
 const refusedWords = (e) => `${REFUSED[String(e?.message ?? "").trim()] ?? "That didn't work."} Nothing changed.`;
 
@@ -239,7 +239,7 @@ function Attention({ bill, failed, open, disputes, zone, paymentsOff, manager, b
               </> : <span className="bt-muted">{d.who}</span>}</span>
               <div className="bt-extra bt-apprs" role="list" aria-label="Who decides">
                 <div className="bt-appr yes" role="listitem"><span className={`bt-av ${d.raw.requested_as === "business_owner" ? "r" : "b"}`}>{d.raw.requested_as === "business_owner" ? "BO" : "PA"}</span><b>Asked</b><small>{d.asked.replace(/^Asked /, "")}</small></div>
-                <div className="bt-appr now" role="listitem"><span className="bt-av">OP</span><b>Owner or partner</b><small>{d.canDecide ? "Waiting for you" : "Waiting for the owner or partner"}</small></div>
+                <div className="bt-appr now" role="listitem"><span className="bt-av">OP</span><b>Either Zella Voice owner</b><small>{d.canDecide ? "Waiting for you" : "Waiting for either Zella Voice owner"}</small></div>
                 <div className="bt-appr empty" role="listitem"><span className="bt-av r">BO</span><b>Business owner confirms</b><small>Then only a paid invoice adds it</small></div>
               </div>
             </div>
@@ -333,7 +333,7 @@ function OwnerCosts({ businessId, zone, narrow }) {
   if (c.data?.notAllowed) return null;
   const v = c.data ? costRows(c.data, zone) : null;
   return (
-    <Section icon="lock" title="Owner only: cost and margin" meta="Owner and partner" className="bt-own" collapsible narrow={narrow}>
+    <Section icon="lock" title="Zella Voice owners only: cost and margin" meta="The two owners" className="bt-own" collapsible narrow={narrow}>
       {c.loading && !c.data ? <Skeleton rows={2} /> : c.error && !c.data ? <Failed what="Cost and margin didn't load." onRetry={c.reload} /> : <>
         {v.rows.length === 0 ? <span className="bt-muted">No billing periods yet.</span> : v.rows.map((r) => (
           <div key={r.period} className="bt-kv">

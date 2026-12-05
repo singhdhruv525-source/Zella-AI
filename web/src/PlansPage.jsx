@@ -26,6 +26,7 @@ import { formatInstant, viewerZone } from "./lib/time";
 import { isUnknownAction } from "./businessList.js";
 import { addLeaveGuard } from "./router";
 import { NOT_BUILT, keyedAnswer, paymentsNote, planChipFilter, chipMove, deskState, planChips, planCountText, planFactRows, planRows, readPlansPage, saveRefusal, usageAlerts } from "./admin/plans.js";
+import { isPlatformOwner } from "./lib/platformOwner.js";
 
 const EMPTY_PLAN = { planId: "", name: "", description: "", isActive: true };
 // in the viewer's own zone, labelled (AA23)
@@ -54,7 +55,7 @@ export default function PlansPage({ onOpenBusiness }) {
   const [homeKey, setHomeKey] = useState(0);
   const [homeSaid, setHomeSaid] = useState("");
   const [me, setMe] = useState(null);
-  const keepDraft = Boolean(draftOf) && me?.role === "zella_owner";
+  const keepDraft = Boolean(draftOf) && isPlatformOwner(me);
   // CFG-19: the shared plan editor shows only to roles that may save it (the server checks the same permission)
   const canEditCatalog = can(me, "plans.manage");
   useEffect(() => {
@@ -240,7 +241,7 @@ export default function PlansPage({ onOpenBusiness }) {
         {homeSaid && <div className="ic-notice op-gap" role="status">{homeSaid}</div>}
         {keepDraft
           ? <PriceDraft catalog={draftOf.catalog} counts={draftOf.counts} onClose={(said) => { setDraftOf(null); setHomeSaid(said); setHomeKey((k) => k + 1); }} />
-          : <PlansHome key={homeKey} me={me} isOwner={me?.role === "zella_owner"} onOpenBusiness={onOpenBusiness}
+          : <PlansHome key={homeKey} me={me} isOwner={isPlatformOwner(me)} onOpenBusiness={onOpenBusiness}
             onEditPriceList={(catalog, counts) => { setHomeSaid(""); setDraftOf({ catalog, counts }); }} />}
       </div>}
       {view === "home" ? null : view === "prices" ? <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-prices"><PriceList /></div> : <div id="pd-view" role="tabpanel" aria-labelledby="pd-view-businesses">

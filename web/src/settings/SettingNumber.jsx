@@ -1,12 +1,13 @@
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Card, SectionSaveBar, SettingRow, useForm } from "./SettingsKit";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
 // One editable platform setting (owner only on the server).
 export function SettingNumber({ me, keyName, label, current, hint }) {
   const form = useForm({ value: String(current ?? "") });
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   return (
     <Card>
       <SettingRow label={label} help={owner ? hint : [hint, "Only a Zella Voice owner can change this."].filter(Boolean).join(" ")} technical={<>Setting key <code>{keyName}</code></>}>
