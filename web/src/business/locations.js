@@ -118,7 +118,7 @@ export function addMode(al, canManage) {
   if (!canManage) return { mode: "role", text: "Your admin role doesn't allow adding a location." };
   if (al.next === "included" || al.next === "paid") return { mode: al.next, text: "" };
   if (al.next === "limit_reached") return { mode: "limit", text: `${planName(al.tier)} allows up to ${al.most ?? al.used} locations. A bigger plan is set on Billing.` };
-  return { mode: "off", text: "Locations isn't switched on for this business. The Zella Voice owner and partner switch it on." };
+  return { mode: "off", text: "Locations isn't switched on for this business. The two Zella Voice owners switch it on." };
 }
 
 // Time zones: a word for the screens, a short form beside a time, and whether a location's zone differs from Main's
@@ -194,7 +194,7 @@ export function nextStepView(st, { name, number, numberActive = false, testCalls
     case "knowledge": return { title: "No location knowledge yet", body: `Add at least one answer callers can hear about ${name}, like where to park.`, action: "knowledge", button: "Add location knowledge" };
     case "test_call": return testCallsOn
       ? { title: "Test call next", body: `A test call to ${num} checks that ${name} answers.`, action: "test_call", button: "Request a test call" }
-      : { title: "Test call: blocked", body: `The Setup test calls switch is off, so no test call can be placed to ${num}. ${name} can't go live until it's on. Only the Zella Voice owner and partner switch it on.`, action: null };
+      : { title: "Test call: blocked", body: `The Setup test calls switch is off, so no test call can be placed to ${num}. ${name} can't go live until it's on. Only the two Zella Voice owners switch it on.`, action: null };
     case "owner_signoff": return { title: "Waiting for the owner's sign off", body: "Every other check is done. Only the business's owner signs off.", action: null };
     default: return { title: "Go live checks", body: "Nothing to do here right now.", action: null };
   }
@@ -489,9 +489,9 @@ export function numberNext(status, { name, number, testCallsOn }) {
   const num = number ? formatPhone(number) : "its number";
   if (status === "forward_unverified") return testCallsOn
     ? { title: "Forwarding isn't verified yet", body: `${name} forwards ${num}. A setup test call to it verifies forwarding.`, action: "test_call", button: "Request a test call" }
-    : { title: "Forwarding isn't verified yet", body: `${name} forwards ${num}. It's verified by a setup test call, and the Setup test calls switch is off. Only the Zella Voice owner and partner switch it on.`, action: null };
-  if (status === "waiting_for_order") return { title: "The new number isn't ordered yet", body: `Order ${name}'s new Zella Voice number. The Zella Voice owner approves the order.`, action: "order", button: "Order the number" };
-  if (status === "ordered") return { title: "The new number is waiting for approval", body: "The Zella Voice owner approves the order on Number orders. It lands at this location once it's added.", action: null };
+    : { title: "Forwarding isn't verified yet", body: `${name} forwards ${num}. It's verified by a setup test call, and the Setup test calls switch is off. Only the two Zella Voice owners switch it on.`, action: null };
+  if (status === "waiting_for_order") return { title: "The new number isn't ordered yet", body: `Order ${name}'s new Zella Voice number. A Zella Voice owner approves the order.`, action: "order", button: "Order the number" };
+  if (status === "ordered") return { title: "The new number is waiting for approval", body: "A Zella Voice owner approves the order on Number orders. It lands at this location once it's added.", action: null };
   return { title: `${name} has no number yet`, body: "Every location answers on its own number: a new Zella Voice number, or its own number forwarded.", action: "choose", button: "Choose the number" };
 }
 

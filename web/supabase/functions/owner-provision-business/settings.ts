@@ -122,7 +122,7 @@ export async function allRows(page: (from: number, to: number) => PromiseLike<{ 
 async function ownerOnly<T>(p: PromiseLike<{ data: T; error: { message?: string } | null }>, k: Kit): Promise<T> {
   const { data, error } = await p;
   if (error) {
-    if (/^APPROVER_REQUIRED\b/.test(String(error.message ?? ""))) throw new k.InputError("Only the Zella Voice owner or the owner's partner sees and changes provider rates.", 403);
+    if (/^APPROVER_REQUIRED\b/.test(String(error.message ?? ""))) throw new k.InputError("Only a Zella Voice owner sees and changes provider rates.", 403);
     if (/^INVALID_[A-Z]+\b/.test(String(error.message ?? ""))) throw new k.InputError("Check the provider, price, increment and currency.", 400);
     throw error;
   }
@@ -165,17 +165,19 @@ async function emails(admin: SupabaseClient, ids: string[]) {
 
 const since = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
-export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; aal: string; mfa: boolean }, k: Kit) {
-  const isOwner = ctx.role === "zella_owner";
+export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
+  // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
+  const isOwner = ctx.platformOwner === true;
   const page = Math.max(0, Math.min(1000, Number(fields.page) || 0));
   const size = 25;
 
   const handlers: Record<string, () => Promise<unknown>> = {
     me_admin: async () => {
-      const perms = ctx.role === "zella_owner" ? PERMISSION_CATALOG.map(([p]) => p).concat(["admins.manage", "roles.manage"])
+      const perms = isOwner ? PERMISSION_CATALOG.map(([p]) => p).concat(["admins.manage", "roles.manage"])
         : ctx.role === "super_admin" ? PERMISSION_CATALOG.map(([p]) => p)
         : ((check(await admin.from("platform_role_permissions").select("permission").eq("role", ctx.role)) ?? []) as { permission: string }[]).map((r) => r.permission);
-      return { role: ctx.role, roleLabel: ROLE_LABELS[ctx.role] ?? ctx.role, permissions: perms, mfa: ctx.mfa, aal: ctx.aal };
+      // platform_owner: the server's flag the web app reads for every owner-only screen (it never decides from the role)
+      return { role: ctx.role, roleLabel: isOwner ? ROLE_LABELS.zella_owner : ROLE_LABELS[ctx.role] ?? ctx.role, platform_owner: isOwner, permissions: perms, mfa: ctx.mfa, aal: ctx.aal };
     },
 
     roles_get: async () => {
@@ -254,7 +256,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
     },
 
     maintenance_save: async () => {
-      if (!["zella_owner", "super_admin"].includes(ctx.role)) throw new k.InputError("Only a Zella Voice owner or super admin can change maintenance mode", 403);
+      if (!isOwner && ctx.role !== "super_admin") throw new k.InputError("Only a Zella Voice owner or super admin can change maintenance mode", 403);
       const reason = k.text(fields.reason, 300);
       if (reason.length < 3) throw new k.InputError("Give a reason (kept in the audit log)");
       const active = k.bool(fields.active, false);
@@ -512,7 +514,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
         // moving a number to another business is a number move (sql/zella_number_moves.sql: consent, the owner or the
         // partner, a 24 hour hold), never an edit here
         if ((before as { business_id?: string }).business_id !== businessId) {
-          throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by the owner or the partner.", 409);
+          throw new k.InputError("This number belongs to another business. Moving it needs a number move, approved by a Zella Voice owner.", 409);
         }
       }
       // the update also matches the business, so a move completed meanwhile is never undone by this edit
