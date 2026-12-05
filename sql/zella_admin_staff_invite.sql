@@ -55,7 +55,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "ea956bd245fb0655c3a1727c8e779fad",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "479f15d61ba89fe45c547916376dd0a7",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
   }';
 begin
@@ -98,8 +98,8 @@ begin
   if p_role is null or p_role not in ('manager', 'staff', 'viewer') then raise exception 'BAD_ROLE'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 254 then raise exception 'BAD_EMAIL'; end if;
-  -- one admin invitation to this business at a time
-  select id, cancelled_at into b from public.businesses where id = p_business for update;
+  -- read only here; the business row is held only after the shared counters below, in the business app's order
+  select id, cancelled_at into b from public.businesses where id = p_business;
   if b.id is null then raise exception 'NOT_FOUND'; end if;
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
   -- D-150: refused while the business is paused for payment, the same rule for everyone (D-132); while the stop is a dry
@@ -123,6 +123,11 @@ begin
      or not public.zella_rate_limit('invite:business:' || p_business::text || ':d', 60, 86400) then
     raise exception 'TOO_MANY_INVITES';
   end if;
+  -- the business row after the counters, as the business app (counters, then the seat check's lock): the two paths take
+  -- their locks in one order, so they can't deadlock (CodeAnt on #705). Admin invitations to one business run one at a
+  -- time from here; a cancellation meanwhile is honored.
+  perform 1 from public.businesses x where x.id = p_business for update of x;
+  if exists (select 1 from public.businesses x where x.id = p_business and x.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   begin
     -- the business app's expiry: 14 days; the plan's seats are checked by zella_team_capacity_trg (TEAM_LIMIT_REACHED)
     insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at)
@@ -203,7 +208,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'ea956bd245fb0655c3a1727c8e779fad'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '479f15d61ba89fe45c547916376dd0a7'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';

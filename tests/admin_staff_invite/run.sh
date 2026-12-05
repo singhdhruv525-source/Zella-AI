@@ -63,6 +63,18 @@ wait "$HOLDER"
   && ok "two invitations racing for the last seat: the second waits, sees the first and is refused; one saved" || bad "insert race: $RACE / $(q "select count(*) from public.business_invitations where business_id = '$S' and email like 'last%'")"
 q "update public.business_invitations set status = 'revoked' where business_id = '$S' and email like 'last%@staffinvite.test';
    delete from public.subscriptions where business_id = '$S'; delete from public.business_members where business_id = '$S' and user_id = '$SO1'" > /dev/null
+BIZ=$S; WHAT="an admin invitation"; CALL="select public.zella_admin_staff_invite('${U}3', '$S', 'lockorder@staffinvite.test', 'Lock order', 'staff', '$REASON')"
+# lock order (CodeAnt on #705): the business app counts the shared invitation counters first and then the seat check
+# holds the business row, so the admin path does the same: while it waits for a counter another request holds, it
+# doesn't hold the business row (no deadlock between the two paths)
+"${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$BIZ:h', 20, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+CNT=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "$CALL" > /dev/null 2>&1 &
+ADM=$!; sleep 1
+[[ "$("${P[@]}" -c "select 1 from public.businesses where id = '$BIZ' for update nowait" 2>&1)" != *"could not obtain lock"* ]] \
+  && ok "$WHAT waits for a held counter without holding the business row (the business app's lock order)" || bad "lock order: $WHAT holds the business row while waiting for a counter"
+wait "$CNT" "$ADM"
+q "update public.business_invitations set status = 'revoked' where email = 'lockorder@staffinvite.test'" > /dev/null
 
 # who may
 [ "$(invite "${U}4" "$A" a1@staffinvite.test staff)" = NOT_ALLOWED ] && ok "support (no businesses.manage) can't" || bad "support"

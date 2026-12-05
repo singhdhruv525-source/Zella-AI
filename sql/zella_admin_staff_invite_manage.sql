@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "60ff6953971a4169b021afc538bbd7d0",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "cfdd6244dff7d18193622ae797db6508",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -73,11 +73,9 @@ declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invita
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
-  -- the business row first, as zella_admin_staff_invite holds it: reopenings and new invitations for one business take
-  -- its seats one at a time, so two at the same moment can't both take the last seat (CodeAnt on #705)
-  perform 1 from public.businesses b where b.id = p_business
-     and exists (select 1 from public.business_invitations bi where bi.id = p_invitation and bi.business_id = p_business) for update of b;
-  select * into i from public.business_invitations where id = p_invitation for update;
+  -- every check first without a lock, then the shared counters, then the business row and the invitation: the business
+  -- app's order (counters, then the seat check's business lock), so the two paths can't deadlock (CodeAnt on #705)
+  select * into i from public.business_invitations where id = p_invitation;
   -- the business that owns the row, never only the one the page named (TEN-3)
   if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
@@ -99,13 +97,22 @@ begin
        and lower(o.email) = lower(i.email) and o.id <> i.id and o.status in ('pending', 'sent')) then
     raise exception 'ALREADY_INVITED';
   end if;
-  -- reopening takes a seat again (only open invitations count); zella_team_capacity_trg checks inserts only
+  -- reopening takes a seat again (only open invitations count); zella_team_capacity_trg checks inserts only. Checked
+  -- here so a full plan counts nothing, and again below under the lock
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
     raise exception 'TEAM_LIMIT_REACHED';
   end if;
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
      or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
     raise exception 'TOO_MANY_INVITES';
+  end if;
+  -- the business row, then the invitation: reopenings and new invitations for one business take its seats one at a time.
+  -- The invitation is read again under the lock; a change meanwhile is answered, never overwritten
+  perform 1 from public.businesses b where b.id = i.business_id for update of b;
+  select * into x from public.business_invitations where id = i.id for update;
+  if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at then raise exception 'CLOSED'; end if;
+  if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
+    raise exception 'TEAM_LIMIT_REACHED';
   end if;
   begin
     update public.business_invitations set status = 'pending', reminder_count = 0, last_reminded_at = null, last_error = null,
@@ -146,7 +153,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '60ff6953971a4169b021afc538bbd7d0'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'cfdd6244dff7d18193622ae797db6508'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

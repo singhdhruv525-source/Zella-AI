@@ -118,15 +118,15 @@ q "insert into public.subscriptions (business_id, plan_id, status, current_perio
 [ "$(resend "${U}3" "$C" "$CEXP")/$(resend "${U}3" "$C" "$CFAIL")/$(st "$CEXP")/$(st "$CFAIL")" = "TEAM_LIMIT_REACHED/TEAM_LIMIT_REACHED/expired/failed" ] \
   && ok "every seat taken: an expired or failed invitation isn't reopened past the plan's seats, nothing changes" || bad "seats: $(resend "${U}3" "$C" "$CEXP")/$(st "$CEXP")"
 [ "$(resend "${U}3" "$C" "$CSENT")" = pending ] && ok "every seat taken: an open invitation, which already holds its seat, is sent again" || bad "seat held"
-# two reopenings at the same moment can't both take the last seat: Send again holds the business row first (CodeAnt on
-# #705, P2). While another transaction holds that row, Send again waits for it (here, until its lock timeout)
-CEXP2=$(q "select id from public.business_invitations where id = '$CFAIL'")
+q "update public.business_invitations set status = 'revoked' where id = '$CSENT'" > /dev/null
+# two reopenings at the same moment can't both take the last seat: with a seat free, Send again holds the business row
+# before taking it (CodeAnt on #705). While another transaction holds that row, Send again waits (here, until its lock
+# timeout) and changes nothing
 "${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$C' for update" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
 HOLDER=$!; sleep 1
-[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$C', '$CEXP2', '$REASON')" 2>&1)" == *"lock timeout"* ]] \
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$C', '$CEXP', '$REASON')" 2>&1)" == *"lock timeout"* ]] \
   && ok "Send again takes the business row lock before the seat check, so parallel reopenings run one at a time" || bad "seat lock"
 wait "$HOLDER"
-q "update public.business_invitations set status = 'revoked' where id = '$CSENT'" > /dev/null
 [ "$(resend "${U}3" "$C" "$CEXP")" = pending ] && ok "a seat freed: the expired invitation is reopened" || bad "seat freed"
 
 # every invitation writer takes the business's seats one at a time, the business app's included (CodeAnt on #705): while
@@ -144,6 +144,20 @@ RACE=$("${P[@]}" -c "insert into public.business_invitations (business_id, email
 wait "$HOLDER"
 [[ "$RACE" == *TEAM_LIMIT_REACHED* ]] && [ "$(st "$SEXP")/$(q "select count(*) from public.business_invitations where business_id = '$S' and email = 'race.app@staffmanage.test'")" = "pending/0" ] \
   && ok "a business app invitation racing Send again for the last seat waits and is refused: the plan's seats hold" || bad "seat race: $RACE / $(st "$SEXP")"
+
+LOI=$(mk "$A" lockorder@staffmanage.test failed staff)
+BIZ=$A; WHAT="Send again"; CALL="select public.zella_admin_staff_invite_resend('${U}3', '$A', '$LOI', '$REASON')"
+# lock order (CodeAnt on #705): the business app counts the shared invitation counters first and then the seat check
+# holds the business row, so the admin path does the same: while it waits for a counter another request holds, it
+# doesn't hold the business row (no deadlock between the two paths)
+"${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$BIZ:h', 20, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+CNT=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "$CALL" > /dev/null 2>&1 &
+ADM=$!; sleep 1
+[[ "$("${P[@]}" -c "select 1 from public.businesses where id = '$BIZ' for update nowait" 2>&1)" != *"could not obtain lock"* ]] \
+  && ok "$WHAT waits for a held counter without holding the business row (the business app's lock order)" || bad "lock order: $WHAT holds the business row while waiting for a counter"
+wait "$CNT" "$ADM"
+[ "$(st "$LOI")" = pending ] && ok "Send again then finishes once the counter is free" || bad "lock order resend: $(st "$LOI")"
 
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
