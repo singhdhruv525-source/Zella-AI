@@ -23,6 +23,8 @@
 --          refused CHANGE_BLOCKED_BILLING, detail {"reason": "credit_unknown"}; nothing is queued or held and the change
 --          stays previewed. The refusal rolls the confirm back, so no alert is written there; the bill's urgent
 --          prepaid_credit_unknown alert says plan changes are refused until it is settled (CodeAnt round 5 on #708);
+--        - the business is cancelling or its subscription ended, with our credit at Stripe or on its way: the confirm is
+--          refused CHANGE_BLOCKED_BILLING, detail {"reason": "cancelling"} (a held change would be dropped; NN-11);
 --        - anything else: queued at once, as before.
 --   3. Once Stripe deleted the credit, the held changes are queued under their original keys one at a time, oldest
 --      first, each only after the one before it was answered or refused (CodeAnt I). A bill withdrawn with changes held:
@@ -118,7 +120,7 @@ declare s text; d text;
     "public.zella_prepaid_after_change(public.billing_outbox)": "aca9578611ab1d9cae873103c9c5a045",
     "public.zella_prepaid_bill_of_invoice(uuid,text)": "123027bd8d121cb139d32bca225848fc",
     "public.zella_prepaid_bill_step(uuid)": "6c2029638e7d13591d9dada3b5ac1521",
-    "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "2f28479222fbb3d4d97e39bc30fa9828",
+    "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "59df5568bf62022bfa5bb4d91621408c",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
     "public.zella_prepaid_changes_tick(uuid)": "8615f7d84b271b1cda875f5d7d2b31f7",
     "public.zella_prepaid_correct(uuid)": "790a42e0072c91cd12a03ff4cd9f6b9b",
@@ -318,6 +320,13 @@ begin
   end if;
   if exists (select 1 from jsonb_array_elements(b.waiting_changes) e where e ->> 'key' = p_key) then   -- a repeat
     return jsonb_build_object('held', true);
+  end if;
+  -- the business is cancelling or its subscription ended: a held change would be dropped, never sent (the tick), so the
+  -- confirm is refused rather than answered "confirmed" (lead's pick (b), NN-11); nothing is queued or held and the change
+  -- stays previewed. A business with no live bill is not affected (queued above, as before).
+  if exists (select 1 from public.subscriptions s where s.business_id = p_business
+              and (s.status in ('cancelled', 'expired') or coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false))) then
+    raise exception 'CHANGE_BLOCKED_BILLING' using detail = jsonb_build_object('reason', 'cancelling')::text;
   end if;
   -- the last hour: no swap is safe and the quote would be stale after the renewal; the whole confirm is refused
   if clock_timestamp() >= b.period_start - interval '1 hour' then

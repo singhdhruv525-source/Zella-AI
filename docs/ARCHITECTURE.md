@@ -2536,7 +2536,9 @@ back, so no alert is written there, and the bill's urgent `prepaid_credit_unknow
 until it is settled. When a bill is withdrawn with changes held: automatic payment turned on releases them by the normal
 path once the credit delete is answered; the business cancelling or its subscription ending drops each unsent held
 change (its row `cancelled`, audit `billing.prepaid_change_dropped` with the reason, urgent alert
-`prepaid_change_dropped`), never sent. When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
+`prepaid_change_dropped`), never sent; a confirm that would be held while the business is cancelling or its subscription
+has ended is refused `CHANGE_BLOCKED_BILLING` (detail `{"reason": "cancelling"}`), so the owner is never told "confirmed"
+for a change that is then dropped (a business with no live bill is not affected). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
 line ends (R2), the bill is corrected: unpaid, v<n> is voided first, its credit is deleted only after Stripe confirmed
 the void (a payment that lands in between makes Stripe refuse the void; the paid bill keeps its credit, then swaps it
 for the new total as below), and only then v<n+1> is issued on the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);

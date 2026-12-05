@@ -13,7 +13,7 @@
 # confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
 # refund alert); in the last hour no swap and the renewal "over-credited" alert; held changes released one at a time
 # (CodeAnt I); CodeAnt round 5: an unknown credit refuses a confirm, held changes after a withdrawal (auto pay on:
-# released; cancel, subscription ended: dropped), void first with a payment landing before the void's answer; server only; the rollback refuses while
+# released; cancel, subscription ended: dropped; a confirm that would be held then is refused), void first with a payment landing before the void's answer; server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -480,6 +480,19 @@ sent "$BSE" prepay_credit_delete ii_SEC '{"deleted":true}' > /dev/null; srv "sel
 [ "$(ncmd "$BSE" upgrade)/$(nheld "$BSE")/$(q "select status from public.billing_plan_changes where id = '$CSE'")/$(q "select string_agg(new_data ->> 'reason', ',') from public.audit_logs where business_id = '$BSE' and action = 'billing.prepaid_change_dropped'")/$(nalert "$BSE" prepaid_change_dropped)" = "0/0/cancelled/subscription_ended/1" ] \
   && ok "a paid bill's subscription ends while a change is held: the change is dropped the same way (CodeAnt round 5)" \
   || bad "SE $(ncmd "$BSE" upgrade) $(nheld "$BSE") $(q "select status from public.billing_plan_changes where id = '$CSE'") $(nalert "$BSE" prepaid_change_dropped)"
+# a confirm while the business is cancelling and an early bill is still live (lead's pick (b), NN-11): refused
+# CHANGE_BLOCKED_BILLING {"reason": "cancelling"} instead of "confirmed" and then dropped; nothing queued or held. A
+# business with no live bill keeps today's behavior (the change goes straight to Stripe).
+BCC=$(newbiz Cercis CC '5 days'); BNB=$(newbiz Nyssa NB '20 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BCC" CC 109900
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id in ('$BCC', '$BNB')" > /dev/null
+[ "$(bill "$BCC" "status || credit_status")/$(q "select count(*) from public.prepaid_bills where business_id = '$BNB'")" = "voidingdeleting/0" ] || bad "CC setup $(bill "$BCC" "status || credit_status")"
+CCC=$(upgrade "$BCC" CC); CNB=$(upgrade "$BNB" NB)
+[ "$(confirm_err "$BCC" "$CCC")" = 'CHANGE_BLOCKED_BILLING {"reason": "cancelling"}' ] \
+  && [ "$(ncmd "$BCC" upgrade)/$(nheld "$BCC")/$(q "select status from public.billing_plan_changes where id = '$CCC'")/$(q "select count(*) from public.audit_logs where business_id = '$BCC' and action = 'billing.prepaid_change_dropped'")" = "0/0/previewed/0" ] \
+  && ok "a confirm while the business is cancelling and its early bill is live: refused CHANGE_BLOCKED_BILLING cancelling, never told confirmed; nothing queued or held (NN-11)" \
+  || bad "CC $(confirm_err "$BCC" "$CCC") $(ncmd "$BCC" upgrade) $(nheld "$BCC") $(q "select status from public.billing_plan_changes where id = '$CCC'")"
+[ "$(confirm_err "$BNB" "$CNB")/$(ncmd "$BNB" upgrade)" = "OK/1" ] && ok "a cancelling business with no live early bill: the confirm queues the change as before" \
+  || bad "NB $(confirm_err "$BNB" "$CNB") $(ncmd "$BNB" upgrade)"
 # void first (#689 A7.3, CodeAnt P1 on #689): the owner pays v1 between our void request and Stripe's answer. Stripe
 # refuses the void; the credit was never deleted, so the paid bill keeps a credit, swapped for the new total one step at
 # a time, and the renewal is $0.
