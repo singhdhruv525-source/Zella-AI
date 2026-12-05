@@ -16,6 +16,8 @@
 # replies of the credit, item, credit delete and re-created credit (B, C); the customer in the subscription's mode (G); a
 # disputed subscription's renewal (A, proof that it was already handled); a new helper changed by hand (E, H).
 # CodeAnt round 5: a bill withdrawn while its invoice, item or finalize is on its way, then refused or its reply lost.
+# CodeAnt round 8: a refused credit on a withdrawn bill; an extra line price the binder refuses; the renewal with usage
+# opens on invoice.finalized, a $0 renewal and replays grant once (CodeAnt P1 on #689).
 # and on drift. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default
 # zpc_tpl), database ZT_DB (default zpc_prepaid). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -578,6 +580,63 @@ refused "$BAF" prepay_draft_delete > /dev/null
   || bad "AF $(bill "$BAF" "status || invoice_state || credit_status") $(ncmd "$BAF" prepay_void)"
 sent "$BAF" prepay_void in_AF1 '{"status":"void"}' > /dev/null
 [ "$(bill "$BAF" status)" = void ] && ok "then void" || bad "AF void $(bill "$BAF" "status || invoice_state")"
+
+# ---- CodeAnt round 8 on #703. AG: the credit on its way, the business cancels, Stripe refuses the credit: it was never
+# created, so the cleanup goes on (the draft delete), never stalls on a refused (held) credit command. AH: an extra line
+# whose price link is not one the renewal binder accepts (local_kind) is never prepaid: no bill, the blocked alert.
+BAG=$(mkbiz 'Test Amelanchier Salon' 'America/Chicago'); BAH=$(mkbiz 'Test Ailanthus Salon' 'America/Chicago')
+for b in $BAG $BAH; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+stripe_setup "$BAG" AG send_invoice '5 days'; stripe_setup "$BAH" AH send_invoice '5 days'
+q "select public.zella_stripe_link_add('price_xAH', 'price', '$BAH', false, 'plan_price', null, 1500);
+   insert into public.billing_extra_lines (business_id, kind, catalog_version, price_cents, status, reason, requested_by, requested_as, stripe_price, subscription_id,
+     location_id, activated_at)
+   values ('$BAH', 'extra_phone_number', 'v1', 1500, 'active', 'Test extra', '${U}07', 'platform_admin', 'price_xAH', (select id from public.subscriptions where business_id = '$BAH'),
+     (select id from public.locations where business_id = '$BAH' order by created_at limit 1), now())" > /dev/null || bad "AH extra line setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BAG" prepay_invoice in_AG1 '{"status":"draft","customer":"cus_AG"}' > /dev/null; sent "$BAG" prepay_item ii_AG1 '{"invoice":"in_AG1"}' > /dev/null
+claim "$BAG" prepay_credit > /dev/null; cancel_sub "$BAG"
+refuse_sending "$BAG" prepay_credit > /dev/null
+[ "$(bill "$BAG" "status || '|' || credit_status")/$(cmd "$BAG" prepay_draft_delete idempotency_key)" = "voiding|none/prepay_draft_delete:in_AG1" ] \
+  && ok "withdrawn while the credit was on its way, then Stripe refused it: never created, so the draft delete is queued (CodeAnt round 8)" \
+  || bad "AG $(bill "$BAG" "status || '|' || credit_status") $(ncmd "$BAG" prepay_draft_delete)"
+sent "$BAG" prepay_draft_delete in_AG1 '{"deleted":true}' > /dev/null; sent "$BAG" prepay_item_delete ii_AG1 '{"deleted":true}' > /dev/null
+[ "$(bill "$BAG" status)" = void ] && ok "then its item, then void" || bad "AG void $(bill "$BAG" "status || invoice_state")"
+[ "$(q "select count(*) from public.prepaid_bills where business_id = '$BAH'")/$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BAH'")" = "0/1" ] \
+  && ok "an extra line priced by a link the renewal binder would refuse (not an extra line price): no early bill, the blocked alert (CodeAnt round 8, SEC-9)" \
+  || bad "AH $(q "select count(*) from public.prepaid_bills where business_id = '$BAH'") $(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BAH'")"
+
+# ---- CodeAnt P1 on #689 (A7.2 at 49735190): with the early bill paid, the renewal can still carry pay-as-you-go usage,
+# so it is more than $0 and stays open (no invoice.paid until the usage is paid). The period opens from invoice.finalized
+# of the subscription_cycle invoice carrying our credit, never waiting on the rest of the invoice. AI: usage on the
+# renewal; AJ: a $0 renewal; replays of either event never grant twice.
+BAI=$(mkbiz 'Test Ironwood Salon' 'America/Chicago'); BAJ=$(mkbiz 'Test Jacaranda Salon' 'America/Chicago')
+for b in $BAI $BAJ; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+stripe_setup "$BAI" AI send_invoice '5 days'; stripe_setup "$BAJ" AJ send_invoice '5 days'
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+nper() { q "select count(*) from public.billing_periods where business_id = '$1'"; }
+for x in AI AJ; do
+  eval "B=\$B$x"; full4 "$B" "$x"; E=$(bill "$B" "extract(epoch from period_start)::bigint")
+  evt invoice.finalized "$(inv in_${x}1 open manual cus_$x '' 109900 0 "$E" item:ii_${x}1:109900)" > /dev/null
+  evt invoice.paid "$(inv in_${x}1 paid manual cus_$x '' 109900 109900 "$E" item:ii_${x}1:109900)" > /dev/null
+  [ "$(bill "$B" status)" = paid ] || bad "$x paid setup $(bill "$B" status)"
+  move "$B" '-10 minutes'
+done
+q "select public.zella_stripe_link_add('ii_AIU', 'invoice_item', '$BAI', false, 'payg_usage', null, 2500)" > /dev/null
+EAI=$(bill "$BAI" "extract(epoch from period_start)::bigint"); NAI=$(nper "$BAI")
+RAI=$(inv in_AIR open subscription_cycle cus_AI sub_AI 2500 0 "$EAI" price_AI:109900 item:ii_AIC:-109900 item:ii_AIU:2500)
+evt invoice.finalized "$RAI" > /dev/null
+[ "$(q "select (current_period_start = to_timestamp($EAI)) from public.subscriptions where business_id = '$BAI'")/$(bill "$BAI" "credit_status || '|' || (granted_at is not null)")/$(q "select status from public.billing_invoices where stripe_invoice_id = 'in_AIR'")/$(nper "$BAI")" = "t/applied|true/open/$((NAI + 1))" ] \
+  && ok "paid early bill, usage on the renewal: the period opens on invoice.finalized; the renewal invoice stays open for the usage (CodeAnt P1 on #689)" \
+  || bad "AI finalized $(q "select current_period_start = to_timestamp($EAI) from public.subscriptions where business_id = '$BAI'") $(bill "$BAI" "credit_status || '|' || (granted_at is not null)") $(q "select status from public.billing_invoices where stripe_invoice_id = 'in_AIR'") $(nper "$BAI")/$NAI"
+evt invoice.finalized "$RAI" > /dev/null
+evt invoice.paid "$(inv in_AIR paid subscription_cycle cus_AI sub_AI 2500 2500 "$EAI" price_AI:109900 item:ii_AIC:-109900 item:ii_AIU:2500)" > /dev/null
+[ "$(nper "$BAI")/$(q "select (current_period_start = to_timestamp($EAI)) from public.subscriptions where business_id = '$BAI'")" = "$((NAI + 1))/t" ] \
+  && ok "the finalized event replayed, then the usage paid: no second grant" || bad "AI replay $(nper "$BAI")/$NAI"
+EAJ=$(bill "$BAJ" "extract(epoch from period_start)::bigint"); NAJ=$(nper "$BAJ")
+RAJ=$(inv in_AJR paid subscription_cycle cus_AJ sub_AJ 0 0 "$EAJ" price_AJ:109900 item:ii_AJC:-109900)
+evt invoice.finalized "$RAJ" > /dev/null; evt invoice.paid "$RAJ" > /dev/null; evt invoice.paid "$RAJ" > /dev/null
+[ "$(nper "$BAJ")/$(q "select (current_period_start = to_timestamp($EAJ)) from public.subscriptions where business_id = '$BAJ'")/$(bill "$BAJ" "granted_at is not null")" = "$((NAJ + 1))/t/t" ] \
+  && ok "a \$0 renewal: finalized, then paid, then paid replayed: one grant" || bad "AJ $(nper "$BAJ")/$NAJ $(bill "$BAJ" "granted_at is not null")"
 
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"

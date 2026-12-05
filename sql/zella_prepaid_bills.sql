@@ -46,6 +46,11 @@
 --      kept on the bill and nothing opens, so the stop holds (D-137). New zella_stripe_grant_manual: our early bill
 --      paid (bound to its row, the amount equal) is recorded as paid; when the renewal already happened and is held on
 --      the row, the period opens at once (a late payment). Any other manual invoice is still not handled (BINDING).
+--      zella_stripe_on_invoice_finalized (one exact text change, archived first; CodeAnt P1 on #689): the renewal
+--      carrying our credit runs the same cycle grant on invoice.finalized, because pay-as-you-go usage can make it more
+--      than $0 and leave it open (no invoice.paid until the usage is paid); the period never waits on the rest of the
+--      invoice, and a later invoice.paid or a replayed event changes nothing. Usage alone never stops the service.
+--      Only extra line prices the renewal binder accepts (local_kind) are prepaid (CodeAnt round 8).
 --   5. zella_payment_stop (#691's version, one exact text change): not stopped in the gap between the renewal moment and
 --      Stripe's $0 renewal invoice when the bill for the period starting at current_period_end is paid.
 --   6. The credit never lands anywhere else. A trigger on subscriptions: when Stripe reports automatic payment turned on,
@@ -84,12 +89,13 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["669c501322c63aa7c7a9a495f0ec4693", "39bb5bcef10265526d4026de95bd5951"],
     "public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)": ["96ca750a5334b9d42954f18ce6e90762", "50773555952d10fdf6b47b01628caf81"],
-    "public.zella_billing_email_invoice_trg()": ["9ed45258cca4a2d0e85fb4b82d0d6d64", "64f265923d6654d0cedbfba345ac9ba8"]
+    "public.zella_billing_email_invoice_trg()": ["9ed45258cca4a2d0e85fb4b82d0d6d64", "64f265923d6654d0cedbfba345ac9ba8"],
+    "public.zella_stripe_on_invoice_finalized(billing_events,jsonb)": ["a29576fea4f7918890ccaf38d3acdbf8", "803a18ba9ce2947e6a5f4a957f8b9ba9"]
   }';
   -- every function this file creates: each must be absent or exactly this file's version (CodeAnt E, H); the rollback
   -- checks the same map before it drops any of them
   mine constant jsonb := '{
-    "public.zella_prepaid_bill_advance(uuid)": "8318351f719ee7f5463a4264aa55de5c",
+    "public.zella_prepaid_bill_advance(uuid)": "651cc31fcc6b004b2d067511f90d687b",
     "public.zella_prepaid_bill_for(public.billing_outbox)": "53b5e72adaaa1c7e00b0b935a2bd495c",
     "public.zella_prepaid_bill_issue(uuid)": "6d237af8a9989d7e691ee219c6e56456",
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "0f5af7b41dc0031c20bcca47fd409301",
@@ -98,13 +104,14 @@ declare s text; d text;
     "public.zella_prepaid_bills_nothing(public.prepaid_bills)": "7a6542d6a27c8d1fa99348c5757d26fc",
     "public.zella_prepaid_bills_same_business()": "41a7ac025c479da90ac5a9a26cd0cf52",
     "public.zella_prepaid_credit_no_bill(public.prepaid_bills)": "7bd33c2a131afd708b1f5b451e12d712",
+    "public.zella_prepaid_cycle_finalized(jsonb,text)": "b5274a81bc576a3dd0bf9609c048c977",
     "public.zella_prepaid_email_facts(public.billing_invoices)": "fed7cf8ef8a95e2b079c295d800d6319",
     "public.zella_prepaid_email_skip(public.billing_invoices)": "e5272214722443d58784db8d546705d1",
     "public.zella_prepaid_fail(uuid,text)": "a461f092c63f4cce48efafbbb20abf19",
     "public.zella_prepaid_failed(public.billing_outbox)": "5a6b7c73c0036b404204413e4815a730",
     "public.zella_prepaid_key(public.prepaid_bills,text)": "30a19d18d2e6e829c3bac98f35e86a51",
     "public.zella_prepaid_open_held(uuid)": "834febf2ac3b952204a5196bc7283bcd",
-    "public.zella_prepaid_recurring(uuid)": "3eec3391f2aff5fa9c24e24692a3b426",
+    "public.zella_prepaid_recurring(uuid)": "18afcde2d791aab6619b362035601959",
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "dc14f5ecb9456530fe78534c80984c98",
     "public.zella_prepaid_subscription_trg()": "229b8e8297ca8bf208cd4ac0ab5e3598",
     "public.zella_stripe_after_prepay_credit(public.billing_outbox)": "a155b8d16b5608cb395abf839e89e923",
@@ -227,7 +234,10 @@ begin
                and not (c.status = 'previewed' and c.preview_expires_at <= now())) then   -- an expired preview changes nothing
     return jsonb_build_object('error', 'plan_change_open');
   end if;
-  select count(*) filter (where l.stripe_id is null or l.expected_amount_minor is null) into v_missing
+  -- only a link the renewal binder accepts for an extra line (zella_stripe_bind_lines: its local_kind); any other is
+  -- unknown, so no bill is made (SEC-9; CodeAnt round 8 on #703). Units: active lines only, never more than sold.
+  select count(*) filter (where l.stripe_id is null or l.expected_amount_minor is null
+                             or coalesce(l.local_kind, '') not in ('extra_location_price', 'extra_phone_number_price')) into v_missing
     from public.billing_extra_lines e left join public.billing_stripe_links l on l.stripe_id = e.stripe_price and l.kind = 'price' and l.business_id = p_business
    where e.business_id = p_business and e.status = 'active';
   if v_missing > 0 then return jsonb_build_object('error', 'extra_price_unknown'); end if;
@@ -289,9 +299,13 @@ begin
       update public.prepaid_bills set credit_status = 'deleting', updated_at = now() where id = b.id;
       return case when b.status = 'failed' then 'failed' else 'withdrawing' end;
     end if;
+    -- a credit command still on its way, or held because its reply was lost, may yet exist at Stripe; one Stripe refused
+    -- (held with its own error) was never created and never blocks the cleanup (CodeAnt round 8 on #703)
     if b.credit_status not in ('none', 'deleted', 'applied')   -- deleting (its answer next), unknown (a person checks)
        or exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
-                     and o.kind in ('prepay_credit', 'prepay_credit_r') and o.status in ('pending', 'retry_wait', 'sending', 'held')) then
+                     and o.kind in ('prepay_credit', 'prepay_credit_r')
+                     and (o.status in ('pending', 'retry_wait', 'sending')
+                          or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'))) then
       return case when b.status = 'failed' then 'failed' else 'withdrawing' end;
     end if;
     -- an item we never recorded may be on the draft (its command still on its way, or its reply lost past Stripe's
@@ -772,6 +786,25 @@ begin
   return false;   -- unpaid: no new period; the stop holds from the renewal moment (D-137) until the bill is paid
 end $$;
 
+-- invoice.finalized of a renewal carrying our prepaid credit (CodeAnt P1 on #689, A7.2): with the early bill paid the
+-- renewal can still carry pay-as-you-go usage, so it is more than $0, stays open, and sends no invoice.paid until the
+-- usage is paid. The plan period opens here, through the same cycle grant (zella_prepaid_renewal_ok binds it to the
+-- bill and opens it only when that bill is paid), never waiting on the rest of the invoice. A later invoice.paid (or a
+-- replayed event) finds the period open and changes nothing. Usage alone never stops the service (Q-8 is open). Any
+-- other invoice: only recorded, as before.
+create or replace function public.zella_prepaid_cycle_finalized(o jsonb, p_result text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if o ->> 'billing_reason' is distinct from 'subscription_cycle' or o ->> 'status' not in ('open', 'paid')
+     or not exists (select 1 from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x
+                      join public.billing_stripe_links l on l.kind = 'invoice_item' and l.local_kind = 'prepaid_credit'
+                       and l.stripe_id = coalesce(x #>> '{parent,invoice_item_details,invoice_item}', x ->> 'invoice_item')) then
+    return p_result;
+  end if;
+  perform public.zella_stripe_grant_subscription_cycle(o, public.zella_stripe_bind_invoice(o, false));
+  return p_result;
+end $$;
+
 -- invoice.paid, billing reason manual: only our early bill is handled here; anything else is held for a person.
 create or replace function public.zella_stripe_grant_manual(o jsonb, b jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -896,7 +929,10 @@ $o$,
       'new', $n$  if public.zella_prepaid_email_skip(new) then return null; end if;   -- zella_prepaid_bills: the $0 renewal, a withdrawn bill
   d := d || public.zella_prepaid_email_facts(new);   -- zella_prepaid_bills: the early bill is owner-paid, with its due date
   if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
-$n$));
+$n$),
+    jsonb_build_object('sig', 'public.zella_stripe_on_invoice_finalized(billing_events,jsonb)', 'to', '803a18ba9ce2947e6a5f4a957f8b9ba9',
+      'old', $o$select public.zella_stripe_invoice_record(e, o);$o$,
+      'new', $n$select public.zella_prepaid_cycle_finalized(o, public.zella_stripe_invoice_record(e, o));   -- zella_prepaid_bills: the renewal with our credit opens on finalized$n$));
 begin
   for c in select * from jsonb_array_elements(changes) loop
     d := pg_get_functiondef((c ->> 'sig')::regprocedure);
@@ -926,7 +962,7 @@ do $$ declare f text; begin
     'zella_prepaid_credit_no_bill(prepaid_bills)', 'zella_prepaid_bill_withdraw(uuid,text)', 'zella_prepaid_subscription_trg()',
     'zella_prepaid_open_held(uuid)', 'zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)',
     'zella_stripe_grant_manual(jsonb,jsonb)', 'zella_prepaid_bill_paid(uuid,timestamp with time zone)', 'zella_prepaid_email_skip(billing_invoices)',
-    'zella_prepaid_email_facts(billing_invoices)'] loop
+    'zella_prepaid_email_facts(billing_invoices)', 'zella_prepaid_cycle_finalized(jsonb,text)'] loop
     execute format('revoke execute on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

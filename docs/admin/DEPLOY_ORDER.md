@@ -553,8 +553,8 @@ turns the stop on.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
 5b. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a and the billing chain to `sql/zella_extra_line_money_rules.sql`
    (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`669c5013…` to `39bb5bce…`),
-   `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`) and `zella_billing_email_invoice_trg` (`9ed45258…`
-   to `64f26592…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
+   `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`), `zella_billing_email_invoice_trg` (`9ed45258…`
+   to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
