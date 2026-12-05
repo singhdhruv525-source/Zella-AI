@@ -407,4 +407,17 @@ approve
 [ "$(q "select count(*) from public.audit_logs where action = 'platform.rollback_run' and new_data ->> 'migration' = 'zella_platform_approvers' and user_id = '${U}1'")" = 4 ] \
   && ok "each approved rollback is audited (platform.rollback_run, with the approving owner)" || bad "rollback audit"
 
+# an approving owner who loses the role while the rollback runs (CodeAnt, PR #491): the rollback waits for that change
+# and then refuses, so it never runs on the approval of someone who is no longer an owner (D-119)
+"${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply before the approver race"
+q "select public.zella_rollback_approve('${U}6', 'zella_platform_approvers', 'Test rollback')" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zdem "${P[@]}" -c "begin" -c "update public.platform_admins set role = 'security_admin' where user_id = '${U}6'" -c "select pg_sleep(2)" -c "commit" > "$TMPD/dem" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdem' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+out=$("${P[@]}" -f "$RB" 2>&1); wait
+[ "$UP" = yes ] && [ "$(q "select role from public.platform_admins where user_id = '${U}6'")" = security_admin ] && [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(state)" = "8/true/6" ] \
+  && ok "an approving owner demoted while the rollback runs: it waits, then refuses (ROLLBACK_NOT_APPROVED) and changes nothing" \
+  || bad "approver race: up=$UP role=$(q "select role from public.platform_admins where user_id = '${U}6'") state=$(state) $(echo "$out" | grep -m1 ERROR) $(cat "$TMPD/dem")"
+rm -rf "$TMPD"
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

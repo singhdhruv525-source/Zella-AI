@@ -9,7 +9,9 @@
 -- sql/zella_rollback_approvals.sql: owner-provision-business rollback_approve, valid 24 hours, used once, audited as
 -- platform.rollback_approved and platform.rollback_run; replaces CodeRabbit PR #242); otherwise ROLLBACK_NOT_APPROVED and
 -- nothing changes. The approval is taken after the checks above, and only when there is something to undo, so running
--- it again is still safe. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock.
+-- it again is still safe. While the approval is checked, platform_admins and platform_partner are locked (share mode),
+-- so an approver who loses the owner or partner place mid run is seen and the rollback refuses. Read committed only
+-- (ISOLATION_REQUIRED), under the zella_schema_change lock.
 begin;
 do $$
 begin
@@ -67,6 +69,10 @@ begin
     if to_regprocedure('public.zella_rollback_approval_use(text)') is null then
       raise exception 'ROLLBACK_NOT_APPROVED: apply sql/zella_rollback_approvals.sql, then a Zella Voice owner approves this rollback (owner decision D-119). Nothing was changed.';
     end if;
+    -- who is an owner or the partner can't change until this rollback ends: a change in flight finishes first and is
+    -- seen by the approval check, so an approver who just lost the role never lets it run (CodeAnt, PR #491)
+    lock table public.platform_admins in share mode;
+    if to_regclass('public.platform_partner') is not null then execute 'lock table public.platform_partner in share mode'; end if;
     perform public.zella_rollback_approval_use('zella_platform_approvers');
   end if;
   for f in select key as sig, value ->> 0 as before, value ->> 1 as after from jsonb_each(replaced) loop
