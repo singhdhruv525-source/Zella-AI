@@ -553,3 +553,18 @@ the From address. Each step needs the owner's approval on its own, with a backup
 
 Rollback: the previous web build and edge function, then `sql/rollback/zella_admin_member_role_rollback.sql` (roles
 already changed stay as they are).
+
+## Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-150, D-151)
+
+1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_admin_staff_invite.sql`, then
+   `sql/zella_admin_staff_invite_manage.sql`. Approval needed for each (`NN-4`). The first file stops with
+   `OPEN_DUPLICATES` if a business already has two open staff invitations for one email: a person resolves them first.
+2. Deploy `owner-provision-business` (`member_invite`, `member_invite_resend`, `member_invite_cancel`) and `staff-invite`
+   (`asPlatformAdmin`). Deployed before step 1, the actions answer that the database update is needed and save nothing.
+3. The web build (People tab).
+4. When `sql/zella_date_cosmetics.sql` is applied it moves the business app's 60 a day counter to the business's own day
+   (`zella_rate_limit_day`); the admin functions still count a rolling day on the old key, so update them in the same
+   release.
+
+Rollback: the previous web build and edge functions, then `sql/rollback/zella_admin_staff_invite_manage_rollback.sql`,
+then `sql/rollback/zella_admin_staff_invite_rollback.sql` (every invitation, notice and audit row stays).

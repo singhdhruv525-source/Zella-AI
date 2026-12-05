@@ -1,0 +1,123 @@
+-- Zella Voice: Send again and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
+-- docs/admin/PR169_REBUILD_PLAN.md item 7; owner decisions D-113 and D-115 of 5 Dec 2026; rules TEN-3, TEN-7, SEC-7,
+-- SEC-18, DB-8, DB-13, NN-3).
+-- Before this file only a member of the business could send a staff invitation again or cancel it
+-- (zella_resend_invitation, zella_cancel_invitation), so one whose email was held (invitation emails off), failed or
+-- never finished had no way out from the admin page.
+--   zella_admin_staff_invite_resend(actor, business, invitation, reason): reopens it the way the business app's resend
+--     does (pending, error and reminders cleared, invited now, 14 days to accept). The same limits: RESEND_TOO_SOON
+--     within 10 minutes of an email that went out, and the business's shared counters of 20 an hour and 60 a day
+--     (TOO_MANY_INVITES). Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
+--     sql/zella_admin_staff_invite.sql holds it for requests at the same moment). Audit
+--     staff_invitation.resend_requested (status before and after, role, reason, by platform_admin). Nothing is emailed
+--     here: staff-invite sends next, only through zella_invite_email_gate (R6, D-113: while invitation emails are off it
+--     records a dry run and sends nothing). Answer { id, business_id, role, status, expires_at }.
+--   zella_admin_staff_invite_cancel(actor, business, invitation, reason): revoked (as zella_cancel_invitation), so its
+--     link stops working. Audit invitation_revoked (status before, role, reason, by platform_admin).
+--     Answer { id, business_id, status: 'revoked', before }.
+-- Both: server only (the edge actions member_invite_resend and member_invite_cancel, which checked the admin's session
+-- and two step sign in; the database checks the admin again: businesses.manage, NOT_ALLOWED). The invitation must
+-- belong to the business named (NOT_FOUND otherwise; TEN-3), must not be an owner invitation (OWNER_NOT_HERE: it has its
+-- own Resend and Cancel, D-115) and must still be open (pending, sent, failed or expired; CLOSED otherwise). A cancelled
+-- business is BUSINESS_CLOSED. A reason of 10 to 300 characters (REASON_REQUIRED). The invitation row is held, so two
+-- changes to one invitation run one at a time. No email address is copied into the audit rows (PRV-1, PRV-7).
+-- Who can do what after it: admins with businesses.manage, through the edge; signed in and signed out callers can't
+-- run either function (SEC-7). The business app is unchanged.
+-- Dependencies: sql/zella_admin_staff_invite.sql (its unique index), sql/zella_number_orders.sql (zella_actor_can).
+-- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
+-- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Deploy: after sql/zella_admin_staff_invite.sql, then owner-provision-business and the web build. Verify:
+-- tests/admin_staff_invite_manage/run.sh.
+-- Rollback: sql/rollback/zella_admin_staff_invite_manage_rollback.sql (drops both functions; keeps every invitation and
+-- audit row). Needs the owner's approval before production (NN-4).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare s text;
+  owned constant jsonb := '{
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "7dac894e970a5d78fee09d3d6401f13c",
+    "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "24865d27986c47d4448ac6a2f5485156"
+  }';
+begin
+  if to_regclass('public.business_invitations_one_open_staff') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
+     or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
+  end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
+  select * into i from public.business_invitations where id = p_invitation for update;
+  -- the business that owns the row, never only the one the page named (TEN-3)
+  if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
+  if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
+  if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
+  -- the business app's resend rule (zella_invitation_limits): only after an email actually went out
+  if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then raise exception 'RESEND_TOO_SOON'; end if;
+  if i.status in ('failed', 'expired') and exists (select 1 from public.business_invitations o where o.business_id = i.business_id
+       and lower(o.email) = lower(i.email) and o.id <> i.id and o.status in ('pending', 'sent')) then
+    raise exception 'ALREADY_INVITED';
+  end if;
+  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
+     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
+    raise exception 'TOO_MANY_INVITES';
+  end if;
+  begin
+    update public.business_invitations set status = 'pending', reminder_count = 0, last_reminded_at = null, last_error = null,
+           invited_at = now(), expires_at = now() + interval '14 days', updated_at = now()
+     where id = i.id returning * into x;
+  exception when unique_violation then
+    raise exception 'ALREADY_INVITED';   -- the business app opened one for this email at the same moment
+  end;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (i.business_id, p_actor, 'staff_invitation.resend_requested', 'business_invitation', i.id,
+          jsonb_build_object('status', i.status),
+          jsonb_build_object('status', 'pending', 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
+  return jsonb_build_object('id', x.id, 'business_id', x.business_id, 'role', x.role, 'status', x.status, 'expires_at', x.expires_at);
+end $$;
+
+create or replace function public.zella_admin_staff_invite_cancel(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
+  select * into i from public.business_invitations where id = p_invitation for update;
+  if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
+  if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
+  update public.business_invitations set status = 'revoked', updated_at = now() where id = i.id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (i.business_id, p_actor, 'invitation_revoked', 'business_invitation', i.id,
+          jsonb_build_object('status', i.status),
+          jsonb_build_object('status', 'revoked', 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
+  return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'status', 'revoked', 'before', i.status);
+end $$;
+
+revoke all on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
+  from public, anon, authenticated;
+grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
+  to service_role;
+
+do $$ begin
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '7dac894e970a5d78fee09d3d6401f13c'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> '24865d27986c47d4448ac6a2f5485156' then
+    raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
+  end if;
+end $$;
+commit;

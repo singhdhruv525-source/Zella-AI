@@ -1,0 +1,86 @@
+// #169 rebuild R8: invite a staff member, send it again or cancel it from the admin business page. The database decides
+// (sql/zella_admin_staff_invite.sql, sql/zella_admin_staff_invite_manage.sql; tested on the database by
+// tests/admin_staff_invite/run.sh and tests/admin_staff_invite_manage/run.sh); this checks the edge actions. The email
+// is sent by staff-invite afterwards, never here.
+import { assertEquals, assertRejects } from "jsr:@std/assert@1";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { DETAIL_PERMISSIONS, STAFF_INVITE_ERRORS, detailHandlers } from "./detail.ts";
+
+class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
+const kit = { text: (v: unknown, max = 500) => String(v ?? "").trim().slice(0, max), requireId: (v: unknown) => String(v), InputError };
+const BIZ = "3e000000-0000-0000-0000-00000000b000";
+const INV = "3e000000-0000-0000-0000-00000000c000";
+const REASON = "The owner asked us on the phone";
+
+function client(answer: { data?: unknown; error?: { message: string; code?: string } }) {
+  const calls: unknown[] = [];
+  const c = {
+    rpc: (fn: string, args: unknown) => { calls.push([fn, args]); return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null }); },
+    from: () => { throw new Error("no table is read or written here"); },
+  };
+  return { c: c as unknown as SupabaseClient, calls };
+}
+const h = (c: SupabaseClient, fields: Record<string, unknown>) =>
+  detailHandlers(c, { businessId: BIZ, invitationId: INV, email: "Pat@Example.com", name: "Pat Lee", role: "staff", reason: REASON, ...fields }, kit, "admin-1").handlers;
+
+Deno.test("the three actions need businesses.manage", () => {
+  assertEquals([DETAIL_PERMISSIONS.member_invite, DETAIL_PERMISSIONS.member_invite_resend, DETAIL_PERMISSIONS.member_invite_cancel],
+    ["businesses.manage", "businesses.manage", "businesses.manage"]);
+});
+
+Deno.test("member_invite asks the database as the signed in admin and answers what it saved, never that it was sent", async () => {
+  const { c, calls } = client({ data: { id: INV, business_id: BIZ, role: "staff", status: "pending", expires_at: "2026-12-19T12:00:00Z" } });
+  const out = await h(c, {}).member_invite();
+  assertEquals(calls, [["zella_admin_staff_invite", { p_actor: "admin-1", p_business: BIZ, p_email: "Pat@Example.com", p_name: "Pat Lee", p_role: "staff", p_reason: REASON }]]);
+  assertEquals(out, { businessId: BIZ, invitationId: INV, role: "staff", status: "pending", expiresAt: "2026-12-19T12:00:00Z" });
+});
+
+Deno.test("member_invite refuses before the database: an owner, an unknown role, no email, a short reason", async () => {
+  for (const [fields, words] of [
+    [{ role: "owner" }, STAFF_INVITE_ERRORS.OWNER_NOT_HERE[0]],
+    [{ role: "boss" }, STAFF_INVITE_ERRORS.BAD_ROLE[0]],
+    [{ email: "" }, STAFF_INVITE_ERRORS.BAD_EMAIL[0]],
+    [{ reason: "short" }, "Give a reason of at least 10 characters"],
+  ] as const) {
+    const { c, calls } = client({ data: {} });
+    await assertRejects(() => h(c, fields).member_invite(), InputError, words);
+    assertEquals(calls, []);
+  }
+});
+
+Deno.test("member_invite_resend and member_invite_cancel name the invitation and the business the page showed", async () => {
+  const r = client({ data: { id: INV, business_id: BIZ, role: "staff", status: "pending", expires_at: "2026-12-19T12:00:00Z" } });
+  assertEquals(((await h(r.c, {}).member_invite_resend()) as Record<string, unknown>).status, "pending");
+  assertEquals(r.calls, [["zella_admin_staff_invite_resend", { p_actor: "admin-1", p_business: BIZ, p_invitation: INV, p_reason: REASON }]]);
+  const x = client({ data: { id: INV, business_id: BIZ, status: "revoked", before: "sent" } });
+  assertEquals(await h(x.c, {}).member_invite_cancel(), { businessId: BIZ, invitationId: INV, status: "revoked", before: "sent" });
+  assertEquals(x.calls, [["zella_admin_staff_invite_cancel", { p_actor: "admin-1", p_business: BIZ, p_invitation: INV, p_reason: REASON }]]);
+});
+
+Deno.test("each database refusal has words that say nothing was saved or changed", async () => {
+  for (const action of ["member_invite", "member_invite_resend", "member_invite_cancel"] as const) {
+    for (const code of Object.keys(STAFF_INVITE_ERRORS)) {
+      const { c } = client({ error: { message: code } });
+      const e = await assertRejects(() => h(c, {})[action](), InputError);
+      assertEquals([e.message, (e as InputError).status], STAFF_INVITE_ERRORS[code]);
+    }
+  }
+  for (const [words] of Object.values(STAFF_INVITE_ERRORS)) {
+    assertEquals(/Nothing was (saved|changed)\./.test(words), true, words);
+  }
+});
+
+Deno.test("before the database update, each action says so and changes nothing", async () => {
+  for (const [action, fn] of [["member_invite", "zella_admin_staff_invite"], ["member_invite_resend", "zella_admin_staff_invite_resend"],
+    ["member_invite_cancel", "zella_admin_staff_invite_cancel"]] as const) {
+    const { c } = client({ error: { message: `Could not find the function public.${fn}`, code: "PGRST202" } });
+    const e = await assertRejects(() => h(c, {})[action](), InputError);
+    assertEquals((e as InputError).status, 503);
+  }
+});
+
+Deno.test("no audit row of their own (the database records staff_invited, staff_invitation.resend_requested and invitation_revoked)", () => {
+  const { c } = client({});
+  const a = detailHandlers(c, {}, kit, "admin-1").audited;
+  assertEquals([a.member_invite({}), a.member_invite_resend({}), a.member_invite_cancel({})], [null, null, null]);
+});

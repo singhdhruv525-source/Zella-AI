@@ -111,6 +111,14 @@ the admin business page, with a reason and only from the role the page showed, a
 is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownership transfer, G4). Built, not applied:
 `sql/zella_admin_member_role.sql` (#169 rebuild R7).
 
+A Zella Voice admin with `businesses.manage` can also invite a staff member (admin, manager, staff or viewer, never an
+owner) from the admin business page, send a staff invitation again or cancel it, each with a reason, under the business
+app's limits (14 days, one open invitation per email held by the unique index `business_invitations_one_open_staff`,
+the shared 20 an hour and 60 a day counters, the plan's seats). The email goes only through the invitation emails
+switch (D-113, D-145). Every active owner of the business is told in the app, one notification each with no name or
+email (D-151). Built, not applied: `sql/zella_admin_staff_invite.sql`, `sql/zella_admin_staff_invite_manage.sql`
+(#169 rebuild R8).
+
 **REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
 - `businesses.view` / `businesses.manage`
 - `telephony.manage`
@@ -3400,6 +3408,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
 | D-145 | ~~Owner invitations while invitation emails are off~~ **Decided 5 Dec 2026:** business invitation emails (owner and staff) stay behind `auth_invite_emails_live` (D-113) only until launch. While it is off, Finish setup still finishes and switches the business on; the invitation is saved as pending, never marked sent, a dry run is recorded, and the page says "Saved, not emailed: invitation emails are switched off. Use Resend invitation once they are on." Resend and staff invitations work the same. At launch the owner turns the switch on once (#169 rebuild R6) | owner, closed |
 | D-146 | ~~Are Zella Voice's own admin invitations behind the switch?~~ **Decided 5 Dec 2026:** no. Invitations to Zella Voice's own admins (`admin_invite`) always send and never ask `auth_invite_emails_live` (#169 rebuild R6, tested in `invite_gate_test.ts`) | owner, closed |
+| D-150 | ~~Admin invitations while a business is stopped for non-payment~~ **Decided 5 Dec 2026:** refused, the same rule for everyone (D-132). Built after R12a and R12b merge (#671, #676), so no guard is written against a branch; R8 does not have it yet | owner, closed |
+| D-151 | ~~Is the business owner told when a Zella Voice admin invites someone?~~ **Decided 5 Dec 2026:** always. One in-app notification to each active owner through `staff_notifications` (`staff_invited_by_zella_voice`), no name or email address in it so a push carries no personal data (#169 rebuild R8) | owner, closed |
 
 ### 23.1d Decided by the owner (24 to 27 Nov 2026)
 
@@ -3514,6 +3524,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 | Invitation emails until launch (D-145, D-146, 5 Dec 2026) | While `auth_invite_emails_live` is off, business invitations (owner and staff) are saved, never marked sent, with a dry run recorded and "Saved, not emailed" on screen; Finish setup still finishes and switches the business on; the owner turns the switch on once at launch. Zella Voice's own admin invitations always send | `NN-3`, `ARC-8`, `UX-2`, R6 |
+| Staff invitations from the admin page (D-150, D-151, 5 Dec 2026) | A Zella Voice admin may invite staff to a business under the business app's limits; every owner is told in the app (D-151); refused while the business is stopped for non-payment, built after R12b (D-150) | `TEN-6`, `P5`, `UX-24`, R8 |
 
 ### 23.3 Rulebook alignment
 

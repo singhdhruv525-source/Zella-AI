@@ -2,7 +2,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { type AuthUser, type Deps, type Invitation, sendInvitation } from "./logic.ts";
 
-const OWNER = "u-owner", ADMIN = "u-admin";
+const OWNER = "u-owner", ADMIN = "u-admin", PLATFORM = "u-zella-admin";
 function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
   const calls: string[] = [];
   const invitation: Invitation = { id: "i1", business_id: "b1", email: "Person@Example.com", owner_name: "Pat", role: "staff", status: "pending", expires_at: null, ...inv };
@@ -19,6 +19,8 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     fail: async (_i, e) => { calls.push(`fail:${e}`); return "failed"; },
     rateLimit: async () => true,
     emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: true }; },
+    platformCanManage: async (u) => u === PLATFORM,
+    finalizeAsPlatformAdmin: async (_i, actor, user, existing) => { calls.push(`admin-finalize:${actor}:${user}:${existing}`); return "sent"; },
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
   };
@@ -176,4 +178,51 @@ Deno.test("the switch is asked only after every refusal and the send limits", as
   const closed = fake({}, { status: "accepted" });
   await sendInvitation(closed.deps, OWNER, "i1");
   assertEquals(closed.calls, []);
+});
+
+// #169 rebuild R8: a Zella Voice admin sends a staff invitation made on the admin business page
+Deno.test("platform admin mode: businesses.manage checked, the one gate asked, the admin finalizer used", async () => {
+  const { deps, calls } = fake({}, { role: "admin" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
+  assertEquals(calls, ["gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
+});
+
+Deno.test("platform admin mode: an admin without businesses.manage is refused before any email or gate", async () => {
+  const { deps, calls } = fake();
+  const r = await sendInvitation(deps, OWNER, "i1", { asPlatformAdmin: true });   // a business owner has no platform role
+  assertEquals(r.status, 403);
+  assertEquals(calls, []);
+});
+
+Deno.test("platform admin mode: a permission that can't be checked refuses (fails closed)", async () => {
+  const { deps, calls } = fake({ platformCanManage: async () => { throw new Error("db down"); } });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals(r.status, 403);
+  assertEquals(calls, []);
+});
+
+Deno.test("platform admin mode: two step sign in first, owner invitations refused, emails off sends nothing", async () => {
+  const mfa = fake({ mfaSatisfied: async () => false });
+  assertEquals((await sendInvitation(mfa.deps, PLATFORM, "i1", { asPlatformAdmin: true })).body.code, "MFA_REQUIRED");
+  const own = fake({}, { role: "owner" });
+  assertEquals((await sendInvitation(own.deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 403);
+  assertEquals(own.calls, []);
+  const off = fake({ emailGate: async (_i, a) => { off.calls.push(`gate:${a}`); return { live: false }; } });
+  const r = await sendInvitation(off.deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals(r, { status: 200, body: { sent: false, emailsOff: true } });
+  assertEquals(off.calls, ["gate:u-zella-admin"]);
+});
+
+Deno.test("platform admin mode: the business app's finalizer is never used, and a business member isn't asked", async () => {
+  const { deps, calls } = fake({ callerRole: async () => { throw new Error("must not be asked"); } });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals(r.status, 200);
+  assertEquals(calls.some((c) => c.startsWith("finalize:")), false);
+});
+
+Deno.test("business app mode never uses the admin finalizer", async () => {
+  const { deps, calls } = fake();
+  await sendInvitation(deps, OWNER, "i1");
+  assertEquals(calls.some((c) => c.startsWith("admin-finalize:")), false);
 });

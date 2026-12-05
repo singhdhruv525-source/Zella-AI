@@ -6,6 +6,8 @@
 // through an email link (sql/zella_invitation_hardening.sql). Deploy that SQL before this function.
 //
 //   POST { invitationId }   (signed in; the caller must be an active owner or admin of that business)
+//   POST { invitationId, asPlatformAdmin: true }   (#169 rebuild R8: a Zella Voice admin with businesses.manage, for a
+//        staff invitation made on the admin business page; finished by zella_admin_staff_invite_finalize)
 //   -> { sent: true, existingAccount: boolean }
 //
 // verify_jwt is off for the same reason as owner-provision-business: the function checks the caller's token itself.
@@ -66,6 +68,8 @@ Deno.serve(withCors(async (req: Request) => {
   body = obj;
   const invitationId = typeof body?.invitationId === "string" ? body.invitationId : "";
   if (!UUID_RE.test(invitationId)) return respond({ error: "Invalid request" }, 400);
+  if (body.asPlatformAdmin !== undefined && typeof body.asPlatformAdmin !== "boolean") return respond({ error: "Invalid request" }, 400);   // SEC-13
+  const asPlatformAdmin = body.asPlatformAdmin === true;
 
   const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -113,12 +117,19 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw new Error(`zella_invite_email_gate: ${error.message}`);
       return data as { live: boolean };
     },
+    async platformCanManage(id) {
+      const { data, error } = await admin.rpc("zella_actor_can", { p_actor: id, p_permission: "businesses.manage" });
+      if (error) throw error;
+      return data === true;
+    },
+    finalizeAsPlatformAdmin: (invitationId, actorId, userId, existing) =>
+      rpcText(admin, "zella_admin_staff_invite_finalize", { p_actor: actorId, p_invitation: invitationId, p_auth_user: userId, p_existing_account: existing }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };
 
   try {
-    const result = await sendInvitation(deps, user.id, invitationId);
+    const result = await sendInvitation(deps, user.id, invitationId, { asPlatformAdmin });
     if (result.status >= 500) console.error("staff-invite failed", invitationId, result.body.error);
     return respond(result.body, result.status);
   } catch (e) {

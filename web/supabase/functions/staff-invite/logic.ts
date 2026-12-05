@@ -26,6 +26,11 @@ export interface Deps {
   // #169 rebuild R6 (D-113): the live switch auth_invite_emails_live, asked through zella_invite_email_gate, which records
   // a dry run on the invitation's business while it is off
   emailGate(invitationId: string, actorId: string): Promise<{ live: boolean }>;
+  // #169 rebuild R8: a Zella Voice admin sending a staff invitation made on the admin business page. Their platform
+  // permission (businesses.manage, zella_actor_can) and the server only finalizer, which checks that admin again
+  // (sql/zella_admin_staff_invite.sql)
+  platformCanManage(userId: string): Promise<boolean>;
+  finalizeAsPlatformAdmin(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
   now(): Date;
 }
 
@@ -45,7 +50,10 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   NOT_FOUND: [404, "Invitation not found"],
 };
 
-export async function sendInvitation(deps: Deps, callerId: string, invitationId: string): Promise<Result> {
+export type SendMode = { asPlatformAdmin?: boolean };
+
+export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: SendMode = {}): Promise<Result> {
+  const platform = mode.asPlatformAdmin === true;
   // Two-step sign-in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
   let mfaOk = false;
@@ -55,11 +63,20 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   const invitation = await deps.getInvitation(invitationId);
   if (!invitation) return err(404, "Invitation not found");
 
-  // The caller must run this business, checked here and never taken from the request (and again when finishing).
-  const role = await deps.callerRole(invitation.business_id, callerId);
-  if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
-  if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
-  if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
+  if (platform) {
+    // R8: a Zella Voice admin with businesses.manage, checked here by the database's own rule and again when finishing.
+    // A business membership is never asked: the admin path and the business app's path stay apart. An error refuses.
+    let can = false;
+    try { can = await deps.platformCanManage(callerId); } catch { can = false; }
+    if (!can) return err(403, "Your admin role doesn't allow inviting people to a business.", "NOT_ALLOWED");
+    if (invitation.role === "owner") return err(403, "The owner's invitation has its own Resend invitation.", "OWNER_NOT_HERE");
+  } else {
+    // The caller must run this business, checked here and never taken from the request (and again when finishing).
+    const role = await deps.callerRole(invitation.business_id, callerId);
+    if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
+    if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
+    if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
+  }
   if (!["pending", "sent", "failed"].includes(invitation.status)) return err(409, "This invitation is already closed.");
   if (invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
   if (!(await deps.businessOpen(invitation.business_id))) return err(409, "This workspace is closed.");
@@ -108,7 +125,9 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
 
   let outcome: string;
   try {
-    outcome = await deps.finalize(invitation.id, callerId, target.id, existingAccount);
+    outcome = platform
+      ? await deps.finalizeAsPlatformAdmin(invitation.id, callerId, target.id, existingAccount)
+      : await deps.finalize(invitation.id, callerId, target.id, existingAccount);
   } catch (e) {
     // the email went out but the invitation couldn't be marked; recording "failed" is safe (it never reopens)
     await deps.fail(invitation.id, "finalize: " + (e instanceof Error ? e.message : String(e))).catch(() => "");

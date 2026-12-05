@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Send again and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
+# docs/admin/PR169_REBUILD_PLAN.md item 7; D-113, D-115; TEN-3, TEN-7, SEC-7, SEC-18, DB-8, DB-13, NN-3),
+# sql/zella_admin_staff_invite_manage.sql on top of sql/zella_admin_staff_invite.sql.
+# Checks: before (no functions); needs the invite file; refuses repeatable read; applies, twice; who may (businesses.manage
+# only; support, read only, a business's own owner, signed in and signed out refused); the invitation must belong to the
+# business named (TEN-3, TEN-7); never an owner invitation (D-115); a reason; only an open one (pending, sent, failed,
+# expired); Send again: reopened for 14 days with its error and reminders cleared, not within 10 minutes of an email that
+# went out, never next to another open invitation for that email, the shared 20 an hour and 60 a day counters; Cancel:
+# revoked, so its link stops working; each audited once with the status before (no email address); rollback exact and
+# twice, keeping every row; drift refused.
+# Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffmanage}
+. "$REPO/tests/lib/aiphone_fixtures.sh"
+F="$REPO/sql/zella_admin_staff_invite_manage.sql"; RB="$REPO/sql/rollback/zella_admin_staff_invite_manage_rollback.sql"
+SIG_R='zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'; SIG_C='zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'
+fns() { q "select count(*) from pg_proc where proname in ('zella_admin_staff_invite_resend', 'zella_admin_staff_invite_cancel')"; }
+md() { q "select md5(pg_get_functiondef('public.$1'::regprocedure))"; }
+O=${U}a
+q "insert into auth.users (id, email, invited_at) values ('$O','o@staffmanage.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A','$O','owner','active')" > /dev/null || { bad "fixtures"; finish; exit 1; }
+REASON='The owner asked us on the phone'
+mk() { # business email status role [invited_at]
+  q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at, reminder_count, last_error)
+     values ('$1', '$2', 'Test Person', '$O', '$3', '$4', ${5:-now() - interval '1 hour'}, now() + interval '3 days', 2, case when '$3' = 'failed' then 'smtp said no' end) returning id" | head -1; }
+resend() { srv "select public.zella_admin_staff_invite_resend('$1', '$2', '$3', '${4:-$REASON}') ->> 'status'"; }
+cancel() { srv "select public.zella_admin_staff_invite_cancel('$1', '$2', '$3', '${4:-$REASON}') ->> 'status'"; }
+st() { q "select status from public.business_invitations where id = '$1'"; }
+
+[ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
+"${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
+  && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+M1=$(md "$SIG_R"); M2=$(md "$SIG_C")
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_R")/$(md "$SIG_C")" = "$M1/$M2" ] && ok "applies again with no change" || bad "second apply"
+
+SENT=$(mk "$A" sent@staffmanage.test sent staff)
+# who may
+for a in "${U}4" "${U}5" "$O"; do
+  [ "$(resend "$a" "$A" "$SENT")/$(cancel "$a" "$A" "$SENT")" = "NOT_ALLOWED/NOT_ALLOWED" ] || bad "who may: $a"
+done
+[ "$(st "$SENT")" = sent ] && ok "support, a read only admin and the business's own owner can't use the admin path" || bad "who may changed"
+for r in authenticated anon; do
+  [[ "$("${P[@]}" -c "set role $r" -c "select public.zella_admin_staff_invite_cancel('${U}3', '$A', '$SENT', '$REASON')" 2>&1)" == *"permission denied"* ]] \
+    && [[ "$("${P[@]}" -c "set role $r" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$SENT', '$REASON')" 2>&1)" == *"permission denied"* ]] \
+    && ok "$r callers can't run either function (server only, SEC-7)" || bad "$r"
+done
+[ "$(resend "${U}3" "$B" "$SENT")/$(cancel "${U}3" "$B" "$SENT")" = "NOT_FOUND/NOT_FOUND" ] && [ "$(st "$SENT")" = sent ] \
+  && ok "another business's invitation is NOT_FOUND and unchanged (TEN-3, TEN-7)" || bad "cross business"
+[ "$(resend "${U}3" "$A" ca000000-0000-0000-0000-0000000009ff)" = NOT_FOUND ] && ok "an unknown invitation is NOT_FOUND" || bad "unknown"
+OWN=$(mk "$A" owner.a@staffmanage.test pending owner)
+[ "$(resend "${U}3" "$A" "$OWN")/$(cancel "${U}3" "$A" "$OWN")" = "OWNER_NOT_HERE/OWNER_NOT_HERE" ] && [ "$(st "$OWN")" = pending ] \
+  && ok "the owner's invitation isn't changed here (it has its own Resend and Cancel, D-115)" || bad "owner"
+[ "$(resend "${U}3" "$A" "$SENT" short)/$(cancel "${U}3" "$A" "$SENT" short)" = "REASON_REQUIRED/REASON_REQUIRED" ] && ok "a reason of 10 to 300 characters is needed" || bad "reason"
+
+# Send again
+JUST=$(mk "$A" just@staffmanage.test sent viewer "now() - interval '2 minutes'")
+[ "$(resend "${U}3" "$A" "$JUST")" = RESEND_TOO_SOON ] && [ "$(st "$JUST")" = sent ] && ok "not within 10 minutes of an email that went out (RESEND_TOO_SOON)" || bad "too soon"
+FAILED=$(mk "$A" failed@staffmanage.test failed staff "now() - interval '1 minute'")
+[ "$(resend "${U}3" "$A" "$FAILED")" = pending ] && [ "$(q "select status || '/' || reminder_count || '/' || coalesce(last_error, 'none') || '/' || (expires_at > now() + interval '13 days')
+     from public.business_invitations where id = '$FAILED'")" = "pending/0/none/true" ] \
+  && ok "a failed one is reopened at once: pending, error and reminders cleared, 14 days again" || bad "resend failed"
+[ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.resend_requested' and entity_id = '$FAILED' and business_id = '$A' and user_id = '${U}3'
+        and old_data ->> 'status' = 'failed' and new_data ->> 'status' = 'pending' and new_data ->> 'reason' = '$REASON' and new_data ->> 'by' = 'platform_admin'
+        and new_data::text not ilike '%staffmanage.test%'")" = 1 ] && ok "audited once with the status before, the reason, no email address (DB-13)" || bad "resend audit"
+EXPD=$(mk "$A" twice@staffmanage.test expired staff); mk "$A" twice@staffmanage.test pending manager > /dev/null
+[ "$(resend "${U}3" "$A" "$EXPD")" = ALREADY_INVITED ] && [ "$(st "$EXPD")" = expired ] && ok "never reopened next to another open invitation for that email (ALREADY_INVITED)" || bad "already invited"
+W=$(q "select to_timestamp(floor(extract(epoch from now()) / 3600) * 3600)")
+q "insert into public.rate_limits (key, window_start, hits) values ('invite:business:$A:h', '$W', 20) on conflict (key, window_start) do update set hits = 20" > /dev/null
+[ "$(resend "${U}3" "$A" "$SENT")" = TOO_MANY_INVITES ] && [ "$(st "$SENT")" = sent ] && ok "the business's shared 20 an hour counter refuses, changing nothing" || bad "hour limit"
+q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/null
+[ "$(resend "${U}3" "$A" "$SENT")" = pending ] && ok "a sent one over 10 minutes old is sent again" || bad "resend sent"
+
+# Cancel
+[ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
+[ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'
+        and old_data ->> 'status' = 'pending' and new_data ->> 'reason' = '$REASON' and new_data ->> 'by' = 'platform_admin' and new_data::text not ilike '%staffmanage.test%'")" = 1 ] \
+  && ok "cancel: audited once with the status before and the reason, no email address" || bad "cancel audit"
+[ "$(cancel "${U}3" "$A" "$SENT")/$(resend "${U}3" "$A" "$SENT")" = "CLOSED/CLOSED" ] && ok "a cancelled invitation is CLOSED for both" || bad "closed"
+ACC=$(mk "$A" accepted@staffmanage.test accepted staff)
+[ "$(cancel "${U}3" "$A" "$ACC")" = CLOSED ] && [ "$(st "$ACC")" = accepted ] && ok "an accepted invitation can't be cancelled here (remove the member instead)" || bad "accepted"
+[ "$(cancel "${U}3" "$A" "$EXPD")" = revoked ] && ok "an expired one can be cancelled" || bad "cancel expired"
+q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/null
+[ "$(resend "${U}3" "$A" "$FAILED")" = BUSINESS_CLOSED ] && ok "a closed business's invitations aren't sent again" || bad "business closed"
+q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
+
+ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes both functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
+[ "$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations")" = "$ROWS" ] \
+  && [ "$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")" = "$AUD" ] \
+  && ok "rollback keeps every invitation and audit row" || bad "rollback rows"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_R")/$(md "$SIG_C")" = "$M1/$M2" ] && ok "applies again after the rollback" || bad "re-apply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.$SIG_C'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "a changed function stops the migration" || bad "migration drift"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)" = 2 ] && ok "a changed function stops the rollback, changing nothing" || bad "rollback drift"
+finish

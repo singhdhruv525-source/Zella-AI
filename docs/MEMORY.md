@@ -1202,6 +1202,14 @@ most often needed:
   staff and viewer only; owners are made and changed only by ownership transfer (G4). `zella_admin_member_set_role`
   (server only, `businesses.manage` checked again, a reason, from the role the page showed, audited
   `member.role_changed`; `sql/zella_admin_member_role.sql`, built, not applied).
+- **Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-145, D-150, D-151, owner, 5 Dec
+  2026):** `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
+  finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
+  without the email address); the business app's limits; the unique index `business_invitations_one_open_staff` (one
+  open staff invitation per business and email, for the business app's writes too); staff-invite's
+  `asPlatformAdmin` mode sends only through `zella_invite_email_gate`; each active owner gets one in-app notice
+  (D-151). D-150 (refused while stopped for non-payment) is built after R12b merges. The seat line in the invite
+  pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The
