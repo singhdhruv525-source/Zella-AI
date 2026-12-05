@@ -2471,6 +2471,20 @@ test('outbound call: the appointment time the assistant reads names the business
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
 
+// a Windows checkout ends each line in \r\n: the Decide result's placeholder is still replaced (CodeAnt, PR #673)
+const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join, relative } = await import('node:path');
+test('a Decide worker checked out with Windows line endings still gets the shared result', () => {
+  const src = new URL('./src/', import.meta.url).pathname;
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['sms-decide.js', 'sms-task-decide.js', 'email-decide.js', 'email-task-decide.js']) {
+    writeFileSync(join(dir, f), readFileSync(join(src, f), 'utf8').replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__SMS_DECIDE_RESULT__') && !code.includes('__EMAIL_DECIDE_RESULT__'), f + ' has no placeholder left');
+  }
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);
