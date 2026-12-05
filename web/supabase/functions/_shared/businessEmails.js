@@ -111,9 +111,12 @@ const L = (d, path) => `${d.appUrl}${path}`;
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
 // the stop, only when the database says it is enforced (stopped: true); otherwise nothing is claimed (NN-11). Calls
 // go to the fallback number only when the database says the call gate forwards them (callsForwarded: true, G-37)
-const stoppedWords = (d) => !(has(d, "stopped") && d.stopped === true) ? "" : has(d, "callsForwarded") && d.callsForwarded === true && has(d, "fallbackPhone")
-  ? ` Your AI receptionist has stopped answering and calls go to ${d.fallbackPhone} until it is paid.`
-  : " Your AI receptionist has stopped answering until it is paid."
+const stoppedWords = (d, until = "it is paid") => !(has(d, "stopped") && d.stopped === true) ? "" : has(d, "callsForwarded") && d.callsForwarded === true && has(d, "fallbackPhone")
+  ? ` Your AI receptionist has stopped answering and calls go to ${d.fallbackPhone} until ${until}.`
+  : ` Your AI receptionist has stopped answering until ${until}.`
+// a card retry is promised only when the database says automatic payment is on (D-136): a missing fact (an older
+// queued email) or false promises nothing (CodeAnt on #699)
+const autoPay = (d) => has(d, "autoPayOn") && d.autoPayOn === true
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
 const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== "";
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
@@ -740,14 +743,14 @@ export const EMAILS = [
   // (stopped: true from the database); never "keeps answering" and never a claim when it isn't known (NN-11)
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment of ${d.total} didn't go through`, headline: "Your payment didn't go through",
-    summary: { text: `${d.reason}${has(d, "retryDate") && !(has(d, "autoPayOn") && d.autoPayOn === false) ? ` We will try again on ${d.retryDate}.` : ""}${stoppedWords(d)}`,
+    summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try again on ${d.retryDate}.` : ""}${stoppedWords(d)}`,
       tiles: [["Amount due", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
-    blocks: [...(has(d, "retryDate") && !(has(d, "autoPayOn") && d.autoPayOn === false) ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
+    blocks: [...(has(d, "retryDate") && autoPay(d) ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
       alert(has(d, "stopped") && d.stopped === true ? "Paying now turns everything back on" : "Paying now stops all of this", "Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.")],
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
   e("D2", "billing_d", "Confirm your payment", "the bank asks for confirmation (3D Secure)", M, (d) => ({
     tone: "heads", icon: "shield", label: "Confirm", subject: "Your bank needs you to confirm a payment", headline: "Please confirm your payment",
-    summary: { text: `Your bank asked you to confirm the payment of ${d.total}. It takes a moment on Stripe's secure page.` }, button: ["Confirm the payment", PAY(d)], footer: BILL_FOOT })),
+    summary: { text: `Your bank asked you to confirm the payment of ${d.total}. It takes a moment on Stripe's secure page.${stoppedWords(d, "the payment is confirmed")}` }, button: ["Confirm the payment", PAY(d)], footer: BILL_FOOT })),
   e("D8", "billing_d", "Account suspended for payment", "the business is suspended because a payment is overdue", M, (d) => ({
     tone: "urgent", icon: "lock", label: "Suspended", subject: "Your Zella Voice account is suspended: payment overdue", headline: "Your account is suspended", sub: `Since ${d.date}`,
     summary: { text: `Your Zella Voice account was suspended because a payment is overdue. ${d.hasFallback ? `Calls go to ${d.fallbackPhone} until it is paid.` : "Callers hear a short message that the business can't take their call right now."}` },
@@ -757,11 +760,14 @@ export const EMAILS = [
     summary: { text: `Your account is active again from ${d.date}. Your AI receptionist is answering calls.` }, button: ["Open Zella Voice", L(d, "/")], footer: BILL_FOOT })),
   e("D3", "billing_d", "Retry failed", "each failed retry, with automatic payment on", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment attempt ${d.attempt} failed`, headline: "We still couldn't take the payment",
-    summary: { text: `${d.reason}${has(d, "retryDate") ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
+    summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
   e("D4", "billing_d", "Final notice", "the day before the last try on the card, with automatic payment on", M, (d) => ({
-    tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
-    summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` }, button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+    tone: "urgent", icon: "warn", label: "Final notice", ...(autoPay(d)
+      ? { subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
+          summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` } }
+      : { subject: `Final notice: please pay ${d.total}`, headline: "Please pay your bill", summary: { text: `Please pay ${d.total} today.${stoppedWords(d)}` } }),
+    button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
   e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your service is paused: payment overdue", headline: "Your AI receptionist is paused",
     summary: { text: d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`

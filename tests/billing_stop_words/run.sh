@@ -112,11 +112,19 @@ N=$(note "$BA" payment_failed)
 [[ "$N" != *"stopped"* ]] && ok "the payment stop isn't installed or enforced here: no claim that service stopped (NN-11)" || bad "claims stop: $N"
 [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] && ok "D1 carries stopped false when the stop isn't enforced" || bad "D1 stopped fact"
 reset
+# CodeAnt on #699 (P1): the switch on but this business not stopped (stubbed) is never called a stop
+q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', false, 'enforced', true) \$\$" > /dev/null
+evt evt_a0 invoice.payment_failed "$(inv in_A0 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" != *"stopped"* ]] && [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] \
+  && ok "enforcement on but the business not stopped: no stop words, D1 stopped false (only an actual, enforced stop)" || bad "P1: $N"
+reset
 # the stop enforced (the one check stubbed to answer enforced for this isolated copy only)
 q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', true, 'enforced', true, 'reason', 'past_due') \$\$" > /dev/null
-# the call gate stubbed too: calls to A are forwarded to its own number, B has none (D-76, D-126, G-37)
+# the call gate stubbed too: calls to A are forwarded to its own number; B has a number but the gate answers its calls
+# (call enforcement off), so they are not forwarded (D-76, D-126, G-37; CodeAnt on #699)
 GATE_DEF=$(q "select pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure)")   # put back after
-q "create or replace function public.zella_call_gate(p_business_id uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('number', case when p_business_id = '$BA' then '+15125550999' end) \$\$" > /dev/null
+q "create or replace function public.zella_call_gate(p_business_id uuid) returns jsonb language sql stable as \$\$ select case when p_business_id = '$BA' then jsonb_build_object('action', 'forward', 'number', '+15125550999') else jsonb_build_object('action', 'answer', 'number', '+15125550998') end \$\$" > /dev/null
 evt evt_a2 invoice.payment_failed "$(inv in_A2 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
 N=$(note "$BA" payment_failed)
 [[ "$N" == *"stopped"* && "$N" == *"until the bill is paid"* && "$N" == *"try your card again"* ]] && ok "stop enforced, auto pay on: service is stopped until the bill is paid, and Stripe retries (D-63, D-142)" || bad "enforced on: $N"

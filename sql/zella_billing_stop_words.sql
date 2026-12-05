@@ -17,7 +17,8 @@
 --      on (Stripe retries, D-136); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
 --      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js), autoPayOn from the
 --      same subscription row (no retry date with auto pay off, D-136), and callsForwarded: true only when the call gate
---      (zella_call_gate, when installed) forwards the calls to the business's own number (D-76, D-126, G-37).
+--      (zella_call_gate, when installed) answers 'forward' for the business (D-76, D-126, G-37). "Stopped" means the
+--      one check reports an actual stop (stopped) that is enforced (enforced), never the switch alone; D2 says it too.
 -- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
 -- (one notice per stop); no D1 is added for it.
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants).
@@ -39,7 +40,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "789a97b655cb38490948400e9a710591"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "e6563b910078b03ef10b279f548abf93"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -109,11 +110,14 @@ begin
   select * into s from public.subscriptions where business_id = v_biz;
   v_on := coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice';
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
-    execute 'select coalesce((public.zella_payment_stop($1) ->> ''enforced'')::boolean, false)' into v_stopped using v_biz;
+    -- an actual stop that is enforced: both facts of the one check, never the switch alone (CodeAnt on #699)
+    execute 'select coalesce((public.zella_payment_stop($1) ->> ''stopped'')::boolean, false) and coalesce((public.zella_payment_stop($1) ->> ''enforced'')::boolean, false)'
+      into v_stopped using v_biz;
   end if;
-  -- calls go to the business's own number only when the call gate forwards them (D-76, D-126, G-37): its own answer
+  -- calls go to the business's own number only when the call gate forwards them (D-76, D-126, G-37): its own action,
+  -- 'forward', which needs the number and call enforcement on; a number alone is not a forward (CodeAnt on #699)
   if v_stopped and to_regprocedure('public.zella_call_gate(uuid)') is not null then
-    execute 'select (public.zella_call_gate($1) ->> ''number'') is not null' into v_fwd using v_biz;
+    execute 'select coalesce(public.zella_call_gate($1) ->> ''action'' = ''forward'', false)' into v_fwd using v_biz;
   end if;
   -- D1 and D2, queued by this invoice's change above in this transaction, carry the same fact
   -- (autoPayOn from the same row, so D1 never promises a retry with auto pay off, D-136)
