@@ -15,6 +15,7 @@
 # CodeAnt chat findings: the cleanup one command at a time, credit first (F); the credit delete's refusal classes (D); held
 # replies of the credit, item, credit delete and re-created credit (B, C); the customer in the subscription's mode (G); a
 # disputed subscription's renewal (A, proof that it was already handled); a new helper changed by hand (E, H).
+# CodeAnt round 5: a bill withdrawn while its invoice, item or finalize is on its way, then refused or its reply lost.
 # and on drift. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default
 # zpc_tpl), database ZT_DB (default zpc_prepaid). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -527,6 +528,58 @@ evt invoice.paid "$(inv in_W1 paid manual cus_W '' 109900 109900 "$EW" item:ii_W
 srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BW" "status || '|' || credit_status")/$(nalert "$BW" prepaid_credit_unknown)" = "paid|unknown/1" ] \
   && ok "a re-created credit whose reply was lost: the credit is unknown with an urgent alert (CodeAnt B)" || bad "W $(bill "$BW" "status || '|' || credit_status") $(nalert "$BW" prepaid_credit_unknown)"
+
+# ---- CodeAnt round 5 on #703: a bill withdrawn while an issuing step is on its way to Stripe. The step then refused (it
+# was never created at Stripe) lets the cleanup go on; its reply lost raises an urgent alert and the cleanup goes on.
+BAC=$(mkbiz 'Test Alder Salon' 'America/Chicago'); BAD=$(mkbiz 'Test Aspen Salon' 'America/Chicago')
+BAE=$(mkbiz 'Test Azalea Salon' 'America/Chicago'); BAF=$(mkbiz 'Test Arbutus Salon' 'America/Chicago')
+for b in $BAC $BAD $BAE $BAF; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+for x in AC AD AE AF; do eval "stripe_setup \"\$B$x\" $x send_invoice '5 days'"; done
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+claim() { local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  q "select id from public.zella_billing_outbox_claim(1, '$id')"; }
+refuse_sending() { # business kind: Stripe refuses the command that is on its way
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'sending' order by created_at limit 1")
+  q "select public.zella_billing_outbox_result('$id', false, null, '{}', 'invalid_request_error', false, false, (select attempts from public.billing_outbox where id = '$id'))"; }
+lose_sending() { # business kind: the reply of the command on its way is lost past Stripe's idempotency window
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'sending' order by created_at limit 1")
+  q "update public.billing_outbox set first_sent_at = now() - interval '24 hours', lease_until = now() - interval '1 minute' where id = '$id'" > /dev/null
+  q "select count(*) from public.zella_billing_outbox_claim(1, '$id')" > /dev/null; q "select status from public.billing_outbox where id = '$id'"; }
+cancel_sub() { q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$1'" > /dev/null; }
+# AC: the invoice on its way, the business cancels, Stripe refuses the invoice: nothing exists at Stripe, the bill is void
+claim "$BAC" prepay_invoice > /dev/null; cancel_sub "$BAC"
+[ "$(bill "$BAC" status)" = voiding ] || bad "AC setup $(bill "$BAC" status)"
+refuse_sending "$BAC" prepay_invoice > /dev/null
+[ "$(bill "$BAC" "status || '|' || invoice_state")/$(q "select count(*) from public.billing_outbox where business_id = '$BAC' and status in ('pending', 'retry_wait', 'sending')")" = "void|none/0" ] \
+  && ok "withdrawn while the invoice was on its way, then Stripe refused it: nothing was created, the bill is void (CodeAnt round 5)" \
+  || bad "AC $(bill "$BAC" "status || '|' || invoice_state")"
+# AD: the item on its way, the business cancels, Stripe refuses the item: it never existed, the draft is deleted, then void
+sent "$BAD" prepay_invoice in_AD1 '{"status":"draft","customer":"cus_AD"}' > /dev/null; claim "$BAD" prepay_item > /dev/null; cancel_sub "$BAD"
+[ "$(bill "$BAD" status)/$(ncmd "$BAD" prepay_draft_delete)" = "voiding/0" ] || bad "AD setup $(bill "$BAD" status) $(ncmd "$BAD" prepay_draft_delete)"
+refuse_sending "$BAD" prepay_item > /dev/null
+[ "$(cmd "$BAD" prepay_draft_delete "idempotency_key || '|' || status")/$(nalert "$BAD" prepaid_item_unknown)" = "prepay_draft_delete:in_AD1|pending/0" ] \
+  && ok "withdrawn while the item was on its way, then Stripe refused it: the item never existed, the draft delete is queued (CodeAnt round 5)" \
+  || bad "AD $(ncmd "$BAD" prepay_draft_delete) $(bill "$BAD" status)"
+sent "$BAD" prepay_draft_delete in_AD1 '{"deleted":true}' > /dev/null
+[ "$(bill "$BAD" status)" = void ] && ok "then void" || bad "AD void $(bill "$BAD" "status || invoice_state")"
+# AE: the invoice on its way, the business cancels, the reply is lost: an empty draft may exist; one urgent alert, then void
+claim "$BAE" prepay_invoice > /dev/null; cancel_sub "$BAE"
+[ "$(lose_sending "$BAE" prepay_invoice)" = held ] || bad "AE lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BAE" status)/$(q "select detail || '|' || occurrences from public.platform_alerts where kind = 'prepaid_step_held' and business_id = '$BAE' and severity = 'urgent'")/$(nalert "$BAE" prepaid_bill_failed)" = "void/prepay_invoice|1/0" ] \
+  && ok "withdrawn while the invoice was on its way, its reply lost: one urgent alert names the step (a person checks for an empty draft), the bill is void (CodeAnt round 5)" \
+  || bad "AE $(bill "$BAE" status) $(q "select detail || '|' || occurrences from public.platform_alerts where kind = 'prepaid_step_held' and business_id = '$BAE'")"
+# AF: the finalize on its way, the business cancels; its reply is lost; the credit deleted, the draft delete is refused
+# because Stripe did finalize it: the invoice is voided, as for a failed bill
+chain3 "$BAF" AF; claim "$BAF" prepay_finalize > /dev/null; cancel_sub "$BAF"
+[ "$(lose_sending "$BAF" prepay_finalize)" = held ] || bad "AF lost setup"
+sent "$BAF" prepay_credit_delete ii_AFC '{"deleted":true}' > /dev/null
+refused "$BAF" prepay_draft_delete > /dev/null
+[ "$(cmd "$BAF" prepay_void idempotency_key)" = "prepay_void:in_AF1" ] \
+  && ok "withdrawn while the finalize was on its way, its reply lost: the draft delete refused (finalized after all), the invoice is voided (CodeAnt round 5)" \
+  || bad "AF $(bill "$BAF" "status || invoice_state || credit_status") $(ncmd "$BAF" prepay_void)"
+sent "$BAF" prepay_void in_AF1 '{"status":"void"}' > /dev/null
+[ "$(bill "$BAF" status)" = void ] && ok "then void" || bad "AF void $(bill "$BAF" "status || invoice_state")"
 
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"

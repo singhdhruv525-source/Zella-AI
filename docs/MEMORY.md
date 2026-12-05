@@ -623,6 +623,9 @@ most often needed:
   (lead-approved): an item whose reply was lost or is in flight keeps the draft (no delete; urgent alert
   `prepaid_item_unknown` with the item key and the draft; a resend can't reconcile it, Stripe's key window is past);
   Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5b (owner's approval).
+  CodeAnt round 5 (lead-approved): a bill withdrawn while an issuing step is on its way keeps cleaning up when that step
+  ends (refused: never created, the next step goes on; lost invoice or finalize reply: `prepaid_step_held` and the
+  cleanup goes on; a draft delete refused because Stripe finalized it: the void).
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
