@@ -1,0 +1,182 @@
+-- Zella Voice: one shared record of refused cross-business requests (tenant isolation audit F-13, group REC; owner
+-- direction of 5 Dec 2026: "If the business cannot be verified, or the records belong to different businesses, the
+-- automation should stop and record an error for investigation").
+-- WHY: every same-business guard refuses by raising an error ('TENANT_MISMATCH: ...', errcode 23514). The error rolls
+-- back the whole transaction, so nothing of the refusal is kept for investigation. Postgres has no autonomous
+-- transaction here (no dblink, no pg_background; ARC-10: no new extension), so the record is written OUTSIDE the
+-- refused work in one of two ways:
+--   (a) an entry function that can answer with a code runs the guarded work in a subtransaction
+--       (begin ... exception when others then ...): the refused writes roll back, the handler sees a message that
+--       starts with TENANT_MISMATCH, calls zella_record_tenant_mismatch and returns a refusal; the record commits.
+--       (The same pattern as the Stripe pipeline's BINDING quarantine, sql/zella_stripe_pipeline.sql.)
+--   (b) a refusal that reaches the adapter (n8n or an edge function, as a PostgREST error whose message starts with
+--       TENANT_MISMATCH) is posted by the adapter to zella_record_tenant_mismatch in a new request.
+--   Known limit: a signed in member's direct table write refused by a guard trigger is refused but not recorded (the
+--   browser is not trusted to report it, and holds no service credential).
+-- WHAT IT ADDS (new objects only; nothing existing changes):
+--   1. public.tenant_mismatches: append only (updates refused; deletes only of rows older than 7 years, PRV-4 audit
+--      and security retention). Mixed scope (TEN-10): scope 'business' when the trusted business is known, else
+--      'platform'. Holds the function, the reason code, the actor kind, the trusted business, the business that owns
+--      the foreign record, and record or provider IDs only. No phone numbers, emails, names or message text (PRV-7):
+--      any ID value that is not a UUID or a short opaque token is stored as "redacted". No foreign key to businesses on
+--      purpose: a security record outlives a deleted business (PRV-4). Row security on, no policies for signed in
+--      people (the two step sign in policy zella_mfa_required is there too, like every table); the service role reads.
+--   2. zella_tenant_mismatch_clean(jsonb): the one sanitizer (ARC-7), used by both functions below.
+--   3. zella_record_tenant_mismatch(jsonb) returns uuid: writes one row and raises ONE grouped platform alert
+--      (kind tenant_mismatch, urgent, no business, dedupe 'tenant_mismatch'; later refusals add to its occurrences).
+--      Urgent, so an alert rule can never switch it off or lower it (sql/zella_alert_rules.sql).
+--   4. zella_refuse_tenant_mismatch(jsonb): optional helper for guards; raises the existing convention,
+--      'TENANT_MISMATCH: <reason>' with errcode 23514, and the sanitized jsonb as DETAIL (for a signed in person without
+--      the other business and the record IDs, SEC-14). It writes nothing. Service role only; guard triggers are
+--      security definer functions and call it as their owner (SEC-6).
+--   Input keys: function, reason, actor_kind (member, call, link, webhook, worker, api_key, scheduler, service),
+--   business_id, other_business_id, ids (an object, at most 10 keys).
+-- NOT INCLUDED (named gap): an audited admin read of tenant_mismatches (TEN-6); until then the alert is the signal.
+-- DEPENDS ON: zella_platform_alert (sql/zella_alert_rules.sql), zella_mfa_satisfied (sql/zella_admin_mfa.sql).
+-- VERSION GUARD (DB-3): each object must be absent or exactly this file's version, otherwise VERSION_MISMATCH.
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
+-- WHO CAN DO WHAT AFTER: only the server (service_role) runs the functions and reads the table; anon and signed in
+-- people can do neither (a guard trigger on a member's write calls the refuse helper as its definer owner).
+-- VERIFY: select to_regclass('public.tenant_mismatches'), to_regprocedure('public.zella_record_tenant_mismatch(jsonb)');
+-- TESTS: tests/tenant_mismatch_log/run.sh (isolated Postgres only).
+-- ROLLBACK: sql/rollback/zella_tenant_mismatch_log_rollback.sql (refuses while the log holds rows; see there).
+-- Rules: TEN-1, TEN-10, TEN-12, TEN-13, PRV-4, PRV-7, SEC-5 to SEC-9, DB-1 to DB-4, DB-12, ARC-7, ARC-10, OBS-2.
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $$
+declare
+  f record;
+  cols text;
+begin
+  if to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null
+     or to_regprocedure('public.zella_mfa_satisfied()') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  for f in select * from (values
+      ('public.zella_tenant_mismatch_clean(jsonb)', 'a7838bd3866487e58e8a35ec1c4b1828'),
+      ('public.zella_record_tenant_mismatch(jsonb)', 'e3711cc8895f3a42c0753eab085ad046'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
+      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
+    end if;
+  end loop;
+  if to_regclass('public.tenant_mismatches') is not null then
+    select string_agg(column_name || ':' || data_type, ',' order by ordinal_position) into cols
+      from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches';
+    if cols is distinct from 'id:uuid,occurred_at:timestamp with time zone,scope:text,business_id:uuid,other_business_id:uuid,actor_kind:text,function_name:text,reason:text,ids:jsonb,alert_id:uuid' then
+      raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
+    end if;
+  end if;
+end $$;
+
+create table if not exists public.tenant_mismatches (
+  id uuid primary key default gen_random_uuid(),
+  occurred_at timestamptz not null default now(),
+  scope text not null check (scope in ('business', 'platform')),
+  business_id uuid,
+  other_business_id uuid,
+  actor_kind text not null check (actor_kind in ('member', 'call', 'link', 'webhook', 'worker', 'api_key', 'scheduler', 'service')),
+  function_name text not null check (function_name ~ '^[a-z_][a-z0-9_]{0,62}$'),
+  reason text not null check (reason ~ '^[a-z][a-z0-9_]{0,60}$'),
+  ids jsonb not null default '{}'::jsonb check (jsonb_typeof(ids) = 'object'),
+  alert_id uuid,
+  constraint tenant_mismatches_scope_business_check check ((scope = 'business') = (business_id is not null))
+);
+create index if not exists tenant_mismatches_occurred_idx on public.tenant_mismatches (occurred_at desc);
+create index if not exists tenant_mismatches_business_idx on public.tenant_mismatches (business_id, occurred_at desc) where business_id is not null;
+create index if not exists tenant_mismatches_other_business_idx on public.tenant_mismatches (other_business_id, occurred_at desc) where other_business_id is not null;
+alter table public.tenant_mismatches enable row level security;
+revoke all on table public.tenant_mismatches from public, anon, authenticated, service_role;
+grant select on table public.tenant_mismatches to service_role;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches' and policyname = 'zella_mfa_required') then
+    create policy zella_mfa_required on public.tenant_mismatches as restrictive for all to authenticated
+      using ((select public.zella_mfa_satisfied())) with check ((select public.zella_mfa_satisfied()));
+  end if;
+end $$;
+comment on table public.tenant_mismatches is
+  'Refused cross-business requests, for investigation (sql/zella_tenant_mismatch_log.sql). Append only; IDs only, no personal data.';
+
+-- Append only: a security record is never edited; it is deleted only after its 7 year retention (PRV-4).
+create or replace function public.zella_tenant_mismatches_append_only()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'DELETE' and old.occurred_at < now() - interval '7 years' then return old; end if;
+  raise exception 'APPEND_ONLY: tenant_mismatches rows are never changed or deleted before their retention ends' using errcode = '42501';
+end $$;
+revoke all on function public.zella_tenant_mismatches_append_only() from public, anon, authenticated, service_role;
+drop trigger if exists zella_tenant_mismatches_append_only on public.tenant_mismatches;  -- re-created below (safe to run twice)
+create trigger zella_tenant_mismatches_append_only before update or delete on public.tenant_mismatches
+  for each row execute function public.zella_tenant_mismatches_append_only();
+
+-- The one sanitizer: known keys only, codes as plain identifiers, IDs only (PRV-7).
+create or replace function public.zella_tenant_mismatch_clean(p jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $$
+declare
+  u constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  v_in jsonb := case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end;
+  v_ids jsonb := '{}'::jsonb; k text; v jsonb; s text; n int := 0;
+begin
+  if jsonb_typeof(v_in -> 'ids') = 'object' then
+    for k, v in select key, value from jsonb_each(v_in -> 'ids') order by key loop
+      exit when n >= 10;
+      continue when k !~ '^[a-z][a-z0-9_]{0,40}$';
+      s := case when jsonb_typeof(v) = 'string' then v #>> '{}' end;
+      v_ids := v_ids || jsonb_build_object(k, case
+        when s ~ u then lower(s)
+        -- an opaque token: short, no spaces, no @, never a run of 7 or more digits (a phone number)
+        when s ~ '^[A-Za-z0-9._:-]{1,200}$' and s !~ '[0-9]{7}' and s !~ '^\+' then s
+        else 'redacted' end);
+      n := n + 1;
+    end loop;
+  end if;
+  return jsonb_build_object(
+    'function', case when v_in ->> 'function' ~ '^[a-z_][a-z0-9_]{0,62}$' then v_in ->> 'function' else 'unknown' end,
+    'reason', case when v_in ->> 'reason' ~ '^[a-z][a-z0-9_]{0,60}$' then v_in ->> 'reason' else 'unspecified' end,
+    'actor_kind', case when v_in ->> 'actor_kind' in ('member', 'call', 'link', 'webhook', 'worker', 'api_key', 'scheduler', 'service')
+                       then v_in ->> 'actor_kind' else 'service' end,
+    'business_id', case when v_in ->> 'business_id' ~ u then lower(v_in ->> 'business_id') end,
+    'other_business_id', case when v_in ->> 'other_business_id' ~ u then lower(v_in ->> 'other_business_id') end,
+    'ids', v_ids);
+end $$;
+revoke all on function public.zella_tenant_mismatch_clean(jsonb) from public, anon, authenticated;
+grant execute on function public.zella_tenant_mismatch_clean(jsonb) to service_role;
+
+-- Record one refusal and raise the one grouped alert. Call it outside the refused work (see the header).
+create or replace function public.zella_record_tenant_mismatch(p jsonb)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare c jsonb := public.zella_tenant_mismatch_clean(p); v_id uuid := gen_random_uuid(); v_alert uuid;
+begin
+  v_alert := public.zella_platform_alert('tenant_mismatch', 'A cross-business request was refused',
+    (c ->> 'function') || ': ' || (c ->> 'reason'), 'urgent', null, 'tenant_mismatch',
+    jsonb_build_object('last_id', v_id, 'last_function', c ->> 'function', 'last_reason', c ->> 'reason'));
+  insert into public.tenant_mismatches (id, scope, business_id, other_business_id, actor_kind, function_name, reason, ids, alert_id)
+  values (v_id, case when c ->> 'business_id' is null then 'platform' else 'business' end, (c ->> 'business_id')::uuid,
+          (c ->> 'other_business_id')::uuid, c ->> 'actor_kind', c ->> 'function', c ->> 'reason', c -> 'ids', v_alert);
+  return v_id;
+end $$;
+revoke all on function public.zella_record_tenant_mismatch(jsonb) from public, anon, authenticated;
+grant execute on function public.zella_record_tenant_mismatch(jsonb) to service_role;
+
+-- Refuse with the existing convention (message prefix TENANT_MISMATCH, errcode 23514) and the sanitized details.
+-- It only raises and writes nothing (only zella_record_tenant_mismatch writes). Guard triggers are security definer
+-- functions and call it as their owner, so signed in people get no grant (SEC-6).
+create or replace function public.zella_refuse_tenant_mismatch(p jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare c jsonb := public.zella_tenant_mismatch_clean(p);
+begin
+  -- a signed in person never sees the other business or its record IDs in an error (SEC-14); the server keeps them
+  if auth.uid() is not null then c := c - 'other_business_id' - 'ids'; end if;
+  raise exception 'TENANT_MISMATCH: %', c ->> 'reason' using errcode = '23514', detail = c::text;
+end $$;
+revoke all on function public.zella_refuse_tenant_mismatch(jsonb) from public, anon, authenticated;
+grant execute on function public.zella_refuse_tenant_mismatch(jsonb) to service_role;
+
+commit;

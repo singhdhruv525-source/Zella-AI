@@ -1,0 +1,134 @@
+-- Cases for sql/zella_tenant_mismatch_log.sql (tenant isolation audit F-13). Isolated Postgres only; fake data (SEC-4).
+-- Business A (trusted, bound) and Business B (owns the foreign record). Each case raises on failure and prints PASS.
+\set ON_ERROR_STOP on
+-- the red run (without the file) stops part way: start from a clean slate
+drop function if exists public.zt6_entry();
+delete from public.customers where business_id in ('6a000000-0000-4000-8000-00000000000a', '6a000000-0000-4000-8000-00000000000b');
+delete from public.businesses where id in ('6a000000-0000-4000-8000-00000000000a', '6a000000-0000-4000-8000-00000000000b');
+insert into public.businesses (id, name) values
+  ('6a000000-0000-4000-8000-00000000000a', 'zt6 Business A'), ('6a000000-0000-4000-8000-00000000000b', 'zt6 Business B');
+insert into public.customers (id, business_id, first_name, phone) values
+  ('6a000000-0000-4000-8000-0000000000cb', '6a000000-0000-4000-8000-00000000000b', 'Bea', '+15555550102');
+
+-- An entry function in the shape every caller uses (path a): the guarded work runs in a subtransaction; a
+-- TENANT_MISMATCH refusal rolls that work back, is recorded, and the function answers with a code.
+create function public.zt6_entry() returns text language plpgsql security definer set search_path = public as $$
+declare v_msg text; v_det text; v_state text;
+begin
+  begin
+    insert into public.customers (business_id, first_name, phone) values ('6a000000-0000-4000-8000-00000000000b', 'zt6 refused write', '+15555550103');
+    perform public.zella_refuse_tenant_mismatch(jsonb_build_object('function', 'zt6_entry', 'reason', 'customer_other_business',
+      'actor_kind', 'worker', 'business_id', '6a000000-0000-4000-8000-00000000000A', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
+      'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb', 'phone', '+15555550102', 'digits', '5555550102',
+                                'email', 'ann@example.com', 'provider_message_id', 'msg_zt6.ab-1', 'note', 'two words', 'count', 7)));
+    return 'not refused';
+  exception when others then
+    get stacked diagnostics v_msg = message_text, v_det = pg_exception_detail, v_state = returned_sqlstate;
+    if v_msg not like 'TENANT_MISMATCH%' then raise; end if;
+    if v_state <> '23514' or v_msg <> 'TENANT_MISMATCH: customer_other_business' then raise exception 'wrong refusal: % %', v_state, v_msg; end if;
+    perform public.zella_record_tenant_mismatch(v_det::jsonb);
+    return 'refused';
+  end;
+end $$;
+revoke all on function public.zt6_entry() from public;
+grant execute on function public.zt6_entry() to service_role;
+
+set role service_role;
+do $$ begin if public.zt6_entry() <> 'refused' then raise exception 'FAIL entry did not refuse'; end if; end $$;
+reset role;
+do $$ declare m public.tenant_mismatches; begin
+  if exists (select 1 from public.customers where first_name = 'zt6 refused write') then raise exception 'FAIL the refused write was kept'; end if;
+  select * into strict m from public.tenant_mismatches;
+  if m.scope <> 'business' or m.business_id <> '6a000000-0000-4000-8000-00000000000a' or m.other_business_id <> '6a000000-0000-4000-8000-00000000000b'
+     or m.actor_kind <> 'worker' or m.function_name <> 'zt6_entry' or m.reason <> 'customer_other_business' then
+    raise exception 'FAIL wrong record: %', row_to_json(m);
+  end if;
+  if m.ids <> '{"count": "redacted", "customer_id": "6a000000-0000-4000-8000-0000000000cb", "digits": "redacted", "email": "redacted",
+                "note": "redacted", "phone": "redacted", "provider_message_id": "msg_zt6.ab-1"}'::jsonb then
+    raise exception 'FAIL ids not sanitized: %', m.ids;
+  end if;
+  if m.alert_id is null or not exists (select 1 from public.platform_alerts a where a.id = m.alert_id and a.kind = 'tenant_mismatch'
+       and a.severity = 'urgent' and a.business_id is null and a.dedupe_key = 'tenant_mismatch' and a.status = 'open'
+       and a.detail = 'zt6_entry: customer_other_business' and a.meta ->> 'last_id' = m.id::text) then
+    raise exception 'FAIL no grouped urgent alert for the record';
+  end if;
+end $$;
+select 'PASS path a: the refused write rolled back, the refusal is recorded under A with B named, IDs only (phone, digits, email, free text redacted), one urgent alert';
+
+-- Path b: a refusal that escapes to the adapter rolls back everything, the record included; the adapter then posts the
+-- error's details in a new request.
+\set ON_ERROR_STOP off
+begin;
+set local role service_role;
+select public.zella_record_tenant_mismatch('{"function": "zt6_lost", "reason": "lost_with_the_refusal"}');
+select public.zella_refuse_tenant_mismatch('{"function": "zt6_adapter_path", "reason": "call_other_business", "actor_kind": "webhook",
+  "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}');
+commit;
+\set ON_ERROR_STOP on
+do $$ begin
+  if exists (select 1 from public.tenant_mismatches where function_name = 'zt6_lost') then raise exception 'FAIL a record inside the refused transaction survived'; end if;
+end $$;
+set role service_role;
+select public.zella_record_tenant_mismatch(public.zella_tenant_mismatch_clean('{"function": "zt6_adapter_path", "reason": "call_other_business",
+  "actor_kind": "webhook", "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}')) is not null as recorded \gset
+reset role;
+do $$ begin
+  if (select count(*) from public.tenant_mismatches where function_name = 'zt6_adapter_path' and actor_kind = 'webhook'
+        and ids = '{"provider_call_id": "zt6-call-b"}') <> 1 then raise exception 'FAIL the adapter''s record is missing'; end if;
+  if (select count(*) from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 1
+     or (select occurrences from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 2 then
+    raise exception 'FAIL not one grouped alert with 2 occurrences';
+  end if;
+end $$;
+select 'PASS path b: the escaped refusal kept nothing, the adapter''s new request recorded it; one open alert, occurrences 2';
+
+-- Junk input never fails the record and never stores free text; an alert rule switched off can't silence it (urgent).
+insert into public.platform_alert_rules (kind, enabled) values ('tenant_mismatch', false);
+set role service_role;
+select public.zella_record_tenant_mismatch('[1, "ann@example.com"]'::jsonb) is not null as r1 \gset
+select public.zella_record_tenant_mismatch('{"function": "Drop Table x;", "reason": "+15555550102", "actor_kind": "root", "business_id": "not-a-uuid", "ids": ["a"]}') is not null as r2 \gset
+reset role;
+do $$ begin
+  if (select count(*) from public.tenant_mismatches where function_name = 'unknown' and reason = 'unspecified' and actor_kind = 'service'
+        and scope = 'platform' and business_id is null and ids = '{}') <> 2 then raise exception 'FAIL junk input not normalized'; end if;
+  if (select occurrences from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 4 then
+    raise exception 'FAIL a switched off rule silenced the urgent alert';
+  end if;
+end $$;
+select 'PASS junk input is stored as unknown, unspecified, service, platform with no IDs; a switched off rule does not silence the alert';
+
+-- Who may do what (SEC-6, SEC-7).
+do $$ begin
+  if has_function_privilege('anon', 'public.zella_record_tenant_mismatch(jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.zella_record_tenant_mismatch(jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.zella_tenant_mismatch_clean(jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.zella_tenant_mismatch_clean(jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.zella_refuse_tenant_mismatch(jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.zella_refuse_tenant_mismatch(jsonb)', 'execute')
+     or not has_function_privilege('service_role', 'public.zella_refuse_tenant_mismatch(jsonb)', 'execute')
+     or not has_function_privilege('service_role', 'public.zella_record_tenant_mismatch(jsonb)', 'execute')
+     or has_table_privilege('anon', 'public.tenant_mismatches', 'select') or has_table_privilege('authenticated', 'public.tenant_mismatches', 'select')
+     or not has_table_privilege('service_role', 'public.tenant_mismatches', 'select')
+     or has_table_privilege('service_role', 'public.tenant_mismatches', 'insert,update,delete,truncate') then
+    raise exception 'FAIL grants';
+  end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.tenant_mismatches'::regclass)
+     or not exists (select 1 from pg_policies where tablename = 'tenant_mismatches' and policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE')
+     or (select count(*) from pg_policies where tablename = 'tenant_mismatches') <> 1 then
+    raise exception 'FAIL row security';
+  end if;
+end $$;
+select 'PASS only the service role runs the functions and reads; anon and signed in people can do neither; row security on with no open policy';
+
+-- Append only: never changed; deleted only after 7 years (PRV-4).
+do $$ declare ok boolean; begin
+  begin update public.tenant_mismatches set reason = 'changed'; ok := true; exception when others then ok := sqlerrm not like 'APPEND_ONLY%'; end;
+  if ok then raise exception 'FAIL an update was allowed'; end if;
+  begin delete from public.tenant_mismatches; ok := true; exception when others then ok := sqlerrm not like 'APPEND_ONLY%'; end;
+  if ok then raise exception 'FAIL a delete was allowed'; end if;
+  insert into public.tenant_mismatches (occurred_at, scope, actor_kind, function_name, reason) values (now() - interval '7 years 1 day', 'platform', 'service', 'zt6_old', 'old');
+  delete from public.tenant_mismatches where function_name = 'zt6_old';
+  if exists (select 1 from public.tenant_mismatches where function_name = 'zt6_old') then raise exception 'FAIL an expired row could not be deleted'; end if;
+end $$;
+select 'PASS rows are never updated or deleted, except deletion after their 7 year retention';
+drop function public.zt6_entry();

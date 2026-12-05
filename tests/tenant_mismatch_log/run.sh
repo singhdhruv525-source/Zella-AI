@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Tests sql/zella_tenant_mismatch_log.sql (tenant isolation audit F-13, group REC) on an ISOLATED copy of production's
+# database, never production: the cases fail without the file; the file and the rollback refuse anything but read
+# committed and take the schema change lock; the file refuses an object that is not its version; it applies twice; the
+# cases pass; the rollback refuses while records exist, while a caller still uses the log, and on drift; it runs twice
+# and restores production's catalog exactly; the file applies again after it.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=zt6_mismatch_$$   # one database per run, dropped at the end
+. "$REPO/tests/lib/isolated_guard.sh"
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
+MIG="$REPO/sql/zella_tenant_mismatch_log.sql"
+RB="$REPO/sql/rollback/zella_tenant_mismatch_log_rollback.sql"
+# the catalog this file touches: its table (columns, constraints, indexes, policies, grants, triggers), its functions,
+# and every alert rule; a rollback must give back exactly this
+state() { "${P[@]}" -c "select coalesce(to_regclass('public.tenant_mismatches')::text, 'no table'),
+  (select string_agg(x, ';' order by x) from (select p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid))
+       || coalesce(array(select a::text from unnest(p.proacl) a order by 1)::text, '') x
+     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ 'tenant_mismatch') f),
+  (select count(*) from pg_policies where tablename = 'tenant_mismatches'), (select count(*) from pg_trigger where tgname ~ 'tenant_mismatch')"; }
+rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
+pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
+fail() { echo "FAIL $1"; exit 1; }
+
+before=$(state)
+[[ "$before" == "no table||0|0" ]] || fail "the isolated copy already has the mismatch log: $before"
+"${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1 && fail "the cases passed without the file"
+ok "the cases fail on production (nothing records a refusal: finding F-13 is real)"
+
+for f in "$MIG" "$RB"; do
+  if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1); then fail "$(basename "$f") ran at repeatable read"; fi
+  [[ "$out" == *ISOLATION_REQUIRED* ]] || fail "$(basename "$f") at repeatable read: $out"
+  grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));" "$f" || fail "$(basename "$f") has no schema change lock"
+done
+[ "$(state)" = "$before" ] || fail "a refused run changed something"
+ok "the file and the rollback take the schema change lock and refuse anything but read committed"
+
+"${P[@]}" -c "create function public.zella_record_tenant_mismatch(p jsonb) returns uuid language sql as 'select null::uuid'" > /dev/null
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a function that is not its version"; fi
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is null")" = t ] || fail "drift refusal: $out"
+"${P[@]}" -c "drop function public.zella_record_tenant_mismatch(jsonb)" > /dev/null
+"${P[@]}" -c "create table public.tenant_mismatches (id uuid)" > /dev/null
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a different table"; fi
+[[ "$out" == *VERSION_MISMATCH* ]] || fail "table drift refusal: $out"
+"${P[@]}" -c "drop table public.tenant_mismatches" > /dev/null
+[ "$(state)" = "$before" ] || fail "could not restore after the drift checks"
+ok "the file refuses a function or table that is not its version and changes nothing (VERSION_MISMATCH)"
+
+"${P[@]}" -f "$MIG" > /dev/null 2>&1; after=$(state)
+"${P[@]}" -f "$MIG" > /dev/null 2>&1
+[ "$(state)" = "$after" ] || fail "the second run changed something"
+ok "the file applies twice with the same result"
+
+out=$("${P[@]}" -f "$HERE/cases.sql" 2>&1) || fail "cases: $out"
+echo "$out" | grep '^PASS' | sed 's/^/  /'; pass=$((pass + $(echo "$out" | grep -c '^PASS')))
+
+if out=$(rollback 2>&1); then fail "the rollback dropped security records"; fi
+[[ "$out" == *ROWS_PRESENT* && "$(state)" == "$after" ]] || fail "rows refusal: $out"
+ok "the rollback refuses while the log holds records (ROWS_PRESENT) and changes nothing"
+
+"${P[@]}" -c "create function public.zt6_caller() returns void language plpgsql as \$\$ begin perform public.zella_record_tenant_mismatch('{}'); end \$\$" > /dev/null
+if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback ran while a caller uses the log"; fi
+[[ "$out" == *IN_USE* && "$(state)" == "$after" ]] || fail "in use refusal: $out"
+"${P[@]}" -c "drop function public.zt6_caller()" > /dev/null
+ok "the rollback refuses while another function still calls the log (IN_USE)"
+
+"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) stable" > /dev/null
+if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback ran over a drifted function"; fi
+[[ "$out" == *ROLLBACK_DRIFT* ]] || fail "rollback drift refusal: $out"
+"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) immutable" > /dev/null
+[ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
+ok "the rollback refuses a drifted function and changes nothing (ROLLBACK_DRIFT)"
+
+PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback > /dev/null 2>&1; rollback > /dev/null 2>&1
+[ "$(state)" = "$before" ] || fail "the rollback did not restore production's catalog exactly"
+ok "the rollback (run twice, records discarded only with the explicit setting) restores production exactly"
+
+"${P[@]}" -f "$MIG" > /dev/null 2>&1
+[ "$(state)" = "$after" ] || fail "the file did not apply again after the rollback"
+ok "the file applies again after the rollback"
+echo "ALL PASSED ($pass checks)"

@@ -554,3 +554,33 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
+
+`sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
+`tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
+`tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
+and `zella_tenant_mismatch_clean(jsonb)`. It changes no existing function or table. It comes **before** any file
+that calls these functions (the tenant isolation groups G1, G3 and G6 that adopt it). Each step needs the owner's
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: the check below must answer `t|t|t` (the dependencies are there, and nothing of this
+   file exists yet or it is this file's version; the file checks the same itself and stops with `VERSION_MISMATCH`).
+
+   <!-- tenant-mismatch-log-check -->
+   ```sql
+   select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
+          to_regprocedure('public.zella_mfa_satisfied()') is not null,
+          to_regclass('public.tenant_mismatches') is null
+            or (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches') = 10;
+   ```
+2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
+   the new table is empty and nothing calls the functions yet. Verify:
+   `select to_regclass('public.tenant_mismatches'), to_regprocedure('public.zella_record_tenant_mismatch(jsonb)');`
+   returns both names.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_mismatch_log_rollback.sql ...`. It refuses
+   while another function still calls the log (`IN_USE`: roll those back first), while the log holds records
+   (`ROWS_PRESENT`: export them first; then the owner may discard them with `set zella.discard_tenant_mismatches = 'yes'`
+   in the same session), and when anything it added changed since (`ROLLBACK_DRIFT`). Alerts already raised stay.
+
+Tests: `tests/tenant_mismatch_log/run.sh`, `tests/security/tenant_mismatch_test.sql` (in `tests/security/run.sh`).

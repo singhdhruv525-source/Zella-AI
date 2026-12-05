@@ -1,0 +1,49 @@
+-- Rollback of sql/zella_tenant_mismatch_log.sql: removes the table, its trigger and policy, and the four functions it
+-- added. Nothing else existed before, so this restores the previous state exactly. The tenant_mismatch alerts already
+-- raised stay in platform_alerts (alert history is kept).
+-- Security records are never thrown away silently: while tenant_mismatches holds any row this stops (ROWS_PRESENT).
+-- To discard them anyway, the owner first exports them, then runs this with
+--   set zella.discard_tenant_mismatches = 'yes';   (in the same session, before this file)
+-- Refuses on drift (ROLLBACK_DRIFT): an object that is not this file's version is never dropped. Safe to run twice.
+-- Callers (G1, G3, G6 functions and adapters) must be rolled back first: the file refuses while another function's
+-- body still names zella_record_tenant_mismatch or zella_refuse_tenant_mismatch (IN_USE).
+-- Run with sql/rollback/run.sh.
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare f record; n bigint; users text;
+begin
+  for f in select * from (values
+      ('public.zella_tenant_mismatch_clean(jsonb)', 'a7838bd3866487e58e8a35ec1c4b1828'),
+      ('public.zella_record_tenant_mismatch(jsonb)', 'e3711cc8895f3a42c0753eab085ad046'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
+      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
+      raise exception 'ROLLBACK_DRIFT: % is not the version this migration installed', f.sig;
+    end if;
+  end loop;
+  select string_agg(p.oid::regprocedure::text, ', ') into users from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname not in ('zella_tenant_mismatch_clean', 'zella_record_tenant_mismatch', 'zella_refuse_tenant_mismatch', 'zella_tenant_mismatches_append_only')
+     and p.prosrc ~ 'zella_(record|refuse)_tenant_mismatch';
+  if users is not null then
+    raise exception 'IN_USE: roll back the functions that call the mismatch log first: %', users;
+  end if;
+  if to_regclass('public.tenant_mismatches') is not null then
+    execute 'select count(*) from public.tenant_mismatches' into n;
+    if n > 0 and coalesce(current_setting('zella.discard_tenant_mismatches', true), '') <> 'yes' then
+      raise exception 'ROWS_PRESENT: tenant_mismatches holds % security records; export them, then set zella.discard_tenant_mismatches = ''yes''', n;
+    end if;
+  end if;
+end $$;
+drop table if exists public.tenant_mismatches;
+drop function if exists public.zella_tenant_mismatches_append_only();
+drop function if exists public.zella_record_tenant_mismatch(jsonb);
+drop function if exists public.zella_refuse_tenant_mismatch(jsonb);
+drop function if exists public.zella_tenant_mismatch_clean(jsonb);
+commit;

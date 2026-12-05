@@ -526,6 +526,19 @@ n8n never runs an automation without a verified tenant context. Every execution 
   work.
 - **REQ-AUT-ISO-04** Supabase stays the authority for rules and data; n8n only orchestrates.
 
+**Refusals are recorded (built, not applied: `sql/zella_tenant_mismatch_log.sql`; tenant isolation finding F-13).**
+A same-business guard refuses with `TENANT_MISMATCH: <reason>` (errcode 23514). Because the error rolls back its whole
+transaction, the record is written outside the refused work: an entry function that can answer with a code runs the
+guarded work in a subtransaction, and on a `TENANT_MISMATCH` refusal calls `zella_record_tenant_mismatch(jsonb)` and
+answers with a refusal; a refusal that reaches n8n or an edge function is posted by that adapter to the same function
+in a new request. Each record goes to the append only, server only `tenant_mismatches` (function, reason code, actor
+kind, the trusted business, the business owning the foreign record, record and provider IDs only, never personal data,
+`PRV-7`; kept 7 years, `PRV-4`) and raises one grouped urgent platform alert, `tenant_mismatch`, that alert rules can't
+switch off. `zella_refuse_tenant_mismatch(jsonb)` raises the same convention for guards; a signed in person's error
+never names the other business or its records (`SEC-14`). Not covered yet: a signed in member's direct table write
+refused by a guard trigger is refused but not recorded; there is no admin read of the log yet (`TEN-6`; the alert is
+the signal until then).
+
 These must never happen:
 - Business A's reminder using Business B's customer phone number;
 - A's missed-call callback using B's transfer number;
