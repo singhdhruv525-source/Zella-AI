@@ -658,6 +658,10 @@ most often needed:
   an unpaid reissue voids first and deletes the credit only after Stripe confirmed the void (#689 A7.3).
   CodeAnt round 8: a top-up step Stripe refuses after a later change made the top-up unneeded is withdrawn as not
   needed (audit `billing.prepaid_topup_withdrawn`), never recorded as owed, and the bill moves on.
+  CodeAnt on #708 (rounds 11 and 12, lead-approved): a paid bill's top-up is removed on the answer of its step on its
+  way when the business leaves (finalized: void; refused draft delete after a lost finalize: void); a top-up paid before
+  our void raises the refund alert; a released change never at Stripe is cancelled on leaving, one with an unknown
+  result is resent and alerted (`prepaid_change_uncertain`), never cancelled blind (ARC-4).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

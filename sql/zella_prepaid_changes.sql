@@ -30,7 +30,9 @@
 --      first, each only after the one before it was answered or refused (CodeAnt I). A bill withdrawn with changes held:
 --      automatic payment turned on releases them this way; the business cancelling or its subscription ending drops
 --      each unsent one (its row 'cancelled', audit billing.prepaid_change_dropped, urgent alert prepaid_change_dropped),
---      never sent (CodeAnt round 5 on #708). If Stripe refuses the delete
+--      never sent (CodeAnt round 5 on #708). A change already released but never at Stripe (pending, or waiting after a
+--      429) is cancelled the same way; one whose last result is unknown is resent with its key, never cancelled blind,
+--      and an urgent alert (prepaid_change_uncertain) asks a person to check it (CodeAnt P1 on #708, ARC-4). If Stripe refuses the delete
 --      because the renewal already used the credit, the credit is recorded as applied and the change is queued at once.
 --   4. Once Stripe answered the change (its invoice exists: zella_stripe_after_upgrade, new; zella_stripe_after_extra_update,
 --      one exact line), the credit is re-created for the bill's current total (key ...:v<n>:credit_r<k>). No other
@@ -58,7 +60,11 @@
 --          then each renewal with an owed top-up raises "Owed top-up at renewal: G-38 not built". If a later change
 --          already brought the total back to what the bill paid while that step was on its way, nothing is owed: the
 --          top-up is withdrawn as not needed instead (audit billing.prepaid_topup_withdrawn), and the bill moves on
---          (CodeAnt round 8 on #708).
+--          (CodeAnt round 8 on #708). The top-up of a paid bill withdrawn (cancel, subscription ended) is removed by
+--          the answer of its step on its way, never on a stale state: a draft deleted, a finalized one voided, a
+--          refused draft delete (Stripe finalized it) followed by the void; refused for good, it is withdrawn, not owed.
+--          A top-up paid before our void answered is recorded paid; the paid amount no longer needed raises the urgent
+--          refund alert (no automatic refund, G-08) (CodeAnt on #708, rounds 11 and 12).
 --      R1: never two credits at once: a swap deletes first, then places. A swap or reissue starts only while more than
 --      1 hour remains. Inside the last hour nothing is swapped: the renewal uses the credit there is, and the renewal
 --      invoice carries the difference (an upgrade's difference is Stripe's owner-paid renewal invoice; a lower total
@@ -105,15 +111,15 @@ declare s text; d text;
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
     "public.zella_prepaid_bill_advance(uuid)": ["651cc31fcc6b004b2d067511f90d687b", "aa4673078ae6eb399c5002341a5d7b73"],
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "7597487056525bd3df05840f33e26953"],
-    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8064e550f9dadc0d6b14efbbf7e7f652", "9c9104b1800380500438d222132fe6cc"],
+    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8064e550f9dadc0d6b14efbbf7e7f652", "121a62413ba129955c59dd8d1f93929f"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
-    "public.zella_prepaid_failed(billing_outbox)": ["5a6b7c73c0036b404204413e4815a730", "71b756324cc3375783d25c1603f767eb"],
+    "public.zella_prepaid_failed(billing_outbox)": ["5a6b7c73c0036b404204413e4815a730", "7d35f79c53faec62faf0e1ce41db995f"],
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
     "public.zella_prepaid_bill_sweep(integer)": ["479f30f2a95bae70e266516e2b8569bb", "342765c43209e1c76de15a43f5a7c62a"],
-    "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "f041dcf23687f155bdfe53f79ef151e4"],
+    "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "527f2e63508497039ef08e1f1132b069"],
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
     "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
   }';
@@ -125,7 +131,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_step(uuid)": "569583ae824152ce31dbd59e16088849",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "59df5568bf62022bfa5bb4d91621408c",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "b940852a40eddb75bcec6bd3264c71a3",
+    "public.zella_prepaid_changes_tick(uuid)": "a13668a9647c74bd743cea7c95cc3726",
     "public.zella_prepaid_correct(uuid)": "790a42e0072c91cd12a03ff4cd9f6b9b",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
@@ -135,13 +141,13 @@ declare s text; d text;
     "public.zella_prepaid_live_bill(uuid)": "343e4e08904af7f3e1094edec712f693",
     "public.zella_prepaid_next_total(uuid)": "9aa78875b3167546cfb628fd4692e77f",
     "public.zella_prepaid_replaced_check(public.billing_invoices)": "9b978a53d87ee853f7934051315fec0d",
-    "public.zella_prepaid_topup_owed(uuid)": "78cb05e7fd5559981310da1c38d97268",
+    "public.zella_prepaid_topup_owed(uuid)": "764fe71574f20df41216c121cb01fc5b",
     "public.zella_prepaid_topup_unneeded(public.prepaid_bills)": "1178c06cb4d393c8078298799a43dc94",
     "public.zella_prepaid_total(public.prepaid_bills)": "5e0bd8d66f2fd7f985a47594c2305129",
     "public.zella_stripe_after_extra_end(public.billing_outbox)": "fda4c83f8ad1aa4e54cc7609c26aa84c",
-    "public.zella_stripe_after_prepay_topup_finalize(public.billing_outbox)": "73c9b7e3de673840e46b9de6d6d8710b",
-    "public.zella_stripe_after_prepay_topup_invoice(public.billing_outbox)": "15fd69093a92f834b36c36b8c2c284e5",
-    "public.zella_stripe_after_prepay_topup_item(public.billing_outbox)": "285536bb43917d692b24f0e29a03efc6",
+    "public.zella_stripe_after_prepay_topup_finalize(public.billing_outbox)": "e5519dbe9e806b075ad82a5d74f0f530",
+    "public.zella_stripe_after_prepay_topup_invoice(public.billing_outbox)": "645086de413be575fb25dd860ec8e68f",
+    "public.zella_stripe_after_prepay_topup_item(public.billing_outbox)": "962676c71ec1cbd0887b527ca8b28875",
     "public.zella_stripe_after_upgrade(public.billing_outbox)": "91d97431a5a5b233068c0673e3922800",
     "public.zella_stripe_failed_prepay_topup_finalize(public.billing_outbox)": "9d74debadf55f3abe2d9bfc7c89e1c84",
     "public.zella_stripe_failed_prepay_topup_invoice(public.billing_outbox)": "1ebab73021f44d3ccdb3f9914f32ce7d",
@@ -465,6 +471,39 @@ begin
            updated_at = now() where id = b.id returning * into b;
     v_out := 'dropped';
   end if;
+  -- a change already released to the outbox but not answered (CodeAnt P1 on #708, lead-approved, ARC-4): one that never
+  -- reached Stripe (pending with no attempt, or waiting after a definite 429 refusal) is cancelled and dropped the same
+  -- way; one whose last result is unknown (5xx, timeout) is never cancelled blind: its resend with the same key
+  -- reconciles with Stripe, and one urgent alert asks a person to check it; one on its way finishes
+  if v_drop is not null then
+    for e in select x.value || jsonb_build_object('oid', o.id, 'ostatus', o.status, 'attempts', o.attempts, 'oerror', coalesce(o.error, ''))
+               from jsonb_array_elements(b.waiting_changes) x join public.billing_outbox o on o.idempotency_key = x.value ->> 'key' and o.business_id = b.business_id
+              where (x.value ->> 'sent')::boolean and o.status in ('pending', 'retry_wait') loop
+      if (e ->> 'ostatus' = 'pending' and (e ->> 'attempts')::int = 0) or (e ->> 'ostatus' = 'retry_wait' and e ->> 'oerror' ~ '\mrate_limit\M') then
+        update public.billing_outbox set status = 'cancelled', updated_at = now() where id = (e ->> 'oid')::uuid and status in ('pending', 'retry_wait');
+        if e ->> 'local_kind' = 'plan_change' then
+          update public.billing_plan_changes set status = 'cancelled', updated_at = now()
+           where id = (e ->> 'local_id')::uuid and business_id = b.business_id and status = 'confirmed';
+        elsif e ->> 'local_kind' = 'extra_line' then
+          update public.billing_extra_lines set status = 'cancelled', closed_at = coalesce(closed_at, now()), updated_at = now()
+           where id = (e ->> 'local_id')::uuid and business_id = b.business_id and status = 'confirmed';
+        end if;
+        insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+        values (b.business_id, 'billing.prepaid_change_dropped', 'prepaid_bill', b.id,
+                jsonb_build_object('kind', e ->> 'kind', 'key', e ->> 'key', 'local_kind', e ->> 'local_kind', 'local_id', e ->> 'local_id', 'reason', v_drop));
+        perform public.zella_platform_alert('prepaid_change_dropped', 'A held plan change was dropped: the business is leaving',
+          (e ->> 'kind') || ' ' || (e ->> 'key') || ' was never sent to Stripe (' || v_drop || ')', 'urgent', b.business_id, 'prepaid_change_dropped:' || (e ->> 'key'));
+        v_out := 'dropped';
+      elsif not exists (select 1 from public.platform_alerts a where a.kind = 'prepaid_change_uncertain' and a.business_id = b.business_id
+                          and a.dedupe_key = 'prepaid_change_uncertain:' || (e ->> 'key')) then
+        insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+        values (b.business_id, 'billing.prepaid_change_uncertain', 'prepaid_bill', b.id, jsonb_build_object('kind', e ->> 'kind', 'key', e ->> 'key', 'reason', v_drop));
+        perform public.zella_platform_alert('prepaid_change_uncertain', 'A plan change may still reach Stripe while the business is leaving: a person checks it',
+          (e ->> 'kind') || ' ' || (e ->> 'key') || ': its last attempt has no known result, so it is resent with the same key, never cancelled blind (' || v_drop || ')',
+          'urgent', b.business_id, 'prepaid_change_uncertain:' || (e ->> 'key'));
+      end if;
+    end loop;
+  end if;
   -- no credit of ours is at Stripe or on its way, and no reissue or swap is between its delete and its new credit
   v_free := b.status <> 'issuing' and (b.status <> 'replacing' or b.replace_stage = 'change') and b.credit_status in ('none', 'deleted', 'applied')
             and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
@@ -782,7 +821,7 @@ begin
    where local_kind = 'prepaid_bill' and local_id = b.id and status in ('pending', 'retry_wait') and kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize');
   -- a later change brought the total back to what the bill paid while this step was on its way: nothing is owed, so the
   -- top-up is withdrawn as not needed (as zella_prepaid_changes_tick 3a), never recorded as owed (CodeAnt round 8 on #708)
-  if public.zella_prepaid_topup_unneeded(b) then
+  if public.zella_prepaid_topup_unneeded(b) or (b.paid_at is not null and b.void_reason in ('cancel', 'subscription_ended')) then
     if b.topup_invoice_id is null then
       update public.prepaid_bills set topup_state = 'void', updated_at = now() where id = b.id;
     elsif b.topup_state = 'draft' then
@@ -793,7 +832,8 @@ begin
         '/v1/invoices/' || b.topup_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
     end if;
     insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
-    values (b.business_id, 'billing.prepaid_topup_withdrawn', 'prepaid_bill', b.id, jsonb_build_object('amount_minor', b.topup_amount_minor, 'reason', 'not_needed'));
+    values (b.business_id, 'billing.prepaid_topup_withdrawn', 'prepaid_bill', b.id, jsonb_build_object('amount_minor', b.topup_amount_minor,
+            'reason', case when public.zella_prepaid_topup_unneeded(b) then 'not_needed' else b.void_reason end));
     return 'not_needed';
   end if;
   if b.topup_invoice_id is not null and b.topup_state = 'draft' then
@@ -823,6 +863,12 @@ begin
   perform public.zella_stripe_link_add(r.stripe_id, 'invoice', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_bill', b.id, b.topup_amount_minor);
   update public.prepaid_bills set topup_invoice_id = r.stripe_id, topup_state = case when topup_state = 'issuing' then 'draft' else topup_state end, updated_at = now()
    where id = b.id returning * into b;
+  if b.paid_at is not null and b.void_reason in ('cancel', 'subscription_ended') and b.topup_paid_at is null then   -- withdrawn while this step was on its way (CodeAnt round 12)
+    update public.prepaid_bills set topup_state = 'draft', updated_at = now() where id = b.id and topup_state in ('none', 'issuing');
+    perform public.zella_billing_outbox_add(b.business_id, 'prepay_draft_delete', 'prepay_draft_delete:' || r.stripe_id, 'DELETE',
+      '/v1/invoices/' || r.stripe_id, '{}'::jsonb, 'prepaid_bill', b.id);
+    return;
+  end if;
   if b.topup_state not in ('draft', 'open') or public.zella_prepaid_topup_unneeded(b) then perform public.zella_prepaid_bill_advance(b.id); return; end if;
   perform public.zella_billing_outbox_add(b.business_id, 'prepay_topup_item', public.zella_prepaid_key(b, 'topup_item'), 'POST', '/v1/invoiceitems',
     jsonb_build_object('customer', b.stripe_customer_id, 'invoice', b.topup_invoice_id, 'amount', b.topup_amount_minor, 'currency', 'usd',
@@ -840,6 +886,11 @@ begin
   if b.topup_item_id is not null and b.topup_item_id <> r.stripe_id then raise exception 'BINDING: a second top-up item'; end if;
   perform public.zella_stripe_link_add(r.stripe_id, 'invoice_item', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_bill', b.id, b.topup_amount_minor);
   update public.prepaid_bills set topup_item_id = r.stripe_id, updated_at = now() where id = b.id returning * into b;
+  if b.paid_at is not null and b.void_reason in ('cancel', 'subscription_ended') and b.topup_paid_at is null and b.topup_state = 'draft' then   -- withdrawn while this step was on its way (CodeAnt round 12)
+    perform public.zella_billing_outbox_add(b.business_id, 'prepay_draft_delete', 'prepay_draft_delete:' || b.topup_invoice_id, 'DELETE',
+      '/v1/invoices/' || b.topup_invoice_id, '{}'::jsonb, 'prepaid_bill', b.id);
+    return;
+  end if;
   if b.topup_state <> 'draft' or public.zella_prepaid_topup_unneeded(b) then perform public.zella_prepaid_bill_advance(b.id); return; end if;
   perform public.zella_billing_outbox_add(b.business_id, 'prepay_topup_finalize', public.zella_prepaid_key(b, 'topup_finalize'), 'POST',
     '/v1/invoices/' || b.topup_invoice_id || '/finalize', '{}'::jsonb, 'prepaid_bill', b.id);
@@ -853,7 +904,12 @@ begin
      or (r.response ->> 'amount_due')::bigint is distinct from b.topup_amount_minor or r.response ->> 'status' not in ('open', 'paid') then
     raise exception 'BINDING: Stripe''s finalized top-up bill differs';
   end if;
-  update public.prepaid_bills set topup_state = 'open', updated_at = now() where id = b.id and topup_state = 'draft';
+  update public.prepaid_bills set topup_state = 'open', updated_at = now() where id = b.id and topup_state = 'draft' returning * into b;
+  if b.paid_at is not null and b.void_reason in ('cancel', 'subscription_ended') and b.topup_paid_at is null then   -- withdrawn while this step was on its way: void it, never left payable (CodeAnt round 12)
+    perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.topup_invoice_id, 'POST',
+      '/v1/invoices/' || b.topup_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+    return;
+  end if;
   perform public.zella_prepaid_bill_advance(b.id);   -- withdrawn at once if a later change made it unneeded
 end $$;
 
@@ -894,6 +950,15 @@ begin
     else
       perform public.zella_platform_alert('prepaid_item_pending', 'An early bill item may still be pending at Stripe: a person deletes it',
         'the item of a deleted early bill draft could not be deleted', 'urgent', b.business_id, 'prepaid_item_pending:' || b.id);
+    end if;
+  elsif r.kind = 'prepay_draft_delete' and b.topup_invoice_id is not null and r.path = '/v1/invoices/' || b.topup_invoice_id then
+    -- the top-up's draft delete refused because Stripe did finalize it (its reply was lost): a top-up the bill no longer
+    -- bills (withdrawn, or a later change made it unneeded) is voided, never left open and payable (CodeAnt round 12)
+    if b.topup_state = 'draft' and b.topup_paid_at is null
+       and ((b.paid_at is not null and b.void_reason in ('cancel', 'subscription_ended')) or public.zella_prepaid_topup_unneeded(b)) then
+      update public.prepaid_bills set topup_state = 'open', updated_at = now() where id = b.id;
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.topup_invoice_id, 'POST',
+        '/v1/invoices/' || b.topup_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
     end if;
   elsif r.kind = 'prepay_draft_delete' then
     if b.status in ('failed', 'voiding') and b.invoice_state = 'draft' then
@@ -995,7 +1060,7 @@ end $$;
 -- invoice.paid, billing reason manual: our early bill (any version) or its top-up; anything else is held for a person.
 create or replace function public.zella_stripe_grant_manual(o jsonb, b jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare v_biz uuid := (b ->> 'business_id')::uuid; p public.prepaid_bills;
+declare v_biz uuid := (b ->> 'business_id')::uuid; p public.prepaid_bills; v_need bigint;
 begin
   if b ->> 'link_kind' is distinct from 'invoice' or b ->> 'local_kind' is distinct from 'prepaid_bill' then
     raise exception 'BINDING: billing reason manual is not handled';
@@ -1010,6 +1075,18 @@ begin
     update public.prepaid_bills set topup_paid_at = now(), topup_state = 'paid', updated_at = now() where id = p.id;
     insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
     values (v_biz, 'billing.prepaid_topup_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.topup_amount_minor));
+    -- the needed top-up, recomputed under this lock: a later change may have made it smaller or unneeded while our void
+    -- was on its way (CodeAnt P2 on #708). The payment stands; the void can't happen now; the paid amount no longer
+    -- needed raises the urgent refund alert (no automatic refund: a Zella Voice owner decides, D-190, G-08)
+    v_need := greatest(public.zella_prepaid_total(p) - p.amount_minor, 0);
+    if p.topup_amount_minor > v_need then
+      update public.billing_outbox set status = 'cancelled', updated_at = now()
+       where local_kind = 'prepaid_bill' and local_id = p.id and status in ('pending', 'retry_wait') and kind in ('prepay_void', 'prepay_draft_delete')
+         and path in ('/v1/invoices/' || p.topup_invoice_id || '/void', '/v1/invoices/' || p.topup_invoice_id);
+      perform public.zella_platform_alert('prepaid_refund_needed', 'A paid early plan bill needs a refund', 'the plan change top-up was paid ('
+        || public.zella_usd_text(p.topup_amount_minor) || ') but the period now needs ' || public.zella_usd_text(v_need) || ' more (refund '
+        || public.zella_usd_text(p.topup_amount_minor - v_need) || ')', 'urgent', v_biz, 'prepaid_refund:' || p.id || ':topup');
+    end if;
     if not public.zella_prepaid_open_held(p.id) then
       perform public.zella_notify_owners(v_biz, 'prepaid_bill_paid', 'Plan bill paid',
         'Thank you. The bill for your plan change is paid, so your service continues without a break.', 'info', 'settings/billing/invoices');
@@ -1115,7 +1192,11 @@ begin
   if b.paid_at is not null then
     if p_reason = 'autopay_on' then return 'kept'; end if;
     if b.credit_status = 'placed' then perform public.zella_prepaid_credit_delete(b.id); end if;
-    if b.topup_state in ('draft', 'open') and b.topup_paid_at is null then   -- an unpaid top-up is never left payable
+    -- an unpaid top-up is never left payable; while one of its steps is on its way its state may still change, so that
+    -- step's answer removes it (the after-sends below; CodeAnt round 12 on #708), never a delete on a stale state
+    if b.topup_state in ('draft', 'open') and b.topup_paid_at is null
+       and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending'
+                         and o.kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')) then
       perform public.zella_billing_outbox_add(b.business_id, case when b.topup_state = 'draft' then 'prepay_draft_delete' else 'prepay_void' end,
         case when b.topup_state = 'draft' then 'prepay_draft_delete:' else 'prepay_void:' end || b.topup_invoice_id,
         case when b.topup_state = 'draft' then 'DELETE' else 'POST' end,
@@ -1340,11 +1421,11 @@ declare s text; m text; v_bad text := '';
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": "be6de238f4b1e77a2ee487b05685ef6e", "public.zella_owner_invoice_pay_status(uuid)": "9a66003cc47536b27576b997fe35a408",
     "public.zella_owner_invoices(uuid)": "b6d9c93f7d0eaee7598c8dbf0aa8fd6b", "public.zella_prepaid_bill_advance(uuid)": "aa4673078ae6eb399c5002341a5d7b73",
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "7597487056525bd3df05840f33e26953",
-    "public.zella_stripe_grant_manual(jsonb,jsonb)": "9c9104b1800380500438d222132fe6cc", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
-    "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "71b756324cc3375783d25c1603f767eb",
+    "public.zella_stripe_grant_manual(jsonb,jsonb)": "121a62413ba129955c59dd8d1f93929f", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
+    "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "7d35f79c53faec62faf0e1ce41db995f",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "3da7067218cd419e529469e959bf5ed5",
     "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "342765c43209e1c76de15a43f5a7c62a",
-    "public.zella_prepaid_bill_withdraw(uuid,text)": "f041dcf23687f155bdfe53f79ef151e4",
+    "public.zella_prepaid_bill_withdraw(uuid,text)": "527f2e63508497039ef08e1f1132b069",
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": "eea60832e4802dd81e5c08603fc12c10", "public.zella_stripe_after_prepay_item_delete(billing_outbox)": "653918dc7d82451f9c150f3a52b69169"
   }';
 begin

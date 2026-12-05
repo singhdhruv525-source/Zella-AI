@@ -13,7 +13,7 @@
 # confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
 # refund alert); in the last hour no swap and the renewal "over-credited" alert; held changes released one at a time
 # (CodeAnt I); CodeAnt round 5: an unknown credit refuses a confirm, held changes after a withdrawal (auto pay on:
-# released; cancel, subscription ended: dropped; a confirm that would be held then is refused), void first with a payment landing before the void's answer; CodeAnt round 8: a refused top-up step no longer needed; server only; the rollback refuses while
+# released; cancel, subscription ended: dropped; a confirm that would be held then is refused), void first with a payment landing before the void's answer; CodeAnt round 8: a refused top-up step no longer needed; CodeAnt rounds 11 and 12: the top-up withdrawn with a step on its way, a released change on leaving, a top-up paid before our void; server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -552,6 +552,75 @@ srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BTU" topup_state)/$(cmd "$BTU" prepay_credit_r "body ->> 'amount'")/$(nalert "$BTU" prepaid_topup_owed)" = "void/-109900/0" ] \
   && ok "its draft and then its item deleted: the top-up is void and the bill moves on, one command at a time (the swap's credit comes back for the new total)" \
   || bad "TU moves on $(cmd "$BTU" prepay_credit_r "body ->> 'amount'") $(bill "$BTU" "status || '|' || credit_status || '|' || coalesce(replace_stage, '-')")"
+
+# ---- CodeAnt round 12 on #708: a paid bill withdrawn while its top-up's finalize is on its way. TW: the withdrawal
+# waits for the finalize's answer (one command at a time), then voids the now open top-up; never a draft delete on a
+# stale state. TX: the finalize's reply was lost, the draft delete is refused (Stripe finalized it): the top-up is
+# voided, never left open and payable after the cancel.
+BTW=$(newbiz Tamarind TW '5 days'); topup_to "$BTW" TW item; BTX=$(newbiz Toyon TX '5 days'); topup_to "$BTX" TX item
+claim "$BTW" prepay_topup_finalize > /dev/null
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BTW'" > /dev/null
+[ "$(ncmd "$BTW" prepay_draft_delete)/$(ncmd "$BTW" prepay_void)/$(bill "$BTW" "status || '|' || coalesce(void_reason, '-')")" = "0/0/paid|cancel" ] \
+  && ok "a paid bill withdrawn while its top-up's finalize is on its way: nothing is queued for the top-up until Stripe answers (CodeAnt round 12)" \
+  || bad "TW wait $(ncmd "$BTW" prepay_draft_delete) $(ncmd "$BTW" prepay_void) $(bill "$BTW" "status || '|' || coalesce(void_reason, '-')")"
+FTW=$(q "select id from public.billing_outbox where business_id = '$BTW' and kind = 'prepay_topup_finalize' and status = 'sending'")
+q "select public.zella_billing_outbox_result('$FTW', true, 'in_TWT', '{\"id\":\"in_TWT\",\"status\":\"open\",\"total\":20000,\"amount_due\":20000,\"livemode\":false}', null, false, false,
+   (select attempts from public.billing_outbox where id = '$FTW'))" > /dev/null
+[ "$(cmd "$BTW" prepay_void idempotency_key)/$(ncmd "$BTW" prepay_draft_delete)" = "prepay_void:in_TWT/0" ] \
+  && ok "then Stripe finalized it: the open top-up is voided (not a draft delete), never left payable after the cancel" \
+  || bad "TW void $(ncmd "$BTW" prepay_void) $(ncmd "$BTW" prepay_draft_delete) $(bill "$BTW" topup_state)"
+sent "$BTW" prepay_void in_TWT '{"status":"void"}' > /dev/null
+[ "$(bill "$BTW" topup_state)" = void ] && ok "then the top-up is void" || bad "TW after $(bill "$BTW" topup_state)"
+[ "$(lost "$BTX" prepay_topup_finalize)" = held ] || bad "TX lost setup"
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BTX'" > /dev/null
+refused "$BTX" prepay_draft_delete 'invalid_request_error: You can only delete draft invoices' > /dev/null
+[ "$(cmd "$BTX" prepay_void idempotency_key)" = "prepay_void:in_TXT" ] \
+  && ok "a top-up draft delete refused after a lost finalize (Stripe finalized it), bill withdrawn: the top-up is voided (CodeAnt round 12)" \
+  || bad "TX $(ncmd "$BTX" prepay_void) $(bill "$BTX" "topup_state || '|' || coalesce(void_reason, '-')")"
+
+# ---- CodeAnt answer of 18:09 on #708 (lead-approved). P1: a change already released to the outbox but not sent to
+# Stripe when the business cancels. Never reached Stripe (pending, or retry_wait after a definite 429 refusal): its
+# command is cancelled, its row 'cancelled', with the dropped change's audit row and alert. An unknown last result
+# (retry_wait after a 5xx or timeout) is never cancelled blind: its idempotent resend reconciles with Stripe, and one
+# urgent alert asks a person to check it.
+retry_sending() { # business kind error: the attempt on its way ends retryable (429, 5xx or timeout)
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')")
+  q "select public.zella_billing_outbox_result('$id', false, null, '{}', '$3', true, false, (select attempts from public.billing_outbox where id = '$id'))" > /dev/null; }
+BCP=$(newbiz Celtis CP '5 days'); BCQ=$(newbiz Cotinus CQ '5 days'); BCR=$(newbiz Crataegus CR '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+for x in CP CQ CR; do eval "B=\$B$x"; chain "$B" "$x" 109900; C=$(upgrade "$B" "$x"); eval "C$x=$C"; confirm "$B" "$C" > /dev/null
+  sent "$B" prepay_credit_delete "ii_${x}C" '{"deleted":true}' > /dev/null; done
+retry_sending "$BCQ" upgrade 'api_error: An unknown error occurred'; retry_sending "$BCR" upgrade 'invalid_request_error rate_limit: Too many requests'
+[ "$(cmd "$BCP" upgrade status)/$(cmd "$BCQ" upgrade status)/$(cmd "$BCR" upgrade status)" = "pending/retry_wait/retry_wait" ] || bad "CP/CQ/CR setup $(cmd "$BCP" upgrade status) $(cmd "$BCQ" upgrade status) $(cmd "$BCR" upgrade status)"
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id in ('$BCP', '$BCQ', '$BCR')" > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+dropped() { q "select count(*) || '|' || coalesce(string_agg(new_data ->> 'reason', ','), '-') from public.audit_logs where business_id = '$1' and action = 'billing.prepaid_change_dropped'"; }
+[ "$(cmd "$BCP" upgrade status)/$(q "select status from public.billing_plan_changes where id = '$CCP'")/$(dropped "$BCP")/$(nalert "$BCP" prepaid_change_dropped)" = "cancelled/cancelled/1|cancel/1" ] \
+  && ok "a released change still pending (never sent) when the business cancels: its command cancelled, its row cancelled, one audit row and alert (CodeAnt P1)" \
+  || bad "CP $(cmd "$BCP" upgrade status) $(q "select status from public.billing_plan_changes where id = '$CCP'") $(dropped "$BCP") $(nalert "$BCP" prepaid_change_dropped)"
+[ "$(cmd "$BCR" upgrade status)/$(q "select status from public.billing_plan_changes where id = '$CCR'")/$(dropped "$BCR")" = "cancelled/cancelled/1|cancel" ] \
+  && ok "a released change waiting after a definite refusal (429): cancelled the same way" || bad "CR $(cmd "$BCR" upgrade status) $(dropped "$BCR")"
+[ "$(cmd "$BCQ" upgrade status)/$(q "select status from public.billing_plan_changes where id = '$CCQ'")/$(dropped "$BCQ")/$(nalert "$BCQ" prepaid_change_uncertain)/$(q "select occurrences from public.platform_alerts where kind = 'prepaid_change_uncertain' and business_id = '$BCQ'")" = "retry_wait/confirmed/0|-/1/1" ] \
+  && ok "a released change whose last result is unknown (5xx): never cancelled blind; its resend reconciles with Stripe, one urgent alert for a person (ARC-4)" \
+  || bad "CQ $(cmd "$BCQ" upgrade status) $(q "select status from public.billing_plan_changes where id = '$CCQ'") $(dropped "$BCQ") $(nalert "$BCQ" prepaid_change_uncertain)"
+# P2: the top-up paid before Stripe answers our void (a downgrade made it unneeded): recorded as paid, and the existing
+# urgent refund alert names the paid amount no longer needed (no automatic refund, D-190, G-08)
+BPP=$(newbiz Pistacia PP '5 days'); topup_to "$BPP" PP open
+PPP=$(q "insert into public.business_plans select (jsonb_populate_record(null::public.business_plans, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(),
+     'version', p.version + 1, 'idempotency_key', 'g23pp-' || p.id, 'price_cents', 109900))).* from public.business_plans p where p.business_id = '$BPP' order by version desc limit 1 returning id")
+q "select public.zella_stripe_link_add('price_PP0', 'price', '$BPP', false, 'plan_price', '$PPP', 109900)" > /dev/null
+PPD=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, created_by, reason)
+        select '$BPP', s.id, (select id from public.business_plans where business_id = '$BPP' and id <> '$PPP' order by version desc limit 1), '$PPP', 'down', 'preparing', '${U}07', 'Test downgrade'
+          from public.subscriptions s where s.business_id = '$BPP' returning id")
+q "select public.zella_billing_outbox_add('$BPP', 'schedule', 'downgrade:$PPD:phases', 'POST', '/v1/subscription_schedules/sub_sched_PP', '{}', 'plan_change', '$PPD')" > /dev/null
+sent "$BPP" schedule sub_sched_PP '{}' > /dev/null
+sent "$BPP" prepay_credit_delete ii_PPR2 '{"deleted":true}' > /dev/null; sent "$BPP" prepay_credit_r ii_PPR3 '{"invoice":null}' > /dev/null
+[ "$(cmd "$BPP" prepay_void "idempotency_key || '|' || status")/$(nalert "$BPP" prepaid_refund_needed)" = "prepay_void:in_PPT|pending/0" ] || bad "PP setup $(ncmd "$BPP" prepay_void) $(nalert "$BPP" prepaid_refund_needed)"
+pay1 "$BPP" PP in_PPT 20000 > /dev/null
+[ "$(bill "$BPP" "topup_state || '|' || (topup_paid_at is not null)")/$(nalert "$BPP" prepaid_refund_needed)" = "paid|true/1" ] \
+  && [[ "$(q "select detail from public.platform_alerts where kind = 'prepaid_refund_needed' and business_id = '$BPP'")" == *'$200.00'* ]] \
+  && ok "a top-up paid before our void answered, no longer needed: recorded as paid, and the urgent refund alert names the \$200.00 paid (CodeAnt P2)" \
+  || bad "PP $(bill "$BPP" "topup_state || '|' || (topup_paid_at is not null)") $(nalert "$BPP" prepaid_refund_needed) $(q "select detail from public.platform_alerts where kind = 'prepaid_refund_needed' and business_id = '$BPP'")"
 
 # ---- server only, and the rollback guard
 while read -r f; do
