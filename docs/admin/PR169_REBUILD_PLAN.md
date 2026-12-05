@@ -73,3 +73,23 @@ Recorded in `docs/ARCHITECTURE.md` (decisions table and §23.1f) and `docs/MEMOR
 ## 4. Not changed by this plan
 
 #169's branch is not touched and no pull request is closed. Nothing is applied, deployed, sent or switched on.
+
+## 5. R12 design (D-63, D-112, D-123, D-124, D-125, D-76)
+
+What production has today (`zella_stripe_renewals.sql`, `zella_usage_enforcement.sql`, `zella_call_limits.sql`, all
+applied): a failed plan invoice sets the subscription `past_due`; a sweep sets `paused_nonpayment` after 5 days; the
+call gate (`zella_call_gate`) forwards to the business's fallback number when a call must stop and
+`usage_enforcement.calls` is on, and ends the call politely when there is no number to forward to.
+
+R12 is split into small parts, each its own pull request, in this order:
+
+| Part | Scope | Touches | Version chain to check |
+|---|---|---|---|
+| R12a. The switch, the check and the dry run | `payment_stop_live` in the live switch list (off; two owners to turn on, one to turn off, D-125); `zella_payment_stop(business)` (one check, D-123: the business's current plan subscription is `past_due`, or paused for non-payment; paying the current invoice ends it); `payment_stop_events` (server only, one row per business, stop and would-stop, with time and reason) written as a dry run while the switch is off | new SQL only | `zella_live_switches.sql` (built, not applied): the catalog row is added through its table, no function changed |
+| R12b. Members' writes refused | A write guard on every business data table the app writes (D-124), generated from one list in the migration, each table checked by a test; refuses `PAYMENT_REQUIRED` only while the switch is on; never refuses opt-outs and consent, billing and paying, sign-in, two-step setup or the person's own profile, the AI receptionist, webhooks, workers or Zella Voice admins | new SQL; the CRM's error words for `PAYMENT_REQUIRED` (functional only) | none replaced |
+| R12c. Calls forwarded | `zella_call_gate` stops a stopped business's calls while the switch is on, forwarded to its own number (D-76), whatever `usage_enforcement.calls` says; while off, records the would-stop | replaces `zella_call_gate` (production's `zella_call_limits.sql` version) | `zella_money_dates.sql` (built, not applied) also replaces it: whichever is applied second must be rebuilt against the other (owner's order needed) |
+| R12d. Automations stopped | Texts, emails, callbacks and follow-up calls for a stopped business are skipped with the reason `payment_stopped` (`AUT-4`), never dropped | the five functions `zella_live_switches.sql` already changes for "message only" | built on `zella_live_switches.sql` and `zella_contact_window.sql` (combined, in progress): R12d waits for that combined pull request |
+| R12e. The alert, the notification and the pay path | A banner in the app and the CRM ("Calls aren't being answered because a payment failed. Pay now.") with the link to pay, one notification to owners and admins when the stop starts, read only state on screens that write | web (CRM: functional and truthful only, conduct 16), `staff_notifications` | none |
+
+Open for the owner before R12c: when a stopped business has **no number to forward to**, today's gate ends the call
+politely. Keep that, or answer with one fixed line and end?
