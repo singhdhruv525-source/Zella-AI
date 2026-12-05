@@ -95,6 +95,9 @@
   --zella-shadow-pop: 0 18px 40px -12px rgba(37, 35, 33, 0.18);
   --zella-overlay: rgba(37, 35, 33, 0.42);
   --zella-focus: 0 0 0 3px var(--zella-primary-ring);
+  /* Touch targets on phones (UX-19): every control at least 44px; the one primary action of a phone sheet 48px */
+  --zella-tap-min: 44px;
+  --zella-tap-primary: 48px;
 
   /* Plan identities (Plans and offers mock-up, owner approved 2 Dec 2026): each plan's soft tint, its deeper mark and
      its ink, the way each industry has one. Ink on tint is at least 7:1. */
