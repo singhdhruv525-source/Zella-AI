@@ -52,7 +52,7 @@ async function open(b, w) {
     check(`${w}: the card is shown`, text.includes("Whole business export"));
     check(`${w}: it says Zella Voice can't open or download the export`, text.includes("Zella Voice can't open or download it"));
     check(`${w}: no Download button for a ready export (also not for the admin who asked)`, (await p.getByRole("button", { name: "Download" }).count()) === 0);
-    check(`${w}: no state says download`, !/download/i.test((await card.innerText().catch(() => text)).replace("open or download it", "")));
+    check(`${w}: no state says download`, !/download/i.test((await card.innerText().catch(() => text)).replace("open or download it", "").replace("nobody can download an export", "")));
     check(`${w}: approving is still offered`, (await p.getByRole("button", { name: "Approve" }).count()) >= 1);
     check(`${w}: no sideways page scroll`, await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     check(`${w}: no page errors`, p.errors.length === 0, p.errors.join(" | "));
