@@ -1490,6 +1490,9 @@ timeline (customer messages) or in notifications (internal messages), with an ad
 - **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
   the CRM inbox and pauses related sequences.
 - **REQ-MSG-21** Email replies arrive through the inbound email domain into the inbox, signed and rate-limited.
+  The sender is the one address in From (a bare address, or the address in angle brackets after a display name),
+  never an address written in the display name; a From that is not exactly one readable mailbox is ignored
+  (`sql/zella_inbound_email_sender.sql`, built, not applied).
 - **REQ-MSG-22** Staff reply from the inbox; replies are service messages and go immediately.
 
 ### 14.3 Two-way AI messaging (text and email)
