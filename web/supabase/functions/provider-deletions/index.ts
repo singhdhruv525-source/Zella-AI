@@ -2,8 +2,9 @@
 // (sql/zella_privacy_retention.sql: retention after 90 days, a customer's erasure, an account deletion).
 //   POST {}   the server key only. Claims due rows (zella_provider_deletions_claim, which hands out nothing while the
 //             platform setting vapi_deletion_live is off). Right before each request it asks zella_provider_deletion_dispatch
-//             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed after the claim wins, and the
-//             row is then never sent ("held"). Then DELETE https://api.vapi.ai/call/<id>, and the result is recorded (done;
+//             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed before that answer wins,
+//             and the row is never sent ("held"). A hold placed after "go" can't stop the request already let go; the
+//             hold alerts that it may have been sent (owner decision D-111). Then DELETE https://api.vapi.ai/call/<id>, and the result is recorded (done;
 //             not_found when Vapi no longer has it; failed is retried later, alerted after 10).
 // Needs VAPI_API_KEY to send anything; without it nothing is claimed ("not_configured"). Off until the owner turns vapi_deletion_live on (a live provider change). verify_jwt is off: the server key
 // is not a JWT; it is compared here.

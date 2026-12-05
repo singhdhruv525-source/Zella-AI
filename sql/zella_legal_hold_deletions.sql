@@ -12,8 +12,9 @@
 --   1. provider_deletions.status may also be 'cancelled' (last_error 'legal_hold', done_at set). A cancelled row is
 --      never claimed again, also after the hold is released; what happens to those recordings is a person's decision.
 --   2. zella_legal_hold_place, after the hold row is written and in the same transaction (under the same advisory lock
---      as before): cancels the business's queued and failed deletions, counts its deletions already sent (status
---      sending, including one whose answer was lost), and when there are any raises one urgent platform alert,
+--      as before): cancels the business's queued and failed deletions, counts those that may have been sent (status
+--      sending and let go by the dispatch step in 4, including one whose answer was lost; see D-111), and when there
+--      are any raises one urgent platform alert,
 --      provider_deletion_sent_before_hold, naming the business and the count (never a recording or a person). Both
 --      counts go into the hold's audit record. A deletion in sending never refuses the hold. The rest of the function
 --      is unchanged (archived first in zella_function_archive for the rollback).
@@ -27,7 +28,8 @@
 --      server-only zella_provider_deletion_dispatch(id): the worker calls it right before each request. Under the hold
 --      lock (the one zella_legal_hold_place takes) it answers 'go' and stamps dispatched_at, 'cancelled' when the
 --      business is on hold (the row is cancelled), or 'not_sending'. The worker sends only on 'go'. Placing a hold
---      cancels rows in sending that were never dispatched and counts only dispatched ones as already sent. A row
+--      cancels rows in sending that were never dispatched and counts dispatched ones as "may have been sent" (a request
+--      let go just before the hold can still reach Vapi; owner decision D-111, 5 Dec 2026). A row
 --      claimed again after a lost answer keeps its stamp (it may have gone out).
 --   5. The trigger takes the same hold lock before it reads the hold, in its own statement, so a deletion queued while
 --      a hold is being placed (or the other way round) is seen by the other one: never queued under a hold.
@@ -79,7 +81,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   h := md5(pg_get_functiondef(s::regprocedure));
-  if h not in ('36b7984955df89696bdd811d92048c21', '211f1ff3027e6823582915ccfbac3d2e') then
+  if h not in ('36b7984955df89696bdd811d92048c21', '5a8949022ec7c2ed63113a1779ed625a') then
     raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h;
   end if;
   select pg_get_constraintdef(oid) into c from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_status_check';
@@ -161,10 +163,10 @@ begin
     end if;
   end if;
   insert into public.legal_holds (business_id, reason, placed_by) values (p_business, v_reason, p_actor) returning * into h;
-  -- zella_legal_hold_deletions: the hold wins. Deletions not yet sent to Vapi are cancelled now; one already sent can't
-  -- be recalled, so a person is told (its result is still recorded); it never stops the hold.
-  -- a row in sending that the worker never let go (no dispatched_at) was claimed, not sent: it is cancelled too; the
-  -- dispatch step takes this same lock, so a request is either let go before this point (counted as sent) or never
+  -- zella_legal_hold_deletions: the hold wins. Deletions the worker has not let go are cancelled now: queued, failed,
+  -- and claimed rows the dispatch step never answered 'go' (no dispatched_at). A row it let go may have been sent (its
+  -- request can still reach Vapi after this point, D-111): it is not cancelled, a person is told it may have been sent,
+  -- and its result is still recorded. The dispatch step takes this same lock. It never stops the hold.
   with c as (
     update public.provider_deletions set status = 'cancelled', last_error = 'legal_hold', done_at = now()
      where business_id = p_business and (status in ('queued', 'failed') or (status = 'sending' and dispatched_at is null)) returning 1)
@@ -225,7 +227,7 @@ create trigger zella_provider_deletion_hold before insert or update of status on
 
 do $$
 begin
-  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> '211f1ff3027e6823582915ccfbac3d2e' then
+  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> '5a8949022ec7c2ed63113a1779ed625a' then
     raise exception 'PATCH_FAILED: zella_legal_hold_place is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text)'::regprocedure)) <> '42a8d26261dc89337e47387911fef7d2' then

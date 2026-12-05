@@ -36,7 +36,7 @@ begin
      and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions' and column_name = 'dispatched_at') then
     return;   -- not applied, or already rolled back
   end if;
-  if h <> '211f1ff3027e6823582915ccfbac3d2e' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', s, h; end if;
+  if h <> '5a8949022ec7c2ed63113a1779ed625a' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', s, h; end if;
   if rh <> '42a8d26261dc89337e47387911fef7d2' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', rs, rh; end if;
   if to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
      or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_hold_trg()'))) <> 'd7f98bb72117e74f50eb4c44091e8cf4' then
