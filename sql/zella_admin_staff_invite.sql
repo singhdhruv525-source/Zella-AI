@@ -21,7 +21,8 @@
 --   2. zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): server only. staff-invite
 --      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
 --      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,
---      EXPIRED, NOT_ALLOWED (an owner invitation), BUSINESS_CLOSED, EMAIL_MISMATCH, ALREADY_MEMBER; otherwise 'sent',
+--      EXPIRED, NOT_ALLOWED (an owner invitation, or an Admin one: D-173), BUSINESS_CLOSED, EMAIL_MISMATCH,
+--      ALREADY_MEMBER; otherwise 'sent',
 --      tied to that account, audit staff_invitation.sent by the admin (no email address).
 --   3. The unique index business_invitations_one_open_staff: one open (pending or sent) staff invitation per business
 --      and email, for every writer, the business app included (DB-8: a unique key, never only check then insert). If
@@ -49,7 +50,7 @@ do $$
 declare s text; n integer;
   owned constant jsonb := '{
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "7a5fa495975e75211e411f54ea3188c6",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "b485796df023818de861249a7062f0f7"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "8df5c4bf705f07a3d082a4aa26d87a35"
   }';
 begin
   if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
@@ -127,7 +128,8 @@ begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then return 'NOT_ALLOWED'; end if;
   select * into i from public.business_invitations where id = p_invitation for update;
   if not found then return 'NOT_FOUND'; end if;
-  if i.role = 'owner' then return 'NOT_ALLOWED'; end if;
+  -- never the owner's invitation (D-115), nor an Admin one: only the business owner makes someone an Admin (D-173, TEN-9)
+  if i.role in ('owner', 'admin') then return 'NOT_ALLOWED'; end if;
   if i.status not in ('pending', 'sent', 'failed') then return 'CLOSED'; end if;
   if i.expires_at is not null and i.expires_at <= now() then return 'EXPIRED'; end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then return 'BUSINESS_CLOSED'; end if;
@@ -153,7 +155,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
 
 do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '7a5fa495975e75211e411f54ea3188c6'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b485796df023818de861249a7062f0f7' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '8df5c4bf705f07a3d082a4aa26d87a35' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

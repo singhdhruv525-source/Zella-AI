@@ -73,6 +73,8 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     try { can = await deps.platformCanManage(callerId); } catch { can = false; }
     if (!can) return err(403, "Your admin role doesn't allow inviting people to a business.", "NOT_ALLOWED");
     if (invitation.role === "owner") return err(403, "The owner's invitation has its own Resend invitation.", "OWNER_NOT_HERE");
+    // D-173, TEN-9: Zella Voice admins invite up to Manager only; only the business owner makes someone an Admin
+    if (invitation.role === "admin") return err(403, "Only the business owner can invite someone as an Admin.", "ADMIN_OWNER_ONLY");
   } else {
     // The caller must run this business, checked here and never taken from the request (and again when finishing).
     const role = await deps.callerRole(invitation.business_id, callerId);

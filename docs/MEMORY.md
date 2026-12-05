@@ -1236,7 +1236,8 @@ most often needed:
   without the email address); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
   Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
   open staff invitation per business and email, for the business app's writes too); staff-invite's
-  `asPlatformAdmin` mode sends only through `zella_invite_email_gate`; each active owner gets one in-app notice
+  `asPlatformAdmin` mode sends only through `zella_invite_email_gate`, and never an Admin invitation the business app made
+  (`ADMIN_OWNER_ONLY` before any email; the finalizer refuses it too, D-173); each active owner gets one in-app notice
   (D-151: "A Zella Voice admin invited a new {role}. Open Team access to see who."; the notice doesn't repeat the
   reason, which is kept in the audit row), and "joined your team" goes to each active owner when the invitation came from the admin page (its
   `staff_invited` audit row, by `platform_admin`) or the inviter isn't on the team (`sql/zella_staff_joined_owners.sql`;

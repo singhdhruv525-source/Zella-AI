@@ -121,6 +121,15 @@ q "insert into public.subscriptions (business_id, plan_id, status, current_perio
 [ "$(fin "${U}3" "$ID" "$O")" = EMAIL_MISMATCH ] && [ "$(q "select status from public.business_invitations where id = '$ID'")" = pending ] && ok "finalizer: another account's id is EMAIL_MISMATCH, nothing changes (SEC-19)" || bad "fin mismatch"
 OWNINV=$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role) values ('$C', 'owner.c@staffinvite.test', 'Owner C', '$O', 'pending', 'owner') returning id" | head -1)
 [ "$(fin "${U}3" "$OWNINV" "$NEWU")" = NOT_ALLOWED ] && ok "finalizer: never an owner invitation" || bad "fin owner"
+# D-173, TEN-9: an Admin invitation the business app made can't be finalized as sent from the admin path either
+# (CodeAnt review on #705)
+ADMU=${U}b
+ADMINV=$(q "insert into auth.users (id, email, invited_at) values ('$ADMU', 'admin.a@staffinvite.test', now());
+  insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$A', 'admin.a@staffinvite.test', 'Admin A', '$O', 'pending', 'admin', now() + interval '14 days') returning id" | tail -1)
+[ "$(fin "${U}3" "$ADMINV" "$ADMU")" = NOT_ALLOWED ] && [ "$(q "select status || '/' || coalesce(auth_user_id::text, '-') from public.business_invitations where id = '$ADMINV'")" = "pending/-" ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ADMINV'")" = 0 ] \
+  && ok "finalizer: never an Admin invitation (D-173), nothing changes" || bad "fin admin: $(q "select status from public.business_invitations where id = '$ADMINV'")"
+q "delete from public.business_invitations where id = '$ADMINV'; delete from auth.users where id = '$ADMU'" > /dev/null
 [ "$(fin "${U}3" "$ID" "$NEWU")" = sent ] && [ "$(q "select status || '/' || auth_user_id from public.business_invitations where id = '$ID'")" = "sent/$NEWU" ] \
   && ok "finalizer: sent, tied to the account of that email" || bad "fin sent"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ID' and user_id = '${U}3' and business_id = '$A' and new_data ->> 'by' = 'platform_admin'

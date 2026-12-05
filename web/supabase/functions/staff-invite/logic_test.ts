@@ -203,7 +203,7 @@ Deno.test("the switch is asked only after every refusal and the send limits", as
 
 // #169 rebuild R8: a Zella Voice admin sends a staff invitation made on the admin business page
 Deno.test("platform admin mode: businesses.manage checked, the one gate asked, the admin finalizer used", async () => {
-  const { deps, calls } = fake({}, { role: "admin" });
+  const { deps, calls } = fake({}, { role: "manager" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
   assertEquals(calls, ["gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
@@ -246,4 +246,14 @@ Deno.test("business app mode never uses the admin finalizer", async () => {
   const { deps, calls } = fake();
   await sendInvitation(deps, OWNER, "i1");
   assertEquals(calls.some((c) => c.startsWith("admin-finalize:")), false);
+});
+
+// D-173, TEN-9: Zella Voice admins invite up to Manager only, so an existing Admin invitation (made by the business's
+// owner in the app) is never sent from the admin path: no gate, no email, no finalize (CodeAnt review on #705)
+Deno.test("platform admin mode: an Admin invitation is refused before any gate, email or finalize", async () => {
+  const { deps, calls } = fake({}, { role: "admin" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals(r.status, 403);
+  assertEquals(r.body.code, "ADMIN_OWNER_ONLY");
+  assertEquals(calls, []);
 });
