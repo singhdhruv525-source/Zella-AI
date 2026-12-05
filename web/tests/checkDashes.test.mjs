@@ -41,10 +41,10 @@ test("JSX text, labels and long dashes are found", () => {
   assert.equal(check('export const D = () => <p>{"Saved — thanks"}</p>;\n').code, 1);
 });
 
-test("a number before the hyphen is found: 6-digit, 5-minute, 12-hour", () => {
-  const jsx = check("export const A = () => <p>Enter the 6-digit code.</p>;\n");
+test("a number before the hyphen is found: 8-digit, 5-minute, 12-hour", () => {
+  const jsx = check("export const A = () => <p>Enter the 8-digit code.</p>;\n");
   assert.equal(jsx.code, 1);
-  assert.match(jsx.out, /6-digit/);
+  assert.match(jsx.out, /8-digit/);
   const str = check('export const hint = "Times start on a 5-minute mark";\n');
   assert.equal(str.code, 1);
   assert.match(str.out, /5-minute/);
@@ -77,7 +77,7 @@ test("JSX text on a line of its own is found", () => {
   const mixed = check([
     "export const B = () => (",
     "  <p>",
-    "    Use <strong>Save</strong> to keep a 6-digit code.",
+    "    Use <strong>Save</strong> to keep a 8-digit code.",
     "  </p>",
     ");", "",
   ].join("\n"));
@@ -90,9 +90,9 @@ test("JSX text on a line of its own is found", () => {
 });
 
 test("a labelled sentence on a line of its own is text, and an object property is still code", () => {
-  const label = check("export const L = () => (\n  <p>\n    Note: Enter a 6-digit code.\n  </p>\n);\n");
+  const label = check("export const L = () => (\n  <p>\n    Note: Enter a 8-digit code.\n  </p>\n);\n");
   assert.equal(label.code, 1);
-  assert.match(label.out, /Sample\.jsx:3 {2}hyphen in text: Note: Enter a 6-digit code\./);
+  assert.match(label.out, /Sample\.jsx:3 {2}hyphen in text: Note: Enter a 8-digit code\./);
   const props = check([
     "export const o = {",
     "  className: \"pay-card\",",
@@ -199,12 +199,12 @@ test("a line that starts with an expression or a child element is checked after 
   const expr = lines(["{name} has a follow-up due."]);
   assert.equal(expr.code, 1);
   assert.match(expr.out, /Sample\.jsx:3 {2}hyphen in text: has a follow-up due\./);
-  const tag = lines(["<strong>Save</strong> keeps a 6-digit code."]);
+  const tag = lines(["<strong>Save</strong> keeps a 8-digit code."]);
   assert.equal(tag.code, 1);
-  assert.match(tag.out, /Sample\.jsx:3 {2}hyphen in text: keeps a 6-digit code\./);
-  const closing = lines(["Open <strong>", "Settings", "</strong> for the sign-in options."]);
+  assert.match(tag.out, /Sample\.jsx:3 {2}hyphen in text: keeps a 8-digit code\./);
+  const closing = lines(["Open <strong>", "Settings", "</strong> for the log-in options."]);
   assert.equal(closing.code, 1);
-  assert.match(closing.out, /Sample\.jsx:5 {2}hyphen in text: for the sign-in options\./);
+  assert.match(closing.out, /Sample\.jsx:5 {2}hyphen in text: for the log-in options\./);
 });
 
 test("an expression inside the text doesn't end it: the next line is still checked", () => {
@@ -300,13 +300,13 @@ test("code is not text: class lists, object keys, file names", () => {
 });
 
 test("a fragment holds text, and an entity is part of the text", () => {
-  const frag = check("export const A = () => (\n  <>\n    Enter a 6-digit code.\n  </>\n);\n");
+  const frag = check("export const A = () => (\n  <>\n    Enter a 8-digit code.\n  </>\n);\n");
   assert.equal(frag.code, 1);
-  assert.match(frag.out, /Sample\.jsx:3 {2}hyphen in text: Enter a 6-digit code\./);
-  const entity = check("export const B = ({ n }) => <p>{n} 6-digit codes&nbsp;ready</p>;\n");
+  assert.match(frag.out, /Sample\.jsx:3 {2}hyphen in text: Enter a 8-digit code\./);
+  const entity = check("export const B = ({ n }) => <p>{n} 8-digit codes&nbsp;ready</p>;\n");
   assert.equal(entity.code, 1);
-  assert.match(entity.out, /6-digit codes/);
-  const multi = check("export const C = ({ n }) => (\n  <p>\n    {n} 6-digit codes&nbsp;ready\n  </p>\n);\n");
+  assert.match(entity.out, /8-digit codes/);
+  const multi = check("export const C = ({ n }) => (\n  <p>\n    {n} 8-digit codes&nbsp;ready\n  </p>\n);\n");
   assert.equal(multi.code, 1);
   assert.match(multi.out, /Sample\.jsx:3 /);
   const clean = check("export const D = () => (\n  <>\n    <p>Save&nbsp;changes</p>\n  </>\n);\n");
@@ -335,7 +335,7 @@ test("text resumes on the closing line of a multiline JSX expression", () => {
     "    Another check-in line.",
     "    {",
     "      a-b} For follow-up calls{",
-    "      a-b} Save the 6-digit code.<br />",
+    "      a-b} Save the 8-digit code.<br />",
     "  </p>",
     ");", "",
   ].join("\n"));
@@ -344,7 +344,7 @@ test("text resumes on the closing line of a multiline JSX expression", () => {
     "Sample.jsx:4  hyphen in text: A follow-up step.",
     "Sample.jsx:5  hyphen in text: Another check-in line.",
     "Sample.jsx:7  hyphen in text: For follow-up calls",
-    "Sample.jsx:8  hyphen in text: Save the 6-digit code.",
+    "Sample.jsx:8  hyphen in text: Save the 8-digit code.",
   ]);
 });
 
@@ -380,4 +380,43 @@ test("words after a multiline expression closes are text again", () => {
   assert.match(after.out, /Sample\.jsx:4 {2}hyphen in text: Send a follow-up\./);
   const code = check("export const B = ({ n, a, b }) => (\n  <p>{\n    n\n  })\n);\nexport const x = (a, b) => a-b;\n");
   assert.equal(code.code, 0, code.out);
+});
+
+// owner decision, 4 Dec 2026: standard billing words keep their hyphen, and only these (docs/DESIGN_SYSTEM.md, "Writing")
+test("the billing words add-on(s), one-time, 6-digit, 5-day and sign-in pass, in any case; nothing else does", () => {
+  for (const ok of [
+    "export const A = () => <p>Add-ons are billed with the plan.</p>;\n",
+    "export const B = () => <p>Choose your add-ons, then one add-on more.</p>;\n",
+    'export const C = () => <Tab label="Add-ons" />;\n',
+    'export const row = { label: "Setup fee (one-time)" };\n',
+    "export const D = () => <p>Enter the 6-digit code.</p>;\n",
+    'export const E = () => <Field label="6-digit code" />;\n',
+    "export const F = () => (\n  <p>\n    First charge when the 5-day trial ends.\n  </p>\n);\n",
+    'export const t = "Saving needs a second sign-in step.";\n',
+    "export const G = () => <p>ONE-TIME setup fee. Sign-In again.</p>;\n",
+  ]) {
+    const r = check(ok);
+    assert.equal(r.code, 0, `${ok}\n${r.out}`);
+  }
+  for (const [bad, word] of [
+    ["export const A = () => <p>Book a follow-up call.</p>;\n", /follow-up/],
+    ['export const B = () => <input placeholder="Your e-mail" />;\n', /e-mail/],
+    ['export const C = () => <p>{"Saved \u2014 thanks"}</p>;\n', /long dash/],
+    ["export const D = () => <p>Saved \u2013 thanks</p>;\n", /long dash/],
+    // only the listed words: a near miss keeps its hyphen banned
+    ["export const E = () => <p>Enter the 8-digit code.</p>;\n", /8-digit/],
+    ["export const F = () => <p>A 7-day trial.</p>;\n", /7-day/],
+    ["export const G = () => <p>Open the sign-in-page or the re-sign-in step.</p>;\n", /sign-in-page/],
+    // CodeAnt on #227: an underscore is part of the word, not a boundary: "sign-in_page" keeps its hyphen banned
+    ["export const H = () => <p>Open sign-in_page now.</p>;\n", /sign-in_page/],
+    // CodeAnt on #227: "6-digit" only for a code and "5-day" only for the trial
+    ["export const J = () => <p>Your 6-digit account number.</p>;\n", /6-digit/],
+    ["export const K = () => <p>A 5-day week.</p>;\n", /5-day/],
+    ["export const I = () => <p>See the page_sign-in note.</p>;\n", /page_sign-in/],
+    ["export const H = () => <p>Two add-ons and a follow-up.</p>;\n", /follow-up/],
+  ]) {
+    const r = check(bad);
+    assert.equal(r.code, 1, bad);
+    assert.match(r.out, word);
+  }
 });
