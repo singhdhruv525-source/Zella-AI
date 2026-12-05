@@ -15,7 +15,9 @@
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
 --      never claimed while it is a dry run or not installed); "We will try your card again" only with automatic payment
 --      on (Stripe retries, D-136); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
---      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js).
+--      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js), autoPayOn from the
+--      same subscription row (no retry date with auto pay off, D-136), and callsForwarded: true only when the call gate
+--      (zella_call_gate, when installed) forwards the calls to the business's own number (D-76, D-126, G-37).
 -- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
 -- (one notice per stop); no D1 is added for it.
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants).
@@ -37,7 +39,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "abab2bd5c2cb9e80252c88554721becd"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "789a97b655cb38490948400e9a710591"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -84,7 +86,7 @@ end $$;
 
 create or replace function public.zella_stripe_payment_problem(e public.billing_events, o jsonb, p_kind text) returns text
 language plpgsql security definer set search_path = public as $$
-declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
+declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_fwd boolean := false; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
   v_line_start timestamptz := (select max(to_timestamp((x #>> '{period,start}')::double precision)) from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x);
 begin
   perform set_config('zella.invoice_problem', jsonb_build_object('invoice', o ->> 'id', 'kind', p_kind, 'retry', o ->> 'next_payment_attempt',
@@ -109,8 +111,14 @@ begin
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
     execute 'select coalesce((public.zella_payment_stop($1) ->> ''enforced'')::boolean, false)' into v_stopped using v_biz;
   end if;
+  -- calls go to the business's own number only when the call gate forwards them (D-76, D-126, G-37): its own answer
+  if v_stopped and to_regprocedure('public.zella_call_gate(uuid)') is not null then
+    execute 'select (public.zella_call_gate($1) ->> ''number'') is not null' into v_fwd using v_biz;
+  end if;
   -- D1 and D2, queued by this invoice's change above in this transaction, carry the same fact
-  update public.billing_email_intents set data = data || jsonb_build_object('stopped', coalesce(v_stopped, false))
+  -- (autoPayOn from the same row, so D1 never promises a retry with auto pay off, D-136)
+  update public.billing_email_intents set data = data || jsonb_build_object('stopped', coalesce(v_stopped, false),
+                                                                             'callsForwarded', coalesce(v_fwd, false), 'autoPayOn', v_on)
    where business_id = v_biz and code in ('D1', 'D2') and dedupe_key in ('email:D1:' || (o ->> 'id') || ':1', 'email:D2:' || (o ->> 'id') || ':1')
      and created_at = now();
   perform public.zella_notify_owners(v_biz, 'payment_failed',

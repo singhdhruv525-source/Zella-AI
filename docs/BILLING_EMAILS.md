@@ -175,7 +175,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Dates in the business's own time zone; amounts as `$1,234.56`.
 - The stop at once (D-63, D-142; `sql/zella_billing_stop_words.sql`): D1 never says the receptionist keeps answering; it says
   it stopped only when the database passes `stopped: true` (the stop is enforced), and the retry date only with automatic
-  payment on. D3 and D4 are retry notices for automatic payment on (no "pauses on"). D5 is retired (5 Dec 2026, D-63:
+  payment on (D1 carries `autoPayOn` from the same subscription row as the failure). It says calls go to the fallback
+  number only when the database passes `callsForwarded: true` (the call gate forwards them, D-76, D-126, G-37);
+  otherwise only that the receptionist stopped answering. D3 and D4 are retry notices for automatic payment on (no "pauses on"). D5 is retired (5 Dec 2026, D-63:
   service stops at the first failed payment, D1 says so); its row stays in the catalogue and nothing sends it.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.

@@ -140,12 +140,16 @@ Deno.test("A2 with no card known never speaks of a saved card: it asks for one (
 
 Deno.test("D1, D3 and D4 follow the stop at once: never 'keeps answering', 'stopped' only when the database says so, retries only with automatic payment on (D-63, D-136, D-142, G-05)", () => {
   const f = { hasCard: true, card: "4242", cardBrand: "Visa", total: "$299.00", reason: "The card has expired.", retryDate: "Jan 4, 2027", hasFallback: true, fallbackPhone: "(512) 555-0100" };
-  const on = render("D1", { ...f, autoPayOn: true, stopped: true }).text;
+  const on = render("D1", { ...f, autoPayOn: true, stopped: true, callsForwarded: true }).text;
   assert(!/keeps answering/.test(on) && /stopped answering and calls go to \(512\) 555-0100 until it is paid/.test(on) && /We will try again on Jan 4, 2027/.test(on), `D1 on: ${on}`);
   const unknown = render("D1", { ...f, autoPayOn: true }).text;
   assert(!/keeps answering|stopped answering/.test(unknown), `D1 without the fact claims nothing: ${unknown}`);
   const off = render("D1", { ...f, autoPayOn: false, stopped: true }).text;
   assert(!/try again/.test(off) && /stopped answering/.test(off), `D1 off: ${off}`);
+  const noFwd = render("D1", { ...f, autoPayOn: true, stopped: true, callsForwarded: false }).text;
+  assert(/stopped answering until it is paid/.test(noFwd) && !/calls go to/.test(noFwd), `D1 with a number on file the calls don't go to (G-37): ${noFwd}`);
+  const noFact = render("D1", { ...f, autoPayOn: true, stopped: true }).text;
+  assert(!/calls go to/.test(noFact), `D1 without callsForwarded claims no forwarding: ${noFact}`);
   const d3 = render("D3", { ...f, attempt: "2", stopped: true }).text;
   assert(!/pauses on/i.test(d3) && /try your card again on Jan 4, 2027/.test(d3) && /stopped answering/.test(d3), `D3: ${d3}`);
   const d4 = render("D4", { ...f, stopped: true }).text;

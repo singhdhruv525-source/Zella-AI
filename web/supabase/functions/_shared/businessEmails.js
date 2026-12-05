@@ -109,8 +109,9 @@ const e = (code, group, name, when, mandatory, build) => ({ code, group, name, w
 const L = (d, path) => `${d.appUrl}${path}`;
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
-// the stop, only when the database says it is enforced (stopped: true); otherwise nothing is claimed (NN-11)
-const stoppedWords = (d) => !(has(d, "stopped") && d.stopped === true) ? "" : d.hasFallback
+// the stop, only when the database says it is enforced (stopped: true); otherwise nothing is claimed (NN-11). Calls
+// go to the fallback number only when the database says the call gate forwards them (callsForwarded: true, G-37)
+const stoppedWords = (d) => !(has(d, "stopped") && d.stopped === true) ? "" : has(d, "callsForwarded") && d.callsForwarded === true && has(d, "fallbackPhone")
   ? ` Your AI receptionist has stopped answering and calls go to ${d.fallbackPhone} until it is paid.`
   : " Your AI receptionist has stopped answering until it is paid."
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them

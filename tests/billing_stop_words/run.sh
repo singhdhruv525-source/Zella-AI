@@ -114,6 +114,9 @@ N=$(note "$BA" payment_failed)
 reset
 # the stop enforced (the one check stubbed to answer enforced for this isolated copy only)
 q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', true, 'enforced', true, 'reason', 'past_due') \$\$" > /dev/null
+# the call gate stubbed too: calls to A are forwarded to its own number, B has none (D-76, D-126, G-37)
+GATE_DEF=$(q "select pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure)")   # put back after
+q "create or replace function public.zella_call_gate(p_business_id uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('number', case when p_business_id = '$BA' then '+15125550999' end) \$\$" > /dev/null
 evt evt_a2 invoice.payment_failed "$(inv in_A2 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
 N=$(note "$BA" payment_failed)
 [[ "$N" == *"stopped"* && "$N" == *"until the bill is paid"* && "$N" == *"try your card again"* ]] && ok "stop enforced, auto pay on: service is stopped until the bill is paid, and Stripe retries (D-63, D-142)" || bad "enforced on: $N"
@@ -121,10 +124,14 @@ N=$(note "$BA" payment_failed)
 evt evt_b2 invoice.payment_failed "$(inv in_B2 open subscription_cycle 109900 0 B)" > /dev/null
 N=$(note "$BB" payment_failed)
 [[ "$N" == *"stopped"* && "$N" != *"try your card"* ]] && ok "auto pay off: no promise to retry a card (D-136)" || bad "off: $N"
+D1F() { q "select coalesce(data ->> '$2', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$1' and dedupe_key like '%$3%'"; }
+[ "$(D1F "$BA" autoPayOn in_A2)/$(D1F "$BB" autoPayOn in_B2)" = "true/false" ] && ok "D1 carries autoPayOn from the same subscription, so a retry date is never promised with auto pay off (D-136)" || bad "D1 autoPayOn $(D1F "$BA" autoPayOn in_A2)/$(D1F "$BB" autoPayOn in_B2)"
+[ "$(D1F "$BA" callsForwarded in_A2)/$(D1F "$BB" callsForwarded in_B2)" = "true/false" ] && ok "D1 says calls are forwarded only when the call gate forwards them (D-126, G-37)" || bad "D1 callsForwarded $(D1F "$BA" callsForwarded in_A2)/$(D1F "$BB" callsForwarded in_B2)"
 evt evt_a3 invoice.payment_action_required "$(inv in_A3 open subscription_cycle 109900 0 A)" > /dev/null
 N=$(q "select title || ' ' || body from public.staff_notifications where business_id = '$BA' and kind = 'payment_failed' and title like '%confirm%' limit 1")
 [[ "$N" != *"stays on"* && "$N" == *"stopped"* ]] && ok "a bank check: never says service stays on" || bad "action: $N"
 q "drop function public.zella_payment_stop(uuid)" > /dev/null
+q "$GATE_DEF" > /dev/null || bad "gate put back"
 reset
 
 # ---- rollback and drift
