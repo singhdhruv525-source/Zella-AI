@@ -583,6 +583,36 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
+
+1. `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql` first (Admin safety steps 2 and 2a: the second
+   makes turning a switch on take the two Zella Voice owners, D-113; without it the file refuses), then
+   `sql/zella_invite_email_gate.sql`. Approval needed
+   (`NN-4`). The switch `auth_invite_emails_live` is added off; the senders still in production keep emailing until
+   step 2. The file also changes `zella_resend_invitation` in place (D-187: while off, Send again is refused with
+   `INVITE_EMAILS_OFF` and changes nothing). It accepts production's version and the versions `zella_date_cosmetics.sql`
+   and `zella_invitation_resend_authorization.sql` make (alone or both), so apply those two first when they are approved;
+   applied after this file they refuse (VERSION_MISMATCH, nothing changes) until their guards are rebuilt. From this step
+   `zella_resend_invitation` changes nothing (D-199): Send again's checks, limits and re-dating move to the new server
+   only `zella_staff_invite_resend`, which the new `staff-invite` calls. So deploy `staff-invite` (step 2) and the web
+   build (step 3) right after: until then the old Team page's Send again re-dates nothing.
+   `zella_staff_invite_resend` counts the day limit on the business's own day once `zella_date_cosmetics.sql` gives
+   `zella_rate_limit_day` (as that file's `zella_resend_invitation` does), and on a rolling day until then.
+2. Deploy `staff-invite` and `owner-provision-business` together. From then on no business invitation is emailed while
+   the switch is off: Finish setup still switches the business on, the invitation is saved, not emailed, and a dry run
+   is recorded (D-145). Deployed before step 1, every business invitation answers that the switch couldn't be checked
+   and sends nothing. Zella Voice admin invitations are not affected (D-146).
+3. The web build (the "Saved, not emailed" words on the Team page, Create business, the business page and Settings,
+   Business onboarding).
+4. The switch stays off until launch (D-145): production may be sending owner invitations today, and from step 2 they
+   are saved, not emailed. At launch the owner turns it on once (two owners, Live switches), its own approval.
+
+Verify: `select value from platform_settings where key = 'auth_invite_emails_live';` (false). Rollback: the previous
+`staff-invite` and `owner-provision-business` first, then `sql/rollback/zella_invite_email_gate_rollback.sql` (refuses
+while the switch is on or a request waits; keeps the dry run records; puts `zella_resend_invitation` back exactly as it
+archived it, refusing if it was changed since). Roll this file back before rolling back `zella_date_cosmetics.sql` or
+`zella_invitation_resend_authorization.sql`.
+
 ## Caller lead match guard (CodeRabbit finding, PR #241; 4 Dec 2026)
 
 `sql/zella_caller_lead_match_guard.sql` changes one block of `zella_ai_tool` (the phone assistant's `update_caller`).
@@ -638,6 +668,51 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
+
+`sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
+`tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
+`tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
+`zella_tenant_mismatch_clean(jsonb)` and `zella_tenant_mismatches_fingerprint()` (the one table fingerprint the checks below use). It changes no existing function or table. It comes **before** any file
+that calls these functions (the tenant isolation groups G1, G3 and G6 that adopt it). Each step needs the owner's
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: the check below must answer `t|t|t|t` (the dependencies are there, and nothing of this
+   file exists yet or it is this file's version; the file checks the same itself and stops with `VERSION_MISMATCH`).
+
+   <!-- tenant-mismatch-log-check -->
+   ```sql
+   select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
+          to_regprocedure('public.zella_mfa_satisfied()') is not null,
+          -- the table absent, or exactly this file's (its one fingerprint function; run only when it exists)
+          case when to_regclass('public.tenant_mismatches') is null then true
+               when to_regprocedure('public.zella_tenant_mismatches_fingerprint()') is null then false
+               else (xpath('/row/f/text()', query_to_xml('select public.zella_tenant_mismatches_fingerprint() as f', false, true, '')))[1]::text
+                    = 'b597dc272cfffb53384cf2cd4d34ae4b' end,
+          -- each of the five functions absent, or this file's definition with this file's grants
+          not exists (select 1 from (values
+              ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_refuse_tenant_mismatch(jsonb)', '106987c74600ecb691f319af8b36d172', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false'),
+              ('public.zella_tenant_mismatches_fingerprint()', '974317ff96bac6cfbae331650f3bf821', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants)
+            where to_regprocedure(sig) is not null and (md5(pg_get_functiondef(to_regprocedure(sig))) <> want
+              or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(sig), 'execute'), ',' order by r)
+                    from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> grants));
+   ```
+2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
+   the new table is empty and nothing calls the functions yet. Verify:
+   `select to_regclass('public.tenant_mismatches'), to_regprocedure('public.zella_record_tenant_mismatch(jsonb)');`
+   returns both names.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_mismatch_log_rollback.sql ...`. It refuses
+   while another function still calls the log (`IN_USE`: roll those back first), while the log holds records
+   (`ROWS_PRESENT`: export them first; then the owner may discard them with `set zella.discard_tenant_mismatches = 'yes'`
+   in the same session), and when anything it added changed since (`ROLLBACK_DRIFT`; for the table: columns, constraints, indexes, policies,
+   grants, trigger and row security). It waits at most 5 seconds for the table and otherwise stops (`LOCK_BUSY`). Alerts
+   already raised stay.
+
+Tests: `tests/tenant_mismatch_log/run.sh`, `tests/security/tenant_mismatch_test.sql` (in `tests/security/run.sh`).
 
 ## Change a member's role from the admin business page (#169 rebuild R7, D-115)
 
@@ -748,6 +823,25 @@ file. Each step needs the owner's approval on its own, with a backup before and 
    and the trigger exactly).
 
 Tests: `tests/record_suggestion_tenant/run.sh`, `tests/tenant_isolation/suite.sh`.
+
+## Stop a number move: the business (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_business_number_moves.sql` lets an owner or admin of the business stop a move of its own number until
+Zella Voice completes it (M8 "Stop the move"), and makes a new move need consent given after the stop. Each step needs
+the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_platform_approvers.sql`, then `sql/zella_number_moves.sql`, applied first. If the M8 email file
+   (`sql/zella_email_number_moves.sql`) is applied, it goes before this one: this file then changes its consent note
+   check to the same rule the business page uses (CodeAnt on #275, TEN-8; `zella_email_number_move_trg` md5 becomes
+   `15bad7b4802312397485e53d1ae23b36`, the old version archived). Applied after this file, the M8 file refuses.
+2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
+   `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
+   is `9f0f4947233cd6f0a726b47f093e3455`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
+   Phone numbers).
+4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
+   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived).
+   Roll this file back before `sql/zella_number_moves.sql` and before `sql/zella_email_number_moves.sql`.
 
 ## Voice model list from settings (owner order, 5 Dec 2026; `REL-11`, `AI-19`)
 
