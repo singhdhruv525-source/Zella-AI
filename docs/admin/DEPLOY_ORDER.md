@@ -229,6 +229,53 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
+
+The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
+the screens honest (UX-1, NN-11). Each step needs the owner's approval (`NN-4`), and the evaluation set runs before
+step 2 (AI-15).
+
+1. Deploy the web app (it can go first). Until the migration is applied, `zella_emergencies_always_on` doesn't exist:
+   the receptionist settings keep showing the "Treat emergencies as urgent" switch and save it as today, and the
+   settings summary says On or Off from it. Nothing about emergencies changes.
+2. Apply `sql/zella_tool_policy_shared.sql`. From then on emergencies are always recorded and alerted; the screens ask
+   the server, show "always urgent", and the editor stops writing `emergency_enabled` (a stored value is kept as it is).
+   Screens already open update after a reload, or when their window comes back into view (they ask again at most every
+   30 seconds; a window that comes back sooner asks once when the 30 seconds end); the editor also asks right before every save and writes the setting only if the server still uses it,
+   so a screen opened before the migration never saves the old switch afterwards. An emergency never overrides a
+   switched off "pass calls to a person" (owner decision D-81, 4 Dec 2026): it is recorded and alerted, and nobody is
+   connected, also at the provider's destination check. With passing calls on and the business closed, an emergency
+   still tries the on call person (owner decision D-83); if nobody answers, the email, the pop-up and the callback
+   remain. If `sql/zella_transfer_numbers_us.sql` or `sql/zella_contact_window.sql` is to be applied too, apply it
+   first: each refuses after this file.
+   A draft saved in the minutes around this step can still carry an edited emergency flag; it is dormant while
+   emergencies are always on, so check a draft staged then before publishing it ahead of a rollback.
+   Verify: `select public.zella_emergencies_always_on();` returns true, and
+   `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
+3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. While an emergency call is still in
+   progress for a business whose old emergency setting is off, it stops with ROLLBACK_BLOCKED and changes nothing (the
+   old destination check would honor that call's emergency marker); run it again once those calls have ended. It drops `zella_emergencies_always_on`,
+   so the screens show the switch again and the business's stored setting decides again, matching what the server then
+   does (open screens after a reload or when their window comes back into view). The web app can stay; no data needs
+   changing either way.
+
+## Emergency alert email (owner decisions, 4 Dec 2026; branch `claude/emergency-alert-email`)
+
+Needs #235 first: `sql/zella_tool_policy_shared.sql` must be applied (the file refuses otherwise), and #235 must be
+merged before this pull request. Its own approval (`NN-4`):
+
+1. Deploy the `platform-emails` edge function with the new N2 email (it still writes every other notification as N1).
+   Until step 2 the claim names no N2, so emergencies keep going out as N1 and nothing changes. The worker writes N1
+   whenever the claim doesn't name N2 with its time, so after a rollback of step 2 emergencies are still emailed, and
+   a copy an earlier worker already queued as N1 is never sent again as N2.
+2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
+   it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
+   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())
+   from public.businesses limit 1;` returns a time with the zone named.
+3. Deploy the web app (the call view's "Emergency email" section and the link that opens a call). Before step 2 the
+   section shows nothing.
+4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
+   and the edge function can stay.
 
 ## Invitation resend authorization (pull request #239)
 
