@@ -177,7 +177,7 @@ export function LocationsList({ businessId, b, locs, terms, canManage, onOpen, n
       {pending.map((r) => (
         <div key={r.id} className="lc-next is-calm">
           <div><h3>{r.name}: sent for approval</h3>
-            <p>Paid extra location, {moneyText(r.price_cents, r.currency ?? "USD").replace(/\.00$/, "")} a month. Waiting for the Zella Voice owner or partner. Nothing is added or charged until then.</p></div>
+            <p>Paid extra location, {moneyText(r.price_cents, r.currency ?? "USD").replace(/\.00$/, "")} a month. Waiting for either Zella Voice owner. Nothing is added or charged until then.</p></div>
           <div className="lc-next-side"><span className="lc-tag is-warning">Sent for approval</span>
             {canManage && <button type="button" className="lc-link" onClick={() => setCancelReq(r)}>Cancel request</button>}</div>
         </div>
@@ -379,7 +379,7 @@ export function LocationDetail({ l, b, locs, terms, canManage, onBack, onTab, on
         </ol>
       )}
       {next}
-      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && !(gl.next === "number" && numberChoice === "forward_unverified") && <div className="lc-warnline">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the Zella Voice owner and partner switch it on.</div>}
+      {st === "setup" && gl && !gl.main && !gl.testCallsOn && gl.next !== "test_call" && !(gl.next === "number" && numberChoice === "forward_unverified") && <div className="lc-warnline">Test call: blocked. The Setup test calls switch is off, so no test call can be placed to {num ? formatPhone(num.e164) : "its number"}. {l.name} can't go live until it's on. Only the two Zella Voice owners switch it on.</div>}
       {st === "setup" && card?.staff && Number(card.staff.bookable) === 0 && <div className="lc-warnline">No one can be booked at {l.name} yet. It can still go live: it answers and takes messages, with no {terms.appointments} until staff are added.</div>}
       <div className="lc-nums">
         {[["Open now", openV && { value: openV.value, note: openV.note }],
@@ -543,7 +543,7 @@ function ChooseNumberDialog({ l, terms, onClose, onDone, onUnknown }) {
         <legend className="zs-sr-only">The number</legend>
         <div className="zp-opts">
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="bolt" /></span><b>A new Zella Voice number</b>
-            <input type="radio" name="cn" checked={mode === "new"} onChange={() => setMode("new")} /><small>Ordered through Number orders; the Zella Voice owner approves it.</small></label>
+            <input type="radio" name="cn" checked={mode === "new"} onChange={() => setMode("new")} /><small>Ordered through Number orders; a Zella Voice owner approves it.</small></label>
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="call" /></span><b>Its own number, forwarded</b>
             <input type="radio" name="cn" checked={mode === "forward"} onChange={() => setMode("forward")} /><small>A setup test call verifies it.</small></label>
         </div>
@@ -558,7 +558,7 @@ function OrderNumberDialog({ l, terms, onClose, onDone, onUnknown }) {
   const [number, setNumber] = useState("");
   const [key] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : null));
   return (
-    <LocConfirm title={`Order ${l.name}'s new number`} lines={["The order waits for the Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
+    <LocConfirm title={`Order ${l.name}'s new number`} lines={["The order waits for a Zella Voice owner's approval. Nothing is bought until then."]} button="Send the order" terms={terms}
       onClose={onClose} onUnknown={onUnknown} ready={Boolean(number.trim()) && Boolean(key)} onRun={(r) => api.numberOrder(l.id, number.trim(), r, key)}
       onDone={() => onDone(`Order sent for ${formatPhone(number.trim())}. It lands at ${l.name} once it's approved and added.`)}>
       <Field label="The number to order" icon="call" hint="A US number, chosen from the provider's available numbers."><input inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 555 0190" /></Field>

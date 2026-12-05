@@ -72,10 +72,26 @@
 -- Who: every function is server only (no grant to signed-in or signed-out callers, SEC-7); each reads one business's
 -- rows and the customer only when it belongs to that business (TEN-3).
 -- Needs sql/zella_customer_timezone.sql and sql/zella_reminder_times.sql (PR #168) applied first. Safe to run twice.
+-- Messaging safety order (owner approval, 4 Dec 2026): needs sql/zella_live_switches.sql applied first. That file
+-- changes zella_prepare_sms, zella_claim_callbacks and zella_claim_followup_calls too (message only, ARC-8, NN-3), so
+-- this file accepts only its version of those three (else VERSION_MISMATCH "apply sql/zella_live_switches.sql first")
+-- and keeps its check, unchanged and in the same place, in each new body: in zella_prepare_sms message only refuses
+-- before the plan gate; in zella_claim_callbacks it sends a due callback to a person after the business and do not
+-- contact checks and before the window; in zella_claim_followup_calls it skips a due call before the consent check.
+-- The rollback puts live switches' version of the three back (md5 checked). Tests: tests/messaging_safety_order/run.sh.
 -- Verify: select public.zella_contact_window('service', <business>, <customer>, now());
 -- Needs the owner's approval before it is applied to production (NN-4). Rollback:
 -- sql/rollback/zella_contact_window_rollback.sql. Tests: tests/contact_window/run.sh.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed (the
+-- messaging safety order: contact window's rollback and the texting sender's apply never pass their checks together)
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
@@ -85,12 +101,12 @@ declare s text;
         "cb8fadf93fb9dab87547ea1e055373c0"
     ],
     "public.zella_claim_callbacks(integer)": [
-        "f461b104451734eb97ab673d9dcce9e0",
-        "d23cac717924a3aac309fb5ee95ab235"
+        "0852ba59a692af5bcaf267f21e2655ed",
+        "a02b3cdd66649320c5037a3447eddec9"
     ],
     "public.zella_claim_followup_calls(integer,text[])": [
-        "d9c7b21d02cc49765aadeea1a54a2a4d",
-        "817a7beb82f9d8146502e50c5963978e"
+        "7fb3dfcf27bb757119632a36cc8a5a4e",
+        "b5cfa7ee6972b2509adf7ea56565327d"
     ],
     "public.zella_claim_followup_tasks(integer,text[])": [
         "62c4fae4bb407e09eda7c875e92ddf1b",
@@ -157,8 +173,8 @@ declare s text;
         "916c1e48c4d6b88070088ee767b39a48"
     ],
     "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": [
-        "8d7704f5f3400e7242fe00caede48b90",
-        "3faea500f407e153918dc1ddf7cb45b8"
+        "d4d29b8c4ae326b01873024e20180de1",
+        "b2189a1192db5b1148e99993408e9c6f"
     ],
     "public.zella_skip_followup_task(uuid,text)": [
         "f663e9bb18c506febde05266dcaff389",
@@ -172,10 +188,24 @@ declare s text;
     "public.zella_contact_window(text,uuid,uuid,timestamp with time zone,uuid,time without time zone,time without time zone)": "4f90f61f7b64b1423e7500e6cf5a68ec",
     "public.zella_contact_no_time(uuid,uuid,uuid,text)": "67a6b77a3f5aef1dc5432597d89016d9"
 }';
+  -- production's versions of the three functions sql/zella_live_switches.sql changes first (messaging safety order)
+  production constant jsonb := '{
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": "8d7704f5f3400e7242fe00caede48b90",
+    "public.zella_claim_callbacks(integer)": "f461b104451734eb97ab673d9dcce9e0",
+    "public.zella_claim_followup_calls(integer,text[])": "d9c7b21d02cc49765aadeea1a54a2a4d"
+}';
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'customers' and column_name = 'timezone') then
     raise exception 'VERSION_MISMATCH: customers.timezone is missing (apply sql/zella_customer_timezone.sql first)';
   end if;
+  if to_regprocedure('public.zella_message_only(uuid)') is null then
+    raise exception 'VERSION_MISMATCH: zella_message_only is missing (apply sql/zella_live_switches.sql first)';
+  end if;
+  for s in select jsonb_object_keys(production) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) = production ->> s then
+      raise exception 'VERSION_MISMATCH: % is production''s version (apply sql/zella_live_switches.sql first)', s;
+    end if;
+  end loop;
   if to_regprocedure('public.zella_reminder_window(timestamptz,text,text)') is null or to_regprocedure('public.zella_reminder_plan(timestamptz,timestamptz,numeric[],text,text)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_reminder_times.sql first';
   end if;
@@ -427,6 +457,9 @@ begin
     if coalesce(v_cust.dnc, false) then
       update public.callbacks set status = 'cancelled', outcome = 'do_not_contact', completed_at = now(), updated_at = now() where id = v_cb.id; continue;
     end if;
+    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back (after do not call) */
+      update public.callbacks set status = 'needs_review', outcome = 'message_only', updated_at = now() where id = v_cb.id; continue;
+    end if;
     v_next := /* zella_contact_window */ public.zella_contact_next('call', v_cb.business_id, v_cb.customer_id, now());
     if v_next is null then   /* AA26: hours never overlap the customer's: no automated call, one staff task */
       update public.callbacks set status = 'needs_review', outcome = 'no_allowed_time', auto_call = false, updated_at = now() where id = v_cb.id;
@@ -469,6 +502,10 @@ begin
 
     if v_biz.id is null or v_biz.suspended_at is not null or v_biz.cancelled_at is not null or not coalesce(v_biz.is_active, true) then
       update public.followup_tasks set status = 'skipped', outcome = 'business_inactive', completed_at = now(), updated_at = now() where id = v_task.id;
+      continue;
+    end if;
+    if public.zella_message_only(v_task.business_id) then   /* zella_live_switches */
+      update public.followup_tasks set status = 'skipped', outcome = 'message_only', completed_at = now(), updated_at = now() where id = v_task.id;
       continue;
     end if;
     if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose) or nullif(trim(coalesce(v_cust.phone, '')), '') is null then
@@ -1359,6 +1396,7 @@ begin
   if b.suspended_at is not null or b.cancelled_at is not null then
     return jsonb_build_object('allowed', false, 'reason', 'business_not_available', 'live', v_live);
   end if;
+  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then   /* zella_usage_enforcement */
     return jsonb_build_object('allowed', false, 'live', v_live, 'reason',   /* zella_message_gate_no_plan: say why */
       case when public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'reason' = 'no_active_plan' then 'no_active_plan' else 'allowance_used' end);
