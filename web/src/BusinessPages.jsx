@@ -18,6 +18,7 @@ import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
 import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { useStopped } from "./paymentStopContext";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -31,6 +32,7 @@ import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
   const term = makeTerm(workspace);
+  const stopped = useStopped();   // the failed payment stop: nobody can be added (R12b)
   const isLeads = mode === "leads";
   const [filter, setFilter] = useState(isLeads ? "new" : "all");
   const [source, setSource] = useState("all");
@@ -81,7 +83,7 @@ function PeoplePage({ mode, workspace, query, refreshKey, onOpenPerson }) {
         {isLeads && (
           <Segment label="Lead filter" value={filter} onChange={setFilter} options={[["new", "Needs follow up"], ["contacted", "Contacted"], ["all", "All"]]} />
         )}
-        {!isLeads && workspace.role !== "viewer" && (
+        {!isLeads && workspace.role !== "viewer" && !stopped && (
           <button type="button" className="ba-btn primary" onClick={() => { setAdded(""); setAdding(true); }}>
             <Icon name="person_add" /><span>Add {term("customer").toLowerCase()}</span>
           </button>

@@ -62,6 +62,7 @@ import { PhoneUi, TodayTop } from "./navigation/phoneContext";
 import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
+import { PaymentStopped } from "./paymentStopContext";
 
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
@@ -412,6 +413,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
   );
 
   return (
+    <PaymentStopped.Provider value={stopped}>
     <PhoneUi.Provider value={phoneUi}>
     <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
     <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
@@ -653,6 +655,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     </div>
     </TodayTop.Provider>
     </PhoneUi.Provider>
+    </PaymentStopped.Provider>
   );
 }
 
