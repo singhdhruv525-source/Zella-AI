@@ -260,6 +260,10 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    makes it (`aa9d3e91…` to `ae205132…`). Before step 3 it refuses with
    `VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first`; before step 4 with `... (apply sql/zella_rollover_minutes_cap.sql first)`.
 6. `sql/zella_onboarding_pack_90_days.sql` (pull request #230: add-on packs bought at sign-up last 90 days), after 3 and 5.
+7. `sql/zella_billing_email_autopay.sql` (owner decision D-136, G-05: the billing emails get `autoPayOn` from Stripe's
+   `collection_method`). Needs step 1 only (it replaces email fixes' `zella_billing_email_common`, `6ce59445…` to
+   `1f286658…`); before step 1 it refuses with `VERSION_MISMATCH: ... apply sql/zella_billing_email_fixes.sql first`. It
+   takes the chain lock. Its rollback goes first in the chain's rollback (email fixes' rollback refuses while it is applied).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
@@ -280,7 +284,7 @@ takes it too (`tests/onboarding_pack_90_days/run.sh`).
   `zella_claim_callbacks`; that order is decided and built in pull request #237 (live switches first, contact window on
   top). money_dates itself is left for later.
 
-Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
+Rollback, newest first: `sql/rollback/zella_billing_email_autopay_rollback.sql` (if step 7 was applied), `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
 `zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
 (restores step 3's version of customer.subscription.updated exactly), `zella_stripe_owner_pay_rollback.sql`,
 `zella_stripe_embedded_checkout_rollback.sql`, then, if `sql/zella_email_must.sql` was applied (it changes step 1's

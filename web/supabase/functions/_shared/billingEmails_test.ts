@@ -77,6 +77,16 @@ Deno.test("with no card known, A3 and B1 ask for a card instead of promising a c
   assert(/we will email your invoice/.test(render("B1", { hasCard: false, autoPayOn: false, amount: "$299.00", renewDate: "Feb 1, 2027" }).text));
 });
 
+Deno.test("automatic payment off with a card on file: C1, B1 and A3 never promise a card charge (D-136, G-05)", () => {
+  const card = { hasCard: true, card: "4242", cardBrand: "Visa", autoPayOn: false };
+  const c1 = render("C1", { ...card, invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] }).text;
+  assert(/You can pay it in Zella\sVoice/.test(c1) && !/Automatic payment is on|We'll charge/.test(c1), `C1: ${c1}`);
+  const b1 = render("B1", { ...card, amount: "$299.00", renewDate: "Feb 1, 2027" }).text;
+  assert(/we will email your invoice/.test(b1) && !/we will charge/i.test(b1), `B1: ${b1}`);
+  const a3 = render("A3", { ...card, amount: "$299.00", trialEnd: "Feb 1, 2027" }).text;
+  assert(/we will email your invoice/.test(a3) && !/we will charge/i.test(a3), `A3: ${a3}`);
+});
+
 Deno.test("C1 links this invoice's own PDF when Stripe gave one, and offers no PDF link otherwise", () => {
   const f = { hasCard: true, card: "4242", cardBrand: "Visa", invoice: "ZV 1", total: "$299.00", date: "Jan 1, 2027", period: "Jan 1 to Jan 31, 2027", lines: [] };
   assert(render("C1", { ...f, pdfUrl: "https://pay.stripe.com/invoice/x/pdf" }).text.includes("Invoice PDF: https://pay.stripe.com/invoice/x/pdf"));

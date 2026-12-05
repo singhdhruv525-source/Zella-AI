@@ -173,6 +173,11 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
+- Automatic payment as Stripe has it (D-136): `autoPayOn` comes from the subscription's `collection_method`
+  (`send_invoice` is off), as Stripe last reported it, so an auto-pay-off business with a card on file isn't told its
+  card will be charged. Exception: H1 (the auto pay change itself) carries the owner's chosen value. Stripe's events
+  are applied in order per subscription, so an email from a later Stripe event sees the change; a scheduled email (B1)
+  in the seconds before Stripe's event uses the earlier mode.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 

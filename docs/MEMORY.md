@@ -491,6 +491,12 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Automatic payment in the billing emails (owner decision D-136, 5 Dec 2026; G-05):** auto pay on means Stripe
+  charges and retries; off means the business pays the invoice itself. Every billing email takes `autoPayOn` from the
+  Stripe subscription's `collection_method` (`sql/zella_billing_email_autopay.sql`), as Stripe last reported it, so C1,
+  B1 and A3 don't promise a card charge to a business with auto pay off. Stripe's events are applied in order per
+  subscription, so an email from a later Stripe event sees the change; B1 from our own job in the seconds before
+  Stripe's event uses the earlier mode. H1 carries the owner's chosen value.
 - **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
