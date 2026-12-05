@@ -106,7 +106,17 @@ export const SAMPLE = {
 
 const M = true, O = false;
 const e = (code, group, name, when, mandatory, build) => ({ code, group, name, when, mandatory, build });
-const L = (d, path) => `${d.appUrl}${path}`;
+// A link into the business app or the setup journey names the email's business (?business=<id>, when the email knows a
+// well formed one), so an owner or member of several businesses opens this one (BusinessApp.jsx and OwnerOnboarding.jsx
+// pick the workspace from it; an id the reader doesn't belong to is ignored there). A path that names it already keeps it.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IN_APP = /^\/app(\/|$|[?#])|^\/welcome\/setup(\/|$|[?#])/;
+const L = (d, path) => {
+  const id = String(d.businessId ?? "");
+  if (!UUID_RE.test(id) || !IN_APP.test(path) || /[?&]business=/.test(path)) return `${d.appUrl}${path}`;
+  const hash = path.indexOf("#"), head = hash < 0 ? path : path.slice(0, hash), tail = hash < 0 ? "" : path.slice(hash);
+  return `${d.appUrl}${head}${head.includes("?") ? "&" : "?"}business=${id.toLowerCase()}${tail}`;
+};
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
@@ -129,7 +139,6 @@ const SEC_FOOT = { why: "this is about who can use this account.", stop: "securi
 const SVC_FOOT = { why: "this affects your calls or your account.", stop: "service notices are always sent. To send a copy to someone else too, go to Settings > Notifications." };
 // Pay now (owner, 27 Nov 2026): the invoice's own Zella Voice page (/pay/invoice/<our invoice id>, sign in first; the id
 // alone grants nothing), else the business's Payments page, where Update card is too. Both ids are optional facts.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENTS = (d) => L(d, UUID_RE.test(String(d.businessId ?? "")) ? `/pay?business=${d.businessId}` : "/pay");
 // the business goes with the invoice link too, so an owner of several opens it in the right workspace (review)
 const PAY = (d) => (UUID_RE.test(String(d.invoiceId ?? ""))

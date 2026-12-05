@@ -129,3 +129,35 @@ test("receipt, invoice, billing history and card buttons open Invoices and payme
   assert.ok(seen > 10, `found ${seen} payment buttons`);
   assert.deepEqual([...wrong], []);
 });
+
+// An email about one business opens that business (CodeAnt review of PR #272, TEN-14): the business app and the setup
+// journey pick the workspace from ?business=<id> (BusinessApp.jsx BusinessHome, OwnerOnboarding.jsx pickBusiness), so
+// an owner or member of several businesses never lands in another one. Every catalogue button into the business app or
+// the setup journey carries the id when the email knows it; with no id (or a malformed one) the link stays as it was.
+const IN_APP = /^\/app(\/|$)|^\/welcome\/setup(\/|$)/;
+test("every link into the business app names the email's business", () => {
+  const missing = new Set(), extra = new Set();
+  let seen = 0;
+  for (const e of EMAILS) for (const f of FLIPS) for (const id of [BIZ, null, "not-a-uuid"]) {
+    let r;
+    try { r = renderEmail(e.code, { ...SAMPLE, appUrl: APP, ...f, businessId: id }); } catch { continue; }
+    for (const m of r.html.matchAll(/href="([^"]+)"/g)) {
+      const href = m[1].replace(/&amp;/g, "&");
+      if (!href.startsWith(APP)) continue;
+      const rel = href.slice(APP.length), path = rel.replace(/[?#].*$/, ""), query = (rel.match(/\?[^#]*/) ?? [""])[0];
+      if (!IN_APP.test(path)) continue;
+      const named = new URLSearchParams(query).getAll("business");
+      if (id === BIZ) { seen++; if (named.length !== 1 || named[0] !== BIZ) missing.add(`${e.code}: ${rel}`); }
+      else if (named.length) extra.add(`${e.code}: ${rel}`);
+    }
+  }
+  assert.ok(seen > 30, `found ${seen} links into the app`);
+  assert.deepEqual([...missing], []);
+  assert.deepEqual([...extra], []);
+});
+
+test("the setup journey's documents email (S4) is sent with its business id", () => {
+  const src = SRC("supabase/functions/owner-provision-business/lifecycle.ts");
+  const call = src.slice(src.indexOf('renderEmail("S4"'), src.indexOf("{ strict: true }", src.indexOf('renderEmail("S4"')));
+  assert.match(call, /businessId/);
+});

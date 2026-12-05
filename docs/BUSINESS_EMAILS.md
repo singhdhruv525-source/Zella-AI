@@ -63,6 +63,9 @@ Every button and link opens a real page of the app, on any host: a business app 
 `/settings/...` (that is the admin dashboard) or `/` (the admin dashboard on any host but `app.`).
 Receipts, invoices, their PDFs, billing history and "Add a card" open Settings > Billing > Invoices and payments
 (`/app/settings/billing/invoices`); plan, pack and price buttons open Current plan (`/app/settings/billing/plan`).
+A link into the business app or the setup journey names the email's business (`?business=<id>`) whenever the email
+knows it, so an owner or member of several businesses opens the one the email is about; the app ignores an id the
+reader doesn't belong to. Billing emails, the notices (N1, N2), S4 and S8 carry it.
 `web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
 app links the edge functions build, and checks each against the app's own route table.
 
