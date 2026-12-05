@@ -41,7 +41,7 @@ declare s text; d text;
   -- [production's md5, this file's md5]
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', '6727ddc4448bfeedace8287344a7116b'));
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'dbc9b0f423d1c82c358b1a3b69c2d2f0'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
                            "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
@@ -175,7 +175,11 @@ begin
      and case when c.id is null then d.created_at > now() - interval '10 minutes'
               else c.ended_at is null and c.status not in ('completed', 'missed', 'failed') end;
   /* zella_payment_stop_calls: every call to a business stopped for a failed payment is recorded (a dry run while
-     payment_stop_live is off, D-125) */
+     payment_stop_live is off, D-125). The record and the routing below read the stop separately, so the business's
+     subscription and the stop switch are held for this call's transaction first: neither can change between the two
+     reads, and the record always matches what the call did (CodeAnt on #679) */
+  perform 1 from public.subscriptions where business_id = v_biz for share;
+  perform 1 from public.platform_settings where key = 'payment_stop_live' for share;
   perform public.zella_payment_stop_note(v_biz, 'calls');
   v_gate := public.zella_call_gate(v_biz);   /* zella_usage_enforcement */
   /* zella_payment_stop_calls: stopped for a failed payment (D-76, D-123): forward to the business's own number, else
