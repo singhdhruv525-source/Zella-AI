@@ -51,7 +51,8 @@ export async function verifyProfileState(secret: string, token: string, now = Da
 }
 
 // PKCE (RFC 7636, S256). The verifier is derived from the server secret and this sign-in's random value, so it is never
-// stored and never leaves the server; Google sees only the challenge.
+// stored: Google's sign-in page sees only the challenge, and the verifier goes only to Google's token endpoint, from the
+// server, with the code.
 export async function pkceVerifier(secret: string, nonce: string): Promise<string> { return await hmac(secret, `pkce:${nonce}`); }
 export async function pkceChallenge(verifier: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(verifier))));
@@ -137,7 +138,7 @@ export function parseLocations(accountId: string, role: string, body: unknown): 
 const DB_ERRORS: Record<string, string> = {
   NOT_ALLOWED: "not_allowed", MFA_REQUIRED: "two_step_required", CANDIDATE_EXPIRED: "choice_expired", PROFILE_NOT_VERIFIED: "profile_not_verified",
   GOOGLE_ROLE_NOT_ALLOWED: "google_role_not_allowed", LOCATION_LINKED_ELSEWHERE: "linked_elsewhere", BUSINESS_NOT_ACTIVE: "business_not_active",
-  SCOPE_MISSING: "scope_missing", NOT_CONNECTED: "not_connected", BAD_REQUEST: "bad_request",
+  SCOPE_MISSING: "scope_missing", NOT_CONNECTED: "not_connected", BAD_REQUEST: "bad_request", STALE_SIGN_IN: "link_expired",
 };
 export function dbError(body: unknown): string {
   const m = body && typeof body === "object" ? (body as { message?: unknown }).message : null;

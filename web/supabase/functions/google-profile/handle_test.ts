@@ -17,12 +17,12 @@ const TOKEN = { access_token: "test-access-token", refresh_token: "test-refresh-
   id_token: idToken({ sub: "1234567890", email: "owner@example.com" }) };
 const LIST = [{ id: CAND, title: "Shop A", address_line: "1 Main St", can_link: true, reason: null }];
 
-function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promise<void>, limiter: () => Response = () => j(true)) {
+function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promise<void>, limiter: (c: Call) => Response = () => j(true)) {
   return async () => {
     const calls: Call[] = [];
     globalThis.fetch = (async (url: string | URL, init: RequestInit = {}) => {
       const c = { url: String(url), method: init.method ?? "GET", headers: (init.headers ?? {}) as Record<string, string>, body: String(init.body ?? "") };
-      if (c.url.endsWith("/rpc/zella_rate_limit")) return limiter();
+      if (c.url.endsWith("/rpc/zella_rate_limit")) return limiter(c);
       calls.push(c);
       return route(c) ?? base(c);
     }) as typeof fetch;
@@ -154,8 +154,9 @@ Deno.test("finish: the whole sign-in, with the person's own token listing their 
   const google = calls.filter((c) => c.url.includes("mybusiness"));
   assertEquals(google.map((c) => c.headers.Authorization), ["Bearer test-access-token", "Bearer test-access-token"]);
   const items = JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body);
+  // the list goes with the Google account that fetched it, so a late list from an earlier sign-in is refused (PR #267)
   assertEquals(items, { p_user_id: U, p_business_id: B, p_items: [{ account_id: "111", location_id: "500", title: "Shop A", address_line: "1 Main St",
-    google_verified: true, google_role: "OWNER" }] });
+    google_verified: true, google_role: "OWNER" }], p_google_subject: "1234567890" });
   // every outside call is the database or an allowed Google address, and no token comes back
   assert(calls.every((c) => c.url.startsWith("http://db.test/") || allowedGoogleUrl(c.url)));
   assert(!JSON.stringify(body).includes("test-"));
@@ -271,6 +272,20 @@ Deno.test("disconnect: the two-step check unanswered stops it too", mock(
     assertEquals([r.status, (await r.json()).error], [502, "try_again"]);
     assert(!calls.some((c) => c.url.endsWith("_disconnect") || c.url.includes("googleapis")));
   }));
+Deno.test("finish: a list from an earlier sign-in with another account is refused, as an expired sign in", mock(
+  (c) => c.url.endsWith("candidates_save") ? j({ code: "P0001", message: "STALE_SIGN_IN" }, 400) : null, async () => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    assertEquals([r.status, (await r.json()).error], [400, "link_expired"]);
+  }));
+// CodeAnt (PR #268): the per business limit is taken only after the database said the person may act for it, so
+// someone who isn't the owner can't use up the owner's disconnects; the per person limit still applies
+Deno.test("disconnect: no per business limit is used up before the database decides", async () => {
+  const keys: string[] = [];
+  await mock(() => null, async () => {
+    assertEquals((await post({ action: "disconnect", business_id: B })).status, 200);
+  }, (c) => { keys.push(JSON.parse(c.body).p_key); return j(true); })();
+  assert(keys.length > 0 && !keys.some((k) => k.startsWith("google-profile:business:")), keys.join(","));
+});
 Deno.test("an unknown action", mock(() => null, async () => {
   const r = await post({ action: "post_reply", business_id: B });
   assertEquals(r.status, 400);
