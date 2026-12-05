@@ -3610,6 +3610,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-214 | The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built (#702). | §17 |
 | D-215 | Under D-209, social message replies and public review replies count as customer messages and are refused while paused. | §9, `BIL-6` |
 | D-216 | While paused, the owner's billing page shows the three plans; the owner chooses one and pays, and service resumes on the chosen plan. | §17, `BIL-8` |
+| D-217 | A paused business resumes through a prepaid checkout on its billing page, not by paying an invoice: Core, Nova, Apex and Custom plus add-ons, with a running total; paying resumes service at once on the chosen plan, a downgrade included (an exception to D-160 while paused); payment emails link straight to the billing page; a standalone pack purchase stays refused (D-210). Updates D-210 and D-216; designed by payments lead 2 as its own pull request after the payment-stop series. | §17, `BIL-6`, `BIL-8` |
 
 ### 23.3 Rulebook alignment
 
