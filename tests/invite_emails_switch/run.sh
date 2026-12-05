@@ -47,6 +47,13 @@ BEF=$(q "insert into public.business_invitations (business_id, email, owner_name
 
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# CodeAnt on #704 (P1, D-113): turning this switch on must take the two owners, which sql/zella_platform_approvers.sql
+# provides; without it the file refuses and changes nothing
+q "alter function public.zella_platform_is_approver(uuid) rename to zella_platform_is_approver_hidden" > /dev/null
+OUT=$("${P[@]}" -f "$F" 2>&1)
+q "alter function public.zella_platform_is_approver_hidden(uuid) rename to zella_platform_is_approver" > /dev/null
+[[ "$OUT" == *"VERSION_MISMATCH"*zella_platform_approvers* ]] && [ "$(fns)/$(setting)/$(catalog)" = "0/none/0" ] && [ "$(rmd5)" = "$PROD_MD5" ] \
+  && ok "without the two owner approval rule (zella_platform_approvers.sql) it refuses, changing nothing" || bad "approvers prerequisite: $OUT"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)/$(setting)/$(catalog)" = "1/false/1" ] && ok "applies: the gate, and the switch in the live switch list, off" \
   || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(q "select md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure))")

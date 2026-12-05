@@ -5,7 +5,9 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, LoadState, Needs, Pill, Table, useAsync, words } from "../SettingsKit";
 import { retryAction, since } from "../../businessLifecycle";
 import { mayDeleteDraft } from "../../lib/platformOwner.js";
-import { invitationStatusWord, ownerResendOutcome } from "../../copy/inviteOutcome";
+import { invitationStatusWord, ownerResendNext } from "../../copy/inviteOutcome";
+import EmailsOffPopup from "../../business/EmailsOffPopup";
+import { isPlatformOwner } from "../../lib/platformOwner.js";
 
 // Settings > Business onboarding (Lane B): businesses still in setup, what each has in place, and for a Zella Voice
 // owner or super admin, Delete draft for a business that never finished setup (BIZ-13a). The server and the database
@@ -21,6 +23,7 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
   const state = useAsync(() => call("onboarding_overview"), []);
   const [notice, setNotice] = useState({ text: "", error: "" });
   const [deleting, setDeleting] = useState(null);
+  const [emailsOff, setEmailsOff] = useState(false);   // the "Invitation emails are off" pop-up (D-187)
   const mayDelete = mayDeleteDraft(me);
   // one retry or resend at a time per business: a second click while the first is on its way does nothing
   const [working, setWorking] = useState({});   // business id -> "retry" | "resend"
@@ -42,8 +45,11 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
     // UX-2, D-145: says what the server reports (sent, saved and not emailed, or not sent), never "sent" on its own
     try {
       const r = await call("invitation_resend", { businessId: id });
+      // D-187: a held answer (invitation emails off) opens the shared off pop-up, as on the business page
+      const next = ownerResendNext(r);
+      if (next.popup) { setNotice({ text: "", error: "" }); setEmailsOff(true); }
       // a sent answer with a warning (the owner's seat) is not a plain success
-      setNotice(r?.emailsOff === true || (r?.invitationStatus === "sent" && !r.warning) ? { text: ownerResendOutcome(r), error: "" } : { text: "", error: ownerResendOutcome(r) });
+      else setNotice(r?.invitationStatus === "sent" && !r.warning ? { text: next.notice, error: "" } : { text: "", error: next.notice });
       state.reload();
     }
     catch (err) { setNotice({ text: "", error: err.message }); }
@@ -85,6 +91,10 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
           ]} />
         )}</LoadState>
       </Card>
+      {emailsOff && createPortal(   // the settings pane is animated, so the pop-up is drawn at the page's end
+        <EmailsOffPopup owner={isPlatformOwner(me)} onClose={() => setEmailsOff(false)} />,
+        document.body,
+      )}
       {deleting && createPortal(   // the settings pane is animated, so a fixed dialog inside it would scroll with it
         <Confirm title={`Delete ${deleting.name}?`} danger word={deleting.name} reason confirmLabel="Delete draft"
           onConfirm={(reason) => remove(deleting, reason)} onClose={() => setDeleting(null)}>

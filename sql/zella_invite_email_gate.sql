@@ -19,7 +19,8 @@
 -- Who can do what after it: only the server runs the gate; signed in and signed out callers can't (SEC-7). The switch is
 -- turned on and off through the existing live switch functions. Send again: the same owners and admins as before, but
 -- while the switch is off it is refused and changes nothing.
--- Dependencies: sql/zella_live_switches.sql (built, not applied: apply it first).
+-- Dependencies: sql/zella_live_switches.sql and sql/zella_platform_approvers.sql (both built, not applied: apply them
+-- first; the second makes turning a switch on take the two Zella Voice owners, D-113; without it this file refuses).
 -- Version guard (DB-3): the gate absent or exactly this file's version, and zella_resend_invitation one of main's four
 -- versions (production's bc0872cb..., zella_date_cosmetics' a0c7a9e4..., and either with
 -- zella_invitation_resend_authorization's check, 9bac27f5... and 96986048...), or already this file's change of it;
@@ -47,6 +48,11 @@ declare f record;
 begin
   if to_regclass('public.live_switch_catalog') is null or to_regclass('public.business_invitations') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_live_switches.sql first';
+  end if;
+  -- D-113: turning this switch on takes the two Zella Voice owners, which zella_platform_approvers.sql provides (without
+  -- it any active admin who can approve could turn it on; CodeAnt on #704)
+  if to_regprocedure('public.zella_platform_is_approver(uuid)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_platform_approvers.sql first (two owners turn this switch on, D-113)';
   end if;
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
