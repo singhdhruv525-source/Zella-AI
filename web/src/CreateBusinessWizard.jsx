@@ -23,7 +23,7 @@ import { ReviewStep } from "./wizard/ReviewStep";
 import { DailyReportStep, TeamStep } from "./wizard/TeamStep";
 import { UnsavedConfirm } from "./ui/ConfirmPopup";
 import { callOwnerFunction } from "./wizard/api";
-import { Badge, Section, Toggle } from "./wizard/fields";
+import { Badge } from "./wizard/fields";
 import { DAYS, STEPS as ALL_STEPS } from "./wizard/options";
 import AddonsStep from "./wizard/AddonsStep";
 import LocationsStep from "./wizard/LocationsStep";
@@ -46,6 +46,16 @@ const docsReadyOf = (s) => !s.documentsAvailable
 
 // startStep: a step key (wizardProgress.js) to open a saved business at, from an Edit button on its page; without it a
 // saved business opens where its setup resumes.
+// The pinned footer's height on the wizard (--wiz-footer-h), so a step's own pinned bar rests on top of it instead of
+// over it (plan/planStep.css --ps-bar-bottom). Kept current as the footer grows (an error line) or shrinks.
+function footerHeight(el) {
+  const root = el?.closest(".wiz");
+  if (!root || typeof ResizeObserver === "undefined") return undefined;
+  const observer = new ResizeObserver(() => root.style.setProperty("--wiz-footer-h", `${el.offsetHeight}px`));
+  observer.observe(el);
+  return () => { observer.disconnect(); root.style.removeProperty("--wiz-footer-h"); };
+}
+
 export default function CreateBusinessWizard({ businessId: initialBusinessId, startStep = null, industries, industryError, onRetryIndustries, loadingIndustries, onClose }) {
   const [setup, setSetup] = useState(emptySetup);
   const [businessId, setBusinessId] = useState(initialBusinessId || null);
@@ -102,6 +112,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
   const createAnyway = useRef(false);
   const [planInfo, setPlanInfo] = useState(null);       // the plan's details (billing admins, Plan step only)
   const [planError, setPlanError] = useState("");
+  const [planLoading, setPlanLoading] = useState(false);   // the plan's read is on its way (the step's saving waits)
   const [planStatus, setPlanStatus] = useState(null);   // whether a plan is saved, no prices: { state, saved, version, error }
   const [planDirty, setPlanDirty] = useState(false);
   const dirty = hasUnsavedChanges(setup, saved) || planDirty || addonsDirty || locationsDirty;
@@ -156,10 +167,14 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
     setPlanStatus((cur) => ({ ...(cur ?? {}), state: "loading" }));
     planCheck(businessId).then((plan) => { if (id === planRequest.current) setPlanStatus(plan); });
     if (planStepKey === "plan") {
+      // Try again after a failed read shows loading, never the last prices as if they were current (UX-1); the step
+      // held no draft then (the error frame replaced it)
+      if (planError) setPlanInfo(null);
       setPlanError("");
+      setPlanLoading(true);
       loadPlanInfo(businessId).then(
-        (info) => { if (id === planRequest.current) setPlanInfo(info); },
-        (err) => { if (id === planRequest.current) setPlanError(err.message); });
+        (info) => { if (id === planRequest.current) { setPlanInfo(info); setPlanLoading(false); } },
+        (err) => { if (id === planRequest.current) { setPlanError(err.message); setPlanLoading(false); } });
     }
   };
   useEffect(() => {
@@ -322,7 +337,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
       if (validatePhone(setup.receptionist.escalation.transferTo.phone)) return `Transfer phone number: ${validatePhone(setup.receptionist.escalation.transferTo.phone)}`;
       if (setup.receptionist.faqs.some((f) => f.question.trim() && !f.answer.trim())) return "Answer every FAQ, or remove the ones without an answer.";
     }
-    if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Review changes to save them, or discard them.";
+    if (key === "plan" && planDirty) return "The plan has unsaved changes. Select Save plan and continue to save them, or discard them.";
     if (key === "addons" && addonsDirty) return "The add ons have unsaved changes. Select Save add ons to save them, or undo them.";
     if (key === "integrations") {
       if (validatePhone(setup.integrations.transferNumber)) return `Call transfer number: ${validatePhone(setup.integrations.transferNumber)}`;
@@ -743,9 +758,11 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               </>
             )}
             {STEPS[step].key === "crm" && <CrmSetupStep businessId={businessId} terminology={terminology} onTerminology={update("terminology")} modules={setup.modules} onModules={update("modules")} />}
-            {STEPS[step].key === "plan" && (planError
-              ? <div className="owner-form-error" role="alert">The plan didn't load. Nothing was changed. {planError} <button type="button" className="owner-secondary-button" onClick={reloadPlan}>Try again</button></div>
-              : <PlanStep key={planInfo?.plan?.version ?? "new"} businessId={businessId} info={planInfo} onSaved={reloadPlan} onDirty={setPlanDirty} Section={Section} Badge={Badge} Toggle={Toggle} />)}
+            {/* the plan step has its own loading, error and primary action (Save plan and continue, or Continue) */}
+            {STEPS[step].key === "plan" && (
+              <PlanStep businessId={businessId} businessName={setup.business?.name} info={planInfo} loadError={planError} refreshing={planLoading} onReload={reloadPlan} onSaved={reloadPlan}
+                onDirty={setPlanDirty} onContinue={(saved) => (saved ? goTo(Math.min(step + 1, STEPS.length - 1)) : request(step + 1))} nextLabel={STEPS[step + 1]?.label ?? "Review"} />
+            )}
             {STEPS[step].key === "addons" && <AddonsStep businessId={businessId} onDirty={setAddonsDirty} onSaved={() => setAddonsDirty(false)} />}
             {STEPS[step].key === "locations" && <LocationsStep businessId={businessId} saveRef={locationsSave} onDirty={setLocationsDirty} onGoTo={(k) => request(STEP[k])} saving={saving} />}
             {STEPS[step].key === "review" && <ReviewStep businessId={businessId} setup={persisted} industries={industries} goTo={request} config={persistedConfig} docsReady={docsReady} onRetryPlan={reloadPlan} voice={voiceInfo} progress={progress} />}
@@ -757,7 +774,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
               onSave={saveAndLeave} onDiscard={discardAndLeave} onStay={() => setPending(null)} />
           )}
 
-          {!opening && <div className="wiz-footer">
+          {!opening && <div className="wiz-footer" ref={footerHeight}>
             {error && <p className="wiz-footer-error">{error}</p>}
             {isLast && blockers.length > 0 && (
               <ul className="wiz-blockers" id="wiz-finish-why">
@@ -785,7 +802,7 @@ export default function CreateBusinessWizard({ businessId: initialBusinessId, st
                   >
                     {saving ? "Finishing…" : setup.invitation?.status === "sent" || setup.invitation?.status === "accepted" ? "Save and finish" : "Finish and send invitation"}
                   </button>
-                ) : (
+                ) : STEPS[step].key === "plan" ? null : (
                   <button type="button" className="owner-primary-button" disabled={saving} onClick={() => run(() => setStep(step + 1))}>
                     {saving ? "Saving…" : <>{step === 0 && !businessId ? "Create draft and continue" : "Save and continue"}<Icon name="arrow_forward" size="sm" /></>}
                   </button>

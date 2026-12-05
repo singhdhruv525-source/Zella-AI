@@ -2095,6 +2095,65 @@ Ready plans (Core, Nova, Apex) take their values from the price list, so these c
 plans, whose values are typed (owner, 4 Dec 2026, REQ-BIL-01). They protect against mistakes and loss-making deals. All
 checks run in the database (`NN-6`); the page only displays their results.
 
+**The plan step screen (owner-approved design v2 and owner decisions of 4 Dec 2026; `web/src/PlanStep.jsx`, `web/src/plan/`).**
+This supersedes the hand typed form and the separate review screen for Core, Nova and Apex. The step reads one answer,
+`zella_admin_plan_get` (`options`, `read_only_reason`, `can_set_trial`, `custom_request`, `sql/zella_plan_step_guard.sql`).
+- **Core, Nova and Apex** are radio cards filled from `options`. There are no price inputs.
+  - The save sends `tier`, `billing_interval`, `languages`, `trial_enabled`, and the `price_cents` and
+    `setup_fee_cents` the card showed. The server fills in every limit.
+  - If the price list changed while the page was open, the server refuses with `PRICE_LOCKED`. The step then shows
+    "The price list changed" and reloads the list.
+  - Saving one of these while a Custom request waits withdraws that request, so the step asks first. The save names
+    the request it withdraws (`replace_pending_request`), and the server withdraws only that one. If another request
+    is waiting (sent meanwhile by another admin), the server refuses with `PENDING_REQUEST_EXISTS` and its id, nothing
+    is saved, and the step reads it and asks about that one (PR #227 review).
+  - "2 months free" shows only when the yearly price is exactly ten months; otherwise it shows the real saving, or
+    nothing.
+- **Custom** is a form below the cards, sent as a request an approver approves (`zella_can_approve`; see the plan
+  step rules below).
+  - The minimum is checked against the business's real size, in a "How big is this business?" group (owner decision,
+    4 Dec 2026). It is prefilled from `options.custom.business_actuals` and sent as `business_users`,
+    `business_locations` and `business_minutes_per_month`.
+  - Below the minimum, it needs a written reason (acknowledgement `custom_below_minimum`).
+  - A request already waiting is replaced only after an alert dialog (`replace_pending_request`). The dialog names the
+    request it withdraws. If the server answers that another request is waiting (`PENDING_REQUEST_EXISTS` with its
+    id), the step reads it first and asks again about that one; "Replace and send" stays off until it does.
+- **The summary** works out what the owner pays from the server's prices, in integer cents (setup fee plus the first
+  month or year).
+  - It shows "Due at signup". With a trial that is $0.00, then "First charge when the 5 day trial ends: $X". No date is
+    shown, because the trial starts at signup.
+  - "Plus sales tax where it applies" sits under every total.
+  - The profit check shows only when `costs_visible` is true and the server's check carries an estimate ("Visible only
+    to the two owners", D-72; Zella Voice has two owners, the owner and the partner); otherwise it is not shown at all, never "No revenue" or a 0. A
+    target margin shows only when the server sends one.
+- **Free trial:** off by default. The switch is editable only when `can_set_trial` is true.
+- **While a save is on its way** the plan cards, trial, languages and Custom fields are locked, so what is saved is
+  what is on screen. The primary action has a kind (`continue`, `save` or `send`), never matched by its words. A save
+  answered after the admin left the step refreshes the plan but never moves the wizard. A plan read that finishes with
+  no data is an error with Try again; Try again after a failed read shows loading, never the last prices as current.
+- **The visit's draft:** the unsaved choices and Custom form are kept for the visit, so a refresh that starts the step
+  again (a new plan version from an earlier save, a failed read and its Try again) shows them again. A save of the
+  visit's own ends the draft. While the step's read is on its way again, saving and sending wait ("Waiting for the
+  latest prices."); Continue does not. The prices on screen are then marked "Updating prices…" in words; after
+  `PRICE_LOCKED` the banner says the plans still show the old list, and "now show the new list" only once the read is in.
+- **Discount in the summary:** the saved discount comes off only the list price it was worked out on
+  (`plan_fee.list_minor`); after a price list change it says "Worked out once the plan is saved".
+- **Discounts:** every discount, Custom included, waits for approval, and the card says so.
+- **No current price list:** "No price list is published yet. Tell the Zella Voice owner."
+- **Read only:** each `read_only_reason` has its own banner.
+- **Refusals:** every refusal is in words. `MFA_REQUIRED` opens a step up check and resends the same request with the
+  same key. A lost answer says "We couldn't confirm the save. Reload to see what was saved."
+- **Billing words (owner, 4 Dec 2026):**
+  - Prices: "$499/month" and "$4,990/year" beside a price, "Renews at $499.00/month", "Setup fee (one time)".
+  - Terms: "Due at signup", "Overage rate", "Monthly allowances", "Plus applicable sales tax".
+  - Never "a month" or "once" beside a price.
+  - Hyphens stay out of user text per docs/DESIGN_SYSTEM.md "Writing" ("add ons", "6 digit code").
+- **Built on the shared pieces:** owner buttons, banners, Badge, Toggle, .bp-seg, .owner-table and the carousel dots.
+  On phones the bottom bar bleeds by the host's gutter (`.owner-content`).
+- **Under 640px:** the cards become a scroll snap track and the action moves to a pinned bottom bar.
+- **Checks:** pure rules in `web/tests/planStep.test.mjs`; browser check `tests/browser/plan-step.cjs` (every state,
+  1280 and 390).
+
 ```mermaid
 flowchart LR
   in[Team enters price, setup fee,<br/>caps, languages, trial] --> m[Margin check<br/>estimated cost vs price]
@@ -2114,6 +2173,8 @@ flowchart LR
 | REQ-BIL-55 | **Profit warning.** As values are entered, the page shows the plan's **estimated monthly cost, revenue and margin**: included minutes × cost per minute, texts × cost per text part, emails × cost per email, plus phone numbers and texting registration per location, against the monthly price (a yearly price counts as one twelfth; the setup fee is shown separately). Cost and margin are shown only to the two owners (owner, 4 Dec 2026); other admins see the plan without them. Unit costs come from the platform's cost table (`voice_pricing` and equivalents), maintained by the Zella Voice owner. A plan that **would lose money** (margin below 0%) shows a red warning; a margin below the owner's **target margin** (a platform setting, 60% by default, the owner's email-pack target) shows a caution. **Owner, 4 Dec 2026:** the lowest margin is 55% and the target 60%; a plan below 55% needs the owner's approval, and the screens aim for 60%. The calculation is a database function, so the screen, the review step and the audit record all use the same numbers. |
 | REQ-BIL-56 | **Sensible limits.** Values outside platform-set bounds show a warning: for example **more than 10,000 minutes** a month, or **a price of $0**. The bounds are platform settings the Zella Voice owner can change (starting with these two; further bounds such as texts, emails, users and locations are added the same way). A warning never silently blocks: the team can continue only by acknowledging it with a written reason. |
 | REQ-BIL-57 | **Review screen before the invite.** Before the owner invite can be sent, the team sees one summary: tier label, price and interval, setup fee, every cap, languages, trial on or off, the estimated margin, and every acknowledged warning with its reason. Confirming saves the plan as a new `business_plans` version and writes an **audit record** with who confirmed it, when, the values and the acknowledged warnings. Any later change to a business's plan goes through the same review and audit. |
+
+**Plan step rules (owner, 4 Dec 2026; `sql/zella_plan_step_guard.sql`, built, not applied).** Core, Nova and Apex take their price, setup fee and limits only from the price list: the read `zella_admin_plan_get` lists them, priced by the same evaluator the save uses, and a typed value that differs is refused (`PRICE_LOCKED`). **Who approves.** One server rule, `zella_can_approve`, decides who approves Custom prices, plan-fee discounts and turns a trial on: a Zella Voice owner, or an active admin the owner granted `approvals.decide` (a delegated approver; owner decision, 4 Dec 2026). Screens say "an approver (a Zella Voice owner or an admin the owners chose)", or "an approver" where space is tight; cost screens say "the two owners" (owner, 4 Dec 2026: Zella Voice has two owners). Nobody approves their own request (`SECOND_PERSON_REQUIRED`). The partner approves only once `sql/zella_platform_approvers.sql` is applied and `zella_can_approve` asks it (built, not applied); until then the partner needs the `approvals.decide` grant like any other admin. The read's `can_set_trial` is `zella_can_approve` together with `billing.manage`, so a delegated approver gets the trial switch (tests `tests/plan_step_guard/run.sh`, sections 7 and 10). **Who sees costs.** Cost, margin and the profit warnings are a separate, narrower rule: only the Zella Voice owner and the partner see them (`costs_visible`, one rule `zella_can_see_costs`; D-72, owner, 4 Dec 2026), never a delegated approver, who approves without them. The partner is read from `zella_platform_approver_kind` once `sql/zella_platform_approvers.sql` is applied; until then only the Zella Voice owner sees costs (fails closed). Custom is a request an approver approves; it has no effect until then. Custom below the minimum, read as **10 or more users AND (4 or more locations OR 3,000 or more minutes a month)** (price list v11; confirmed by the owner, 4 Dec 2026), is allowed only with a written reason, which the approver sees (`CUSTOM_REASON_REQUIRED` without one). Approval checks the minimum again on the price list in force: a request that is below it now (the minimum was raised after it was made) needs a written reason. The requester's reason counts; without one, the approver writes it while approving (owner, 4 Dec 2026, option A; the fourth argument of `zella_admin_custom_plan_decide`, 5 to 500 characters), and the approvals screen shows that required field only after the server refused with `CUSTOM_REASON_REQUIRED`. The approver's reason is added to the request with who wrote it and when, never replacing the requester's, and is kept on the approved version and in the `billing.custom_plan_decided` audit record. It can still be declined without one. **The minimum is the business's real size, not the allowances typed** (owner, 4 Dec 2026): a Custom request states the business's users, locations and expected minutes a month (required); users and locations count as the greater of the stated figure and what the business has today (active members, active locations), and the approver sees both. **A Custom plan can have a plan-fee discount**, approved like every discount. No plan includes a trial; only an approver turns one on (`TRIAL_OWNER_ONLY` for anyone else). Every plan-fee discount waits for an approver. A business paying through Stripe changes plan only through Stripe (`STRIPE_PLAN_MANAGED`, also when a Custom request is approved). While a Stripe Checkout for the business is in flight (`billing_checkouts` preparing, open, expiring, or completed: Stripe took the payment and our first `invoice.paid` is not processed yet), no local plan version is saved and no Custom price is approved (`CHECKOUT_IN_PROGRESS`; one rule, `zella_billing_checkout_in_flight`; the read's `read_only_reason` is `checkout_in_progress`), so Stripe never bills a plan that is no longer the one in force. The business row lock serializes this with a checkout start; an expired, failed or paid checkout doesn't hold the plan. Spanish has no price. **Review of #227 (CodeRabbit 6201866631):** approval checks the minimum on the business's size today, never the snapshot kept with the request; a Core, Nova or Apex save names the price list version shown (`catalog_version`) and is refused `PRICE_LOCKED` when another is current, so a list that changed only allowances is never saved unseen; the read's `options` carry each tier's published limits (calls at the same time, CRM contacts and the comparison's rows; "unlimited" when uncapped, absent when not set); a retried or unchanged discount answer names its approval, so one waiting is never shown as saved; a below-minimum reason over 500 characters is refused, never cut short. Other refusals the step handles: `NOT_ALLOWED`, `TIER_RETIRED`, `INVALID_PLAN`, `BELOW_FROM_PRICE`, `WARNING_NOT_ACKNOWLEDGED`, `PENDING_REQUEST_EXISTS`, `IDEMPOTENCY_CONFLICT`, `BAD_IDEMPOTENCY_KEY`.
 
 ### 17.2 Free trial
 
