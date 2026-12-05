@@ -21,7 +21,10 @@
 #     in; a number nobody owns is quarantined; bad input refused;
 #   grants: server functions are server only; admin functions need a signed-in admin; new tables have row security;
 #   rollbacks: refuse out of order and on drift, run twice, restore production's functions exactly, keep recorded
-#     rows; everything applies again after them; apply refuses drift (VERSION_MISMATCH).
+#     rows; everything applies again after them; apply refuses drift (VERSION_MISMATCH);
+#   deploy order (docs/admin/deploy-order.txt): after sql/zella_live_switches.sql the sender file applies on its
+#     zella_prepare_sms too, keeps both checks (message only, then the business's own sender), the range guard applies
+#     after it, and both rollbacks give live switches' version back exactly.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -263,5 +266,30 @@ out=$("${P[@]}" -f "$F1" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a chan
 out=$("${P[@]}" -f "$F1" 2>&1) || bad "prepare drift setup: $(echo "$out" | grep -m1 ERROR)"
 q "create or replace function public.zella_prepare_sms(p_business_id uuid, p_customer_id uuid, p_template_key text, p_vars jsonb default '{}'::jsonb, p_purpose text default 'transactional') returns jsonb language sql stable as \$x\$ select '{}'::jsonb \$x\$" > /dev/null || bad "prepare drift setup: the changed prepare is not in place"
 out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_prepare_sms* ]] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] && ok "a changed production prepare stops the sender file, nothing changed" || bad "drift prepare: $out"
+
+# ---- deploy order: after sql/zella_live_switches.sql (its zella_prepare_sms d4d29b8c...) ----
+"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+PS=public.zella_prepare_sms\(uuid,uuid,text,jsonb,text\)
+psm() { q "select md5(pg_get_functiondef('$PS'::regprocedure))"; }
+for f in "$REPO/sql/zella_admin_access_safety.sql" "$REPO/sql/zella_live_switches.sql" "$F1"; do
+  out=$("${P[@]}" -f "$f" 2>&1) || bad "deploy order setup $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"
+done
+[ "$(psm)" = d4d29b8c4ae326b01873024e20180de1 ] || bad "deploy order: zella_prepare_sms is not live switches' version"
+for i in 1 2; do out=$("${P[@]}" -f "$F2" 2>&1) || bad "deploy order: sender apply $i: $(echo "$out" | grep -m1 ERROR)"; done
+[ "$(psm)" = 217d514d46d9fddda1f1bb7aef9cd16f ] && ok "after live switches the sender file applies twice on its zella_prepare_sms" || bad "deploy order: version $(psm)"
+q "insert into public.businesses (id, name, timezone) values ('$A', 'A Test Salon', 'America/New_York'), ('$B', 'B Test Plumbing', 'America/New_York');
+   insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15555550101', 'active'), ('$B', '+15555550102', 'active');
+   insert into public.texting_registrations (business_id, status, approved_at) values ('$A', 'approved', now()), ('$B', 'approved', now());
+   insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'Test containment', '$OWN');
+   insert into public.message_templates (key, channel, purpose, locale, body) values ('no_show_follow_up', 'sms', 'transactional', 'en-US', 'Hi {{first_name}}, {{business}} missed you. Reply STOP to opt out.')" > /dev/null \
+  || bad "deploy order: test data"
+CA=$(cust "$A" '+15555550110'); CB=$(cust "$B" '+15555550111')
+[ "$(prep "$A" "$CA" from)" = "+15555550101" ] && [ "$(prep "$B" "$CB" reason)" = message_only ] \
+  && ok "both checks hold: own number for a business in full service, message only refused first" || bad "deploy order: $(prep "$A" "$CA" reason) $(prep "$B" "$CB" reason)"
+out=$("${P[@]}" -f "$F3" 2>&1) && ok "the range guard applies after it" || bad "deploy order: range guard: $(echo "$out" | grep -m1 ERROR)"
+q "delete from public.business_message_only" > /dev/null
+for i in 1 2; do for f in "$R3" "$R2"; do out=$(rb "$f") || bad "deploy order: rollback $(basename "$f") $i: $out"; done; done
+[ "$(psm)" = d4d29b8c4ae326b01873024e20180de1 ] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] \
+  && ok "the rollbacks (twice) give live switches' zella_prepare_sms back exactly" || bad "deploy order: rollback version $(psm)"
 
 echo "$fails failed"; [ $fails -eq 0 ]

@@ -1,12 +1,13 @@
 -- Rollback of sql/zella_plan_limits_closed.sql: drops zella_plan_limit_state, puts the five functions back exactly as archived and the phone trigger
 -- back to "insert or update of status". Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the
--- original, and changes nothing then. No row is touched (DB-4). Safe to run twice.
+-- original, and changes nothing then. No row is touched (DB-4). Safe to run twice. zella_entitlement_allows goes back
+-- to sql/zella_usage_month.sql's version (07da4511...), which that file was applied on.
 begin;
 
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["a7780d565d9ca6063b05225d0ceb3ed8", "bc8c784d985dce043ad09aae75063518"],
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["07da4511fcc637e856e9ba3ac1835937", "a205b26bbf20bd19a315aa75773114dc"],
     "public.zella_phone_capacity_trg()": ["af9b2976f9d865cc43f84f71df349d81", "67edf31ddc3fba7f23bdd8e32aca42bd"],
     "public.zella_language_plan_info(uuid)": ["c5efd6a0c146d9a95355cea3338ddd1e", "7307826cf5a789171541815e319d73b8"],
     "public.zella_language_allowance(uuid)": ["9af7cabc1b5d46c9bee041f89d718732", "6a61958954a932bd61eb0bc506a804bf"],
