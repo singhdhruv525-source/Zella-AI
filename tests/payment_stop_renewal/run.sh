@@ -165,6 +165,11 @@ R=$(q "select public.zella_stripe_on_customer_subscription_updated(jsonb_populat
 
 # ---- rollback
 switch false
+# CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
+# report enforcement this part no longer gives); under the switch's own lock
+SW0=$(fp); switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fp)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
+switch false
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(stop "$B2" stopped)" = false ] && [ "$(q "select count(*) from public.payment_stop_events where reason = 'renewal_unpaid'")" -ge 1 ] \
   && [[ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'payment_stop_events_reason_check'")" == *renewal_unpaid* ]] \
   && ok "rollback with renewal_unpaid records: the functions go back, the records and the wider check are kept (DB-4)" || bad "rollback with rows"
