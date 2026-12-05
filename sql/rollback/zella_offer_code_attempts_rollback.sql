@@ -13,7 +13,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare r record; d text; a record; h regprocedure := to_regprocedure('public.zella_offer_code_attempt_allowed(uuid)');
 begin
-  if h is not null and md5(pg_get_functiondef(h)) <> '7a3439bd1933e4a8db99e30d1fc82588' then
+  if h is not null and md5(pg_get_functiondef(h)) <> '5a6ad3f615e8c4b568fe1d2e791bdd76' then
     raise exception 'ROLLBACK_DRIFT: zella_offer_code_attempt_allowed(uuid) is not this migration''s version';
   end if;
   for r in select * from (values

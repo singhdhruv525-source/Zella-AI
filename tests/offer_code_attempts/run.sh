@@ -44,12 +44,18 @@ race() {
   local sql="begin; set local role authenticated;
     select set_config('request.jwt.claims', '{\"sub\":\"0d000000-0000-0000-0000-000000000001\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true) is null;
     select public.zella_offer_check_code('0d000000-0000-0000-0000-0000000000a1', 'OCA-RACE-WRONG') ->> 'reason'; select pg_sleep(1.5); commit;"
-  "${P[@]}" -d "$DB" -c "$sql" > /dev/null 2>&1 & local p1=$!
-  sleep 0.3
-  "${P[@]}" -d "$DB" -c "$sql" > /dev/null 2>&1; wait $p1
-  q "select count(*) from public.offer_events where business_id = '0d000000-0000-0000-0000-0000000000a1' and kind = 'code_rejected'"
+  # each answer and exit status is kept: a failed request never passes for a refused one (CodeAnt, PR #261)
+  local t; t=$(mktemp -d)
+  "${P[@]}" -d "$DB" -c "$sql" > "$t/1" 2>&1 & local p1=$!
+  holding || echo "the first preview never reached its pause" > "$t/1"
+  "${P[@]}" -d "$DB" -c "$sql" > "$t/2" 2>&1; local rc2=$?
+  wait $p1; local rc1=$?
+  echo "$(q "select count(*) from public.offer_events where business_id = '0d000000-0000-0000-0000-0000000000a1' and kind = 'code_rejected'")|$(grep -E '^[a-z_]+$' "$t/1" | grep -v '^f$' | head -1)|$(grep -E '^[a-z_]+$' "$t/2" | grep -v '^f$' | head -1)|$rc1|$rc2"
+  rm -rf "$t"
 }
-n=$(race); [ "$n" = "11" ] && ok "before: two previews at once both pass the count (11 rejections recorded)" || bad "before race: $n"
+# the first preview is past its count and pausing (pg_sleep) before the second starts
+holding() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like '%pg_sleep%' and pid <> pg_backend_pid()")" = "1" ] && return 0; sleep 0.05; done; return 1; }
+n=$(race); [ "$n" = "11|not_found|not_found|0|0" ] && ok "before: two previews at once both pass the count (11 rejections recorded)" || bad "before race: $n"
 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
@@ -66,7 +72,21 @@ echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
 [ $code -eq 0 ] && [ "$n" = "15" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
-n=$(race); [ "$n" = "10" ] && ok "after: two previews at once record at most 10 rejections (the second waits and is refused)" || bad "after race: $n"
+n=$(race); [ "$n" = "10|not_found|too_many_attempts|0|0" ] && ok "after: two previews at once record at most 10 rejections (the second waits and is refused)" || bad "after race: $n"
+
+# rejections that leave the hour while a preview waits for the business's lock no longer count: the hour is measured
+# when the count runs (clock_timestamp), not when the transaction started (CodeAnt, PR #261)
+q "insert into auth.users (id, email) values ('0e000000-0000-0000-0000-000000000001', 'hour@oca-race.test') on conflict do nothing;
+   insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0e000000-0000-0000-0000-0000000000a1', 'Hour', 'UTC', true, 'active') on conflict do nothing;
+   insert into public.business_members (business_id, user_id, role, status) values ('0e000000-0000-0000-0000-0000000000a1', '0e000000-0000-0000-0000-000000000001', 'owner', 'active') on conflict do nothing;
+   insert into public.offer_events (business_id, kind, detail, created_at) select '0e000000-0000-0000-0000-0000000000a1', 'code_rejected', '{\"reason\":\"not_found\"}', clock_timestamp() - interval '1 hour' + interval '2 seconds' from generate_series(1, 10)" > /dev/null
+"${P[@]}" -d "$DB" -c "begin; select pg_advisory_xact_lock(hashtextextended('zella_offer_code_attempt:0e000000-0000-0000-0000-0000000000a1', 0)); select pg_sleep(4); commit;" > /dev/null 2>&1 & hold=$!
+holding || bad "the lock holder never started"
+late=$("${P[@]}" -d "$DB" -c "begin; set local role authenticated;
+  select set_config('request.jwt.claims', '{\"sub\":\"0e000000-0000-0000-0000-000000000001\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true) is null;
+  select public.zella_offer_check_code('0e000000-0000-0000-0000-0000000000a1', 'OCA-HOUR-WRONG') ->> 'reason'; commit;" 2>&1 | grep -E '^[a-z_]+$' | grep -v '^f$' | head -1)
+wait $hold
+[ "$late" = "not_found" ] && ok "rejections that leave the hour while a preview waits for the lock no longer count" || bad "hour after the wait: $late"
 
 q "create or replace function public.zella_offer_claim(p_business_id uuid, p_offer_id uuid, p_code text, p_idempotency_key text) returns jsonb language sql security definer set search_path = public as 'select null::jsonb'" > /dev/null
 drift=$(fp)

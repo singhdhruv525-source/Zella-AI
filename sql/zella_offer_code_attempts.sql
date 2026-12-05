@@ -5,7 +5,8 @@
 -- wrong, so an owner could guess offer codes through claims without end. Two previews at once could also both pass
 -- the count.
 -- WHAT: a new server-only helper, zella_offer_code_attempt_allowed(business), takes a per-business transaction lock and
--- counts the business's rejected codes in the last hour: preview rejections (code_rejected) and claim rejections with
+-- counts the business's rejected codes in the hour before the count runs (clock_timestamp, so a wait for the lock never
+-- counts rejections that have left the hour): preview rejections (code_rejected) and claim rejections with
 -- a code (code_rejected from a claim, claim_rejected with source 'code'). The preview calls it instead of its own
 -- count; a claim with a code calls it first and records a wrong code as code_rejected. Claims without a code, the
 -- answers' words and every role check are unchanged. Both functions are changed by exact text edits of production's
@@ -14,7 +15,7 @@
 -- but the database owner (revoked from public, anon, authenticated and service_role).
 -- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (preview f0d8cf10d922fd242839fecf566b05e4, claim
 -- a41d5ac3b9f97869574860948e97110d) or this file's (preview d3cffabad4780d807fe8d6fbb12702e8, claim
--- 80edcfc0813925121b5144a3981dd83c); the helper absent or this file's (7a3439bd1933e4a8db99e30d1fc82588). Otherwise
+-- 80edcfc0813925121b5144a3981dd83c); the helper absent or this file's (5a6ad3f615e8c4b568fe1d2e791bdd76). Otherwise
 -- VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/offer_code_attempts/run.sh on an isolated database; in production the md5s below.
 -- ROLLBACK: sql/rollback/zella_offer_code_attempts_rollback.sql (restores both exactly, drops the helper; the rejection
@@ -46,7 +47,7 @@ begin
      or to_regclass('public.offer_events') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
-  if h is not null and md5(pg_get_functiondef(h)) <> '7a3439bd1933e4a8db99e30d1fc82588' then
+  if h is not null and md5(pg_get_functiondef(h)) <> '5a6ad3f615e8c4b568fe1d2e791bdd76' then
     raise exception 'VERSION_MISMATCH: zella_offer_code_attempt_allowed(uuid) is not this file''s version';
   end if;
 end $$;
@@ -62,7 +63,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_offer_code_attempt:' || p_business_id::text, 0));
   return (select count(*) < 10 from public.offer_events
-           where business_id = p_business_id and created_at > now() - interval '1 hour'
+           where business_id = p_business_id and created_at > clock_timestamp() - interval '1 hour'
              and (kind = 'code_rejected' or (kind = 'claim_rejected' and detail ->> 'source' = 'code')));
 end $$;
 revoke all on function public.zella_offer_code_attempt_allowed(uuid) from public, anon, authenticated, service_role;
