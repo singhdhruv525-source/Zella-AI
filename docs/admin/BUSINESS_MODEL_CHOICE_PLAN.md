@@ -220,7 +220,12 @@ the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.s
 - **Back to Nova or above later:** the choice stays paused until an owner resumes it (decision D3, recommended A).
 - **Where the downgrade is chosen:** the admin plan change shows the same line as a warning before saving. The
   business owner's own plan change in the CRM shows nothing about models (§8).
-- **Failed payment, suspension, cancellation:** everything already stops (§17.8); no extra step.
+- **Failed payment, suspension, cancellation:** everything stops (§17.8). One job doesn't stop today:
+  `zella_review_claim_ai` (`sql/zella_reviews.sql`) claims review reply drafts without checking the business. The
+  new version of that claim (md5 guarded, it is replaced anyway to ask the resolver per item) also skips a business that
+  is suspended, cancelled or inactive (`b.suspended_at is null and b.cancelled_at is null and coalesce(b.is_active,
+  true)`, the check `zella_brain.sql` already uses). Its drafts stay `pending` and are claimed again if the business
+  comes back. A test covers each of the three states.
 
 ---
 
