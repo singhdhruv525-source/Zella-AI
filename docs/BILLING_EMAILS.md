@@ -102,7 +102,7 @@ can turn it off in Settings › Billing › Emails).
 | E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
 | E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
 | E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
-| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (the payment is refunded, owner rule R6 of 3 Dec 2026) | what, the date, nothing owed, the open invoice canceled | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (owner rule R6 of 3 Dec 2026; since 5 Dec 2026 the late payment is refunded only by a Zella Voice owner from the dashboard after a retention call, never automatically) | what, the date, the open invoice canceled; for a late payment: "we'll contact you about the payment you made", never that a refund was made. A refund is reported only by its own email once Stripe confirms it | M |
 | E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
 | E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 
@@ -137,7 +137,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| H1 | Auto-debit switched off / on | the owner or a billing admin changes it | who changed it, when, what happens at the next renewal | M |
+| H1 | Auto-debit switched off / on | the business owner changes it (owner only, `zella_owner_autopay_set`) | who changed it, when, what happens at the next renewal | M |
 | H2 | Card updated | the saved card is added, replaced or removed | new card's last 4, who changed it | M |
 | H3 | Billing email changed | the billing email or copy list changes | sent to the **old and the new** address, who changed it | M |
 | H4 | Spending limit or auto-reload changed | the monthly limit or auto-reload settings change | old and new values, who changed it | M |
@@ -153,8 +153,8 @@ can turn it off in Settings › Billing › Emails).
 
 ### SMS copies of the urgent ones
 
-D1 (payment failed / overdue), D4 (final notice), D5 (service paused), A5 (trial ended without payment) and
-E8 (data deletion warning) are also sent as a short SMS to the owner's
+D1 (payment failed / overdue), A5 (trial ended without payment) and E8 (data deletion warning) are also sent as a short
+SMS (D4 and D5 are retired with the day 4/day 5 path, D-63, and send no SMS) to the owner's
 mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
 `sms:<kind>:<object id>:<occurrence>`, the same object as the email: the invoice when there is one, otherwise
@@ -218,7 +218,8 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
-- SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
+- SMS copies: D1, A5 and E8 send one SMS each to the owner's mobile, none when no mobile is set, none from tests; D4 and
+  D5 (retired, D-63) send none.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
 - Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date with its reminders; paid by the
@@ -235,7 +236,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry, rely on Stripe's own expiring card email, or remove the template. If the owner chooses Stripe's own expiring card email, Zella Voice's B2 notice stays disabled.
 
 Decided by the owner (14 Nov 2026): owners can switch auto-debit off and pay by the email link or in the app;
-renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4, D5) also by SMS.
+renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, A5, E8) also by SMS (D4 and D5 are retired, D-63).
 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow

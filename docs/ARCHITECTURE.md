@@ -2388,7 +2388,7 @@ proration time → the **business owner** confirms the exact amount in the busin
 through its own go-live; its metered days start at go-live, LO5). A failed card or bank check changes nothing and says
 why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoice or cancels it. A line not paid within
 7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
-arrives is refunded automatically and alerted. Closing a location or releasing a number ends the line at the period
+arrives raises an urgent alert, and a Zella Voice owner refunds it from the admin dashboard after a retention call (owner, 5 Dec 2026: no automatic refunds; built code still refunds it automatically, G-39). Closing a location or releasing a number ends the line at the period
 end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
 (BIL-6), nothing separate. The owner's money rules of 3 Dec 2026 (R1 to R8; built, not applied,
 `sql/zella_extra_line_money_rules.sql`, `sql/zella_extra_number_capacity.sql`; details in §6.6a of
@@ -3386,7 +3386,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-140 | **Decided 5 Dec 2026:** automatic payment is on by default at onboarding; turning it off asks the owner for a reason, stored and audited; one line says why on helps (no break at renewal) | owner, closed |
 | D-141 | **Decided 5 Dec 2026:** with automatic payment off, auto reload is off too; nothing is charged automatically | owner, closed |
 | D-142 | **Decided 5 Dec 2026:** with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | owner, closed |
-| D-143 | **Decided 5 Dec 2026:** a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan; never two payable bills; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill (`docs/PAYMENTS_ARCHITECTURE.md` A7.3) | owner, closed |
+| D-143 | **Decided 5 Dec 2026:** a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan; never two payable bills; a payment on a voided bill raises an urgent alert and a Zella Voice owner refunds it from the admin dashboard (the decision said "refunded automatically"; replaced the same day by the owner-run refund rule below); the owner is emailed the new bill (`docs/PAYMENTS_ARCHITECTURE.md` A7.3) | owner, closed |
 | D-144 | **Decided 5 Dec 2026:** an upgrade or a new extra line while a prepaid renewal credit is waiting is allowed, prorated and paid with the change; the change never absorbs the credit; the early bill is corrected (`docs/PAYMENTS_ARCHITECTURE.md` A7.3) | owner, closed |
 | D-153 | **Decided 5 Dec 2026:** turning automatic payment back on while service is stopped charges the open plan bill at once (idempotent); service resumes when it is paid | owner, closed |
 | D-154 | **Decided 5 Dec 2026:** grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | owner, closed |
