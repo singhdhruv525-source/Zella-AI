@@ -75,6 +75,15 @@ M8=$(srv "select public.zella_number_move_prepare('${U}09', '$NA7', '$BB', 'Owne
 [ "$(jq -r '.reason' <<< "$(pa "$M8" "= '$BA'")")/$(jq -r '.reason' <<< "$(pa "$M8" "= '$BB'")")" = "null/null" ] \
   && ok "a reason that names the other business is left out of both businesses' rows" || bad "reason: $(pa "$M8" "is not null")"
 srv "select public.zella_number_move_cancel('${U}09', '$M8', 'Test set up')" > /dev/null
+# the other business's id in a note or a reason is held back like its name, written with or without dashes and in any
+# case (CodeAnt, PR #275; TEN-8)
+NA8=$(num "$BA" +15555550109); BBX=$(tr -d '-' <<< "$BB" | tr 'a-f' 'A-F')
+M9=$(srv "select public.zella_number_move_prepare('${U}09', '$NA8', '$BB', 'Agreed for business $BB', now() - interval '1 hour', 'Moving to $BBX, from $BA') ->> 'id'")
+[ "$(jq -r '.consent' <<< "$(pa "$M9" "= '$BA'")")/$(jq -r '.reason' <<< "$(pa "$M9" "= '$BA'")")/$(jq -r '.reason' <<< "$(pa "$M9" "= '$BB'")")" = "null/null/null" ] \
+  && [ "$(list "${U}01" "$BA" | jq -r --arg m "$M9" '.[] | select(.id == $m) | .consent_note')" = null ] \
+  && ok "a note or reason with the other business's id, with or without dashes, is held back from both businesses" \
+  || bad "id in a note: $(pa "$M9" "is not null") / $(list "${U}01" "$BA" | jq -c --arg m "$M9" '.[] | select(.id == $m)')"
+srv "select public.zella_number_move_cancel('${U}09', '$M9', 'Test set up')" > /dev/null
 # the name written another way (CodeAnt, PR #275): "&" as "and", other spacing, case and punctuation still name it
 BD=$(mkbiz 'Test Hart & Bloom' 'America/Chicago'); NA5=$(num "$BA" +15555550106); NA6=$(num "$BA" +15555550107)
 M6=$(prep "$NA5" "$BD" "'Test Hart and Bloom agreed on a call'"); M7=$(prep "$NA6" "$BB" "'Approved by BIRCHWOOD  DINER.'")

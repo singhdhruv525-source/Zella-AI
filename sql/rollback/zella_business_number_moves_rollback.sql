@@ -26,7 +26,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: public.zella_number_move_prepare is not a version this rollback knows (%)', v;
   end if;
   for f in select * from (values
-      ('public.zella_number_move_note_names_receiver(text,uuid)', '5b14049cdaa00a4fd68971610cba8c12'),
+      ('public.zella_number_move_note_names_receiver(text,uuid)', '30123cb3387850102ea049224412fb17'),
       ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
       ('public.zella_business_number_move_stop(uuid,text)', 'f8b6547f36145bd37373088e20e4941c')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
