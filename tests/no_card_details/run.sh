@@ -10,26 +10,22 @@
 # brand is "Zella Voice" in full and the sentence the receptionist says has no dashes or hyphens; the Vapi assistant
 # config carries it; an unknown business still fails as before; the rollback (twice, through sql/rollback/run.sh)
 # restores the function and every business's instructions exactly; it refuses a changed function; applies again.
-#   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB TEMPLATE; TEMPLATE defaults to zprod3, else zbase)
+#   tests/no_card_details/run.sh      (env ZPG_HOST ZPG_PORT DB; each copy is production's state, tests/lib/build_live.sh)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${DB:-zlr_no_card_details}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_d" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_details_rollback.sql"
 SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=291dd344249d98c486c88edde1327297
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-TEMPLATE=${TEMPLATE:-zprod3}
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = '$TEMPLATE'")" != 1 ]; then
-  TEMPLATE=zbase
-  [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" = 1 ] \
-    || "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
-echo "template: $TEMPLATE"
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1; }
+# production's state as sql/MANIFEST rebuilds it (tests/lib/build_live.sh), with zella_function_archive (the file archives
+# the version it replaces)
+mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" > /dev/null || exit 1
+         "$REPO/tests/lib/build_live.sh" "$1" > /dev/null 2>&1 || { echo "could not build production's state in $1"; exit 1; }; }
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }
 apply() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -f "$1" 2>&1; }
@@ -109,8 +105,43 @@ out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "rollback runs twice" || bad 
 n=0; for b in $B1 $B2 $B3; do prompt $b | cmp -s - "$WORK/before_$b" || n=$((n + 1)); done
 [ $n = 0 ] && ok "after the rollback every business's instructions are byte identical to before" || bad "$n prompts differ after the rollback"
 out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] && ok "applies again after the rollback" || bad "reapply: $out"
+# applied by the file's earlier version, which kept no archive row: the rollback still gives production's version back
+q "delete from public.zella_function_archive where migration = 'zella_no_card_details'" > /dev/null
+out=$(rollback) && [ "$(fp)" = "$PROD_MD5" ] && ok "with no archive row (an earlier apply) the rollback still restores production's version" || bad "no archive rollback: $out $(fp)"
+out=$(apply "$MIG") && [ "$(fp)" = "$NEW_MD5" ] || bad "reapply after the no archive case: $out"
 q "create or replace function public.zella_brain_prompt(p_business_id uuid) returns text language plpgsql security definer set search_path = public, pg_temp as \$f\$ begin return 'changed'; end \$f\$" > /dev/null
 d=$(fp); out=$(rollback); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$d" ] && ok "the rollback refuses a changed function (ROLLBACK_DRIFT) and changes nothing" || bad "rollback drift: $out"
+
+# in deploy order sql/zella_ai_dates.sql comes first (five date files build on it; docs/admin/deploy-order.txt). Its
+# zella_brain_prompt adds a TODAY section; this file then keeps that and adds PAYMENT DETAILS last, and its rollback
+# gives ai_dates' version back exactly, so ai_dates' own rollback still restores production's
+DATES_MD5=50db56ff2d0d602076aae88460a4e740; DATES_NEW_MD5=${DATES_NEW_MD5:-dce2e8789e44650416f8101998b71f6c}
+mkdb "${DB}_d"
+for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_ai_dates; do
+  out=$(apply "$REPO/sql/$f.sql" "${DB}_d") || { bad "ai_dates first: could not apply sql/$f.sql: $(echo "$out" | grep -m1 ERROR)"; break; }
+done
+if [ "$(fp "${DB}_d")" = "$DATES_MD5" ]; then
+  q "insert into public.businesses (id, name, onboarding_status) values ('$B1', 'Card Test Plain', 'active')" "${DB}_d" > /dev/null
+  before=$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")
+  out=$(apply "$MIG" "${DB}_d") && out2=$(apply "$MIG" "${DB}_d") && after=$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")
+  if [ -n "${after:-}" ] && [[ "$before" == *$'\nTODAY\n'* ]] && [ "${after:0:${#before}}" = "$before" ] \
+     && [[ "${after:${#before}}" == $'\n\nPAYMENT DETAILS ('* ]] && [[ "$after" == *"carry on helping with anything else." ]]; then
+    ok "ai_dates first: applies (twice); its TODAY section stays and PAYMENT DETAILS comes last"
+  else bad "ai_dates first: $(echo "${out:-}${out2:-}" | grep -m1 ERROR) md5 $(fp "${DB}_d")"; fi
+  [ "$(fp "${DB}_d")" = "$DATES_NEW_MD5" ] && ok "ai_dates first: the recorded fingerprint ($DATES_NEW_MD5)" || bad "ai_dates first: fingerprint $(fp "${DB}_d")"
+  out=$(rollback "${DB}_d") && out=$(rollback "${DB}_d") && [ "$(fp "${DB}_d")" = "$DATES_MD5" ] \
+    && [ "$(q "select public.zella_brain_prompt('$B1')" "${DB}_d")" = "$before" ] \
+    && ok "ai_dates first: the rollback (twice) gives ai_dates' version back exactly" || bad "ai_dates first: rollback $out $(fp "${DB}_d")"
+  out=$("$REPO/sql/rollback/run.sh" "$REPO/sql/rollback/zella_ai_dates_rollback.sql" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "${DB}_d" -q 2>&1) \
+    && [ "$(fp "${DB}_d")" = "$PROD_MD5" ] && ok "ai_dates first: then ai_dates' rollback gives production's version back" || bad "ai_dates rollback after it: $(echo "$out" | grep -m1 ERROR) $(fp "${DB}_d")"
+else bad "ai_dates first: ai_dates' zella_brain_prompt is not $DATES_MD5 ($(fp "${DB}_d"))"; fi
+"${P[@]}" -d postgres -c "drop database if exists ${DB}_d" > /dev/null
+# one schema change at a time: both files run only at read committed and take the schema change lock first
+for f in "$MIG" "$RB"; do
+  out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -d "$DB" -f "$f" 2>&1)
+  [[ "$out" == *ISOLATION_REQUIRED* ]] && grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));" "$f" \
+    && ok "$(basename "$f") refuses outside read committed and takes the schema change lock" || bad "$(basename "$f"): no isolation check or lock"
+done
 
 [ -n "${KEEP:-}" ] || "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 echo; [ $fails -eq 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
