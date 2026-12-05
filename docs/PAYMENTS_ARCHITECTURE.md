@@ -1873,8 +1873,11 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 
 ### 16.7 The owner's account checklist (needs the owner; nothing here is done by Claude)
 
-**Apply order (review 5):** the migrations first (`zella_stripe_embedded_checkout.sql`, then `zella_stripe_owner_pay.sql`,
-after the files they name), then the `billing-api` edge function, then the web app. billing-api refuses a checkout
+**Apply order (review 5):** the migrations first (`zella_billing_email_fixes.sql` on its prerequisites, then
+`zella_stripe_embedded_checkout.sql`, then `zella_stripe_owner_pay.sql`, which builds on email_fixes' invoice email
+trigger; then `zella_rollover_minutes_cap.sql` and `zella_pack_90_days.sql`, which builds on owner-pay's
+`zella_stripe_on_payment_intent_succeeded`; each refuses to run before the one it builds on, owner decisions 4 Dec 2026,
+steps and the shared chain lock in `docs/admin/DEPLOY_ORDER.md`), then the `billing-api` edge function, then the web app. billing-api refuses a checkout
 (`PAYMENTS_MISCONFIGURED`, urgent alert `billing_migration_missing`) while the checkout migration isn't applied, so no
 session is ever made that the database can't use.
 
