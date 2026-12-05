@@ -192,7 +192,7 @@ process.on("unhandledRejection", (e) => { console.log(out.slice(-4).join("\n"));
     const t8 = await state(b, w, { readOnly: true }, "read-only-admin");
     check(`read only admin ${w}: no Grant a pack, Change plan or card reminder`, !/Grant a pack|Change plan|Send card reminder/.test(t8));
     const t9 = await state(b, w, { approver: false }, "not-approver");
-    check(`not approver ${w}: no Approve, says who decides, no owner-only box`, !/\bApprove\b/.test(t9.replace(/Approved/g, "")) && /Only the owner or the partner decides this\./.test(t9) && !/Owner only: cost and margin/.test(t9), [/\bApprove\b/.test(t9.replace(/Approved/g, "")), /Only the owner or the partner decides this\./.test(t9), /Owner only/.test(t9)].join(",") + " " + (t9.match(/.{0,60}\bApprove\b.{0,40}/s) ?? [""])[0].replace(/\n/g, " | "));
+    check(`not approver ${w}: no Approve, says who decides, no owner-only box`, !/\bApprove\b/.test(t9.replace(/Approved/g, "")) && /Only a Zella Voice owner decides this\./.test(t9) && !/Zella Voice owners only: cost and margin/.test(t9), [/\bApprove\b/.test(t9.replace(/Approved/g, "")), /Only a Zella Voice owner decides this\./.test(t9), /Zella Voice owners only/.test(t9)].join(",") + " " + (t9.match(/.{0,60}\bApprove\b.{0,40}/s) ?? [""])[0].replace(/\n/g, " | "));
     await state(b, w, {}, "approve-popup", async (p) => {
       await p.locator(".bt-nrow.decide").getByRole("button", { name: "Approve", exact: true }).first().click(); await p.waitForTimeout(700);
       check(`approve ${w}: the shared pop-up opens`, (await p.locator(".zp").count()) === 1);

@@ -5,7 +5,8 @@
 # zella_business_local_now (the one function every changed rule reads the business's clock through): with the setting
 # ztest.now it answers for that instant instead of now(). That lets each automation run at fixed instants: New York,
 # Chicago and Los Angeles businesses at the same instant, the spring-forward and the fall-back weeks.
-# Runs on production's state (tests/lib/build_live.sh) plus PR #168's pending migrations and sql/zella_contact_window.sql.
+# Runs on production's state (tests/lib/build_live.sh) plus PR #168's pending migrations, sql/zella_live_switches.sql
+# and sql/zella_contact_window.sql.
 # Isolated server only, never production (QA-1); fake data only (SEC-4). Nothing is sent (NN-3).
 #   tests/business_clock/run.sh            apply, roll back, apply again, then every behavior check
 #   BEFORE=1 tests/business_clock/run.sh   the behavior checks without sql/zella_business_clock.sql (they should fail)
@@ -20,7 +21,7 @@ fails=0; passes=0
 ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
-base() { for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window; do run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }; done; }
+base() { for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window; do run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }; done; }
 
 base
 M="$REPO/sql/zella_business_clock.sql"; MRB="$REPO/sql/rollback/zella_business_clock_rollback.sql"
