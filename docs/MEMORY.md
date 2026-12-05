@@ -1335,6 +1335,14 @@ most often needed:
   pop-up is `Popup` (`web/src/ui/Popup.jsx`), and every confirm is `ConfirmPopup` with presets that keep each old
   dialog's rules; only the look changed (NN-6). The business CRM keeps its own pop-ups. Built on `claude/popup-system`
   (PR #182); architecture REQ-ADM-22, design system "Pop-ups". Recorded here 3 Dec 2026.
+- **Onboarding add-on packs last 90 days (owner-approved fix, 4 Dec 2026, PR #230):** packs ticked at the onboarding
+  Pay step end 90 days after purchase and never roll over, like every other pack (P9 on D-42).
+  `zella_billing_checkout_addons_grant` records `purchased_at` plus 90 days (`sql/zella_onboarding_pack_90_days.sql`,
+  built, not applied). It refuses until `sql/zella_pack_90_days.sql` is applied, so a 90-day end is never recorded
+  without the carry into the next month. Order in `docs/admin/DEPLOY_ORDER.md`.
+- **Pack refund window (owner decision, 4 Dec 2026):** a pack is refundable only if unused and within 24 hours of
+  purchase with no work started (was 14 days). Recorded in `docs/PAYMENTS_ARCHITECTURE.md` (the `pack_purchases` row).
+  Not built yet: refund eligibility in `sql/zella_stripe_refunds.sql` still uses 14 days.
 
 Waiting on the owner:
 
