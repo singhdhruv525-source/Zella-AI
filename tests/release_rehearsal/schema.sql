@@ -1,6 +1,6 @@
 -- Zella Voice release rehearsal: one line per schema item, so a rollback can be compared with the state before the
 -- migration, item by item. Read only: it reads catalog tables. Every schema except Postgres's own.
--- f function or procedure (md5 of its full definition) with its grants; r table, view, sequence (row security on and
+-- f function or procedure (md5 of its full definition) with its owner and grants; r table, view, sequence (row security on and
 -- forced, grants; a sequence also names the column that owns it); c column (type, not null, default, column grants); k constraint; i index; p policy; t trigger
 -- (definition and enabled state); v view definition; e enum labels; n schema with its grants; d default privileges;
 -- j scheduled job (cron.job, when the schema has it). Grants are sorted: the same grants in another order are equal.
@@ -8,7 +8,8 @@ with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )
 select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
-  select 'f|' || p.oid::regprocedure::text || '|' || md5(pg_get_functiondef(p.oid)) || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '') as x
+  select 'f|' || p.oid::regprocedure::text || '|' || md5(pg_get_functiondef(p.oid)) || '|owner=' || p.proowner::regrole::text
+         || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a), '') as x
     from pg_proc p join ns on ns.oid = p.pronamespace where p.prokind in ('f', 'p')
   union all
   select 'r|' || ns.nspname || '.' || c.relname || '|' || c.relkind::text || '|rls=' || c.relrowsecurity || '|force=' || c.relforcerowsecurity
