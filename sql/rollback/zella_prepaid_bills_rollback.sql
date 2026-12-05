@@ -1,6 +1,6 @@
--- Zella Voice: undo sql/zella_prepaid_bills.sql exactly (D-138, G-03). The three changed functions go back to the
--- versions archived by the apply (zella_payment_stop, zella_stripe_grant_subscription_cycle and
--- zella_billing_email_invoice_trg); the new functions,
+-- Zella Voice: undo sql/zella_prepaid_bills.sql exactly (D-138, G-03). The four changed functions go back to the
+-- versions archived by the apply (zella_payment_stop, zella_stripe_grant_subscription_cycle,
+-- zella_billing_email_invoice_trg and zella_stripe_on_invoice_finalized); the new functions,
 -- the two triggers and the prepaid_bills table are dropped, and our links' amount check is again zero or more. It refuses while any prepaid bill exists (ROLLBACK_BLOCKED:
 -- a bill is money owed or paid, and its credit may be on a Stripe subscription; roll forward instead, DB-4), and when a
 -- changed function, or any function the apply created, is not the version sql/zella_prepaid_bills.sql made
@@ -20,11 +20,12 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["669c501322c63aa7c7a9a495f0ec4693", "39bb5bcef10265526d4026de95bd5951"],
     "public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)": ["96ca750a5334b9d42954f18ce6e90762", "50773555952d10fdf6b47b01628caf81"],
+    "public.zella_stripe_on_invoice_finalized(billing_events,jsonb)": ["a29576fea4f7918890ccaf38d3acdbf8", "803a18ba9ce2947e6a5f4a957f8b9ba9"],
     "public.zella_billing_email_invoice_trg()": ["9ed45258cca4a2d0e85fb4b82d0d6d64", "64f265923d6654d0cedbfba345ac9ba8"]
   }';
   -- every function the apply created, at the version it made (the same map as sql/zella_prepaid_bills.sql)
   mine constant jsonb := '{
-    "public.zella_prepaid_bill_advance(uuid)": "8318351f719ee7f5463a4264aa55de5c",
+    "public.zella_prepaid_bill_advance(uuid)": "651cc31fcc6b004b2d067511f90d687b",
     "public.zella_prepaid_bill_for(public.billing_outbox)": "53b5e72adaaa1c7e00b0b935a2bd495c",
     "public.zella_prepaid_bill_issue(uuid)": "6d237af8a9989d7e691ee219c6e56456",
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "0f5af7b41dc0031c20bcca47fd409301",
@@ -33,13 +34,14 @@ declare s text; d text;
     "public.zella_prepaid_bills_nothing(public.prepaid_bills)": "7a6542d6a27c8d1fa99348c5757d26fc",
     "public.zella_prepaid_bills_same_business()": "41a7ac025c479da90ac5a9a26cd0cf52",
     "public.zella_prepaid_credit_no_bill(public.prepaid_bills)": "7bd33c2a131afd708b1f5b451e12d712",
+    "public.zella_prepaid_cycle_finalized(jsonb,text)": "b5274a81bc576a3dd0bf9609c048c977",
     "public.zella_prepaid_email_facts(public.billing_invoices)": "fed7cf8ef8a95e2b079c295d800d6319",
     "public.zella_prepaid_email_skip(public.billing_invoices)": "e5272214722443d58784db8d546705d1",
     "public.zella_prepaid_fail(uuid,text)": "a461f092c63f4cce48efafbbb20abf19",
     "public.zella_prepaid_failed(public.billing_outbox)": "5a6b7c73c0036b404204413e4815a730",
     "public.zella_prepaid_key(public.prepaid_bills,text)": "30a19d18d2e6e829c3bac98f35e86a51",
     "public.zella_prepaid_open_held(uuid)": "834febf2ac3b952204a5196bc7283bcd",
-    "public.zella_prepaid_recurring(uuid)": "3eec3391f2aff5fa9c24e24692a3b426",
+    "public.zella_prepaid_recurring(uuid)": "18afcde2d791aab6619b362035601959",
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "dc14f5ecb9456530fe78534c80984c98",
     "public.zella_prepaid_subscription_trg()": "229b8e8297ca8bf208cd4ac0ab5e3598",
     "public.zella_stripe_after_prepay_credit(public.billing_outbox)": "a155b8d16b5608cb395abf839e89e923",
@@ -99,6 +101,7 @@ end $$;
 drop trigger if exists zella_prepaid_subscription on public.subscriptions;
 drop function if exists public.zella_prepaid_subscription_trg();
 drop function if exists public.zella_stripe_grant_manual(jsonb, jsonb);
+drop function if exists public.zella_prepaid_cycle_finalized(jsonb, text);
 drop function if exists public.zella_prepaid_renewal_ok(jsonb, uuid, timestamptz, timestamptz, jsonb);
 drop function if exists public.zella_prepaid_open_held(uuid);
 drop function if exists public.zella_prepaid_bill_paid(uuid, timestamptz);

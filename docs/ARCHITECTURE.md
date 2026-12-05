@@ -2511,6 +2511,11 @@ is paid again: a credit delete not sent yet is cancelled, otherwise the credit i
 the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
 full renewal invoice (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). Stripe's renewal is then $0; it opens the new
 period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
+Pay-as-you-go usage can make that renewal more than $0, so it stays open and sends no `invoice.paid` until the usage is
+paid: the renewal carrying our credit opens the period from `invoice.finalized` (`zella_stripe_on_invoice_finalized`,
+one exact text change), never waiting on the rest of the invoice; a later `invoice.paid` or a replayed event changes
+nothing, and usage alone never stops the service (CodeAnt P1 on #689). Only extra line prices the renewal binder
+accepts are prepaid; a refused credit command never stalls a withdrawal (CodeAnt round 8).
 `zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
 turned on or a cancel withdraws an unpaid bill (void, credit deleted); a bill paid while its credit delete still waits
 after auto pay was turned on keeps its credit (the delete is cancelled); a paid bill keeps its credit when auto pay is

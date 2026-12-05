@@ -626,6 +626,9 @@ most often needed:
   CodeAnt round 5 (lead-approved): a bill withdrawn while an issuing step is on its way keeps cleaning up when that step
   ends (refused: never created, the next step goes on; lost invoice or finalize reply: `prepaid_step_held` and the
   cleanup goes on; a draft delete refused because Stripe finalized it: the void).
+  CodeAnt round 8 (lead-approved): a refused credit command never stalls a withdrawal (only a lost reply holds it);
+  only extra line prices the renewal binder accepts are prepaid (else blocked, SEC-9); the renewal carrying our credit
+  opens the period on `invoice.finalized` (usage can leave it open; CodeAnt P1 on #689, A7.2 at 49735190).
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
