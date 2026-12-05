@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canEndSupportAccess, endedMessage, loadProblem, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
+import { canEndSupportAccess, endedMessage, liveGrants, loadProblem, msUntilNextEnd, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
 
 // M14 "End it now" (D-93): owners and admins end Zella Voice support access. The words must never say it ended unless
 // the server said it changed, and a failed load must never read as "no access".
@@ -43,4 +43,21 @@ test("a failed load is never an empty list", () => {
   assert.equal(loadProblem({ message: "NOT_ALLOWED" }).kind, "not_allowed");
   assert.equal(loadProblem({ message: "Failed to fetch" }).kind, "error");
   for (const p of [loadProblem({ code: "PGRST202" }), loadProblem({ message: "MFA_REQUIRED" }), loadProblem({ message: "x" })]) assert.ok(p.text.length > 10);
+});
+
+// CodeAnt (PR #274): the list is read once, so a grant that ends by itself while the page stays open must not still say
+// "Open now" or offer End it now (UX-1). The page re-reads its words at the next end time.
+test("an open grant past its end time reads as ended by itself, without a new load", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const rows = [
+    { id: "a", state: "open", opened_at: "2026-12-05T09:59:00Z", expires_at: "2026-12-05T11:59:00Z" },
+    { id: "b", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: "2026-12-05T13:00:00Z" },
+    { id: "c", state: "closed", opened_at: "2026-12-05T08:00:00Z", expires_at: "2026-12-05T10:00:00Z" },
+  ];
+  assert.deepEqual(liveGrants(rows, now).map((r) => `${r.id}:${r.state}`), ["a:expired", "b:open", "c:closed"]);
+  assert.deepEqual(sortGrants(rows, now).map((r) => r.id), ["b", "a", "c"]);
+  assert.equal(rows[0].state, "open", "the loaded rows are not changed");
+  assert.equal(msUntilNextEnd(rows, now), 60 * 60 * 1000);
+  assert.equal(msUntilNextEnd([rows[0], rows[2]], now), null);
+  assert.deepEqual(liveGrants(null, now), []);
 });

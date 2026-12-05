@@ -4,10 +4,21 @@
 
 export const canEndSupportAccess = (role) => role === "owner" || role === "admin";
 
-const ORDER = { open: 0, expired: 1, closed: 1 };
-export function sortGrants(rows) {
+// the state as of now: an open grant past its end time ended by itself, even if the list was read before that
+export function liveGrants(rows, now = Date.now()) {
   if (!Array.isArray(rows)) return [];
-  return [...rows].sort((a, b) => (ORDER[a.state] ?? 1) - (ORDER[b.state] ?? 1) || String(b.opened_at).localeCompare(String(a.opened_at)));
+  return rows.map((g) => (g?.state === "open" && g.expires_at && Date.parse(g.expires_at) <= now ? { ...g, state: "expired" } : g));
+}
+// how long until the next open grant ends by itself (so the page can re-read its words then), or null
+export function msUntilNextEnd(rows, now = Date.now()) {
+  const ends = liveGrants(rows, now).filter((g) => g.state === "open" && g.expires_at).map((g) => Date.parse(g.expires_at) - now);
+  return ends.length ? Math.min(...ends) : null;
+}
+
+const ORDER = { open: 0, expired: 1, closed: 1 };
+export function sortGrants(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return [];
+  return liveGrants(rows, now).sort((a, b) => (ORDER[a.state] ?? 1) - (ORDER[b.state] ?? 1) || String(b.opened_at).localeCompare(String(a.opened_at)));
 }
 
 const LABELS = { open: "Open now", closed: "Ended", expired: "Ended by itself" };

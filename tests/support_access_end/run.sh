@@ -5,7 +5,8 @@
 # apply; owner and admin end their own business's grant; manager, staff, viewer and another business's owner and admin
 # are refused (TEN-3, TEN-7, TEN-9); ending twice changes nothing; an expired grant is not rewritten; the audit row
 # names the role (DB-13); a person with two step sign in set up must use it (SEC-17); the opener can still end it;
-# a different close function stops the file (DB-3). Isolated server only (QA-1); fake people (SEC-4).
+# every open grant is listed even with 50 newer ones (SUP-2); a different close or list function stops the file and its
+# rollback (DB-3). Isolated server only (QA-1); fake people (SEC-4).
 #   tests/support_access_end/run.sh       (template ZPG_TEMPLATE, default zsae_live)
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zsae_live}
@@ -61,10 +62,32 @@ G5=$(grant "$BA" "$TA")
   && ok "the support admin who opened it can still end it" || bad "opener"
 [ "$(as "${U}01" "select public.zella_support_access_close(gen_random_uuid(), null)" aal1)" = NOT_FOUND ] && ok "an unknown grant is NOT_FOUND" || bad "unknown"
 
+# ---- every open grant is listed, so it can always be ended here (CodeAnt, PR #274; SUP-2): the list keeps the 50 newest
+# and also every grant still open, however many newer ones there are
+G6=$(grant "$BA" "$TA")
+q "update public.support_access_grants set opened_at = now() - interval '1 hour', expires_at = now() + interval '1 hour' where id = '$G6'" > /dev/null
+q "insert into public.support_access_grants (business_id, ticket_id, areas, reason, opened_by, opened_at, expires_at, closed_at, closed_by)
+   select '$BA', '$TA', array['transcripts'], 'Older test grant number ' || i, '${U}08', now() - interval '30 minutes' + i * interval '1 second',
+          now() + interval '90 minutes' + i * interval '1 second', now(), '${U}08' from generate_series(1, 55) i" > /dev/null
+L=$(as "${U}02" "select (select count(*) from jsonb_array_elements(public.zella_support_access_list('$BA')))::text || '/' || coalesce((select e ->> 'state' from jsonb_array_elements(public.zella_support_access_list('$BA')) e where e ->> 'id' = '$G6'), 'missing')" aal2)
+[ "$L" = "51/open" ] && ok "an open grant older than the 50 newest is still listed, with the 50 newest (51 rows)" || bad "open grant listed: $L"
+[ "$(as "${U}02" "select public.zella_support_access_list('$BA') -> 0 ->> 'state'" aal2)" = open ] && ok "open grants come first in the list" || bad "open first"
+[ "$(as "${U}06" "select count(*) from jsonb_array_elements(public.zella_support_access_list('$BA'))" aal1)" = NOT_ALLOWED ] \
+  && [ "$(as "${U}03" "select count(*) from jsonb_array_elements(public.zella_support_access_list('$BA'))" aal1)" = NOT_ALLOWED ] \
+  && ok "another business's owner and a manager still can't list them (TEN-3)" || bad "list refusals"
+
 # ---- a different close function stops the file and changes nothing (DB-3)
 rollback $M
 q "create or replace function public.zella_support_access_close(p_grant uuid, p_reason text default null) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
 S0=$(snapshot); apply $M
 grep -q VERSION_MISMATCH "$ZLOG/apply_$M" && [ "$(snapshot)" = "$S0" ] && ok "a close function it wasn't written for: VERSION_MISMATCH, nothing changes" || bad "guard: $(apply_err $M)"
 rollback $M; grep -q ROLLBACK_DRIFT "$ZLOG/rollback_$M" && [ "$(snapshot)" = "$S0" ] && ok "the rollback refuses a close function it didn't make, and changes nothing" || bad "rollback drift: $(rollback_err $M)"
+# ---- a different list function stops the file and its rollback too, changing nothing (DB-3)
+# sql/zella_support_access.sql's own close function back (the check above left a stand-in), then a stand-in list
+"${P[@]}" -c "$(sed -n '/^create or replace function public.zella_support_access_close/,/^end \$\$;/p' "$REPO/sql/zella_support_access.sql")" > /dev/null
+[ "$(q "select md5(pg_get_functiondef('public.zella_support_access_close(uuid,text)'::regprocedure))")" = 1f112ec512d282404da599ea39f82bba ] || bad "close not restored for the list check"
+q "create or replace function public.zella_support_access_list(p_business uuid) returns jsonb language sql as \$\$ select '[]'::jsonb \$\$" > /dev/null
+S1=$(snapshot); apply $M
+grep -q "VERSION_MISMATCH: public.zella_support_access_list" "$ZLOG/apply_$M" && [ "$(snapshot)" = "$S1" ] && ok "a list function it wasn't written for: VERSION_MISMATCH, nothing changes" || bad "list guard: $(apply_err $M)"
+rollback $M; grep -q ROLLBACK_DRIFT "$ZLOG/rollback_$M" && [ "$(snapshot)" = "$S1" ] && ok "the rollback refuses a list function it didn't make, and changes nothing" || bad "list rollback drift: $(rollback_err $M)"
 loc_done

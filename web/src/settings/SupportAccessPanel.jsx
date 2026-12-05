@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canEndSupportAccess, endedMessage, loadProblem, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+import { canEndSupportAccess, endedMessage, loadProblem, msUntilNextEnd, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
 
 // Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
 // for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
@@ -14,7 +14,7 @@ async function loadGrants(businessId) {
   const { data, error } = await supabase.rpc("zella_support_access_list", { p_business: businessId });
   if (error) throw Object.assign(new Error(loadProblem(error).text), { problem: loadProblem(error) });
   if (!Array.isArray(data)) throw Object.assign(new Error(loadProblem(null).text), { problem: loadProblem(null) });
-  return sortGrants(data);
+  return data;
 }
 
 const AREAS = { transcripts: "Call transcripts", contact_details: "Customer contact details" };
@@ -24,8 +24,16 @@ export default function SupportAccessPanel({ w }) {
   const state = useAsync(() => loadGrants(w.id), [w.id]);
   const [ending, setEnding] = useState(null);
   const [done, setDone] = useState("");
+  const [now, setNow] = useState(() => Date.now());
   const may = canEndSupportAccess(w.role);
-  const grants = state.data ?? [];
+  // the words follow the clock: when an open grant reaches its end time, it reads as ended by itself (UX-1)
+  useEffect(() => {
+    const wait = msUntilNextEnd(state.data, now);
+    if (wait === null) return undefined;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(wait + 500, 2_147_000_000));
+    return () => clearTimeout(t);
+  }, [state.data, now]);
+  const grants = sortGrants(state.data ?? [], now);
   const open = grants.filter((g) => g.state === "open");
   const ended = grants.filter((g) => g.state !== "open");
   return (
