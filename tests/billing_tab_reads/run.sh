@@ -50,10 +50,12 @@ rd() { as "$1" "select public.zella_admin_business_billing('$2'${4:+, $4}) $3" a
 [ "$(as "${U}12" "select public.zella_admin_business_billing('$BA')" aal1)" = NOT_ALLOWED ] && ok "a two step sign in is required" || bad "aal1"
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BN" "-> 'standing' ->> 'word'")" = "paid_up/no_subscription" ] && ok "standing: paid up; a new business with no subscription says so" || bad "standing"
 q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '3 days' where business_id = '$BA'" > /dev/null
-[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'days_unpaid'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'pauses_on'")" \
-  = "payment_failed/3/$(q "select to_json(past_due_since + interval '5 days') #>> '{}' from public.subscriptions where business_id = '$BA'")" ] && ok "payment failed, 3 days unpaid, pauses on day 5 (BIL-6)" || bad "past due $(rd "${U}12" "$BA" "-> 'standing'")"
+# D-63, D-112 (R10): no future pause date and no read only stage; whether the failed payment stop is in force is said
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'days_unpaid'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'pauses_on'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'stop_enforced'")" \
+  = "payment_failed/3//false" ] && ok "payment failed, 3 days unpaid, no pause date, the stop not in force (BIL-6, D-63)" || bad "past due $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BA'" > /dev/null
-[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "paused/false" ] && ok "paused; read only is never claimed (that stage is not built)" || bad "paused"
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'paused_since'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" \
+  = "paused/$(q "select to_json(past_due_since + interval '5 days') #>> '{}' from public.subscriptions where business_id = '$BA'")//" ] && ok "already paused: paused since its date; nothing about a read only stage (D-112)" || bad "paused $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BA'" > /dev/null
 [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'suspended_reason'")" = "suspended/payment_dispute" ] && ok "suspended over a payment dispute reads Suspended, never Paused (UX-1, M4)" || bad "suspended dispute $(rd "${U}12" "$BA" "-> 'standing'")"
 q "update public.subscriptions set status = 'active' where business_id = '$BA'; update public.businesses set suspended_at = '2026-11-30 18:00Z', suspension_reason = 'Abuse of service' where id = '$BA'" > /dev/null
@@ -208,22 +210,19 @@ C=$(as "${U}07" "select concat_ws('/', coalesce(c -> 'periods' -> 0 ->> 'cost_mi
 [ "$C" = "null/1000/null/null/5/email" ] && ok "emails used without an email cost set: cost and margin are null (not worked out from part of the costs), the usage still shown" || bad "partial costs $C"
 [ "$(as "${U}10" "select public.zella_owner_billing_costs('$BA', 6) ->> 'business_id'" aal2)/$(as "${U}12" "select public.zella_owner_billing_costs('$BA', 6)" aal2)/$(as "${U}01" "select public.zella_owner_billing_costs('$BA', 6)" aal2)" = "$BA/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "the partner reads it; a billing admin and the business owner can't" || bad "costs who"
-# ---- 10. with the read only stage applied: payment failed until day 3, read only from then (BIL-6). The stage file is
-# sql/zella_billing_read_only.sql from claude/business-manage-backend (commit ed54cc14), never merged here. The fixture
-# is pinned by its git blob id, so a later tip of that branch can never change what this suite applies. Prerequisite:
-# that blob in the local object store (fetched once from that branch if missing). Everything above runs without it.
-RO_BLOB=5982a833ce639e48fd062e974bbece5da27374e7
-RO="$(mktemp -d)/zella_billing_read_only.sql"
-git -C "$REPO" cat-file -e "$RO_BLOB" 2>/dev/null || git -C "$REPO" fetch -q origin claude/business-manage-backend 2>/dev/null
-if git -C "$REPO" cat-file blob "$RO_BLOB" > "$RO" 2>/dev/null; then
-  "${P[@]}" -f "$RO" > /dev/null 2>&1 && ok "the read only stage applies on top" || bad "read only file: $("${P[@]}" -f "$RO" 2>&1 | grep -m1 ERROR)"
-  q "update public.subscriptions set status = 'past_due' where business_id = '$BA'; update public.subscriptions set past_due_since = now() - interval '2 days' where business_id = '$BA'" > /dev/null
-  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_built'")" = "payment_failed/true" ] && ok "2 days unpaid: payment failed, read only on its date" || bad "ro day 2 $(rd "${U}12" "$BA" "-> 'standing'")"
-  q "update public.subscriptions set past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null
-  [ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")/$(rd "${U}12" "$BA" "-> 'standing' ->> 'read_only_on'")" = "read_only/$(q "select to_json(public.zella_billing_read_only_at('$BA')) #>> '{}'")" ] \
-    && ok "4 days unpaid: Read only, with the date it began" || bad "ro day 4 $(rd "${U}12" "$BA" "-> 'standing'")"
-  q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
-else bad "prerequisite missing: the pinned read only stage file (git blob $RO_BLOB from claude/business-manage-backend)"; fi
+# ---- 10. D-112 (R10): the read only stage is never read, even where a function of that name exists; the failed payment
+# stop is reported as in force only when its one check (sql/zella_payment_stop.sql, R12a) says so. Both stand-ins are
+# made here and dropped after (the real R12a file needs the live switch chain).
+q "create function public.zella_billing_read_only_at(uuid) returns timestamptz language sql as \$\$ select now() - interval '1 day' \$\$;
+   update public.subscriptions set status = 'past_due', past_due_since = now() - interval '4 days' where business_id = '$BA'" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'word'")" = payment_failed ] && ok "a read only function, if one existed, is never asked: still Payment failed (D-112)" || bad "read only asked $(rd "${U}12" "$BA" "-> 'standing'")"
+q "create function public.zella_payment_stop(uuid) returns jsonb language sql as \$\$ select jsonb_build_object('stopped', true, 'enforced', true) \$\$" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'stop_enforced'")/$(rd "${U}12" "$BB" "-> 'standing' ->> 'stop_enforced'")" = "true/false" ] \
+  && ok "the stop in force is said for an unpaid business only, from the one check (D-123)" || bad "enforced $(rd "${U}12" "$BA" "-> 'standing'")"
+q "create or replace function public.zella_payment_stop(uuid) returns jsonb language sql as \$\$ select jsonb_build_object('stopped', true, 'enforced', false) \$\$" > /dev/null
+[ "$(rd "${U}12" "$BA" "-> 'standing' ->> 'stop_enforced'")" = false ] && ok "a dry run (the switch off) is not in force" || bad "dry run"
+q "drop function public.zella_payment_stop(uuid); drop function public.zella_billing_read_only_at(uuid);
+   update public.subscriptions set status = 'active', past_due_since = null where business_id = '$BA'" > /dev/null
 [ "$(rollback_try $M)" = ROLLBACK_HAS_DATA ] && ok "the rollback refuses while a cached preview exists" || bad "rollback data: $(rollback_err $M)"
 # ---- 11. the other starting version of zella_billing_overview (after sql/zella_pack_90_days.sql): applies, applies
 # again, rolls back exactly and twice, applies again (DB-2, DB-4)

@@ -12,13 +12,19 @@ import {
 
 const Z = "America/New_York";
 
-test("the standing word is the server's, with its own dates; Read only shows only when the server returns it", () => {
+test("the standing word is the server's, with its own dates; no read only stage and no future pause date (D-112, D-63)", () => {
   const s = (standing, o = {}) => standingView({ standing, ...o }, Z);
-  const failed = s({ word: "payment_failed", status: "past_due", days_unpaid: 1, unpaid_since: "2026-12-01T11:02:00Z", pauses_on: "2026-12-06T11:02:00Z", read_only_built: false });
+  // an older server may still send pauses_on: never shown (D-63, no 5 day wait)
+  const failed = s({ word: "payment_failed", status: "past_due", days_unpaid: 1, unpaid_since: "2026-12-01T11:02:00Z", pauses_on: "2026-12-06T11:02:00Z", stop_enforced: false });
   assert.equal(failed.word, "Payment failed");
   assert.equal(failed.tone, "danger");
-  assert.equal(failed.text, "A bill has been unpaid since Dec 1, 2026 (1 day). If it's still unpaid, answering pauses on Dec 6, 2026.");
-  assert.deepEqual(failed.stages.map((x) => [x.word, x.state, x.date]), [["Paid up", "past", ""], ["Payment failed", "now", "Dec 1, 2026"], ["Paused", "", "Dec 6, 2026, if unpaid"]]);
+  assert.equal(failed.text, "A bill has been unpaid since Dec 1, 2026 (1 day). Service isn't stopped yet: the failed payment stop isn't switched on.");
+  assert.deepEqual(failed.stages.map((x) => [x.word, x.state, x.date]), [["Paid up", "past", ""], ["Payment failed", "now", "Dec 1, 2026"], ["Paused", "", ""]]);
+  // the stop in force (payment_stop_live on, D-123): stopped at once, said only when the server says so (UX-1)
+  const stopped = s({ word: "payment_failed", status: "past_due", days_unpaid: 1, unpaid_since: "2026-12-01T11:02:00Z", stop_enforced: true });
+  assert.equal(stopped.text, "A bill has been unpaid since Dec 1, 2026 (1 day). Calls and automations are stopped until it is paid.");
+  // not said either way: the server didn't say (an older server)
+  assert.equal(s({ word: "payment_failed", unpaid_since: "2026-12-01T11:02:00Z" }).text, "A bill has been unpaid since Dec 1, 2026.");
   assert.equal(s({ word: "paid_up", status: "active" }).word, "Paid up");
   assert.equal(s({ word: "paid_up", status: "active" }).stages[0].state, "now");
   assert.equal(s({ word: "paid_up", status: "trial" }).text, "On a free trial. Nothing is charged yet.");
@@ -33,16 +39,16 @@ test("the standing word is the server's, with its own dates; Read only shows onl
   assert.equal(s({ word: "suspended", suspended_reason: "policy" }).text, "Suspended by Zella Voice for a policy reason. Calls and messages are stopped until it is lifted.");
   // an open dispute never changes the word (MA5): there is no "In dispute" standing
   assert.equal(s({ word: "in_dispute" }).word, "Status not known");
-  // the read only stage has its own date when the server builds it
-  assert.equal(s({ word: "payment_failed", read_only_built: true, read_only_on: "2026-12-04T11:02:00Z", unpaid_since: "2026-12-01T11:02:00Z" }).stages[2].date, "Dec 4, 2026, if unpaid");
+  // no read only stage, even if an older server says one is built (D-112)
+  assert.deepEqual(s({ word: "payment_failed", read_only_built: true, read_only_on: "2026-12-04T11:02:00Z" }).stages.map((x) => x.word), ["Paid up", "Payment failed", "Paused"]);
   assert.equal(s({ word: "canceled" }).word, "Canceled");
   assert.equal(s({ word: "canceled" }).stages.length, 0);
   assert.equal(s({ word: "no_subscription" }).word, "New business");
   assert.equal(s({ word: "waiting_for_first_payment" }).word, "Waiting for the first payment");
-  // never derived: a read only word appears only when the server sends it, and only then its stage
+  // a read only word from an older server is not a standing this page knows (D-112): never "Read only"
   const ro = s({ word: "read_only", read_only_built: true });
-  assert.equal(ro.word, "Read only");
-  assert.deepEqual(ro.stages.map((x) => x.word), ["Paid up", "Payment failed", "Read only", "Paused"]);
+  assert.equal(ro.word, "Status not known");
+  assert.equal(ro.stages.length, 0);
   assert.equal(s({ word: "something_new" }).word, "Status not known");
   assert.equal(s(null).word, "Status not known");
 });

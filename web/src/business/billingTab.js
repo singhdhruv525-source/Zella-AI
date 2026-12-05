@@ -17,11 +17,12 @@ const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : man
 
 // ---------- the standing band (BIL-6 words, AA37): the server's word, never derived here ----------
 const WORDS = {
-  paid_up: ["Paid up", "success"], payment_failed: ["Payment failed", "danger"], read_only: ["Read only", "danger"], paused: ["Paused", "danger"],
+  paid_up: ["Paid up", "success"], payment_failed: ["Payment failed", "danger"], paused: ["Paused", "danger"],
   canceled: ["Canceled", "neutral"], suspended: ["Suspended", "danger"], no_subscription: ["New business", "neutral"],
   waiting_for_first_payment: ["Waiting for the first payment", "neutral"],
 };
-const STAGE_KEYS = ["paid_up", "payment_failed", "read_only", "paused"];
+// D-112: no read only stage
+const STAGE_KEYS = ["paid_up", "payment_failed", "paused"];
 // the reason category the server gives for a suspension (sql/zella_billing_tab_reads.sql), in words
 const SUSPENDED_WHY = { payment_dispute: " because of a payment dispute", payment_overdue: " because a payment is overdue", policy: " for a policy reason" };
 
@@ -33,8 +34,10 @@ export function standingView(bill, zone) {
   let text = "";
   switch (st?.word) {
     case "paid_up": text = st.status === "trial" ? "On a free trial. Nothing is charged yet." : "Every bill is paid."; break;
-    case "payment_failed": text = `A bill has been unpaid${st.unpaid_since ? ` since ${d(st.unpaid_since)}` : ""}${days}.${st.pauses_on ? ` If it's still unpaid, answering pauses on ${d(st.pauses_on)}.` : ""}`; break;
-    case "read_only": text = `A bill is unpaid${days}. The business is read only until it is paid.${st.pauses_on ? ` Answering pauses on ${d(st.pauses_on)} if it's still unpaid.` : ""}`; break;
+    // D-63, D-123: stopped at once, but only while the failed payment stop is in force; the server says which (UX-1).
+    // No future pause date is shown (no 5 day wait).
+    case "payment_failed": text = `A bill has been unpaid${st.unpaid_since ? ` since ${d(st.unpaid_since)}` : ""}${days}.${st.stop_enforced === true
+      ? " Calls and automations are stopped until it is paid." : st.stop_enforced === false ? " Service isn't stopped yet: the failed payment stop isn't switched on." : ""}`; break;
     case "paused": text = `Answering has been paused${st.paused_since ? ` since ${d(st.paused_since)}` : ""} because a bill is unpaid${days}. It resumes when the bill is paid.`; break;
     case "canceled": text = "The subscription ended. Nothing more is billed."; break;
     case "suspended": {
@@ -47,10 +50,10 @@ export function standingView(bill, zone) {
     case "waiting_for_first_payment": text = "The first payment hasn't gone through yet."; break;
     default: text = "The billing status isn't one this page knows.";
   }
-  // the stage bar only for the stages the server builds; Read only only when the server says it exists
-  const keys = STAGE_KEYS.filter((k) => k !== "read_only" || st?.read_only_built === true || st?.word === "read_only");
+  // the stage bar; a date only for a stage that has begun (never a future pause date)
+  const keys = STAGE_KEYS;
   const at = keys.indexOf(st?.word);
-  const dates = { payment_failed: st?.unpaid_since ? d(st.unpaid_since) : "", read_only: st?.read_only_on ? `${d(st.read_only_on)}${st.word === "read_only" ? "" : ", if unpaid"}` : "", paused: st?.paused_since ? d(st.paused_since) : st?.pauses_on ? `${d(st.pauses_on)}, if unpaid` : "" };
+  const dates = { payment_failed: st?.unpaid_since ? d(st.unpaid_since) : "", paused: st?.paused_since ? d(st.paused_since) : "" };
   const stages = at < 0 ? [] : keys.map((k, i) => ({ key: k, word: WORDS[k][0], state: i < at ? "past" : i === at ? "now" : "", date: dates[k] ?? "" }));
   return { word, tone, text, stages };
 }
