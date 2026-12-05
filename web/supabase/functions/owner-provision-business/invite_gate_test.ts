@@ -4,6 +4,7 @@
 // deno test --no-lock -A web/supabase/functions/owner-provision-business/invite_gate_test.ts
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ownerInviteChecks } from "./settings.ts";
 
 // index.ts starts the server when it is imported; here it must not.
 (Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
@@ -94,4 +95,14 @@ Deno.test("D-145: the activity log says a held resend wasn't emailed, never 'res
   assertEquals((entry.new_data as Record<string, unknown>).emails_off, true);
   const fin = AUDITED.setup_finish({}, { businessId: BIZ, businessName: "Glow", completed: true, invitationStatus: "pending", emailsOff: true, after: {} });
   assertEquals([fin.action, (fin.new_data as Record<string, unknown>).emails_off], ["setup.finished", true]);
+});
+
+// Owner review M1 on #704: Settings > Business onboarding says an owner invitation is saved, not emailed (UX-1), instead
+// of "Missing", from the invitation's own status (pending = never emailed)
+Deno.test("onboarding checks: an owner invitation that is saved but not emailed is told apart from a missing one", () => {
+  assertEquals(ownerInviteChecks([{ status: "pending" }]), { owner_invited: false, owner_invite_saved: true });
+  assertEquals(ownerInviteChecks([{ status: "sent" }]), { owner_invited: true, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([{ status: "accepted" }, { status: "pending" }]), { owner_invited: true, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([{ status: "failed" }]), { owner_invited: false, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([]), { owner_invited: false, owner_invite_saved: false });
 });

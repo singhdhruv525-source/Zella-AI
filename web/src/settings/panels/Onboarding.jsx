@@ -5,7 +5,7 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, LoadState, Needs, Pill, Table, useAsync, words } from "../SettingsKit";
 import { retryAction, since } from "../../businessLifecycle";
 import { mayDeleteDraft } from "../../lib/platformOwner.js";
-import { ownerResendOutcome } from "../../copy/inviteOutcome";
+import { invitationStatusWord, ownerResendOutcome } from "../../copy/inviteOutcome";
 
 // Settings > Business onboarding (Lane B): businesses still in setup, what each has in place, and for a Zella Voice
 // owner or super admin, Delete draft for a business that never finished setup (BIZ-13a). The server and the database
@@ -42,7 +42,8 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
     // UX-2, D-145: says what the server reports (sent, saved and not emailed, or not sent), never "sent" on its own
     try {
       const r = await call("invitation_resend", { businessId: id });
-      setNotice(r?.emailsOff === true || r?.invitationStatus === "sent" ? { text: ownerResendOutcome(r), error: "" } : { text: "", error: ownerResendOutcome(r) });
+      // a sent answer with a warning (the owner's seat) is not a plain success
+      setNotice(r?.emailsOff === true || (r?.invitationStatus === "sent" && !r.warning) ? { text: ownerResendOutcome(r), error: "" } : { text: "", error: ownerResendOutcome(r) });
       state.reload();
     }
     catch (err) { setNotice({ text: "", error: err.message }); }
@@ -62,7 +63,9 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
             ["Business", (b) => <button type="button" className="zs-link" onClick={() => openBusiness(b.id)}>{b.name}</button>],
             ["Step", (b) => words(b.onboarding_status)],
             ["Last change", (b) => <>{since(b.last_activity_at)}{b.abandoned && <> <Pill tone="danger">Abandoned</Pill></>}</>],
-            ...CHECKS.map(([key, label]) => [label, (b) => (b.checks[key] ? <Pill tone="success"><Icon name="check" size="sm" /><span className="zs-sr-only">Done</span></Pill> : <Pill tone="warning">Missing</Pill>)]),
+            // R6 (D-145): an owner invitation saved while invitation emails are off is not "Missing" (UX-1)
+            ...CHECKS.map(([key, label]) => [label, (b) => (b.checks[key] ? <Pill tone="success"><Icon name="check" size="sm" /><span className="zs-sr-only">Done</span></Pill>
+              : key === "owner_invited" && b.checks.owner_invite_saved ? <Pill>{invitationStatusWord("pending")}</Pill> : <Pill tone="warning">Missing</Pill>)]),
             ["Failed steps", (b) => (b.failed_steps.length ? b.failed_steps.map((f) => {
               const act = retryAction(f.step);
               return (

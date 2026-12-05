@@ -12,18 +12,25 @@
 --      records a dry run in the invitation's own business's activity (audit invitation.email_dry_run: who, the role,
 --      the kind; never the email address, PRV-7); the sender then sends nothing. While on it answers live true and
 --      records nothing. An unknown invitation is NOT_FOUND. The invitation row itself is never changed here.
+--   3. zella_resend_invitation (Send again in the business app; owner decision D-187, 5 Dec 2026, UX-1): right after its
+--      authorization checks it asks the switch; while off it refuses INVITE_EMAILS_OFF and changes nothing (no 14 more
+--      days, no invitation limit counted). Changed in place at one fixed line; the version it replaced is archived.
 -- Who can do what after it: only the server runs the gate; signed in and signed out callers can't (SEC-7). The switch is
--- turned on and off through the existing live switch functions.
+-- turned on and off through the existing live switch functions. Send again: the same owners and admins as before, but
+-- while the switch is off it is refused and changes nothing.
 -- Dependencies: sql/zella_live_switches.sql (built, not applied: apply it first).
--- Version guard (DB-3): the gate absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing changes.
--- Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Version guard (DB-3): the gate absent or exactly this file's version, and zella_resend_invitation one of main's four
+-- versions (production's bc0872cb..., zella_date_cosmetics' a0c7a9e4..., and either with
+-- zella_invitation_resend_authorization's check, 9bac27f5... and 96986048...), or already this file's change of it;
+-- otherwise VERSION_MISMATCH and nothing changes. Apply those two files first when they are approved: after this one
+-- they refuse until their guards are rebuilt (docs/admin/DEPLOY_ORDER.md). Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Deploy: this file, then staff-invite and owner-provision-business (each sends nothing while the gate can't be
 -- asked). The switch stays off until launch; at launch the owner turns it on once, its own approval (D-113, D-145,
 -- docs/admin/DEPLOY_ORDER.md). While it is off Finish setup still switches the business on and the owner's invitation
 -- is saved, not emailed (D-145). Zella Voice's own admin invitations never ask the gate and always send (D-146). Verify: tests/invite_emails_switch/run.sh;
 -- select value from platform_settings where key = 'auth_invite_emails_live'; (false).
 -- Rollback: sql/rollback/zella_invite_email_gate_rollback.sql (refuses while the switch is on or a request waits; keeps
--- the dry run records). Needs the owner's approval before production (NN-4).
+-- the dry run records; puts zella_resend_invitation back exactly as archived). Needs the owner's approval before production (NN-4).
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -70,6 +77,42 @@ begin
 end $$;
 revoke all on function public.zella_invite_email_gate(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.zella_invite_email_gate(uuid, uuid) to service_role;
+
+-- 3. Send again checks the switch first (owner decision D-187, 5 Dec 2026; UX-1, NN-3): zella_resend_invitation, right
+-- after its authorization checks and before anything else, refuses INVITE_EMAILS_OFF while the switch is off, so a press
+-- changes nothing (no 14 more days, no invitation limit counted, no email). Changed in place at one fixed line, as
+-- zella_invitation_resend_authorization.sql does; accepted only from main's four versions (production's, date
+-- cosmetics', and either with the resend authorization check), each to its own md5; anything else VERSION_MISMATCH.
+-- The version it replaced is archived (zella_function_archive) for the rollback. Grants are kept (create or replace).
+do $$
+declare
+  sig constant text := 'public.zella_resend_invitation(uuid)';
+  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"3df750b8aebdcd4431da8beef356f3af",
+                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"a87bcaa2088bf800227b0d752ebc6656",
+                               "9bac27f52a66cdc8211352dfad9d2396":"8ab27dc4c6784dc89735cfa665f010b6",
+                               "969860489ef3702d74d58988c103af75":"acd055dec4092b56fe14b341fc6e449c"}';
+  anchor constant text := $line$  if i.status not in ('pending', 'sent', 'failed', 'expired')$line$;
+  gate constant text := $gate$  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing */
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then raise exception 'INVITE_EMAILS_OFF'; end if;
+$gate$;
+  current_def text := pg_get_functiondef(to_regprocedure(sig));
+  current_md5 text := md5(current_def);
+  archived_md5 text;
+  new_def text;
+begin
+  select definition_md5 into archived_md5 from public.zella_function_archive where migration = 'zella_invite_email_gate' and signature = sig;
+  if archived_md5 is not null then
+    if versions ->> archived_md5 = current_md5 then return; end if;   -- already applied: a re-run changes nothing
+    raise exception 'VERSION_MISMATCH: % was changed after this file replaced it (md5 %)', sig, current_md5;
+  end if;
+  new_def := replace(current_def, anchor, gate || anchor);
+  if versions ->> current_md5 is null or md5(new_def) is distinct from (versions ->> current_md5) then
+    raise exception 'VERSION_MISMATCH: % is not a version this file was written against (md5 %)', sig, current_md5;
+  end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_invite_email_gate', sig, current_def, current_md5);
+  execute new_def;
+end $$;
 
 do $$ begin
   if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then

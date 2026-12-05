@@ -98,7 +98,7 @@ export async function askEmailGate(ask: () => Promise<unknown>): Promise<EmailGa
     return "unknown";
   }
 }
-export const EMAIL_SWITCH_UNKNOWN = "It couldn't be checked whether invitation emails are switched on, so no email was sent and nothing was changed. Try again in a moment.";
+export const EMAIL_SWITCH_UNKNOWN = "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.";
 export class FinishError extends Error { constructor(message: string, public status: number) { super(message); } }
 
 export async function finishSetupWith(d: FinishDeps) {
