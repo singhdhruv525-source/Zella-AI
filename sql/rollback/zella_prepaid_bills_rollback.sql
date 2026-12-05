@@ -28,7 +28,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_for(public.billing_outbox)": "53b5e72adaaa1c7e00b0b935a2bd495c",
     "public.zella_prepaid_bill_issue(uuid)": "6d237af8a9989d7e691ee219c6e56456",
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "0f5af7b41dc0031c20bcca47fd409301",
-    "public.zella_prepaid_bill_sweep(integer)": "ae1f425028d58cfdae976026ad665ccc",
+    "public.zella_prepaid_bill_sweep(integer)": "bf8b1ba3e0f727cd5a51d17b31f1c304",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "70acb6259c08c947543405cd02ed150d",
     "public.zella_prepaid_bills_nothing(public.prepaid_bills)": "7a6542d6a27c8d1fa99348c5757d26fc",
     "public.zella_prepaid_bills_same_business()": "41a7ac025c479da90ac5a9a26cd0cf52",

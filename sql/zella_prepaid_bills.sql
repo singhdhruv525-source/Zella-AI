@@ -88,7 +88,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_for(public.billing_outbox)": "53b5e72adaaa1c7e00b0b935a2bd495c",
     "public.zella_prepaid_bill_issue(uuid)": "6d237af8a9989d7e691ee219c6e56456",
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "0f5af7b41dc0031c20bcca47fd409301",
-    "public.zella_prepaid_bill_sweep(integer)": "ae1f425028d58cfdae976026ad665ccc",
+    "public.zella_prepaid_bill_sweep(integer)": "bf8b1ba3e0f727cd5a51d17b31f1c304",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "70acb6259c08c947543405cd02ed150d",
     "public.zella_prepaid_bills_nothing(public.prepaid_bills)": "7a6542d6a27c8d1fa99348c5757d26fc",
     "public.zella_prepaid_bills_same_business()": "41a7ac025c479da90ac5a9a26cd0cf52",
@@ -367,15 +367,16 @@ language plpgsql security definer set search_path = public as $$
 declare r record; n_issued int := 0; n_reminded int := 0; n_failed int := 0; i public.billing_invoices; v_due text;
 begin
   if not public.zella_payments_live() then return jsonb_build_object('off', true); end if;
-  -- a command whose reply was lost past Stripe's idempotency window is held by the outbox claim (no failure step runs
-  -- there; the outbox raises its own alert). Each is handled once (CodeAnt B, C):
+  -- a command whose reply was lost past Stripe's idempotency window is held by the outbox claim with its own error text
+  -- (no failure step runs there; the outbox raises its own alert). A command Stripe refused is held too, but its failure
+  -- step already ran (zella_prepaid_failed), so only the claim's text marks a lost reply. Each is handled once (CodeAnt B, C):
   --   a credit or re-created credit: credit_status 'unknown' and an urgent alert (a credit may exist that we did not
   --   record; the renewal's line binding holds a renewal carrying it); reading Stripe's pending items to settle it is G-40;
   --   an issuing step (invoice, item, credit, finalize): the bill fails the same way as a refused finalize;
   --   a cleanup step (credit delete, draft delete, item delete, void): the bill stays where it is, an urgent alert names it
   for r in select o.id as oid, o.kind, p.id, p.business_id from public.billing_outbox o
              join public.prepaid_bills p on p.id = o.local_id and p.business_id = o.business_id
-            where o.local_kind = 'prepaid_bill' and o.status = 'held'
+            where o.local_kind = 'prepaid_bill' and o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'
               and ((o.kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize') and p.status = 'issuing')
                    or (o.kind = 'prepay_credit' and p.credit_status = 'none') or (o.kind = 'prepay_credit_r' and p.credit_status = 'deleted')
                    or (o.kind in ('prepay_credit_delete', 'prepay_draft_delete', 'prepay_item_delete', 'prepay_void')

@@ -431,15 +431,19 @@ move "$BP" '-10 minutes'; EP=$(bill "$BP" "extract(epoch from period_start)::big
 BR=$(mkbiz 'Test Rowan Salon' 'America/Chicago'); BS=$(mkbiz 'Test Sumac Salon' 'America/Chicago'); BT=$(mkbiz 'Test Tupelo Salon' 'America/Chicago')
 BU=$(mkbiz 'Test Ulmus Salon' 'America/Chicago'); BV=$(mkbiz 'Test Viburnum Salon' 'America/Chicago'); BW=$(mkbiz 'Test Walnut Salon' 'America/Chicago')
 BX=$(mkbiz 'Test Xylosma Salon' 'America/Chicago'); BY=$(mkbiz 'Test Yew Salon' 'America/Chicago'); BZ=$(mkbiz 'Test Zelkova Salon' 'America/Chicago')
-for b in $BR $BS $BT $BU $BV $BW $BX $BY $BZ; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+BAA=$(mkbiz 'Test Acacia Salon' 'America/Chicago')
+for b in $BR $BS $BT $BU $BV $BW $BX $BY $BZ $BAA; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
 # G: Y has a live-mode customer link made first (the oldest link) and its test-mode one; Z has only a live-mode customer
 q "select public.zella_stripe_link_add('cus_Ylive', 'customer', '$BY', true)" > /dev/null
-for x in R S T U V W X Y Z; do eval "stripe_setup \"\$B$x\" $x send_invoice '5 days'"; done
+for x in R S T U V W X Y Z AA; do eval "stripe_setup \"\$B$x\" $x send_invoice '5 days'"; done
 q "delete from public.billing_stripe_links where stripe_id = 'cus_Z'; select public.zella_stripe_link_add('cus_Zlive', 'customer', '$BZ', true)" > /dev/null
 srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BY" stripe_customer_id)" = cus_Y ] && ok "the early bill uses the customer in the subscription's Stripe mode, not the oldest link (CodeAnt G)" || bad "Y customer $(bill "$BY" stripe_customer_id)"
 [ "$(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")/$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BZ' and detail = 'customer_unknown'")" = "0/1" ] \
   && ok "no customer in the subscription's mode: no bill, the prepaid_bill_blocked alert says customer_unknown (SEC-9)" || bad "Z customer $(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")"
+# a credit Stripe refused (not lost): the bill is held by its failure step; no credit exists
+sent "$BAA" prepay_invoice in_AA1 '{"status":"draft","customer":"cus_AA"}' > /dev/null; sent "$BAA" prepay_item ii_AA1 '{"invoice":"in_AA1"}' > /dev/null
+refused "$BAA" prepay_credit > /dev/null
 # D: the refusal classes of a credit delete
 chain3 "$BS" S; chain3 "$BT" T
 refused "$BS" prepay_finalize > /dev/null; refused "$BT" prepay_finalize > /dev/null
@@ -489,6 +493,9 @@ srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public
 [ "$(bill "$BV" "status || '|' || credit_status")/$(nalert "$BV" prepaid_step_held)/$(q "select detail || '|' || occurrences from public.platform_alerts where kind = 'prepaid_step_held' and business_id = '$BV'")/$(ncmd "$BV" prepay_draft_delete)" = "failed|deleting/1/prepay_credit_delete|1/0" ] \
   && ok "a cleanup step whose reply was lost (the credit delete): the bill stays, one urgent alert names the step, the draft is not touched (CodeAnt B)" \
   || bad "V held $(bill "$BV" "status || '|' || credit_status") $(nalert "$BV" prepaid_step_held) $(ncmd "$BV" prepay_draft_delete)"
+[ "$(nalert "$BS" prepaid_step_held)/$(nalert "$BT" prepaid_step_held)/$(nalert "$BN" prepaid_step_held)/$(nalert "$BAA" prepaid_credit_unknown)/$(bill "$BAA" "status || credit_status")" = "0/0/0/0/heldnone" ] \
+  && ok "a step Stripe refused (its failure step already ran) is never taken for a lost reply by the sweep" \
+  || bad "refused as lost: S $(nalert "$BS" prepaid_step_held) T $(nalert "$BT" prepaid_step_held) N $(nalert "$BN" prepaid_step_held) AA $(bill "$BAA" "status || credit_status")"
 EV=$(bill "$BV" "extract(epoch from period_start)::bigint")
 evt invoice.paid "$(inv in_V1 paid manual cus_V '' 109900 109900 "$EV" item:ii_V1:109900)" > /dev/null
 [ "$(bill "$BV" "status || '|' || credit_status")/$(nalert "$BV" prepaid_paid_full_renewal)/$(ncmd "$BV" prepay_credit_r)" = "paid|deleting/1/0" ] \
