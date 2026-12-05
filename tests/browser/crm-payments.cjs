@@ -288,7 +288,7 @@ async function shot(page, look, width, state, axeSource) {
         && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
         // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early; unpaid on the renewal date, the receptionist and
         // automations pause ("pause" everywhere, main, 5 Dec 2026), and calls go to the business's own number when set (D-76)
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. Calls go to your fallback number, if one is set.")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.")
         && (await t.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Keep Auto pay on')").count()) === 1
         && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
@@ -297,14 +297,12 @@ async function shot(page, look, width, state, axeSource) {
       const pending = await t.page.locator(".zpay-note:has-text('Turning Auto pay off')").count();
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false"
         && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      // Main's ruling on #702: the stand in's renewal date (30 Nov 2026) has passed with its bill open, and the server's stop
-      // isn't known here (no answer): a neutral line, never "paused" from the browser's date (NN-6, UX-1); no
-      // "payment didn't go through" with Auto pay off (nothing was charged, owner MUST 3)
+      // Main's ruling on #702: the stand in's subscription is past due with its bill open, and the server's stop isn't
+      // known here (no answer): "past due" from the server's status, never "paused" (NN-6, UX-1); no "payment didn't go
+      // through" with Auto pay off (nothing was charged, owner MUST 3)
       const lead = await t.page.locator(".zpay-lead").innerText();
-      const ended = Date.parse("2026-11-30T00:00:00Z") <= Date.now();
       check(`${tag}: off only after Stripe's change came back (pending first); no pause claimed without the server`, pending === 1 && (await t.page.locator(".zpay-alert").count()) === 0
-        && (ended ? lead === "Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep your AI receptionist and automations on." : lead.includes("Your plan renews on"))
-        && !/paused|stopped/.test(lead), lead);
+        && lead === "Your bill is past due. Pay it under Invoices to keep your AI receptionist and automations on." && !/paused|stopped/.test(lead), lead);
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
@@ -315,22 +313,35 @@ async function shot(page, look, width, state, axeSource) {
       check(`${tag}: back on: renews on the date, the saved card`, (await t.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
       check(`${tag}: no page errors, nothing left this machine`, t.errors.length === 0 && t.hits.length === 0, [...t.errors, ...t.hits].join("; "));
       await t.ctx.close();
-      // the server says the stop is in force for the unpaid renewal (zella_payment_stop_state, #691): one alert, danger
-      // tone, with a word and an icon (UX-14); the lead keeps the fact; Pay now stays on the listed bill
-      const z = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
-      await z.page.waitForSelector(".zpay-autopay [role=switch]", { timeout: 10000 }).catch(() => {});
-      await z.page.click(".zpay-autopay [role=switch]");
-      await z.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await z.page.waitForTimeout(500);
-      await z.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
-      await z.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
+      // the server says the stop is in force (zella_payment_stop_state, #691), for every reason (lead's review of #702): one
+      // alert, danger tone, with a word and an icon (UX-14), saying where calls go (D-76); Pay now stays on the listed bill
+      const CALLS = "Calls go to your own phone.";
+      // Auto pay off, renewal date passed unpaid: the open bill is the NEW period's (the stand in's renewalunpaid)
+      const z = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+      await z.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
       const alerts = await z.page.locator(".zpay-alert").allInnerTexts();
-      check(`${tag}: paused by the server: one danger alert with the words, the lead keeps the date`, alerts.length === 1 && (await z.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
-        && alerts[0].includes("Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Your AI receptionist isn't answering calls. Pay the bill under Invoices to turn them back on.")
-        && (await z.page.locator(".zpay-lead").innerText()).startsWith("Your renewal date was ")
+      check(`${tag}: paused (renewal_unpaid): one danger alert with the words, the lead keeps the date, the bill is the new period's`, alerts.length === 1 && (await z.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
+        && alerts[0].includes(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. ${CALLS} Pay the bill under Invoices to turn them back on.`)
+        && (await z.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026."
+        && (await z.page.locator(".zpay-row[data-invoice='ZV-0042'] strong").innerText()) === "Nov 30, 2026 to Dec 30, 2026"
         && (await z.page.locator(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')").count()) === 1, alerts.join(" | "));
       await shot(z.page, look, width, "autopay-off-paused", axeSource);
       check(`${tag} paused: no page errors, nothing left this machine`, z.errors.length === 0 && z.hits.length === 0, [...z.errors, ...z.hits].join("; "));
       await z.ctx.close();
+      // Auto pay on, the charge failed: past_due and older rows' paused_nonpayment; the paused alert replaces the
+      // failed-card one (one alert)
+      for (const reason of ["past_due", "paused_nonpayment"]) {
+        const f = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason } });
+        await f.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
+        const fa = await f.page.locator(".zpay-alert").allInnerTexts();
+        check(`${tag}: paused (${reason}, Auto pay on): one danger alert with the failed payment words`, fa.length === 1 && (await f.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
+          && fa[0].includes(`Your payment didn't go through, so your AI receptionist and automations are paused. ${CALLS} Pay the bill or update your card to turn them back on.`)
+          // the lead never says "renews on" a passed date or "We'll charge" the card that just failed (NN-11)
+          && (await f.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.", fa.join(" | "));
+        if (reason === "past_due") await shot(f.page, look, width, "autopay-on-paused", axeSource);
+        check(`${tag} paused ${reason}: no page errors, nothing left this machine`, f.errors.length === 0 && f.hits.length === 0, [...f.errors, ...f.hits].join("; "));
+        await f.ctx.close();
+      }
     }
   }
   // turning Auto pay on with no saved card: the dialog offers Update card first, and nothing changes

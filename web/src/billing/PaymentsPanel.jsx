@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffRule, autopayOffView, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer, stopAlert } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -105,11 +105,13 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   // what's next when nothing is open: information only. Paying before Stripe makes the renewal invoice isn't offered
   // (owner decision, 27 Nov 2026)
   const openInvoices = invoices.filter((i) => i.payable);
+  // paused: one alert for every reason the server's stop gives, whatever Auto pay shows (lead's review of #702, NN-6)
+  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0 });
   // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
   const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0 })
     : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
-  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && offView.kind !== "paused" && offView.kind !== "passed"
+  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn })
     : null;
@@ -118,10 +120,11 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
       <section className="zpay-card" aria-labelledby="zpay-how">
         <h3 id="zpay-how">How you pay</h3>
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
+          // paused (any server reason): the renewal date that went unpaid; only a paid plan bill moves it (NN-11)
+          : paused ? <>Your renewal date was <strong>{renews}</strong>.</>
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
-          : offView.kind === "paused" ? <>Your renewal date was <strong>{renews}</strong>.</>
-          : offView.kind === "passed" ? offView.text
+          : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text
           : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
@@ -140,9 +143,9 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
           {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Check again</button></>}</p>}
         {apError && !ask && <p className="ba-error" role="alert">{apError}</p>}
         {nextLine && <p className="zpay-next" role="note"><Icon name="event" size="sm" /> {nextLine}</p>}
-        {offView.alert && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {offView.alert}</p>}
+        {paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {paused}</p>}
         {/* one alert only; with Auto pay off nothing was charged, so no "payment didn't go through" (owner MUST 3, NN-11) */}
-        {sub?.status === "past_due" && !offView.alert && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {apOn
+        {sub?.status === "past_due" && !paused && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {apOn
           ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card."}</p>}
         {cardReturned && <p className="zpay-note" role="status"><Icon name="task_alt" size="sm" /> Your card is updated.</p>}
         <div className="zpay-actions">

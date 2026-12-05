@@ -555,7 +555,9 @@ turns the stop on.
    step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull request #703) are applied, because the
    Payments panel's Turn Auto pay off dialog says the bill is ready to pay 7 days before the renewal date and that the AI
    receptionist and automations pause on the renewal date while it is unpaid; neither is true before them (`NN-11`).
-   The panel says "paused" only from `zella_payment_stop_state` (reason `renewal_unpaid`), never from the date. Verify:
+   The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
+   `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
+   calls go to the business's own phone (D-76). Verify:
    with Auto pay off, Settings, Billing and subscription, Invoices and payments shows the early bill under Invoices
    in the 7 days before a renewal.
    **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the

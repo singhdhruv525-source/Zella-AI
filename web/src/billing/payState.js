@@ -10,35 +10,48 @@ export function autopayWords(emailLive, card = "this card") {
 
 // Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and the AI
 // receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main, 5 Dec 2026, BRD-4).
-// Calls then go to the business's fallback number when one is set (D-76, sql/zella_payment_stop_calls.sql; with none the
-// call ends politely). This page doesn't know whether one is set, so it uses the glossary's "not known" words (main,
-// 5 Dec 2026: wherever the receptionist is paused, say where calls go). The rule lives in the database; these words state it.
-const CALLS = "Calls go to your fallback number, if one is set.";
-const NOT_ANSWERING = "Your AI receptionist isn't answering calls.";
+// While paused, calls are forwarded to the business's own phone, its fallback number (D-76, sql/zella_payment_stop_calls.sql;
+// D-126 makes one mandatory), the same words as the CRM banner (paymentStop.js, BRD-4). The no fallback number words
+// show only when the server says there's none; zella_payment_stop_state doesn't say that today, so they never show here
+// (lead's review of #702). The rule lives in the database; these words state it.
+const CALLS = "Calls go to your own phone.";
 const KEEP_ON = "your AI receptionist and automations";
+const NO_BILL = "Your bill will appear under Invoices shortly.";
 export function autopayOffRule() {
-  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. ${CALLS}`;
+  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your own phone.`;
 }
 
-// "How you pay" with Auto pay off (main's ruling on #702, 5 Dec 2026). "Paused" comes only from the server's payment stop
-// (zella_payment_stop_state: paused, reason renewal_unpaid; NN-6, UX-1), never from the browser's clock, and is an alert,
-// not the lead (designer). The date only says whether the renewal date is ahead or has passed. "Pay" only when a payable
-// bill is listed (UX-10); a bill not issued yet is never asked for. stop: the server's answer, or null when not known.
-// kind: paused (alert), passed (text replaces the lead), ahead (text follows "Your plan renews on <date>."), none.
-export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
-  if (stop?.paused === true && stop.reason === "renewal_unpaid") {
-    return { kind: "paused", text: null, alert: `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${NOT_ANSWERING} `
-      + (hasOpenBill ? "Pay the bill under Invoices to turn them back on." : "Your bill will appear under Invoices shortly.") };
+// The paused alert in "How you pay" (lead's review of #702): for EVERY reason the server's payment stop gives
+// (zella_payment_stop_state: renewal_unpaid with Auto pay off, D-137; past_due or older paused_nonpayment when a charge
+// failed, D-142), whatever the Auto pay switch shows. "Paused" only from the server (NN-6, UX-1); "pay" only with a listed
+// bill (UX-10). stop: the server's answer, or null when not known (then nothing is claimed).
+export function stopAlert(stop, { hasOpenBill }) {
+  if (stop?.paused !== true) return null;
+  if (stop.reason === "renewal_unpaid") {
+    return `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${CALLS} ${hasOpenBill ? "Pay the bill under Invoices to turn them back on." : NO_BILL}`;
   }
+  if (stop.reason === "past_due" || stop.reason === "paused_nonpayment") {
+    return `Your payment didn't go through, so ${KEEP_ON} are paused. ${CALLS} ${hasOpenBill ? "Pay the bill or update your card to turn them back on." : NO_BILL}`;
+  }
+  // an older backend without a reason: never say a payment failed when nothing may have been charged (NN-11)
+  return `Your AI receptionist and automations are paused until your plan bill is paid. ${CALLS} ${hasOpenBill ? "Pay the bill under Invoices to turn them back on." : NO_BILL}`;
+}
+
+// "How you pay" with Auto pay off (main's ruling on #702, 5 Dec 2026). kind: paused (the alert, any server reason),
+// pastdue (the server's subscription status says past due: the text replaces the lead, whatever the browser's date),
+// passed (text replaces the lead), ahead (text follows "Your plan renews on <date>."), none. The browser's date only says
+// whether the renewal date is ahead or has passed; it never decides paused or past due (lead's review).
+export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
+  if (stop?.paused === true) return { kind: "paused", text: null, alert: stopAlert(stop, { hasOpenBill }) };
+  // past due with Auto pay off: nothing was charged, so no failed-card alert shows; this says what to do (UX-10)
+  if (status === "past_due") return { kind: "pastdue", alert: null, text: hasOpenBill ? `Your bill is past due. Pay it under Invoices to keep ${KEEP_ON} on.` : "Your bill is past due. It will appear under Invoices shortly." };
   const end = Date.parse(periodEnd ?? "");
   if (!Number.isFinite(end)) return { kind: "none", alert: null, text: null };
   if (end <= now) {
     return { kind: "passed", alert: null, text: hasOpenBill
       ? `Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep ${KEEP_ON} on.`
-      : `Your renewal date has passed. Your new bill will appear under Invoices shortly.${stop?.paused === false ? " Nothing is paused." : ""}` };
+      : `Your renewal date has passed. ${NO_BILL.replace("Your bill", "Your new bill")}${stop?.paused === false ? " Nothing is paused." : ""}` };
   }
-  // past due before the renewal date: with Auto pay off nothing was charged, so no failed-card alert shows; this says it
-  if (status === "past_due") return { kind: "ahead", alert: null, text: hasOpenBill ? `Your bill is past due. Pay it under Invoices to keep ${KEEP_ON} on.` : null };
   return { kind: "ahead", alert: null, text: hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
 }
 
