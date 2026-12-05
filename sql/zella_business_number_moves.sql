@@ -16,15 +16,21 @@
 --      with stopped_at and stopped_by. Audited on both businesses (telephony.number_move_stopped): the losing business's
 --      row names the person and the role; the receiving business's row names no person, business or reason (TEN-8). A
 --      platform alert (number_move_stopped) asks Zella Voice to follow up. Stopping twice changes nothing
---      (changed false); a completed, rejected or cancelled move: NOT_STOPPABLE.
+--      (changed false); a completed, rejected or cancelled move: NOT_STOPPABLE. An unknown move answers NOT_ALLOWED,
+--      the same as another business's move, so the answer never tells whether a move exists (SEC-14).
 --   4. zella_number_move_prepare: a new version that refuses consent given before the minute of the number's last stop
---      by its business (CONSENT_BEFORE_STOP; the admin form records minutes): trying again needs the business's new consent (D-93). Nothing else changes.
+--      by its business (CONSENT_BEFORE_STOP; the admin form records minutes): trying again needs the business's new
+--      consent (D-93). Its audit rows on the two businesses name no other business (TEN-8, SEC-14; tenant isolation
+--      review, PR #275): the losing business's row keeps the consent note and the reason only when
+--      zella_number_move_note_names_receiver clears them of the receiving business's name, the receiving business's
+--      row keeps the reason only when it doesn't name the losing business, and the full record (both businesses, the
+--      whole note and reason) is a platform audit row with no business_id. Nothing else changes.
 -- Dependencies: sql/zella_number_moves.sql (built, not applied). Absent or a different version: VERSION_MISMATCH.
 -- Who can do what after it: owners and admins of the business that holds the number see and stop its open moves;
 --   managers, staff, viewers, the receiving business and everyone else get NOT_ALLOWED. Zella Voice's own rights are
 --   unchanged.
 -- Version guard (DB-3): zella_number_move_prepare is de7d699899131b925a2e059fb3d79085 (sql/zella_number_moves.sql) or
---   this file's 3e641bc7e0030cfba38e0f7905ef2a4f; the new functions absent or this file's. Safe to run twice (DB-2).
+--   this file's 9f0f4947233cd6f0a726b47f093e3455; the new functions absent or this file's. Safe to run twice (DB-2).
 -- Verify: tests/business_number_moves/run.sh. Rollback: sql/rollback/zella_business_number_moves_rollback.sql (exact;
 --   refused once a stop is recorded: stops are the business's record; roll forward).
 -- Needs the owner's approval before production (NN-4). Nothing calls a provider; nothing is sent.
@@ -45,13 +51,13 @@ begin
     raise exception 'VERSION_MISMATCH: number_moves is missing: apply sql/zella_number_moves.sql first';
   end if;
   v := md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));
-  if v not in ('de7d699899131b925a2e059fb3d79085', '3e641bc7e0030cfba38e0f7905ef2a4f') then
+  if v not in ('de7d699899131b925a2e059fb3d79085', '9f0f4947233cd6f0a726b47f093e3455') then
     raise exception 'VERSION_MISMATCH: public.zella_number_move_prepare is not a version this file was written for (%)', v;
   end if;
   for f in select * from (values
       ('public.zella_number_move_note_names_receiver(text,uuid)', '5b14049cdaa00a4fd68971610cba8c12'),
       ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
-      ('public.zella_business_number_move_stop(uuid,text)', '0d1807fed362c1fcbb38e43195327d81')) x(sig, want) loop
+      ('public.zella_business_number_move_stop(uuid,text)', 'f8b6547f36145bd37373088e20e4941c')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
     end if;
@@ -108,13 +114,14 @@ declare v_uid uuid := auth.uid(); m public.number_moves; v_role text; v_reason t
 begin
   if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
-  select * into m from public.number_moves where id = p_move for update;
-  if m.id is null then raise exception 'NOT_FOUND'; end if;
-  -- the business the number is moving FROM, read from the move (TEN-3); owners and admins (D-93, TEN-9)
-  select b.role into v_role from public.business_members b
-   where b.business_id = m.from_business and b.user_id = v_uid and b.status = 'active' and b.role in ('owner', 'admin')
+  -- the business the number is moving FROM, read from the move (TEN-3); owners and admins (D-93, TEN-9). An unknown
+  -- move answers NOT_ALLOWED too, so the answer never tells a caller whether a move exists (SEC-14); the row is locked
+  -- only once the caller is allowed (from_business never changes)
+  select b.role into v_role from public.number_moves x join public.business_members b on b.business_id = x.from_business
+   where x.id = p_move and b.user_id = v_uid and b.status = 'active' and b.role in ('owner', 'admin')
    order by b.role = 'owner' desc limit 1;
   if v_role is null then raise exception 'NOT_ALLOWED'; end if;
+  select * into m from public.number_moves where id = p_move for update;
   if m.status = 'cancelled' and m.stopped_at is not null then
     return jsonb_build_object('id', m.id, 'status', m.status, 'changed', false);
   end if;
@@ -161,10 +168,20 @@ begin
   if exists (select 1 from public.number_orders where e164 = n.e164 and status in ('requested', 'approved', 'placing', 'needs_check')) then raise exception 'ORDER_OPEN'; end if;
   insert into public.number_moves (phone_number_id, e164, from_business, to_business, reason, consent_note, consent_at, prepared_by)
   values (n.id, n.e164, n.business_id, t.id, v_reason, v_consent, p_consent_at, p_actor) returning * into m;
+  -- each business's row names no other business (TEN-8): every member, viewers too, can read it. The consent note and
+  -- the reason go in only once the note check clears them of the other business's name; the full record is a platform
+  -- audit row with no business, which no business member can read (audit_logs shows members only their business's rows)
   perform public.zella_actor_audit(p_actor, 'telephony.number_move_prepared', 'number_move', m.id, m.from_business, null,
-    jsonb_build_object('number', '…' || right(m.e164, 4), 'to_business', m.to_business, 'consent', v_consent, 'consent_at', p_consent_at, 'reason', v_reason));
+    jsonb_build_object('number', '…' || right(m.e164, 4),
+      'consent', case when public.zella_number_move_note_names_receiver(v_consent, m.to_business) then null else v_consent end,
+      'consent_at', p_consent_at,
+      'reason', case when public.zella_number_move_note_names_receiver(v_reason, m.to_business) then null else v_reason end));
   perform public.zella_actor_audit(p_actor, 'telephony.number_move_prepared', 'number_move', m.id, m.to_business, null,
-    jsonb_build_object('number', '…' || right(m.e164, 4), 'from_business', m.from_business, 'reason', v_reason));
+    jsonb_build_object('number', '…' || right(m.e164, 4),
+      'reason', case when public.zella_number_move_note_names_receiver(v_reason, m.from_business) then null else v_reason end));
+  perform public.zella_actor_audit(p_actor, 'telephony.number_move_prepared', 'number_move', m.id, null, null,
+    jsonb_build_object('number', '…' || right(m.e164, 4), 'from_business', m.from_business, 'to_business', m.to_business,
+      'consent', v_consent, 'consent_at', p_consent_at, 'reason', v_reason));
   return jsonb_build_object('id', m.id, 'status', m.status);
 end $$;
 

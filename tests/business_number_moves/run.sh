@@ -34,6 +34,10 @@ list() { as "$1" "select public.zella_business_number_moves('$2')::text" "${3:-a
 # ---- the gap, before the file: the business has no way to stop a move of its own number
 M0=$(prep "$NA1" "$BB")
 [ "$(as "${U}01" "select public.zella_number_move_cancel('${U}01', '$M0', 'Stop it')" | grep -c 'permission denied')" = 1 ] && ok "before: the owner can't stop a move of its own number (the gap D-93 closes)" || bad "before"
+# the gap the tenant isolation review found (TEN-8): before the file, the losing business's prepare audit row names the
+# receiving business by id
+[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_move_prepared' and entity_id = '$M0' and business_id = '$BA' and new_data::text like '%$BB%'")" = 1 ] \
+  && ok "before: the losing business's prepare audit row names the receiving business (the gap this file closes)" || bad "before audit"
 srv "select public.zella_number_move_cancel('${U}09', '$M0', 'Test set up')" > /dev/null
 
 # ---- read committed only, then the standard cycle
@@ -53,6 +57,24 @@ r="$(list "${U}03" "$BA")/$(list "${U}04" "$BA")/$(list "${U}05" "$BA")/$(list "
 M2=$(prep "$NA2" "$BB" "'Approved by Birchwood Diner on a call'")
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M2" '.[] | select(.id == $m) | .consent_note')" = null ] && ok "a consent note that names the receiving business is held back" || bad "note held"
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '.[] | select(.id == $m) | .consent_note')" = "Owner Pat agreed by email, ticket 1001" ] && ok "a consent note that doesn't is shown as recorded" || bad "note shown"
+# the prepare audit rows on each business name no other business, and carry a consent note or reason only once the
+# note check clears it; the full record is a platform audit row with no business (TEN-8, SEC-14, DB-13)
+pa() { q "select coalesce(string_agg(new_data::text, ' '), '') from public.audit_logs where action = 'telephony.number_move_prepared' and entity_id = '$1' and business_id ${2}"; }
+A1=$(pa "$M1" "= '$BA'"); A2=$(pa "$M2" "= '$BA'"); R1=$(pa "$M1" "= '$BB'")
+[ -n "$A1" ] && [ -n "$A2" ] && ! grep -q "$BB" <<< "$A1$A2" && ! grep -qi birchwood <<< "$A1$A2" \
+  && ok "the losing business's prepare audit rows never name the receiving business, by id or in the note" || bad "losing audit row: $A1 / $A2"
+[ "$(jq -r '.consent' <<< "$A1")/$(jq -r '.consent' <<< "$A2")" = "Owner Pat agreed by email, ticket 1001/null" ] \
+  && ok "the losing business's row keeps a consent note only when it doesn't name the receiver" || bad "losing consent: $A1 / $A2"
+[ -n "$R1" ] && ! grep -q "$BA" <<< "$R1" && ! grep -q "Owner Pat" <<< "$R1" \
+  && ok "the receiving business's prepare audit row names no other business and no consent note" || bad "receiving audit row: $R1"
+PL=$(pa "$M2" "is null")
+[ "$(jq -r '[.from_business, .to_business, .consent] | join("/")' <<< "$PL")" = "$BA/$BB/Approved by Birchwood Diner on a call" ] \
+  && ok "a platform audit row with no business keeps the full record: both businesses and the whole note" || bad "platform audit row: $PL"
+NA7=$(num "$BA" +15555550108)
+M8=$(srv "select public.zella_number_move_prepare('${U}09', '$NA7', '$BB', 'Owner Pat agreed', now() - interval '1 hour', 'Test Acme Salons sold this line to Birchwood Diner') ->> 'id'")
+[ "$(jq -r '.reason' <<< "$(pa "$M8" "= '$BA'")")/$(jq -r '.reason' <<< "$(pa "$M8" "= '$BB'")")" = "null/null" ] \
+  && ok "a reason that names the other business is left out of both businesses' rows" || bad "reason: $(pa "$M8" "is not null")"
+srv "select public.zella_number_move_cancel('${U}09', '$M8', 'Test set up')" > /dev/null
 # the name written another way (CodeAnt, PR #275): "&" as "and", other spacing, case and punctuation still name it
 BD=$(mkbiz 'Test Hart & Bloom' 'America/Chicago'); NA5=$(num "$BA" +15555550106); NA6=$(num "$BA" +15555550107)
 M6=$(prep "$NA5" "$BD" "'Test Hart and Bloom agreed on a call'"); M7=$(prep "$NA6" "$BB" "'Approved by BIRCHWOOD  DINER.'")
@@ -95,7 +117,9 @@ M4=$(prep "$NA4" "$BB"); approve "$M4"; q "update public.number_moves set hold_u
 srv "select public.zella_number_move_complete('${U}07', '$M4')" > /dev/null
 [ "$(stop "${U}01" "$M4")" = NOT_STOPPABLE ] && ok "a completed move can't be stopped" || bad "completed"
 [ "$(stop "${U}06" "$M4")" = NOT_ALLOWED ] && ok "nor by the business that now holds the number" || bad "new holder"
-[ "$(as "${U}01" "select public.zella_business_number_move_stop(gen_random_uuid(), null)")" = NOT_FOUND ] && ok "an unknown move is NOT_FOUND" || bad "unknown"
+# an unknown move answers like another business's move, so the answer never tells whether a move exists (TEN-3, SEC-14)
+[ "$(as "${U}01" "select public.zella_business_number_move_stop(gen_random_uuid(), null)")/$(stop "${U}06" "$M3")" = NOT_ALLOWED/NOT_ALLOWED ] \
+  && ok "an unknown move answers NOT_ALLOWED, the same as another business's move" || bad "unknown: $(as "${U}01" "select public.zella_business_number_move_stop(gen_random_uuid(), null)")"
 
 # ---- a new move needs the business's new consent (D-93)
 [ "$(prep "$NA3" "$BB" "'Pat agreed'" "now() - interval '1 hour'")" = CONSENT_BEFORE_STOP ] && ok "consent from before the stop is refused for a new move" || bad "old consent"
