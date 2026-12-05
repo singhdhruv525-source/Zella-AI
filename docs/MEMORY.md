@@ -511,10 +511,10 @@ most often needed:
   failed call report is never dropped; Zella Voice admins can't move a business Admin down; a refused upgrade
   top-up bill leaves the business on its paid plan, alerted, until it is paid; only the business owner deactivates
   an Admin; a business's Security log names Zella Voice staff only as "Zella Voice admin"; a business export holds
-  only its own data, from a closed list, with a test for unclassified tables (F-18); the model-name check blocks new
-  commits and only warns on older ones, which the owner squashes out when merging; while invitation emails are
-  off, "Send again" changes nothing and says where they are turned on; no backlog feature for invitations saved
-  before launch; CodeAnt's chat answer after the latest push counts as its final review; no refund is ever
+  only its own data, from a closed list, with Zella Voice's internal records left out unless counsel says one must
+  be included and a test for unclassified tables (F-18); the model-name check blocks new commits and only warns on
+  older ones, which the owner squashes out when merging; while invitation emails are off, "Send again" extends
+  nothing, changes nothing and says where they are turned on; no backlog feature for invitations saved before launch; CodeAnt's chat answer after the latest push counts as its final review; no refund is ever
   automatic (retention call first, a Zella Voice owner processes every refund); applied migrations that name an AI
   model stay as history, new files and live code name none; a staff reschedule of a used-up callback gives the AI
   2 more calls; the export file purge stays off until go-live (on the go-live switch list); a pull request is done
