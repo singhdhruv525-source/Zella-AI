@@ -27,7 +27,8 @@
 -- VERSION GUARD (DB-3): both functions must be production's versions (sql/zella_appointment_records.sql, applied):
 --   zella_appointment_record_trg()                     md5(pg_get_functiondef) a460bac212eae3a416891bea9425171a
 --   zella_appointments_needing_record(uuid,integer)    md5(pg_get_functiondef) 9d4945b4fc2e810fbf648e8f9f1e2224
--- or exactly this file's (already applied, see VERIFY). Otherwise VERSION_MISMATCH and nothing changes.
+-- or exactly this file's (already applied, see VERIFY), and the trigger zella_appointment_record production's or this file's,
+-- switched on for every session. Otherwise VERSION_MISMATCH and nothing changes.
 -- SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock (docs/admin/DEPLOY_ORDER.md), then
 -- appointments is locked against writes until commit (reads go on), so no booking change lands between the mismatch
 -- check and the new trigger; after 10 s busy it stops with LOCK_BUSY and changes nothing. The trigger change then takes
@@ -83,6 +84,18 @@ begin
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then
     raise exception 'VERSION_MISMATCH: zella_appointments_needing_record is not the version this file was written for (%)', h2;
+  end if;
+  -- the trigger this file replaces must be on for every session: one switched off (or on for replica sessions only) is
+  -- drift, never switched back on here without the owner knowing
+  if exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass and tgenabled <> 'O') then
+    raise exception 'VERSION_MISMATCH: the zella_appointment_record trigger is switched off; nothing was changed';
+  end if;
+  -- and it must be production's trigger or this file's, nothing else
+  if (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) not in (
+       'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()',
+       'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id, record_suggested_id, business_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()')
+     or not exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) then
+    raise exception 'VERSION_MISMATCH: the zella_appointment_record trigger is not the version this file was written for; nothing was changed';
   end if;
   select count(*) into n from public.appointments a join public.crm_records x on x.id = a.record_suggested_id
    where x.business_id <> a.business_id;

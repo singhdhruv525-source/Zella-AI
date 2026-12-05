@@ -53,8 +53,10 @@ begin
   if (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) not in (
        'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id, record_suggested_id, business_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()',
        'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()')
-     or not exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) then
-    raise exception 'ROLLBACK_DRIFT: the zella_appointment_record trigger has changed since this migration';
+     or not exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass)
+     -- switched off, or on for replica sessions only: pg_get_triggerdef doesn't show it, and restoring would switch it on
+     or exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass and tgenabled <> 'O') then
+    raise exception 'ROLLBACK_DRIFT: the zella_appointment_record trigger has changed (or been switched off) since this migration';
   end if;
   execute $def$CREATE OR REPLACE FUNCTION public.zella_appointment_record_trg()
  RETURNS trigger

@@ -22,7 +22,27 @@ echo "after: $after"
 "${P[@]}" -d "$DB" -c "drop trigger zella_appointment_record on public.appointments; create trigger zella_appointment_record before insert or update of record_id on public.appointments for each row execute function public.zella_appointment_record_trg()" > /dev/null
 drifted=$(md5s); out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
 [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(md5s)" = "$drifted" ] && ok "a changed trigger stops the rollback and nothing changes" || bad "trigger drift: $out"
+# put this file's trigger back by hand (the file itself now refuses a changed trigger, below), then apply again
+"${P[@]}" -d "$DB" -c "drop trigger zella_appointment_record on public.appointments; create trigger zella_appointment_record before insert or update of record_id, customer_id, record_suggested_id, business_id on public.appointments for each row execute function public.zella_appointment_record_trg()" > /dev/null
 "${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] || bad "re-apply after the drift case"
+# a switched off trigger is drift too (pg_get_triggerdef doesn't show it): the rollback refuses, and so does the file over
+# production's trigger switched off; each leaves it switched off (CodeAnt on #711)
+tgstate() { "${P[@]}" -d "$DB" -c "select tgenabled from pg_trigger where tgname = 'zella_appointment_record'"; }
+"${P[@]}" -d "$DB" -c "alter table public.appointments disable trigger zella_appointment_record" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(tgstate)" = D ] && ok "a switched off trigger stops the rollback (ROLLBACK_DRIFT) and stays as it was" || bad "disabled trigger, rollback: $out"
+"${P[@]}" -d "$DB" -c "alter table public.appointments enable trigger zella_appointment_record" > /dev/null
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null || bad "rollback before the apply case"
+"${P[@]}" -d "$DB" -c "alter table public.appointments enable replica trigger zella_appointment_record" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$M" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(tgstate)" = R ] && ok "a switched off trigger stops the file (VERSION_MISMATCH) and stays as it was" || bad "replica trigger, apply: $out"
+"${P[@]}" -d "$DB" -c "alter table public.appointments enable trigger zella_appointment_record" > /dev/null
+# another version of production's trigger stops the file too, and stays as it was
+"${P[@]}" -d "$DB" -c "drop trigger zella_appointment_record on public.appointments; create trigger zella_appointment_record before insert or update of record_id on public.appointments for each row execute function public.zella_appointment_record_trg()" > /dev/null
+drifted=$(md5s); out=$("${P[@]}" -d "$DB" -f "$M" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(md5s)" = "$drifted" ] && ok "another version of the trigger stops the file (VERSION_MISMATCH) and nothing changes" || bad "changed trigger, apply: $out"
+"${P[@]}" -d "$DB" -c "drop trigger zella_appointment_record on public.appointments; create trigger zella_appointment_record before insert or update of record_id, customer_id on public.appointments for each row execute function public.zella_appointment_record_trg()" > /dev/null
+"${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] || bad "re-apply after the switched off cases"
 # a member write still open on appointments: the file waits at most 10 s, then stops (LOCK_BUSY) before its check, so
 # no write can land between the mismatch check and the trigger
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null
