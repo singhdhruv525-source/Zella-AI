@@ -241,8 +241,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 - **Customer erasure fails on production's schema (found 5 Dec 2026), fix built, not applied:** `zella_erase_customer` sets
   `customers.qualification` (jsonb NOT NULL default `'{}'`) to null, so on the isolated build of production's schema every
   erasure and every erasure request fails with a not-null violation and changes nothing (`PRV-5`). `sql/zella_erase_customer_qualification.sql` sets `'{}'`
-  instead; it needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Open for the owner: a read only check on
-  production of the column's nullability and of erasure requests still open (to retry once applied), and whether `customers.lost_reason` (free text
+  instead; it needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Open for the owner: two read only checks on
+  production, waiting for the owner's approval and not done yet: the column's nullability, and erasure requests still
+  open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). Also open: whether `customers.lost_reason` (free text
   staff write) should also be cleared on erasure.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,

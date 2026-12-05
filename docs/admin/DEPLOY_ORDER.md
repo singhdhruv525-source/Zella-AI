@@ -423,9 +423,13 @@ customer erasure, and every erasure request, fails with a not-null violation and
    above. Their guards accept only the versions without this fix and refuse (`VERSION_MISMATCH`, nothing changes) after it.
 2. `sql/zella_erase_customer_qualification.sql`, at read committed. It accepts production's version and each of
    those versions.
-3. Before applying, as a separate owner approved read only check on production: the nullability of
-   `customers.qualification`, and any `data_rights_requests` of kind `erase` still `open`, so the owner can retry
-   them once the file is applied.
+3. Before applying, two read only checks on production, each needing the owner's approval. **Waiting for the owner;
+   not done yet (5 Dec 2026).**
+   - The nullability of `customers.qualification`: `select is_nullable from information_schema.columns where
+     table_schema = 'public' and table_name = 'customers' and column_name = 'qualification'` (`NO` expected).
+   - Erasure requests that failed and still wait: `select count(*), min(created_at) from public.data_rights_requests
+     where kind = 'erase' and status = 'open'`. A failed erasure rolls back, so it stays `open`; the owner retries
+     them once the file is applied.
 
 Rollback: `sql/rollback/zella_erase_customer_qualification_rollback.sql` first, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
