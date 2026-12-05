@@ -5,7 +5,8 @@
 # rejection recorded without a submission) is the version the email file accepts; the older version that filled the
 # date with now() (b82b84cf…) is refused with VERSION_MISMATCH and nothing changes (DB-3). Apply, again, exact rollback,
 # rollback again, apply again (DB-2, DB-4); both files run only at read committed (DEPLOY_ORDER, "One schema change at
-# a time"). Isolated server only (QA-1); fake businesses, people and numbers (SEC-4).
+# a time"). The source's rollback refuses while the email file is applied (it would drop the empty table and the
+# trigger with it) and runs only at read committed under the same lock. Isolated server only (QA-1); fake businesses, people and numbers (SEC-4).
 #   tests/texting_registration_email/run.sh        (template ZPG_TEMPLATE, default ztxreg_live; database ztxreg_email)
 set -u
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztxreg_live}
@@ -45,6 +46,19 @@ apply_cycle zella_email_texting_registration
 S2=$(snapshot)
 e=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$REPO/sql/rollback/zella_email_texting_registration_rollback.sql" 2>&1)
 grep -q ISOLATION_REQUIRED <<< "$e" && [ "$(snapshot)" = "$S2" ] && ok "the rollback refuses outside read committed and changes nothing" || bad "rollback isolation: $(grep -m1 ERROR <<< "$e")"
+
+# ---- the source's rollback never removes the email trigger under it (it would drop the empty table, and the trigger with
+# it): it runs only at read committed under the same zella_schema_change lock, and refuses while the email file is applied
+trg() { q "select count(*) from pg_trigger where tgrelid = to_regclass('public.texting_registrations') and tgfoid = to_regprocedure('public.zella_email_texting_registration_trg()')"; }
+[ "$(q "select count(*) from public.texting_registrations")" = 0 ] && [ "$(trg)" = 1 ] || bad "fixture: an empty table with the email trigger"
+S3=$(snapshot)
+e=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$REPO/sql/rollback/zella_texting_registration_rollback.sql" 2>&1)
+grep -q ISOLATION_REQUIRED <<< "$e" && [ "$(snapshot)" = "$S3" ] && ok "the source's rollback refuses outside read committed and changes nothing" || bad "source rollback isolation: $(grep -m1 ERROR <<< "$e")"
+[ "$(rollback_try zella_texting_registration)" = ROLLBACK_DRIFT ] && grep -q "zella_email_texting_registration" "$ZLOG/rollback_zella_texting_registration" \
+  && [ "$(snapshot)" = "$S3" ] && [ "$(trg)" = 1 ] \
+  && ok "the source's rollback refuses while the email file is applied (names it), and the table and trigger stay" || bad "source rollback under the email file: $(rollback_err zella_texting_registration), trigger $(trg)"
+grep -q "pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0))" "$REPO/sql/rollback/zella_texting_registration_rollback.sql" \
+  && ok "the source's rollback takes the zella_schema_change lock, so it can't run between the email file's checks and its trigger" || bad "source rollback lock"
 
 # ---- main's behavior is kept: an approval or rejection without a submission records no submission date
 n() { q "select count(*) from public.billing_email_intents where code = '$1'${2:+ and business_id = '$2'}"; }
