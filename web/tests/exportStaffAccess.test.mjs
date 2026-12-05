@@ -27,11 +27,11 @@ test("the card names both transcripts and summaries as left out for now, never a
   assert.doesNotMatch(panel, /call transcripts are never included/);
 });
 
-// Delivery to the business's owner (D-88) isn't built, and the database gives the business's own people no way in
-// either, so the card must say plainly that nobody can download an export yet and a ready one expires unopened
-// (UX-1; CodeAnt design review, PR #258). The code comment claims only the audit rows the database writes.
-test("the card says nobody can download an export until delivery to the owner is built, and a ready one expires unopened", () => {
-  assert.match(panel, /Delivery to the business's owner isn't built yet, so for now nobody can download an export and a ready one expires unopened after 7 days\./);
-  assert.doesNotMatch(panel, /Every step is audited/);
-  assert.match(panel, /The request, the decision and the result \(ready or failed\) are audited\./);
+// #258 said delivery to the business's owner wasn't built yet. #269 builds it (D-88), so the card must no longer say
+// nobody can download an export; it says the owner asks and it is mailed to them (UX-1). The code comment's "Every step
+// is audited" is true here: requested, approved, ready, mailed, notice seen and each download are audit rows.
+test("with D-88 built, the card says the owner asks and it is mailed to them, not that nobody can download it", () => {
+  assert.doesNotMatch(panel, /isn't built yet/);
+  assert.match(panel, /Only the business's owner asks for it, in their app\..*then it's mailed to that owner and kept for 7 days\./);
+  assert.match(panel, /Every step is audited\./);
 });

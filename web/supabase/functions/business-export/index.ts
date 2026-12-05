@@ -16,6 +16,7 @@ export async function handle(req: Request): Promise<Response> {
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   try {
     const result = await runExport({
+      appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       async rpc(fn, args) {
         const r = await fetch(`${base}/rest/v1/rpc/${fn}`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(args), signal: AbortSignal.timeout(TIMEOUT_MS) });
         const text = await r.text();
