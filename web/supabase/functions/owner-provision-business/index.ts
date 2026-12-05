@@ -151,7 +151,8 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 
 // Automations managed by the setup wizard. n8n runs them once they are active.
-const AUTOMATIONS = {
+// exported for call_attempts_test.ts
+export const AUTOMATIONS = {
   appointment_reminder: {
     name: "Appointment reminders",
     description: "Reminds customers before their appointment.",
@@ -186,7 +187,7 @@ const AUTOMATIONS = {
     actions: [{ type: "ai_callback" }],
     settings: (s: Json) => ({
       minutes_after: numberIn(s.minutes_after, [0, 5, 15, 30], 5),
-      max_attempts: numberIn(s.max_attempts, [1, 2, 3], 2),
+      max_attempts: numberIn(s.max_attempts, [1, 2], 2),   // COM-4, D-103: at most 2 call attempts
       fallback_sms: bool(s.fallback_sms, true),
     }),
   },
@@ -196,7 +197,7 @@ const AUTOMATIONS = {
     actions: [{ type: "ai_callback" }],
     settings: (s: Json) => ({
       minutes_after: numberIn(s.minutes_after, [0, 5, 15, 60], 5),
-      max_attempts: numberIn(s.max_attempts, [1, 2, 3], 2),
+      max_attempts: numberIn(s.max_attempts, [1, 2], 2),   // COM-4, D-103: at most 2 call attempts
       contact_within_minutes: numberIn(s.contact_within_minutes, [5, 15, 30, 60], 15),
       escalate_after_minutes: numberIn(s.escalate_after_minutes, [30, 60, 120, 240], 60),
       retry_after_hours: numberIn(s.retry_after_hours, [1, 4, 24], 24),
@@ -3017,7 +3018,8 @@ async function failedEventsList(admin: SupabaseClient, fields: Json) {
   return { events: (data ?? []).map((e) => ({ ...e, business_name: nameOf[e.business_id] ?? null })) };
 }
 
-Deno.serve(withCors(async (req: Request) => {
+// only when run as the function: a test that imports this file for AUTOMATIONS starts no server
+if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
