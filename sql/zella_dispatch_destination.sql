@@ -32,11 +32,13 @@
 --   - a retry under an existing dedupe key (the log functions requeue the stored row, and the worker sends to the
 --     destination it passed) must name exactly that row's customer and destination (same +E.164 or address); another
 --     customer, no customer, or another member's number is refused, and the stored row stays as it was.
---   - on an update the guard runs only when the destination, the customer, the business or the direction changes: a
---     status or receipt update is untouched, and clearing a destination (erasure) is allowed. A customer deleted later
---     keeps its history: customer_id set to null by the foreign key (the customer row is already gone) passes; clearing
---     customer_id by hand while the customer exists is checked like a new destination, so it is refused unless the
---     destination is an active member's.
+--   - on an update the guard runs when the destination, the customer, the business or the direction changes, and
+--     whenever the row becomes sendable again (status moves to queued from any other status: a failed text requeued,
+--     or a row written before this guard, which is then refused unless its destination passes; the row itself is
+--     never rewritten, DB-5). Receipts and history updates (sent, delivered, failed, erasure of a destination) are
+--     untouched. A customer deleted later keeps its history: customer_id set to null by the foreign key (the customer
+--     row is already gone) passes; clearing customer_id by hand while the customer exists is checked like a new
+--     destination, so it is refused unless the destination is an active member's.
 -- It does not change any function, so it works the same under every version of zella_log_outbound_sms (production's,
 -- sql/zella_texting_sender.sql's, sql/zella_texting_range_guard.sql's) and zella_log_outbound_email (production's,
 -- sql/zella_business_email_send.sql's), and those files' version guards are unaffected: they apply before or after it.
@@ -53,7 +55,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 26e8bbc365c368f281c983d9b3dbc024
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 96d61a54d76dc8431c24e283f290503b
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -75,7 +77,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "26e8bbc365c368f281c983d9b3dbc024"
+    "public.zella_dispatch_destination_guard()": "96d61a54d76dc8431c24e283f290503b"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -138,7 +140,10 @@ begin
     -- already gone); clearing it by hand while the customer exists is checked like a new destination
     v_same_customer := new.customer_id is not distinct from old.customer_id
       or (new.customer_id is null and not exists (select 1 from public.customers c where c.id = old.customer_id));
-    if v_same_customer and new.business_id is not distinct from old.business_id and new.direction is not distinct from old.direction then
+    -- a row becoming sendable again (queued, the one status a worker sends; e.g. a failed text requeued, or an old
+    -- row from before this guard) is always checked; receipts and history updates are not
+    if v_same_customer and new.business_id is not distinct from old.business_id and new.direction is not distinct from old.direction
+       and not (new.status = 'queued' and old.status is distinct from 'queued') then
       if v_new is not distinct from v_old then return new; end if;                    -- status, receipt, body updates
       if v_new is null and v_old is not null then return new; end if;                -- clearing a destination (erasure)
     end if;

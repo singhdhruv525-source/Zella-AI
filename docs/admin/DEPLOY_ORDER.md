@@ -631,7 +631,8 @@ Each step needs the owner's approval on its own, with a backup before and proof 
    own number or address in the same business) and without one (not an active member's). The answer is
    `texts|emails`. An email counts unless it is exactly one valid address (`zella_valid_email`). The migration never checks or changes these rows (`DB-5`); it reports the same two numbers as a
    NOTICE (`tests/dispatch_destination/run.sh` checks they agree). A number above 0 is shown to the owner with the rows
-   (they show which worker sent where; nothing is rewritten). The query uses the same +E.164 rule as the guard,
+   (they show which worker sent where; nothing is rewritten). After step 2 none of them can be made sendable again:
+   setting one back to queued is refused (`DESTINATION_MISMATCH`), while receipts on them still record. The query uses the same +E.164 rule as the guard,
    written out because the function doesn't exist yet:
 
    <!-- dispatch-destination-check -->

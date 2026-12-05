@@ -50,7 +50,17 @@ echo "$out" | grep -q "would not pass today (not changed): 1 texts, 2 emails" &&
 [ "$("${P[@]}" -d "$DB" -c "select to_number || status from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000aa'")" = "+15555550177sent" ] \
   && ok "the existing row is unchanged" || bad "existing row changed"
 "${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'delivered' where id = '7f000000-0000-4000-8000-0000000000aa'" > /dev/null \
-  && ok "a status update on an existing row still works" || bad "status update on an existing row"
+  && ok "a receipt on an existing mismatched row still works" || bad "status update on an existing row"
+# an old row is never made sendable again unless its destination passes: queued is the one sendable status
+out=$("${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'queued' where id = '7f000000-0000-4000-8000-0000000000aa'" 2>&1)
+[[ "$out" == *DESTINATION_MISMATCH* ]] && [ "$("${P[@]}" -d "$DB" -c "select status from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000aa'")" = delivered ] \
+  && ok "an old mismatched row set to queued is refused and left unchanged" || bad "requeue of an old mismatched row: $out"
+out=$("${P[@]}" -d "$DB" -c "update public.email_messages set status = 'queued' where body_text = 'old, wrong'" 2>&1)
+[[ "$out" == *DESTINATION_MISMATCH* ]] && ok "an old mismatched email set to queued is refused" || bad "requeue of an old mismatched email: $out"
+"${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'queued' where message_body = 'old, right'" > /dev/null \
+  && [ "$("${P[@]}" -d "$DB" -c "select status from public.sms_messages where message_body = 'old, right'")" = queued ] \
+  && ok "an old valid row set to queued is allowed" || bad "requeue of an old valid row"
+"${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'sent' where message_body = 'old, right'" > /dev/null
 after=$(state)
 apply "$M" > /dev/null && [ "$(state)" = "$after" ] && ok "safe to run twice" || bad "second run"
 out=$(apply "$HERE/cases.sql") && ok "cases: $(echo "$out" | grep -o '[0-9]* cases')" || bad "cases: $(echo "$out" | grep -m1 -E 'ERROR|Assert')"
