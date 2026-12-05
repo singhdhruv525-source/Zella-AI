@@ -148,13 +148,13 @@ Already resolved, no action: alerts were 70/90/100 in an older file and are 80/1
 
 ## 5. Open pull requests that touch limits
 
-Listed 5 Dec 2026 with `gh api repos/.../pulls?state=open` (REST).
+Listed 5 Dec 2026 with `gh api repos/.../pulls?state=open` (REST); #230 and #237 were merged later that day.
 
 | PR | State | What it does for limits |
 |---|---|---|
 | #227 `claude/plan-step-ui` | open | Core, Nova, Apex prices only from the price list (`PRICE_LOCKED`); Custom by approval; trial only by an approver; every discount approved. `tests/plan_step_guard`: 94 passed (its own report) |
-| #230 `claude/onboarding-pack-90-days` | open | onboarding packs last 90 days (P9) |
-| #237 `claude/messaging-safety-order` | open | the order of the message gate: plan gate, own sender, consent, contact window |
+| #230 `claude/onboarding-pack-90-days` | merged 5 Dec 2026 (built, not applied) | onboarding packs last 90 days (P9) |
+| #237 `claude/messaging-safety-order` | merged 5 Dec 2026 (built, not applied) | the order of the message gate: plan gate, own sender, consent, contact window |
 | #254 `claude/contact-window-test-clock` | draft | test only |
 | #169 `claude/business-manage-ui` | open | shows "N of M numbers" and "N of M seats"; reads the limits |
 
