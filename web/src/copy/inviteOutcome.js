@@ -67,3 +67,24 @@ export function inviteEmailsLive(answer) {
   if (row.set === false) return false;
   return typeof row.on === "boolean" ? row.on : null;
 }
+
+// D-187 (owner, 5 Dec 2026): while invitation emails are off, Send again changes nothing; zella_resend_invitation
+// refuses INVITE_EMAILS_OFF and the app shows a pop-up. who: "crm" (a business; the switch is never named, it can't turn
+// it on), "owner" (a Zella Voice owner: Open Switches), "admin" (a Zella Voice admin who isn't an owner). expires: the
+// invitation's current expiry, already formatted; when missing, that sentence is left out (never "14 days").
+export const INVITE_EMAILS_OFF_TEXT = "Invitation emails are off, so nothing was sent and nothing changed.";
+export const isEmailsOff = (error) => String(error?.message ?? "").includes("INVITE_EMAILS_OFF");
+const NEXT = {
+  crm: "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.",
+  owner: "Turn invitation emails on in AI and phone, Switches, then use Send again. Turning them on takes two Zella Voice owners.",
+  admin: "Only Zella Voice owners can turn invitation emails on. Ask one, then use Send again.",
+};
+export function emailsOffPopup(who, expires) {
+  const still = expires ? ` The invitation still expires on ${expires}.` : "";
+  return {
+    title: "Invitation emails are off",
+    body: `Nothing was sent and nothing changed.${still} ${NEXT[who] ?? NEXT.admin}`,
+    close: "Close",
+    ...(who === "owner" ? { open: "Open Switches" } : {}),
+  };
+}

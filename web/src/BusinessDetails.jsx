@@ -202,6 +202,8 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
       title: "Send the owner invitation again?",
       body: ownerResendBody(invitation?.email, inviteEmailsLive),
       button: "Send again",
+      // the chip says what is live (designer on #704): the switch, not the business
+      chip: inviteEmailsLive === true ? <Tag tone="on">Invitation emails on</Tag> : null,
       run: () => runAction("invitation_resend", ownerResendOutcome),
     },
   };
@@ -258,7 +260,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     data, b, setupData, r, kb, esc, voice, terms, term, invitation, phone, enabledModules, enabledAutomations, isCancelled,
     isSuspended, canManage, canLifecycle, busy, setPending, onOpenSetup: openSetup, businessId, load, telnyx, hoursSet, address, setupDone, can, edit,
     locations: locs, locationId: locId, onLocation: (id) => goLocation(id), setTab, onCloseFlow: (id) => goLocation(id, "close"),
-    locNotice, setLocNotice, inviteEmailsLive,
+    locNotice, setLocNotice, inviteEmailsLive, switchOwner: switchRead.data?.approver === true,
   };
   // closing a location is a full page flow (SEC-18, UX-6), in place of the business page
   if (shown === "locations" && locId && locAction === "close") {
@@ -409,7 +411,7 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
         <Popup size="narrow" tint={action.danger ? "biz" : "calm"} icon={action.danger ? "pause_circle" : "task_alt"} title={action.title} busy={busy}
           dirty={Boolean(reason.trim())} onClose={() => { setPending(null); setReason(""); setActionError(""); }}
           eyebrow={<span>{b.name}</span>}
-          sub={<Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
+          sub={action.chip ?? <Tag tone={isLive ? "on" : isSuspended ? "w" : ""}>{isCancelled ? "Canceled" : isSuspended ? "Suspended" : isLive ? "Live now" : "Not live"}</Tag>}
           footer={<>
             <CloseButton disabled={busy}>Go back</CloseButton>
             <span className="zp-sp" />

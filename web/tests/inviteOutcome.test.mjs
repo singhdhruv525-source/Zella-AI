@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   INVITATIONS_OFF_NOTE, OWNER_EMAILS_OFF, WIZARD_HELD, invitationStatusWord, inviteEmailsLive, inviteOutcome, notEmailedYet, ownerResendBody,
-  ownerResendOutcome,
+  ownerResendOutcome, emailsOffPopup, INVITE_EMAILS_OFF_TEXT, isEmailsOff,
 } from "../src/copy/inviteOutcome.js";
 import { actionLabel } from "../src/copy/auditActions.js";
 
@@ -105,4 +105,46 @@ test("the invitation emails switch as the business page reads it: on, off, or no
 test("activity labels for an invitation saved while emails are off", () => {
   assert.equal(actionLabel("invitation.email_dry_run"), "Invitation saved, not emailed (invitation emails off)");
   assert.equal(actionLabel("invitation.resend_held"), "Send again held, not emailed (invitation emails off)");
+});
+
+// D-187 (owner, 5 Dec 2026): while invitation emails are off, Send again changes nothing (the server refuses
+// INVITE_EMAILS_OFF) and a pop-up says so. Words from the UX writer (screen-team/ux/704.md); never "14 days", and the
+// expiry sentence is left out when the date is missing.
+test("D-187: the CRM pop-up never names the switch and says the business can't turn emails on", () => {
+  const p = emailsOffPopup("crm", "Dec 19, 2026");
+  assert.equal(p.title, "Invitation emails are off");
+  assert.equal(p.body, "Nothing was sent and nothing changed. The invitation still expires on Dec 19, 2026. "
+    + "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.");
+  assert.equal(p.close, "Close");
+  assert.equal(p.open, undefined);
+  assert.doesNotMatch(p.body, /14 days|Switches|auth_invite/);
+});
+
+test("D-187: the admin pop-up, for a Zella Voice owner (Open Switches) and for an admin who isn't one", () => {
+  const owner = emailsOffPopup("owner", "Dec 19, 2026");
+  assert.equal(owner.title, "Invitation emails are off");
+  assert.equal(owner.body, "Nothing was sent and nothing changed. The invitation still expires on Dec 19, 2026. "
+    + "Turn invitation emails on in AI and phone, Switches, then use Send again. Turning them on takes two Zella Voice owners.");
+  assert.equal(owner.open, "Open Switches");
+  assert.equal(owner.close, "Close");
+  const admin = emailsOffPopup("admin", "Dec 19, 2026");
+  assert.equal(admin.body, "Nothing was sent and nothing changed. The invitation still expires on Dec 19, 2026. "
+    + "Only Zella Voice owners can turn invitation emails on. Ask one, then use Send again.");
+  assert.equal(admin.open, undefined);
+  assert.equal(admin.close, "Close");
+});
+
+test("D-187: with no expiry date the sentence is left out, never a blank or 14 days", () => {
+  for (const missing of [undefined, null, ""]) {
+    assert.equal(emailsOffPopup("crm", missing).body,
+      "Nothing was sent and nothing changed. Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.");
+    assert.doesNotMatch(emailsOffPopup("owner", missing).body, /expires|14 days|undefined|null/);
+  }
+});
+
+test("D-187: the server's refusal, anywhere else it shows", () => {
+  assert.equal(INVITE_EMAILS_OFF_TEXT, "Invitation emails are off, so nothing was sent and nothing changed.");
+  assert.equal(isEmailsOff({ message: "INVITE_EMAILS_OFF" }), true);
+  assert.equal(isEmailsOff({ message: "NOT_ALLOWED" }), false);
+  assert.equal(isEmailsOff(null), false);
 });

@@ -8,13 +8,17 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 import { Icon } from "../BusinessUI";
-import { INVITATIONS_OFF_NOTE, invitationStatusWord } from "../copy/inviteOutcome";
+import { INVITATIONS_OFF_NOTE, emailsOffPopup, invitationStatusWord } from "../copy/inviteOutcome";
+import { CloseButton, Popup } from "../ui/Popup";
+import { Tag } from "../ui/PopupParts";
+import { navigate } from "../router";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
 const [OFF_LEAD, OFF_REST] = INVITATIONS_OFF_NOTE.split(/(?<=\.) /);
 
-export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null }) {
+// switchOwner: the signed in admin is a Zella Voice owner, who can ask to turn the switch on (live_switches' approver)
+export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -52,8 +56,23 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
+  const [offPopup, setOffPopup] = useState(false);
+  const off = offPopup && emailsOffPopup(switchOwner ? "owner" : "admin", invitation?.expires_at ? formatDate(invitation.expires_at) : "");
   return (
     <div className="op-stack">
+      {/* D-187: Send again while invitation emails are off. Nothing is sent or changed; owners can go to Switches, the
+          switch is never turned on from here (NN-3) */}
+      {off && (
+        <Popup size="dialog" tint="calm" icon="info" title={off.title} onClose={() => setOffPopup(false)}
+          sub={<Tag tone="w">Invitation emails off</Tag>}
+          footer={<>
+            <CloseButton>{off.close}</CloseButton>
+            <span className="zp-sp" />
+            {off.open && <button type="button" className="zp-btn" onClick={() => { setOffPopup(false); navigate("/ai-phone/switches"); }}>{off.open}</button>}
+          </>}>
+          <p className="zp-p">{off.body}</p>
+        </Popup>
+      )}
       {notice && <div className="ic-notice" role="status">{notice}</div>}
       {canManage && data.contactsMasked && (
         <div className="bd-reveal">
@@ -109,8 +128,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         action={
           canManage && invitation && invitation.status !== "accepted" && !isCancelled && (
             <div className="bd-row-actions">
-              {/* D-168: Send again. While invitation emails are off it would email nothing, so it waits (the note says why) */}
-              <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("resend")} disabled={busy || Boolean(retryAt) || inviteEmailsLive === false}
+              {/* D-168: Send again. D-187: while invitation emails are off it changes nothing and a pop-up says so */}
+              <button type="button" className="owner-secondary-button op-small" onClick={() => (inviteEmailsLive === false ? setOffPopup(true) : setPending("resend"))} disabled={busy || Boolean(retryAt)}
                 title={retryAt ? `Can be sent again at ${formatDateTime(retryAt)}` : undefined}>
                 Send again
               </button>

@@ -516,7 +516,12 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 1. `sql/zella_live_switches.sql` first (Admin safety step 2), then `sql/zella_invite_email_gate.sql`. Approval needed
    (`NN-4`). The switch `auth_invite_emails_live` is added off; the senders still in production keep emailing until
-   step 2.
+   step 2. The file also changes `zella_resend_invitation` in place (D-187: while off, Send again is refused with
+   `INVITE_EMAILS_OFF` and changes nothing). It accepts production's version and the versions `zella_date_cosmetics.sql`
+   and `zella_invitation_resend_authorization.sql` make (alone or both), so apply those two first when they are approved;
+   applied after this file they refuse (VERSION_MISMATCH, nothing changes) until their guards are rebuilt. From this step
+   the business app's Send again refuses while the switch is off, so deploy the web build (step 3) soon after: until then
+   the Team page shows the refusal as an error message.
 2. Deploy `staff-invite` and `owner-provision-business` together. From then on no business invitation is emailed while
    the switch is off: Finish setup still switches the business on, the invitation is saved, not emailed, and a dry run
    is recorded (D-145). Deployed before step 1, every business invitation answers that the switch couldn't be checked
@@ -528,7 +533,9 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 Verify: `select value from platform_settings where key = 'auth_invite_emails_live';` (false). Rollback: the previous
 `staff-invite` and `owner-provision-business` first, then `sql/rollback/zella_invite_email_gate_rollback.sql` (refuses
-while the switch is on or a request waits; keeps the dry run records).
+while the switch is on or a request waits; keeps the dry run records; puts `zella_resend_invitation` back exactly as it
+archived it, refusing if it was changed since). Roll this file back before rolling back `zella_date_cosmetics.sql` or
+`zella_invitation_resend_authorization.sql`.
 
 ## Caller lead match guard (CodeRabbit finding, PR #241; 4 Dec 2026)
 
