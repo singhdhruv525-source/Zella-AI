@@ -575,9 +575,15 @@ the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
 4. Import the rebuilt `n8n/workflows/zella-sms-sender.json` and `n8n/workflows/zella-email-sender.json`, keeping each
    workflow's credentials and webhook IDs (`AUT-7`), then switch both on again. Verify with one run while `sms_live` and
    `email_live` stay off (dry run): its last node, Check finish, reports `outcome: ok`.
-5. Rollback, if needed: switch both workflows off, wait 5 minutes, run
-   `sql/rollback/zella_envelope_reminders_rollback.sql` (it refuses with `ROWS_CLAIMED` while a reminder holds a
-   claim), import the previous versions of the two workflows, and switch them on.
+5. Rollback, if needed, in this order:
+   1. Switch both workflows off and wait 5 minutes (their run time limit is 300 seconds).
+   2. Run `sql/rollback/zella_envelope_reminders_rollback.sql`.
+   3. Only if it succeeded: import the previous versions of the two workflows and switch them on.
+   4. If it refused with `ROWS_CLAIMED`: the envelope is still installed, so never switch the previous workflows on
+      (their claim and finish calls are refused). A reminder still in `sending` after the 5 minutes was left by a run
+      that stopped. Stop and report it: a person checks whether it was sent (its message log entry
+      `reminder:<id>`), and finishing it is a production data change for the owner to approve. Then run step 2
+      again. Until then, switch the rebuilt workflows back on if reminders must keep going.
 
 `sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
 enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).

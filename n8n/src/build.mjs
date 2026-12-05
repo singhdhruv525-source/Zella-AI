@@ -164,8 +164,10 @@ const router = wf('Zella Voice - Event Router', [
 const finishNode = (name, pos) => rpcNode(name, pos, '', "={{ JSON.stringify($json.finish.body) }}",
   { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.finish.rpc }}` });
 // A queue that has moved to the work envelope (F-06, TEN-13): the finish adds the claim's business and token, which the
-// Plan step took from the claim (one place for every finish path). The database refuses a finish without them.
-const envelopeFinishNode = (name, pos) => rpcNode(name, pos, '', "={{ JSON.stringify(Object.assign({}, $json.finish.body, $('Plan').item.json.envelope)) }}",
+// Plan step took from the claim (one place for every finish path), but only to the completions that take them; any
+// other finish (zella_business_email_paced) gets its own body unchanged. The database refuses a completion without them.
+const envelopeFinishNode = (name, pos, completions) => rpcNode(name, pos, '',
+  `={{ JSON.stringify(Object.assign({}, $json.finish.body, ${JSON.stringify(completions)}.includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}`,
   { full: true, urlExpr: `={{ '${SUPABASE}/rest/v1/rpc/' + $json.finish.rpc }}` });
 
 // The business's own mailbox (sql/zella_business_email.sql): the email workflows send an email whose transport is
@@ -219,7 +221,7 @@ const mailboxConnections = (send) => ({
 
 // The same safe pipeline serves reminders and follow-up texts. Only the claim step and the small
 // Code files differ (which id, which template, how the result is reported back).
-function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = false }) {
+function smsFlow(name, { claim, claimName, finishName, files, runName, email = false, envelope = null }) {
   const C = claimName;
   // Text and email use the same pipeline; only the database functions and the final send box differ.
   const k = email
@@ -251,7 +253,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     code('After send', [2640, -100], files.afterSend),
     rpcNode('Update message', [2880, -100], k.updFn, '={{ JSON.stringify($json.update) }}', { full: true }),
     code('Restore result', [3120, -100], 'sms-restore.js'),
-    envelope ? envelopeFinishNode(finishName, [3360, 200]) : finishNode(finishName, [3360, 200]),
+    envelope ? envelopeFinishNode(finishName, [3360, 200], envelope) : finishNode(finishName, [3360, 200]),
     ...(envelope ? [codeAll('Check finish', [3600, 200], 'reminder-finish-check.js')] : []),
     ...(email ? mailboxNodes() : []),
   ], {
@@ -271,11 +273,13 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     'Restore result': { main: [[link(finishName)]] },
     ...(envelope ? { [finishName]: { main: [[link('Check finish')]] } } : {}),
     ...(email ? mailboxConnections({ k: k.send, finishName }) : {}),
-  }, email ? NO_SAVED_RUNS : {});
+  }, email || envelope ? NO_SAVED_RUNS : {});
 }
 
+// The completions that take the reminder work envelope (sql/zella_envelope_reminders.sql).
+const REMINDER_COMPLETIONS = ['zella_complete_reminder', 'zella_skip_reminder'];
 const smsSender = smsFlow('Zella Voice - SMS Sender', {
-  runName: 'sms-sender', claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: true,
+  runName: 'sms-sender', claimName: 'Claim reminders', finishName: 'Finish reminder', envelope: REMINDER_COMPLETIONS,
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_reminders_enveloped', '={{ JSON.stringify({ p_limit: 20 }) }}'),
   files: { plan: 'sms-plan.js', decide: 'sms-decide.js', afterLog: 'sms-after-log.js', afterSend: 'sms-after-send.js' },
 });
@@ -284,7 +288,7 @@ const smsSender = smsFlow('Zella Voice - SMS Sender', {
 // same dry-run default (platform setting email_live). The Resend box ships with NO credential, for the
 // same reason as the Telnyx box. It claims only email reminders, so it never touches text reminders.
 const emailSender = smsFlow('Zella Voice - Email Sender', {
-  runName: 'email-sender', email: true, claimName: 'Claim email reminders', finishName: 'Finish reminder', envelope: true,
+  runName: 'email-sender', email: true, claimName: 'Claim email reminders', finishName: 'Finish reminder', envelope: REMINDER_COMPLETIONS,
   claim: (n, pos) => rpcNode(n, pos, 'zella_claim_reminders_enveloped', "={{ JSON.stringify({ p_limit: 20, p_channel: 'email' }) }}"),
   files: { plan: 'email-plan.js', decide: 'email-decide.js', afterLog: 'email-after-log.js', afterSend: 'email-after-send.js' },
 });

@@ -2472,9 +2472,9 @@ test('a row without an envelope gets an empty one, so the database refuses its f
 for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], ['zella-email-sender.json', 'Claim email reminders']]) {
   const w = wfJson(file);
   test(file + ': claims with the enveloped claim', () => assert.ok(w.nodes.find((x) => x.name === claimName).parameters.url.endsWith('/rpc/zella_claim_reminders_enveloped')));
-  test(file + ': every finish adds the Plan envelope to its body', () => {
+  test(file + ': every reminder completion gets the Plan envelope added to its body', () => {
     const f = w.nodes.find((x) => x.name === 'Finish reminder');
-    assert.equal(f.parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, $('Plan').item.json.envelope)) }}");
+    assert.equal(f.parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
   });
   test(file + ': the finish answers are checked last', () => {
     assert.deepEqual(w.connections['Finish reminder'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
@@ -2504,6 +2504,32 @@ test('any other refused finish fails the run too, naming only the code (no detai
   assert.throws(() => fcheck([[500, { message: 'relation "x" does not exist' }]]), (e) => !/relation/.test(e.message));
 });
 test('an empty run is ok with nothing finished', () => assert.deepEqual(fcheck([])[0].json, { outcome: 'ok', finished: 0, counts: {} }));
+
+// ---------------- work envelope review fixes (#713, CodeAnt on 2748273e)
+// Runs the Finish reminder body expression the way n8n does, with the finish item and the Plan item it pairs with.
+const finishBody = (w, finish, envelope) => {
+  const expr = w.nodes.find((x) => x.name === 'Finish reminder').parameters.jsonBody.replace(/^=\{\{([\s\S]*)\}\}$/, '$1');
+  return JSON.parse(new Function('$json', '$', 'return ' + expr)({ finish }, (n) => { assert.equal(n, 'Plan'); return { item: { json: { envelope } } }; }));
+};
+for (const file of ['zella-sms-sender.json', 'zella-email-sender.json']) {
+  const w = wfJson(file);
+  test(file + ': the envelope goes only into the reminder completions', () => {
+    assert.deepEqual(finishBody(w, { rpc: 'zella_complete_reminder', body: { p_reminder_id: 'r1', p_ok: true } }, want), { p_reminder_id: 'r1', p_ok: true, ...want });
+    assert.deepEqual(finishBody(w, { rpc: 'zella_skip_reminder', body: { p_reminder_id: 'r1', p_reason: 'x' } }, want), { p_reminder_id: 'r1', p_reason: 'x', ...want });
+  });
+  test(file + ': no claim token or failed-run data is kept (the token is a bearer secret, AUT-10)', () => {
+    assert.equal(w.settings.saveDataErrorExecution, 'none'); assert.equal(w.settings.saveDataSuccessExecution, 'none');
+    assert.equal(w.settings.saveManualExecutions, false); assert.equal(w.settings.saveExecutionProgress, false);
+  });
+}
+test('a paced mailbox reminder is requeued with exactly the arguments zella_business_email_paced takes', () => {
+  const d = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox', sender_note: 'mailbox_paced', pace_until: '2026-11-27T10:00:30+00:00' });
+  assert.deepEqual(finishBody(wfJson('zella-email-sender.json'), d.finish, want), { p_item: 'reminder', p_id: R.reminder_id, p_until: '2026-11-27T10:00:30+00:00' });
+});
+
+test('finish check counts a paced reminder as paced, not unknown', () => {
+  assert.deepEqual(fcheck([[200, { ok: true, requeued: 'reminder', due_at: 'x' }], [200, { ok: false, requeued: null }]])[0].json.counts, { paced: 1, not_paced: 1 });
+});
 
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);

@@ -363,7 +363,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, $('Plan').item.json.envelope)) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_reminder\",\"zella_skip_reminder\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}",
         "options": {
           "response": {
             "response": {
@@ -393,7 +393,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Zella Voice - SMS Sender and Email Sender: read every reminder finish answer once the finishes ran (OBS-1, AUT-4).\n// CLAIM_LOST (a stale, replayed or replaced claim; the database changed nothing) is counted and stops there: no retry,\n// no alert per item. Any refused finish (TENANT_MISMATCH above all) fails the run after every item was tried, so the\n// error workflow raises a platform alert (AUT-9). Only the error code is named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost' : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b : 'unknown');\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nif (refused.length) {\n  throw new Error('Reminder finish refused: ' + [...new Set(refused)].join(', ') + ' (' + refused.length + ' of ' + items.length + ')');\n}\nreturn [{ json: { outcome: 'ok', finished: items.length, counts } }];\n"
+        "jsCode": "// Zella Voice - SMS Sender and Email Sender: read every reminder finish answer once the finishes ran (OBS-1, AUT-4).\n// CLAIM_LOST (a stale, replayed or replaced claim; the database changed nothing) is counted and stops there: no retry,\n// no alert per item. Any refused finish (TENANT_MISMATCH above all) fails the run after every item was tried, so the\n// error workflow raises a platform alert (AUT-9). Only the error code is named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost'\n      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b\n      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nif (refused.length) {\n  throw new Error('Reminder finish refused: ' + [...new Set(refused)].join(', ') + ' (' + refused.length + ' of ' + items.length + ')');\n}\nreturn [{ json: { outcome: 'ok', finished: items.length, counts } }];\n"
       },
       "id": "5c86c223-ab6b-4757-8297-f2748511f507",
       "name": "Check finish",
