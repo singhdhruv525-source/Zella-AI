@@ -617,10 +617,30 @@ turns the stop on.
    `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify';`) is its own
    owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
+5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
+   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `669c5013…`), `zella_payment_stop_notify_due` (`490bb602…` to
+   `b5b60ebe…`) and `zella_payment_stop_state` (`c4312b3f…` to `d43eab21…`), widens the `payment_stop_events` reason check
+   and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
+   **It also needs the billing chain to `sql/zella_stripe_owner_pay.sql` applied first:** that file's
+   `customer.subscription.updated` handler is the only writer of the subscription's `collection_method`, which this
+   check reads. The file accepts only that handler exactly as owner-pay (`9042c946…`) or
+   `sql/zella_extra_line_money_rules.sql` (`e6430626…`) makes it; with any other version it refuses with
+   `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
+   so would never stop. A later file that changes the handler adds its version here.
+   Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. `sql/zella_payment_stop_packs.sql` (D-210), after step 5a. It changes `zella_owner_pack_buy(uuid,text,text)`
+   (owner-pay's `d10a9c76…` to `a76d8def…`, or stripe_packs' `ce968b09…` to `3ed9ee10…`) and
+   `zella_billing_maybe_reload(uuid,text)` (stripe_packs' `b6b17e57…` to `be5d829b…`, or money_dates' `1b77c1b9…` to
+   `ad37056b…`), each archived first; any other version refuses with `VERSION_MISMATCH`. **If
+   `sql/zella_money_dates.sql` is still not applied, apply it first:** after this file it would refuse, finding an auto
+   reload it was not written for. It takes `zella_schema_change` and then `zella_billing_chain`.
+   Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
+   the two results above.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
+Rollback, newest part first (`sql/rollback/zella_payment_stop_packs_rollback.sql`, then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
+rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
 first. R12a's keeps `payment_stop_events` when it has rows.

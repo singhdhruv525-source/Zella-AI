@@ -2541,6 +2541,27 @@ owner and the partner only (O3).
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
+**The stop on the renewal date with automatic payment off (D-137, G-01; `sql/zella_payment_stop_renewal.sql`, built,
+not applied).** The one check `zella_payment_stop` also answers stopped, reason `renewal_unpaid`, from the renewal
+moment, for a Stripe subscription with automatic payment off (`collection_method` `send_invoice`) whose
+`current_period_end` has passed: only a paid plan bill moves the period, so this is the new bill being unpaid. Paying
+moves the period and ends the stop at once (D-136). Automatic payment on stops only when the charge fails (D-142). The
+notice says the bill is unpaid, never that a payment failed, and `zella_payment_stop_state` gives the reason to the
+banner. If Stripe later marks that unpaid renewal bill past due, it is the same stop (reason `renewal_unpaid`, since the
+renewal moment), so there is no second notice and never "payment failed"; a bill past due inside the period stays
+`past_due`. The notice job skips rows the check rejects (cancelling at period end), so they can't fill its batch. The
+7-day early bill (D-138, G-03) extends this check when it is built. The file needs `sql/zella_stripe_owner_pay.sql`
+first: its `customer.subscription.updated` handler is the only writer of `collection_method`, so the file refuses
+(`VERSION_MISMATCH`) unless that handler is exactly owner-pay's or `zella_extra_line_money_rules.sql`'s version.
+
+**No pack purchase or auto reload while paused (D-210, D-206; `sql/zella_payment_stop_packs.sql`, built, not
+applied).** Zella Voice is prepaid, so while a business is paused for non-payment the only payments are the plan bill
+or a plan chosen to continue with. `zella_owner_pack_buy` (the purchase the owner's five argument version calls)
+refuses with `PAYMENT_REQUIRED`, before anything is recorded or sent to Stripe, and `zella_billing_maybe_reload` buys
+nothing, while the one check `zella_payment_stop` says the stop is enforced, for every reason, `renewal_unpaid`
+included (the old "subscription not active" check missed it, because the subscription stays `active`). A repeat of a
+purchase made before the pause answers with that purchase. While `payment_stop_live` is off both are only counted as a
+dry run. Paying the plan bill ends the stop and these refusals at once (`BIL-6`, `UX-3`).
 **One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
 applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
 `renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule
@@ -3683,6 +3704,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-198 | The hand edit of `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116), which only removes an AI model name, is a one-time exception to `AUT-6`, because that workflow has no source file in `n8n/src`; the held follow-up gives it one (#717). | §8, `AUT-6` |
 | D-199 | "Send again" on a staff invitation re-dates, counts limits and writes an audit row only after the final "invitation emails on" check passes, through a server-only step staff-invite calls after that check; `zella_resend_invitation` stops re-dating. Closes the D-187 gap (#704). | REQ-LC-06, `ARC-8` |
 | D-200 | Unpaid pay-as-you-go usage alone never stops a business's service; only an unpaid plan bill does (D-137); unpaid usage gets the normal unpaid-invoice reminders (#689). | §17, `BIL-6` |
+| D-210 | While a business is paused for non-payment, the server refuses add-on pack purchases and auto reload; the only payments are the plan bill or a chosen plan (D-216). Makes D-206 a server rule (`sql/zella_payment_stop_packs.sql`, #691). | §17, `BIL-6`, `UX-3` |
 
 ### 23.3 Rulebook alignment
 
