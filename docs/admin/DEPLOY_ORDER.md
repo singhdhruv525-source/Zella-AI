@@ -530,6 +530,48 @@ Verify: `select value from platform_settings where key = 'auth_invite_emails_liv
 `staff-invite` and `owner-provision-business` first, then `sql/rollback/zella_invite_email_gate_rollback.sql` (refuses
 while the switch is on or a request waits; keeps the dry run records).
 
+## Caller lead match guard (CodeRabbit finding, PR #241; 4 Dec 2026)
+
+`sql/zella_caller_lead_match_guard.sql` changes one block of `zella_ai_tool` (the phone assistant's `update_caller`).
+Nothing needs deploying with it. Needs the owner's approval (`NN-4`).
+
+- It applies to production's `zella_ai_tool` or to PR #235's version (`sql/zella_tool_policy_shared.sql`). #235's file
+  accepts only production's version, so if both go in, apply #235's file first, then this one. Applied the other way
+  round, #235's file stops with VERSION_MISMATCH and nothing changes.
+- Verify: `select md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure));` returns
+  `21a2b3204066d002304eb282cdccea10` (on production's version) or `6de80e5f1af8537c9192fdf2290735e2` (on #235's).
+- Rollback if needed: `sql/rollback/zella_caller_lead_match_guard_rollback.sql` through `sql/rollback/run.sh`. Roll it back
+  before rolling back #235's file.
+
+## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
+
+`sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
+owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
+
+1. Deploy the `provider-deletions` and `owner-provision-business` edge functions from this pull request.
+   - Until step 3 the worker's dispatch call has no function to ask, so it sends nothing (it fails closed); claimed rows
+     are picked up again after 10 minutes, and from step 3 on such a claim uses no attempt.
+   - Until step 3 the new `provider_deletion_retry` action fails with a server error (its database function doesn't
+     exist yet). From step 3 only a Zella Voice owner can use it, with a fresh two step code (D-118).
+2. Wait at least 10 minutes after step 1, so no run of the earlier worker (which sends a claimed row without the
+   dispatch step) is still going: it never runs with this file (CodeAnt on #232).
+3. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
+   Rows already in sending are stamped: they may have been sent (the file can't tell an earlier worker's claim from an
+   unsent one, so it assumes the worst: a later hold alerts for them and never cancels them silently). A business
+   already on hold has its queued and failed deletions cancelled now, its rows in sending marked held, and one urgent
+   "may have been sent" alert raised (D-111). A tenth failure the earlier code left as failed becomes a dead letter with
+   its alert, so a Zella Voice owner can retry it (D-118). Verify:
+   `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));` returns
+   `c9e3588829277923f422ac0e2e3bde52`, and `select count(*) from public.provider_deletions d where d.status in
+   ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
+4. Rollback, if needed, in this order (review 6201847052):
+   1. `sql/rollback/zella_legal_hold_deletions_rollback.sql` first, while the guarded worker from step 1 stays in place.
+      It refuses while any deletion is cancelled or a dead letter (a person decides about those first), while a deletion
+      a hold left in flight is still sending, and when a function, the trigger or the status check changed since.
+   2. Only if it succeeded: put the earlier `provider-deletions` function back. Until then the guarded worker sends
+      nothing (no dispatch step any more, it fails closed).
+   3. If the SQL rollback refused: keep the guarded worker. The earlier one would send rows the hold sweep cancelled.
+
 ## Inbound email sender (pull request replacing #209)
 
 `sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads

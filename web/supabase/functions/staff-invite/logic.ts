@@ -46,7 +46,7 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
 };
 
 export async function sendInvitation(deps: Deps, callerId: string, invitationId: string): Promise<Result> {
-  // Two-step sign-in comes first: everything after this runs with the service role, which the database's MFA rules
+  // Two step sign in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
   let mfaOk = false;
   try { mfaOk = await deps.mfaSatisfied(); } catch { mfaOk = false; }
