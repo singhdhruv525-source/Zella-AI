@@ -1,0 +1,140 @@
+#!/bin/bash
+# Billing words and steps follow "everything stops at once" (owner decisions D-63, D-123, D-136, D-142 of 4 and 5 Dec
+# 2026; docs/PAYMENTS_ARCHITECTURE.md A17 G-05 and G-07; NN-11, BIL-6, ARC-7): sql/zella_billing_stop_words.sql.
+#   - zella_billing_nonpayment_sweep: the 5-day pause (past_due -> paused_nonpayment, pause_after_days) is retired; the
+#     stop is at once through the one check (zella_payment_stop). The 30-day alert for a person stays, for any unpaid
+#     Stripe subscription (past_due or an older paused_nonpayment).
+#   - zella_billing_email_subscription_trg: D5 ("paused 5 days after") is retired; D6 and A2 unchanged.
+#   - zella_stripe_payment_problem: the in-app notice never says "so your receptionist is not paused" or "Your service
+#     stays on meanwhile"; it says service is stopped only while the stop is really enforced, "we will try your card
+#     again" only with automatic payment on (D-136), and D1 gets the same stopped fact.
+# Checks: before (the defects); refuses repeatable read; applies, twice; behavior; rollback exact, twice; drift.
+# Isolated server only (QA-1); fake businesses and cards (SEC-4). No Stripe call; nothing is sent (NN-3).
+set -u
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_bill_tpl}
+. "$(dirname "$0")/../locations/lib.sh"
+loc_build ${ZT_DB:-zpb_stop_words}
+loc_people
+BA=$(mkbiz 'Test Card Salon' 'America/Los_Angeles'); BB=$(mkbiz 'Test Invoice Salon' 'America/Denver'); BZ=$(mkbiz 'Test Old Salon' 'America/Chicago')
+for b in "$BA" "$BB" "$BZ"; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+member "$BA" "${U}01" owner > /dev/null; member "$BB" "${U}06" owner > /dev/null
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_email_intents_one_queue zella_billing_email_fixes; do
+  apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
+done
+q "create or replace function public.zella_payments_live() returns boolean language sql stable security definer set search_path = public as \$\$ select true \$\$" > /dev/null
+stripe_setup() { # business n
+  local plan_id; plan_id=$(q "select id from public.business_plans where business_id = '$1' order by version desc limit 1")
+  q "select public.zella_stripe_link_add('cus_$2', 'customer', '$1', false); select public.zella_stripe_link_add('sub_$2', 'subscription', '$1', false, 'checkout', null, null);
+     select public.zella_stripe_link_add('price_$2', 'price', '$1', false, 'plan_price', '$plan_id', 109900);
+     insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, current_period_start, current_period_end, metadata)
+     values ('$1', 'active', 'monthly', 'stripe', 'sub_$2', now() - interval '10 days', now() + interval '20 days', '{\"stripe_item\":\"si_$2\",\"stripe_price\":\"price_$2\"}');
+     select public.zella_billing_open_period('$1', now())" > /dev/null
+}
+stripe_setup "$BA" A; stripe_setup "$BB" B; stripe_setup "$BZ" Z
+evt() { # event id, type, object json
+  local oid otype id
+  oid=$(echo "$3" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])"); otype=$(echo "$3" | python3 -c "import json,sys; print(json.load(sys.stdin)['object'])")
+  q "select public.zella_stripe_event_store(jsonb_build_object('id', '$1', 'type', '$2', 'livemode', false, 'created', extract(epoch from now())::bigint, 'data', jsonb_build_object('object', jsonb_build_object('id', '$oid', 'object', '$otype'))), false)" > /dev/null
+  id=$(q "select id from public.billing_events where external_event_id = '$1'")
+  q "update public.billing_events set next_attempt_at = now() where id = '$id'" > /dev/null
+  q "select public.zella_stripe_apply_event('$id', \$j\$$3\$j\$::jsonb, false)"
+}
+inv() { # id status reason total paid sub [decline] [next attempt]
+  python3 - "$@" <<'PY'
+import json, sys, time
+i, st, reason, total, paid, sub = sys.argv[1:7]; decline = sys.argv[7] if len(sys.argv) > 7 else ""; nxt = sys.argv[8] if len(sys.argv) > 8 else ""
+start = int(time.time()) - 86400 if reason == "subscription_cycle" and st == "paid" else int(time.time()) + 20 * 86400
+o = {"id": i, "object": "invoice", "status": st, "currency": "usd", "amount_paid": int(paid), "amount_due": int(total), "total": int(total), "number": "ZV " + i,
+  "customer": "cus_" + sub, "billing_reason": reason, "livemode": False, "payment_intent": "pi_" + i, "next_payment_attempt": int(nxt) if nxt else None,
+  "period_start": start, "period_end": start + 2592000,
+  "parent": {"subscription_details": {"subscription": "sub_" + sub}},
+  "lines": {"data": [{"amount": int(total), "quantity": 1, "description": "Apex plan", "pricing": {"price_details": {"price": "price_" + sub}}, "period": {"start": start, "end": start + 2592000}}], "has_more": False}}
+if decline: o["zella_last_payment_error"] = {"code": "card_declined", "decline_code": decline}
+import os
+if os.environ.get("PDF"): o["invoice_pdf"] = os.environ["PDF"]
+print(json.dumps(o))
+PY
+}
+stripe_setup "$BA" A; stripe_setup "$BB" B; stripe_setup "$BZ" Z
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BB'" > /dev/null
+F=$REPO/sql/zella_billing_stop_words.sql; RB=$REPO/sql/rollback/zella_billing_stop_words_rollback.sql
+NEXT=$(( $(date +%s) + 3 * 86400 ))
+pd() { q "update public.subscriptions set status = '$2' where business_id = '$1'; update public.subscriptions set past_due_since = now() - interval '$3' where business_id = '$1'" > /dev/null; }  # status, then its start (a trigger stamps the start on a status change)
+st() { q "select status from public.subscriptions where business_id = '$1'"; }
+# every notice of that kind for the business, joined (the subscription's own status trigger also writes one)
+note() { q "select coalesce((select string_agg(title || ' ' || body, ' || ' order by title, body) from public.staff_notifications where business_id = '$1' and kind = '$2'), 'none')"; }
+nd() { q "select count(*) from public.billing_email_intents where code = '$1' and business_id = '$2'"; }
+alerts() { q "select count(*) from public.platform_alerts where kind = 'billing_unpaid_30_days' and business_id = '$1'"; }
+reset() { q "update public.subscriptions set status = 'active', past_due_since = null; delete from public.staff_notifications; delete from public.billing_email_intents;
+             delete from public.platform_alerts where kind in ('billing_nonpayment', 'billing_unpaid_30_days')" > /dev/null; }
+fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), ''), '|' order by p.oid::regprocedure::text))
+          || (select count(*) from public.zella_function_archive where migration = 'zella_billing_stop_words')
+          from pg_proc p where p.oid in (to_regprocedure('public.zella_billing_nonpayment_sweep()'), to_regprocedure('public.zella_billing_email_subscription_trg()'),
+                                         to_regprocedure('public.zella_stripe_payment_problem(billing_events,jsonb,text)'))"; }
+
+# ---- before: the defects
+pd "$BA" past_due '6 days'
+q "select public.zella_billing_nonpayment_sweep()" > /dev/null
+[ "$(st "$BA")/$(nd D5 "$BA")" = "paused_nonpayment/1" ] && ok "before: 5 days past due moves to paused_nonpayment and queues D5 (D-63 says at once)" || bad "before sweep $(st "$BA")"
+reset
+evt evt_b1 invoice.payment_failed "$(inv in_Ab1 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
+[[ "$(note "$BA" payment_failed)" == *"is not paused"* ]] && ok "before: the failed payment notice says the receptionist is not paused" || bad "before notice $(note "$BA" payment_failed)"
+reset
+[ -f "$F" ] || { bad "sql/zella_billing_stop_words.sql does not exist yet"; loc_done; exit 1; }
+FP0=$(fp)
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
+  && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
+FP1=$(fp)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again, changing nothing (DB-2)" || bad "twice"
+
+# ---- the sweep (G-07)
+pd "$BA" past_due '6 days'; pd "$BB" past_due '31 days'; pd "$BZ" paused_nonpayment '40 days'
+R=$(q "select public.zella_billing_nonpayment_sweep()")
+[ "$(st "$BA")/$(nd D5 "$BA")/$(note "$BA" payment_overdue)" = "past_due/0/none" ] && ok "no 5-day pause: past due stays past due (stopped at once by the one check), no D5, no pause notice" || bad "sweep A $(st "$BA") $R"
+[ "$(alerts "$BB")/$(alerts "$BZ")/$(alerts "$BA")" = "1/1/0" ] && ok "the 30-day alert for a person stays: past due 31 days and an older paused one; not at 6 days" || bad "alerts $(alerts "$BB")/$(alerts "$BZ")/$(alerts "$BA") $R"
+q "select public.zella_billing_nonpayment_sweep()" > /dev/null
+[ "$(q "select occurrences from public.platform_alerts where kind = 'billing_unpaid_30_days' and business_id = '$BB'")" -ge 1 ] && [ "$(alerts "$BB")" = 1 ] && ok "one alert per subscription (deduplicated)" || bad "alert dedupe"
+reset
+
+# ---- D5 retired, D6 kept
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$BA'" > /dev/null
+q "update public.subscriptions set status = 'paused_nonpayment' where business_id = '$BA'" > /dev/null
+[ "$(nd D5 "$BA")" = 0 ] && ok "D5 is retired: nothing is queued (D-63: service stops at the first failed payment, D1 says so)" || bad "D5 $(nd D5 "$BA")"
+q "update public.subscriptions set status = 'active' where business_id = '$BA'" > /dev/null
+[ "$(nd D6 "$BA")" = 1 ] && ok "D6 (payment recovered) still queued" || bad "D6"
+reset
+
+# ---- the failed payment notice and D1 (G-05)
+evt evt_a1 invoice.payment_failed "$(inv in_A1 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" != *"not paused"* && "$N" != *"stays on"* && "$N" == *"try your card again"* ]] && ok "auto pay on: the notice says Stripe tries the card again, never that service stays on" || bad "on: $N"
+[[ "$N" != *"stopped"* ]] && ok "the payment stop isn't installed or enforced here: no claim that service stopped (NN-11)" || bad "claims stop: $N"
+[ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] && ok "D1 carries stopped false when the stop isn't enforced" || bad "D1 stopped fact"
+reset
+# the stop enforced (the one check stubbed to answer enforced for this isolated copy only)
+q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', true, 'enforced', true, 'reason', 'past_due') \$\$" > /dev/null
+evt evt_a2 invoice.payment_failed "$(inv in_A2 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" == *"stopped"* && "$N" == *"until the bill is paid"* && "$N" == *"try your card again"* ]] && ok "stop enforced, auto pay on: service is stopped until the bill is paid, and Stripe retries (D-63, D-142)" || bad "enforced on: $N"
+[ "$(q "select data ->> 'stopped' from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = true ] && ok "D1 carries stopped true" || bad "D1 true"
+evt evt_b2 invoice.payment_failed "$(inv in_B2 open subscription_cycle 109900 0 B)" > /dev/null
+N=$(note "$BB" payment_failed)
+[[ "$N" == *"stopped"* && "$N" != *"try your card"* ]] && ok "auto pay off: no promise to retry a card (D-136)" || bad "off: $N"
+evt evt_a3 invoice.payment_action_required "$(inv in_A3 open subscription_cycle 109900 0 A)" > /dev/null
+N=$(q "select title || ' ' || body from public.staff_notifications where business_id = '$BA' and kind = 'payment_failed' and title like '%confirm%' limit 1")
+[[ "$N" != *"stays on"* && "$N" == *"stopped"* ]] && ok "a bank check: never says service stays on" || bad "action: $N"
+q "drop function public.zella_payment_stop(uuid)" > /dev/null
+reset
+
+# ---- rollback and drift
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback restores the 5-day step, D5 and the old notice exactly (DB-4)" || bad "rollback $(grep -m1 ERROR <("${P[@]}" -f "$RB" 2>&1))"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback again changes nothing" || bad "rollback twice"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again after the rollback" || bad "reapply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_billing_nonpayment_sweep()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+FPD=$(fp)
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$FPD" ] && ok "apply refuses a changed function, changing nothing (DB-3)" || bad "drift apply"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$FPD" ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rollback"
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1
+loc_done

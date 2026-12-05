@@ -2410,6 +2410,11 @@ owner and the partner only (O3).
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
+**No 5-day pause; true words about the stop (D-63, D-142, G-05, G-07; `sql/zella_billing_stop_words.sql`, built, not
+applied).** `zella_billing_nonpayment_sweep` no longer pauses after `pause_after_days`; a past due subscription stays
+past due and is stopped by the one check. The 30-day alert for a person stays. D5 is retired. The failed payment notice
+and D1 say service is stopped only while the stop is enforced, and promise a card retry only with automatic payment on.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |

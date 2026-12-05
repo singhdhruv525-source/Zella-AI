@@ -1,0 +1,126 @@
+-- Zella Voice: billing steps and words follow "everything stops at once" (owner decisions D-63, D-123, D-136 and D-142
+-- of 4 and 5 Dec 2026; docs/PAYMENTS_ARCHITECTURE.md A17 G-05 and G-07; rules NN-11, BIL-6, ARC-7, UX-1).
+-- Purpose:
+--   1. zella_billing_nonpayment_sweep (sql/zella_stripe_renewals.sql's version, archived first): the 5-day pause
+--      (past_due -> paused_nonpayment after billing_rules.pause_after_days) is retired. Service stops at the first
+--      failed plan payment through the one check (zella_payment_stop, #671 to #691), so a past due subscription simply
+--      stays past due until it is paid. The 30-day alert for a person stays (past due, or an older paused one);
+--      nothing is cancelled or deleted. The answer keeps its shape ({paused: 0, alerted}). pause_after_days is no
+--      longer read here (the setting itself is not changed).
+--   2. zella_billing_email_subscription_trg (sql/zella_billing_email_fixes.sql's version, archived first): D5 ("Your
+--      service is paused", 5 days after) is retired, as there is no such moment any more; D1 says service stopped. D6
+--      and A2 unchanged.
+--   3. zella_stripe_payment_problem (email fixes' version, archived first): the owner's in-app notice no longer says "so
+--      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
+--      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
+--      never claimed while it is a dry run or not installed); "We will try your card again" only with automatic payment
+--      on (Stripe retries, D-136); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
+--      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js).
+-- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
+-- (one notice per stop); no D1 is added for it.
+-- Who can do what after it: unchanged; server only (create or replace keeps the grants).
+-- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1); sql/zella_stripe_renewals.sql (live).
+-- Version guard (DB-3): each function is the version above (archived first) or this file's, otherwise VERSION_MISMATCH
+-- and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
+-- Verify: tests/billing_stop_words/run.sh, _shared/billingEmails_test.ts.
+-- Rollback: sql/rollback/zella_billing_stop_words_rollback.sql (exact: the 5-day step, D5 and the old notice return).
+-- Needs the owner's approval before it is applied to production (NN-4).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock (docs/admin/DEPLOY_ORDER.md)
+do $$
+declare s text; d text;
+  known constant jsonb := '{
+    "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
+    "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "abab2bd5c2cb9e80252c88554721becd"]
+  }';
+begin
+  for s in select jsonb_object_keys(known) loop
+    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_billing_email_fixes.sql first)', s; end if;
+    d := pg_get_functiondef(s::regprocedure);
+    if md5(d) = known -> s ->> 0 then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_billing_stop_words', s, d, md5(d))
+      on conflict (migration, signature) do nothing;
+    elsif md5(d) <> known -> s ->> 1 then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (apply sql/zella_billing_email_fixes.sql first)', s;
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.zella_billing_nonpayment_sweep() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s record; n_alert int := 0;
+begin
+  if not public.zella_payments_live() then return jsonb_build_object('paused', 0, 'alerted', 0, 'off', true); end if;
+  /* zella_billing_stop_words (D-63, D-123, G-07): the 5-day pause (pause_after_days) is retired; service stops at the
+     first failed payment through the one check (zella_payment_stop). 30 days unpaid still raises an alert for a
+     person; nothing is cancelled or deleted here. */
+  for s in select * from public.subscriptions where provider = 'stripe' and status in ('past_due', 'paused_nonpayment')
+              and past_due_since < now() - interval '30 days' loop
+    perform public.zella_platform_alert('billing_unpaid_30_days', 'Unpaid for 30 days: a person decides what happens next', null, 'urgent', s.business_id, 'billing_unpaid_30:' || s.id);
+    n_alert := n_alert + 1;
+  end loop;
+  return jsonb_build_object('paused', 0, 'alerted', n_alert);
+end $$;
+
+create or replace function public.zella_billing_email_subscription_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.provider is distinct from 'stripe' or new.status is not distinct from old.status then return null; end if;
+  /* zella_billing_stop_words: D5 ("paused 5 days after") is retired (D-63: service stops at the first failed payment,
+     D1 says so) */
+  if new.status = 'active' and old.status in ('past_due', 'paused_nonpayment', 'grace_period') then
+    perform public.zella_billing_email(new.business_id, 'D6', new.id::text, to_char(coalesce(new.current_period_start, now()), 'YYYYMMDD'), '{}');
+  elsif new.status = 'trial' and old.status = 'pending_payment' then
+    perform public.zella_billing_email(new.business_id, 'A2', new.id::text, '1', jsonb_strip_nulls(jsonb_build_object('trialEnd', public.zella_business_time_text(new.business_id, new.trial_end_at, false))));
+  end if;
+  return null;
+end $$;
+
+create or replace function public.zella_stripe_payment_problem(e public.billing_events, o jsonb, p_kind text) returns text
+language plpgsql security definer set search_path = public as $$
+declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
+  v_line_start timestamptz := (select max(to_timestamp((x #>> '{period,start}')::double precision)) from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x);
+begin
+  perform set_config('zella.invoice_problem', jsonb_build_object('invoice', o ->> 'id', 'kind', p_kind, 'retry', o ->> 'next_payment_attempt',
+    'decline', coalesce(o #>> '{zella_last_payment_error,decline_code}', o #>> '{zella_last_payment_error,code}'))::text, true);
+  if o ->> 'status' = 'paid' then return 'older'; end if;   -- fetched now: it was paid meanwhile
+  inv := public.zella_stripe_invoice_upsert(v_biz, o, null);
+  if inv.status = 'paid' then return 'older'; end if;
+  update public.billing_invoices set status = case when status in ('draft', 'open') then 'payment_failed' else status end, updated_at = now() where id = inv.id;
+  update public.billing_events set business_id = v_biz where id = e.id;
+  select * into s from public.subscriptions where business_id = v_biz for update;
+  -- only a failure of THIS subscription's current or next period changes service; an older invoice's failure is recorded
+  -- only (a newer period is already paid)
+  if b ->> 'link_kind' = 'subscription' and s.id is not null and s.status in ('active', 'trial', 'renewal_due') and o ->> 'billing_reason' in ('subscription_cycle', 'subscription_create')
+     and s.external_subscription_id is not distinct from b ->> 'subscription'
+     and (s.current_period_start is null or v_line_start is null or v_line_start > s.current_period_start) then
+    update public.subscriptions set status = 'past_due', past_due_since = coalesce(past_due_since, now()), updated_at = now() where id = s.id;
+  end if;
+  /* zella_billing_stop_words (D-63, D-136, D-142; NN-11): the words say service is stopped only while the one check
+     really enforces it, and that the card is tried again only with automatic payment on (Stripe retries then) */
+  select * into s from public.subscriptions where business_id = v_biz;
+  v_on := coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice';
+  if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
+    execute 'select coalesce((public.zella_payment_stop($1) ->> ''enforced'')::boolean, false)' into v_stopped using v_biz;
+  end if;
+  -- D1 and D2, queued by this invoice's change above in this transaction, carry the same fact
+  update public.billing_email_intents set data = data || jsonb_build_object('stopped', coalesce(v_stopped, false))
+   where business_id = v_biz and code in ('D1', 'D2') and dedupe_key in ('email:D1:' || (o ->> 'id') || ':1', 'email:D2:' || (o ->> 'id') || ':1')
+     and created_at = now();
+  perform public.zella_notify_owners(v_biz, 'payment_failed',
+    case p_kind when 'action' then 'Your bank needs you to confirm a payment' else 'Your payment did not go through' end,
+    case when v_stopped then case p_kind when 'action' then 'Service is stopped until the payment is confirmed. ' else 'Service is stopped until the bill is paid. ' end else '' end
+      || case when p_kind = 'action' then 'Open the payment link in Settings, Billing to confirm it with your bank.'
+              when v_on then 'We will try your card again over the next few days. You can pay now or update your card in Settings, Billing.'
+              else 'Pay the bill in Settings, Billing.' end
+      || case when v_stopped then ' Paying turns everything back on at once.' else '' end,
+    'urgent', 'settings');
+  return 'applied';
+end $$;
+commit;

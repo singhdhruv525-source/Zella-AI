@@ -109,6 +109,10 @@ const e = (code, group, name, when, mandatory, build) => ({ code, group, name, w
 const L = (d, path) => `${d.appUrl}${path}`;
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
+// the stop, only when the database says it is enforced (stopped: true); otherwise nothing is claimed (NN-11)
+const stoppedWords = (d) => !(has(d, "stopped") && d.stopped === true) ? "" : d.hasFallback
+  ? ` Your AI receptionist has stopped answering and calls go to ${d.fallbackPhone} until it is paid.`
+  : " Your AI receptionist has stopped answering until it is paid."
 // facts a trigger sends only sometimes: read with "in", so strict mode never holds an email for them
 const has = (d, k) => k in d && d[k] !== null && d[k] !== undefined && d[k] !== "";
 const rows = (title, list, tone) => ({ t: "rows", title, rows: list, ...(tone ? { tone } : {}) });
@@ -731,12 +735,14 @@ export const EMAILS = [
     blocks: [{ t: "nowAfter", done: true, title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
     button: ["Download PDF", L(d, BILLING)], footer: BILL_FOOT })),
 
+  // D-63, D-142: service stops at the first failed plan payment, but only while the stop is really enforced
+  // (stopped: true from the database); never "keeps answering" and never a claim when it isn't known (NN-11)
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment of ${d.total} didn't go through`, headline: "Your payment didn't go through",
-    summary: { text: `${d.reason}${has(d, "retryDate") ? ` We will try again on ${d.retryDate}.` : ""} Your AI receptionist keeps answering calls while you sort it out.`,
+    summary: { text: `${d.reason}${has(d, "retryDate") && !(has(d, "autoPayOn") && d.autoPayOn === false) ? ` We will try again on ${d.retryDate}.` : ""}${stoppedWords(d)}`,
       tiles: [["Amount due", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
-    blocks: [...(has(d, "retryDate") ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
-      alert("Paying now stops all of this", "Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.")],
+    blocks: [...(has(d, "retryDate") && !(has(d, "autoPayOn") && d.autoPayOn === false) ? [{ t: "timeline", title: "What happens next", steps: [["done", "x", "Payment didn't go through", "Today", ["Declined"]], ["now", "refresh", "We try again", d.retryDate, ["Next"]]] }] : []),
+      alert(has(d, "stopped") && d.stopped === true ? "Paying now turns everything back on" : "Paying now stops all of this", "Pay with the button below or in the app at Settings > Billing. Both open the same secure Stripe page, so you can't pay twice.")],
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
   e("D2", "billing_d", "Confirm your payment", "the bank asks for confirmation (3D Secure)", M, (d) => ({
     tone: "heads", icon: "shield", label: "Confirm", subject: "Your bank needs you to confirm a payment", headline: "Please confirm your payment",
@@ -748,14 +754,14 @@ export const EMAILS = [
   e("D9", "billing_d", "Account active again", "a suspension for an overdue payment is lifted", M, (d) => ({
     tone: "good", icon: "bolt", label: "Active again", subject: "Your Zella Voice account is active again", headline: "Your account is active again", sub: d.date,
     summary: { text: `Your account is active again from ${d.date}. Your AI receptionist is answering calls.` }, button: ["Open Zella Voice", L(d, "/")], footer: BILL_FOOT })),
-  e("D3", "billing_d", "Retry failed", "each failed retry", M, (d) => ({
+  e("D3", "billing_d", "Retry failed", "each failed retry, with automatic payment on", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment attempt ${d.attempt} failed`, headline: "We still couldn't take the payment",
-    summary: { text: `${d.reason} Your AI receptionist pauses on ${d.pauseDate} unless the invoice is paid.`, tiles: [["Pauses on", d.pauseDate, null, true]] },
+    summary: { text: `${d.reason}${has(d, "retryDate") ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
-  e("D4", "billing_d", "Final notice", "the day before the pause", M, (d) => ({
-    tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: your service pauses tomorrow", headline: "Your service pauses tomorrow",
-    summary: { text: `Unless ${d.total} is paid today, calls go to ${d.fallbackPhone} from tomorrow and your AI receptionist stops answering.` }, button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
-  e("D5", "billing_d", "Service paused", "5 days after the failed payment", M, (d) => ({
+  e("D4", "billing_d", "Final notice", "the day before the last try on the card, with automatic payment on", M, (d) => ({
+    tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
+    summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` }, button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+  e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your service is paused: payment overdue", headline: "Your AI receptionist is paused",
     summary: { text: d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`
       : "Callers hear a short message that the business can't take their call right now. Pay now and your AI receptionist answers again within a minute." },
