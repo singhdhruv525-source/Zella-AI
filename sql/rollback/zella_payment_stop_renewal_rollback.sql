@@ -34,7 +34,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "669c501322c63aa7c7a9a495f0ec4693"],
     "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "b5b60ebef9ca75f380451c7299e61814"],
-    "public.zella_payment_stop_state(uuid)": ["eda0102fbb76c48652a04c45eae1f231", "5c18e5d16c84b5208e9823b8166c86a9"]
+    "public.zella_payment_stop_state(uuid)": ["e0faec91f2fb0774b6754e28382a0b1f", "5c18e5d16c84b5208e9823b8166c86a9"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
