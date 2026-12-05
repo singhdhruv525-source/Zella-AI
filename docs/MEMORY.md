@@ -257,8 +257,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   `zella_assistant_config`'s voice model list, moves to the setting `voice_llm_vapi_models` with
   `sql/zella_voice_model_list.sql`: built, **not applied**, needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`).
   Owner decision (5 Dec 2026): the applied migration files stay unchanged, as history.
+  One-time exception to `AUT-6` (owner decision D-198, 5 Dec 2026): the hand edit of
+  `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116) is allowed, because that workflow has no source file and
+  `node n8n/src/build.mjs` leaves it unchanged. **Held follow-up:** give that workflow a source file in `n8n/src`.
   Two gaps found in review (CodeAnt on PR #717), not fixed there:
-  1. **No alert for a missing model:** with a live AI feature and its model setting missing, the claim functions hand
+  1. **No alert for a missing model** (owner, 5 Dec 2026: **held follow-up**, not part of #717): with a live AI feature and its model setting missing, the claim functions hand
      out no work (`sql/zella_model_defaults.sql`) and nothing tells anyone; the work waits silently. The n8n steps'
      own refusal never runs, because no item reaches them. A fix belongs in the database (`NN-6`, `ARC-3`): the claim
      functions or the dispatcher raise one deduplicated platform alert. That needs its own migration, ordered with
