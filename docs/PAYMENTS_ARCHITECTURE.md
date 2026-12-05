@@ -326,7 +326,7 @@ sequenceDiagram
   BO->>ST: Pay now (the bill's own PaymentIntent, our page)
   ST-->>DB: invoice.paid (manual, fetched, bound to the prepaid_bills row) → "Paid in advance", receipt
   Note over ST: renewal date: Stripe's renewal invoice = plan price + our credit item = $0 (plus pay-as-you-go)
-  ST-->>DB: invoice.paid ($0, subscription_cycle)
+  ST-->>DB: invoice.finalized (subscription_cycle, our credit line on it, invoice.paid follows at once when it is $0)
   alt early bill paid
     DB->>DB: new period, new allowances, no break
   else early bill unpaid
@@ -342,9 +342,17 @@ Rules that make it safe:
   and the draft are removed and the normal renewal invoice becomes the bill.
 - **One payable plan bill.** The early bill is the only plan bill with money due; Stripe's renewal invoice is $0 for the
   plan. The `prepaid_bills` row (unique business + period, with a version) ties them together.
-- **The grant.** `subscription_cycle` with a $0 plan line opens the new period only when the period's early bill is
-  paid. The early bill's own `invoice.paid` (billing reason `manual`, a new grant bound to the `prepaid_bills` row and
-  amount) opens it at once when the renewal has already passed.
+- **The grant.** The new plan period opens from the renewal invoice once Stripe has finalized it with our credit line
+  (`invoice.finalized`, billing reason `subscription_cycle`, the plan line netted to $0 by our credit, bound to the
+  `prepaid_bills` row) **and** the period's early bill is paid. It never waits for the rest of that invoice to be paid:
+  pay-as-you-go usage on it is a separate charge. With automatic payment off, an invoice that still has usage on it
+  stays open for the owner to pay, and that never holds back the plan period or its allowances. The early bill's own
+  `invoice.paid` (billing reason `manual`, bound to the `prepaid_bills` row and amount) opens the period at once when the
+  renewal has already passed. A renewal invoice that is $0 is paid by Stripe at once; its `invoice.paid` finds the period
+  already open and changes nothing.
+- **Unpaid usage is not the plan bill.** Whether unpaid pay-as-you-go usage on the renewal invoice should stop service
+  is an owner question (Q-8, A17). D-137 stops service for an unpaid plan bill. Until the owner answers, usage alone
+  never stops service; it follows the usual unpaid-invoice reminders.
 - **No stop in the gap.** Between the renewal moment and Stripe's $0 renewal invoice (about an hour) the period has not
   moved yet: the stop check treats "early bill for the next period paid" as not stopped.
 - **The credit item never lands anywhere else.** Before any other invoice for the subscription can be created (a plan
@@ -847,7 +855,7 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 |---|---|---|---|
 | G-01 | High | With automatic payment off, service keeps running for 3 days after the renewal date while the bill is unpaid. The owner decided it stops on the renewal date (D-137). | In the one stop check (`zella_payment_stop`, #671): also stopped (reason `renewal_unpaid`) when the subscription is `send_invoice`, active, not cancelling, and `now() >= current_period_end` (only a paid plan bill moves the period), **unless the early bill for the next period is paid** (A7.2, the gap before Stripe's $0 renewal invoice). Tests for on, off, paid early, paid late, the one-hour gap. |
 | G-02 | High | An old daily job marks a business past due 2 days after its period ends, separately from Stripe. Two rules can disagree (`ARC-7`, `NN-6`). | Remove Stripe subscriptions from the second loop of `zella_check_renewals` (`provider = 'stripe'` excluded); keep it for any non-Stripe rows. |
-| G-03 | High | The 7-day early bill (D-138) is not built. Without it an auto-off business is stopped at every renewal. | Build A7.2 option A: `prepaid_bills` table, scheduler 7 days before each renewal, the outbox chain (item, invoice, finalize, credit item) with the keys in §8.1, the grant rules, the credit-removal rule, the emails and reminders. Sandbox proofs first (A18). |
+| G-03 | High | The 7-day early bill (D-138) is not built. Without it an auto-off business is stopped at every renewal. | Build A7.2 option A: `prepaid_bills` table, scheduler 7 days before each renewal, the outbox chain in A7.2's order (draft invoice with pending items excluded, the plan item attached to it, the credit item, then finalize) with the keys in §8.1, the grant rules (the plan period opens from the finalized renewal invoice and the paid early bill, never waiting on usage), the credit-removal rule, the emails and reminders. Sandbox proofs first (A18). |
 | G-04 | Closed by D-142 | With automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails. | Nothing to build; keep a test that the stop starts on `invoice.payment_failed`, not at renewal. |
 | G-05 | High | Emails and screens say untrue things: "we'll charge your Visa" when auto pay is off; "your receptionist is not paused"; "keeps answering calls"; "pauses 5 days after it's due"; "due in 3 days". | One pass over every billing email (A3, B1, C1, D1, D3 to D5, H1), the in-app notices in `sql/zella_stripe_renewals.sql`, the auto pay dialog and its words: "Service stops on your renewal date until the bill is paid" (D-137), and the 7-day bill (D-138). Pass `autoPayOn` from the triggers. |
 | G-06 | Medium | If Stripe ever sent a second, different event for the first invoice, the first-payment grant would run again and could switch a business that is now past due back to active without payment. | In `zella_stripe_grant_subscription_create`: return at once when the checkout is already `paid`. Test with a replayed first invoice after a failed renewal. |
@@ -907,6 +915,7 @@ the PR.
 | Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **decided:** yes, 1 hour |
 | Q-6 | A plan change or extra line while a prepaid credit waits? | **D-144:** allowed, paid with the change, the credit never absorbed (G-23, A7.3) |
 | Q-7 | A paid early bill when the owner cancels at period end before the renewal (no service given for that period): refund in full outside the 24-hour plan-fee rule? | **answered 5 Dec 2026, wider:** a retention call first; every refund is processed by a Zella Voice owner from the admin dashboard; no automatic refunds anywhere (G-08, G-39) |
+| Q-8 | With automatic payment off and the early bill paid, the renewal invoice can still carry pay-as-you-go usage. If that usage stays unpaid, should service stop? | **waiting for the owner**; recommendation: no stop for usage alone (D-137 is about the plan bill); reminders as for any unpaid invoice |
 
 ---
 
