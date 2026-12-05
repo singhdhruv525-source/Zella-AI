@@ -133,6 +133,12 @@ N=$(note "$BA" payment_failed)
 [[ "$N" != *"stopped"* ]] && ok "the payment stop isn't installed or enforced here: no claim that service stopped (NN-11)" || bad "claims stop: $N"
 [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] && ok "D1 carries stopped false when the stop isn't enforced" || bad "D1 stopped fact"
 reset
+# CodeAnt on #699 (P1): auto pay on, but Stripe has no further attempt scheduled (its last retry failed:
+# next_payment_attempt null): never "we will try your card again"; pay in Settings, Billing instead (NN-11)
+evt evt_a8n invoice.payment_failed "$(inv in_A8N open subscription_cycle 109900 0 A insufficient_funds)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" != *"try your card again"* && "$N" == *"Pay the bill in Settings, Billing."* ]] && ok "auto pay on, no retry scheduled by Stripe: no retry promised, pay in Settings, Billing" || bad "no next attempt: $N"
+reset
 # CodeAnt on #699 (round of 16:40): no subscription row, so automatic payment is unknown: no retry is promised and D1
 # carries no autoPayOn (the renderer reads only autoPayOn === true as on)
 BN=$(mkbiz 'Test Nosub Salon' 'America/Chicago'); industry "$BN" beauty-salon; plan "$BN" apex 3 > /dev/null; member "$BN" "${U}01" owner > /dev/null

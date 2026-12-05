@@ -19,7 +19,7 @@
 --      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
 --      never claimed while it is a dry run or not installed); "We will try your card again" only with automatic payment
---      on (Stripe retries, D-136); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
+--      on (Stripe retries, D-136) and a retry Stripe has scheduled (next_payment_attempt); otherwise "Pay the bill in Settings, Billing". D1 and D2, queued by the same change,
 --      get the fact stopped (true or false) so the email says the same (_shared/businessEmails.js), autoPayOn from the
 --      same subscription row (no retry date with auto pay off, D-136), and callsForwarded: true only when the call gate
 --      (zella_call_gate, when installed) answers 'forward' for the business (D-76, D-126, G-37). "Stopped" means the
@@ -50,7 +50,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "3cb594f9e603a58b38f007284d02aead"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -153,7 +153,8 @@ begin
     case p_kind when 'action' then 'Your bank needs you to confirm a payment' else 'Your payment did not go through' end,
     case when v_stopped then case p_kind when 'action' then 'Service is stopped until the payment is confirmed. ' else 'Service is stopped until the bill is paid. ' end else '' end
       || case when p_kind = 'action' then 'Open the payment link in Settings, Billing to confirm it with your bank.'
-              when v_on is true then 'We will try your card again over the next few days. You can pay now or update your card in Settings, Billing.'
+              -- a retry only when Stripe has one scheduled (its last retry leaves next_payment_attempt empty; CodeAnt on #699)
+              when v_on is true and coalesce(o ->> 'next_payment_attempt', '') <> '' then 'We will try your card again over the next few days. You can pay now or update your card in Settings, Billing.'
               else 'Pay the bill in Settings, Billing.' end
       || case when v_stopped then ' Paying turns everything back on at once.' else '' end,
     'urgent', 'settings');
