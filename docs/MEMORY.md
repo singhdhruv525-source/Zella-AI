@@ -593,7 +593,8 @@ most often needed:
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
   renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
-  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Stripe later marking
+  the unpaid renewal past due keeps the same stop (no second notice). G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
