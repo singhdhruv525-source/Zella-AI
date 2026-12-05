@@ -355,7 +355,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 |---|---|---|
 | **Team and staff** | The staff list (named by the industry, and the page is titled with that word, for example "Restaurant staff"), skills, time off, handovers. | Built |
 | **Scorecards** | Per-staff results with nudges. | Built |
-| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins). | Built |
+| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins). Resending follows the same rule as inviting: only the business owner resends an admin's invitation, and a business owner's own invitation is never resent from Team access (a Zella Voice platform admin with permission to manage businesses resends it, from the admin's Businesses page; this resend rule is built, not applied: `sql/zella_invitation_resend_authorization.sql`). | Built |
 | **Approvals** | Two-person approval for risky actions (exports, erasure, role changes). | Built |
 | **Security log** | Who did what in this business. | Built |
 | **Integrations** | Calendar (Google, Outlook), Shopify, Google leads, Meta, website. | Built (each provider stays off until approved) |
