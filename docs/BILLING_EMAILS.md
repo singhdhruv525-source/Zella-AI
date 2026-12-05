@@ -221,7 +221,11 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off (built today; replaced by D-137 and D-138): invoice due in 3 days, overdue path on day 4, pause on day 5.
+- Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date with its reminders; paid by the
+  renewal date, no stop; unpaid on the renewal date, service stops at once and comes back as soon as it is paid. (Replaces
+  the old test of a 3-day due date, an overdue path on day 4 and a pause on day 5.)
+- Auto-debit on (D-63, D-142): service keeps running during Stripe's charge window and stops at once when the charge
+  fails; no day 4 notice and no day 5 pause.
 - Renewal notice: auto-debit text with a working card; auto-debit-off text; payment-needed text with no card or a failed last charge.
 - Mismatch held; bounce recorded and alerted; optional email off → not sent, mandatory → always sent.
 - Stripe sandbox proof that Stripe itself sends no customer email, except its expiring card email if the owner chooses that for B2 (then Zella Voice's B2 stays disabled, and the test checks that it is never sent).

@@ -45,8 +45,9 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
   marks anything paid. A page saying "payment done" never grants anything (`NN-11`).
 - **Service follows the plan bill** (D-63, D-123, D-136, D-137, D-138). Automatic payment on: Stripe charges the card on
   the renewal date and retries. Automatic payment off: the plan bill is issued 7 days before the renewal date and the
-  owner pays it. Either way, while the current plan bill is unpaid on or after the renewal date, service stops, and it
-  comes back as soon as it is paid. A live call is never cut (`BIL-5`).
+  owner pays it. With automatic payment on, service keeps running during Stripe's charge window and stops at once if
+  the charge fails (D-142). With automatic payment off, service stops on the renewal date while the plan bill is unpaid
+  (D-137). Either way it comes back as soon as the bill is paid. A live call is never cut (`BIL-5`).
 - **Everything can be repeated safely**: a double click, a second tab, a lost reply, a crashed worker, a webhook sent
   twice or out of order. Section A14 shows the key that stops each one.
 
@@ -77,7 +78,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 
 | **D-140 (5 Dec 2026)** | automatic payment is ON by default at onboarding; turning it off asks the owner for a reason, stored and audited; one line says why on helps: no break at renewal | A7.1 | not built (G-21) |
 | **D-141 (5 Dec 2026)** | with automatic payment off, auto reload is off too: nothing is charged automatically | A10 | not built (G-22) |
-| **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | built as decided (no change) |
+| **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | in review with the payment stop (#671 to #691): stops on `invoice.payment_failed`; `main` still pauses after 5 days (G-07) |
 | **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill | A7.3 | not built (G-23) |
 | **D-144 (5 Dec 2026)** | an upgrade or a new extra line while a prepaid renewal credit is waiting is allowed, prorated and paid with the change; the change never absorbs the credit; the early bill is corrected (void and reissue if unpaid, a top-up bill if paid) | A7.3 | not built (G-23) |
 | **D-160 (5 Dec 2026)** | downgrades start only from the business's own app, effective at the next period | A11.2 | not built (G-35) |
