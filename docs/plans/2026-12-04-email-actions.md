@@ -38,6 +38,10 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 - **Database:** `_list` already decides who may see the grants. D-93 lets admins end access too, so a
   new version of `zella_support_access_close` (version guarded, exact rollback) also accepts an active admin of the
   business that owns the grant. The audit row says `by: owner` or `by: admin`.
+- **Every open grant is listed.** `_list` returns only the 50 newest grants, so an open grant with 50 newer ones would
+  be missing and couldn't be ended. The same file gives `_list` a new version (version guarded, exact rollback): every
+  grant still open, open ones first, then the newest; who may list is unchanged. Built in #274
+  (`sql/zella_support_access_admin_end.sql`).
 - **Impersonation is not built now (D-93).** M14's button works for support access grants only. If C5 is built
   later, it is a new kind of grant in the same table, so the same list and button end it (`ARC-7`).
 - **UI:** a "Support access" card at the top of Security and privacy > Audit history (the page both M13 and M14 open).
@@ -154,8 +158,11 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
   - owners and admins (D-93); only when the status is rejected; one open request at a time;
   - adds `fix_requested_at` and `fix_requested_by` to `texting_registrations` (expand only, `DB-6`);
   - audited (`comms.texting_registration_fix_requested`); raises a platform alert for the Zella Voice team.
-  - The team resubmits to the carrier provider and records `submitted` with the existing admin function, which
-    clears the request.
+  - The team resubmits to the carrier provider and records `submitted` with the existing admin function. The
+    request is never cleared by hand: it is open only while the status is rejected **and** it is newer than that
+    rejection (`fix_requested_at >= rejected_at`). Recording `submitted` closes it, and a later rejection allows a new
+    one, so `zella_admin_set_texting_registration` needs no new version. Built in #276
+    (`sql/zella_texting_registration_send_again.sql`, with `fix_note` for what the business says it changed).
 - Success: "Sent to Zella Voice. We'll resubmit it and email you the result." Never "fixed" or "submitted" until
   an admin records it (`NN-11`, `UX-2`).
 - **Phone (360 px):** status card first, carriers' words in a callout, one full width button. UXKIN candidate for the
@@ -171,6 +178,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 ### Live steps that need the owner
 
 - Applying `zella_texting_registration.sql`, `zella_email_texting_registration.sql` and the new file to production.
+  The email file applies on top of main's `zella_texting_registration.sql` only with #277's guard (see "Found while
+  reading"); until #277 merges, this order stops with `VERSION_MISMATCH` and nothing changes.
 - Each resubmission to the carrier provider is done by the Zella Voice team by hand, as today. No provider
   integration (D-93).
 - Deploying the web app.
@@ -189,8 +198,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
   then stops with `VERSION_MISMATCH`: it was written against `b82b84cf59ce7ed4452505ab06bbdd7a`, the version at
   00521174 on `claude/fix-texting-sender`. The two differ in one line: main records a submission date only when a
   submission is recorded; 00521174 filled it with `now()` on an approval or rejection. So M9 and M10 can't be applied
-  from main as they are. Not fixed here; the M10 build does not need the email file. Fixing it needs a new md5 in
-  the email file's guard (and a check that its tests still pass with main's version).
+  from main as they are. Not fixed here; the M10 build does not need the email file. #277 fixes it: the email file's
+  guard expects main's `cced591a...` instead.
 - §27 (role matrix) had no row for support access, number moves or texting registration. Added in this PR (D-93).
 
 ## Owner decisions (D-93, 4 Dec 2026)
