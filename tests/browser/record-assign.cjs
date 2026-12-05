@@ -5,8 +5,13 @@
 // - the staff member still edits and saves their own job;
 // - the server refuses the staff member's direct assignment call anyway (UX-3).
 // Run: [APP=http://localhost:5199 BACKEND=http://localhost:54321] node tests/browser/record-assign.cjs [screenshot dir]
-const { chromium } = require("playwright");
 const APP = process.env.APP ?? "http://localhost:5199", BACKEND = process.env.BACKEND ?? "http://localhost:54321", OUT = process.argv[2];
+// QA-1: test sign-ins and writes go only to this machine, never to a hosted project
+for (const [name, url] of [["APP", APP], ["BACKEND", BACKEND]]) {
+  let host = ""; try { host = new URL(url).hostname; } catch { /* not a URL: refused below */ }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) { console.error(`Refusing to run: ${name} must be on this machine, not ${url}`); process.exit(2); }
+}
+const { chromium } = require("playwright");
 const BIZ = "d9100000-0000-0000-0000-0000000000a1", JOB = "d9100000-0000-0000-0000-0000000001a1", OPEN = "d9100000-0000-0000-0000-0000000001a2";
 let pass = 0, fail = 0;
 const check = (ok, name, extra = "") => { if (ok) { pass++; console.log("PASS " + name); } else { fail++; console.log("FAIL " + name + (extra ? ` (${extra})` : "")); } };

@@ -15,6 +15,8 @@ test("the database's refusal has its own words, checked before the generic acces
   assert.ok(at > 0, "explain() handles PRIVATE_ACCESS_GRANT");
   assert.ok(at < shared.indexOf("const code = Object.keys(CODE_MESSAGES)"), "it is matched before the generic codes");
   assert.match(shared, /Only an owner, admin or manager can give someone access to private details\./);
+  // a staff member reopening closed work linked to private details gets this refusal too: the words name that change
+  assert.match(shared, /Ask one of them to assign this, link it, change its date or reopen it\. Nothing was saved\./);
 });
 
 test("an unchanged due date is sent back exactly as stored", () => {

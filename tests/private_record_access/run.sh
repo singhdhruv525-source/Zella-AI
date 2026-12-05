@@ -28,6 +28,39 @@ TRG="'public.zella_private_record_access_trg()'::regprocedure"; READ="'public.ze
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($1), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($1)"; }
 
+# docs/admin/DEPLOY_ORDER.md (Private record access, step 1), run exactly as written before the file: it counts every
+# staff assignment that reaches private details today, the record itself and an open job that links to one, and not a
+# closed job (the read rule ignores its links). A fixture made for the check, rolled back.
+CQ=$(awk '/^## /{s = ($0 ~ /^## Private record access/)} s' "$REPO/docs/admin/DEPLOY_ORDER.md" | tr '\n' ' ' \
+  | grep -o '`select count(\*) from public.crm_records r [^`]*`' | sed -e 's/^`//' -e 's/`$//' -e 's/  */ /g')
+[ -n "$CQ" ] || { echo "FAIL no review count query in docs/admin/DEPLOY_ORDER.md"; exit 1; }
+c=$("${P[@]}" -c "begin" -f - -c "$CQ" -c "rollback" 2>&1 <<'SQL'
+insert into public.industries (id, name, slug) values ('c7b00000-0000-0000-0000-000000000001', 'Count PA', 'count-pa');
+insert into auth.users (id, email, email_confirmed_at) values ('c7b00000-0000-0000-0000-00000000000c', 'tech@count.test', now());
+insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id)
+  values ('c7b00000-0000-0000-0000-0000000000a1', 'Count Co', 'UTC', true, 'active', 'c7b00000-0000-0000-0000-000000000001');
+insert into public.business_members (business_id, user_id, role, status)
+  values ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-00000000000c', 'staff', 'active');
+insert into public.crm_record_types (business_id, key, singular, plural, statuses, closed_statuses, fields, enabled) values
+ ('c7b00000-0000-0000-0000-0000000000a1', 'units', 'unit', 'units', '[{"key":"open","label":"Open"}]', '{}', '[]', true),
+ ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'job', 'jobs', '[{"key":"new","label":"New"},{"key":"done","label":"Done"}]', '{done}',
+  '[{"key":"unit","label":"Unit","type":"record","target":"units"}]', true);
+insert into public.crm_records (id, business_id, type_key, title, status) values
+ ('c7b00000-0000-0000-0000-0000000000e1', 'c7b00000-0000-0000-0000-0000000000a1', 'units', 'Boiler', 'open');
+insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, private, status) values
+ ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-0000000000e1',
+  'c7b00000-0000-0000-0000-0000000000a1/c7b00000-0000-0000-0000-0000000000e1/x.jpg', 'code.jpg', 'image/jpeg', 100, 'photo', true, 'ready');
+-- an open job assigned to staff that links to the unit (counted), and a closed one (not counted)
+insert into public.crm_records (business_id, type_key, title, status, assigned_to, data, closed_at) values
+ ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'Service', 'new', 'c7b00000-0000-0000-0000-00000000000c',
+  '{"unit":"c7b00000-0000-0000-0000-0000000000e1"}', null),
+ ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'Old service', 'done', 'c7b00000-0000-0000-0000-00000000000c',
+  '{"unit":"c7b00000-0000-0000-0000-0000000000e1"}', now());
+SQL
+) || { echo "FAIL the deploy order's review count query fails: $CQ: $c"; exit 1; }
+[ "$(tail -n1 <<< "$c")" = "1" ] || { echo "FAIL the deploy order's review count missed an open staff job linked to private details (or counted a closed one): $c"; exit 1; }
+pass "the deploy order's review count runs as written and counts open staff jobs linked to private details"
+
 if "${P[@]}" -f "$T" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
 pass "the test fails without the migration (staff assign records and reach a gate code)"
 before=$(fp); before_objs=$(objs)

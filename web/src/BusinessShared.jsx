@@ -300,7 +300,7 @@ export function explain(error) {
   if (text.includes("DUPLICATE:")) return "This looks like a record you already have.";
   if ((m = text.match(/BAD_LINK:([^\n]+)/))) return `Choose "${m[1].trim()}" again. It must be one of this business's own records that isn't archived.`;
   if (text.includes("ASSIGN_NOT_ALLOWED")) return "Only an owner, admin or manager can assign work. Nothing was saved.";
-  if (text.includes("PRIVATE_ACCESS_GRANT")) return "Only an owner, admin or manager can give someone access to private details. Ask one of them to assign this, link it or change its date. Nothing was saved.";
+  if (text.includes("PRIVATE_ACCESS_GRANT")) return "Only an owner, admin or manager can give someone access to private details. Ask one of them to assign this, link it, change its date or reopen it. Nothing was saved.";
   if ((m = text.match(/NOT_ALLOWED:([^\n]+)/))) return `Only owners, admins and managers can change "${m[1].trim()}".`;
   if (text.includes("PARTY_SIZE_REQUIRED")) return "Enter how many people the reservation is for: it decides which table they get.";
   if (/SLOT_TAKEN/.test(text) && /no table for|those tables/.test(String(error?.details ?? ""))) return "No table that seats this party is free then. Pick another time, or add them to the waitlist.";
