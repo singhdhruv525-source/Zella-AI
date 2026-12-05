@@ -30,7 +30,8 @@
 -- Call and callback writes wait while the unique index is built (longer with more calls): apply outside busy hours.
 -- VERSION GUARD (DB-3): zella_create_callback must be a version main's files produce (production's, or after
 -- sql/zella_contact_window.sql, or after sql/zella_tool_policy_shared.sql): all insert the callback with business_id =
--- p_business_id and call_id = p_call_id. The objects this file adds must be absent or exactly this file's.
+-- p_business_id and call_id = p_call_id. The objects this file adds must be absent or exactly this file's (the trigger
+-- also enabled for every session: a trigger switched off is drift).
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; the guard function is callable by nobody directly.
 -- VERIFY: select convalidated from pg_constraint where conname = 'callbacks_business_call_fkey';   -- true
 -- TESTS: tests/security/callback_call_link_test.sql (tests/security/run.sh), tests/callback_call_tenant_fk/run.sh.
@@ -70,10 +71,13 @@ begin
      or exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'callbacks_business_call_idx'
                and indexdef <> 'CREATE INDEX callbacks_business_call_idx ON public.callbacks USING btree (business_id, call_id) WHERE (call_id IS NOT NULL)')
      or exists (select 1 from pg_trigger where tgname = 'zz_tenant_call_link' and tgrelid = 'public.callbacks'::regclass
-               and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zz_tenant_call_link BEFORE INSERT OR UPDATE OF business_id, call_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_call_guard()')
+               and (pg_get_triggerdef(oid) <> 'CREATE TRIGGER zz_tenant_call_link BEFORE INSERT OR UPDATE OF business_id, call_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_call_guard()'
+                    -- switched off, or on for replica sessions only: callers would get a raw foreign key error instead of
+                    -- TENANT_MISMATCH (23514), so it is drift, never left as it is
+                    or tgenabled <> 'O'))
      or (to_regprocedure('public.zella_callback_call_guard()') is not null
          and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_call_guard()'))) <> '0b6f431f15db2f05d0bdd0a0505cb5e0') then
-    raise exception 'VERSION_MISMATCH: a different calls_business_id_id_key, callbacks_business_call_fkey, callbacks_business_call_idx, zz_tenant_call_link or zella_callback_call_guard already exists';
+    raise exception 'VERSION_MISMATCH: a different (or switched off) calls_business_id_id_key, callbacks_business_call_fkey, callbacks_business_call_idx, zz_tenant_call_link or zella_callback_call_guard already exists';
   end if;
 end $$;
 

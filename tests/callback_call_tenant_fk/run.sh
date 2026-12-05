@@ -63,6 +63,16 @@ rollback > /dev/null 2>&1 && rollback > /dev/null 2>&1 && [ "$(fp)" = "$before" 
   && ok "rollback twice restores production's structure exactly" || bad "rollback did not restore production's structure"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply after rollback"
 
+# ---- drift: the guard trigger switched off (disabled, or on for replica sessions only) is refused, not left as it is;
+# a disabled trigger would turn the stable TENANT_MISMATCH (23514) into a raw foreign key error (CodeAnt on #710)
+for mode in "disable trigger" "enable replica trigger"; do
+  "${P[@]}" -c "alter table public.callbacks $mode zz_tenant_call_link" > /dev/null
+  out=$("${P[@]}" -f "$F" 2>&1)
+  [ $? -ne 0 ] && [ "$(echo "$out" | err)" = VERSION_MISMATCH ] && [ "$("${P[@]}" -c "select tgenabled from pg_trigger where tgname = 'zz_tenant_call_link'")" != O ] \
+    && ok "the migration refuses a guard trigger set to '$mode' (VERSION_MISMATCH) and changes nothing" || bad "migration over '$mode': $out"
+  "${P[@]}" -c "alter table public.callbacks enable trigger zz_tenant_call_link" > /dev/null
+done
+
 # ---- drift: the guard function changed since; zella_create_callback not a version this file knows
 G="'public.zella_callback_call_guard()'::regprocedure"
 "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef($G), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
