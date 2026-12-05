@@ -1,7 +1,8 @@
 # Plan: three email actions (4 Dec 2026)
 
-Status: plan only. Nothing here is built, applied or deployed. The owner approved building these three actions on
-4 Dec 2026. Each email button already opens the right area (PR #272), but the page can't do what the button says.
+Status: **approved by the owner (D-93, 4 Dec 2026).** Nothing here is applied or deployed. The owner approved
+building these three actions on 4 Dec 2026 and answered the open questions the same day (see "Owner decisions" at the
+end). Each email button already opens the right area (PR #272), but the page can't do what the button says.
 
 | Email | Button | Opens (after #272) | Today the page can |
 |---|---|---|---|
@@ -34,20 +35,20 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Smallest correct design
 
-- **Database:** no new function for the grants. `_close` and `_list` already decide and audit. One change only if the
-  owner answers question 1.1 with "admins too": a new version of `zella_support_access_close` (version guarded,
-  exact rollback) that also accepts an active admin.
-- **Impersonation later:** when C5 is built, it is a new kind of grant in the same table (for example an area
-  `act_as`), so the same list and the same "End it now" end it. No second path (`ARC-7`).
+- **Database:** `_list` already decides who may see the grants. D-93 lets admins end access too, so a
+  new version of `zella_support_access_close` (version guarded, exact rollback) also accepts an active admin of the
+  business that owns the grant. The audit row says `by: owner` or `by: admin`.
+- **Impersonation is not built now (D-93).** M14's button works for support access grants only. If C5 is built
+  later, it is a new kind of grant in the same table, so the same list and button end it (`ARC-7`).
 - **UI:** a "Support access" card at the top of Security and privacy > Audit history (the page both M13 and M14 open).
   - One row per grant: ticket, areas, reason, from and until on the business's clock, views, state as a word.
-  - Open grants first. "End it now" on each open grant, shown only to owners (or admins, per 1.1). Others see
-    "Only an owner can end it." The server refuses anyway (`UX-3`).
+  - Open grants first. "End it now" on each open grant for owners and admins. The page is already owners and admins
+    only; the server refuses anyone else anyway (`UX-3`).
   - Confirm dialog: "Support will lose access now. Their ticket stays open." Optional reason. Button disabled while
     working.
   - Success only after the server answers `changed: true`: "Support access ended." If `changed: false`: "It had
     already ended." `MFA_REQUIRED`: "Confirm with your sign-in code first", with a link to Account security.
-    `NOT_ALLOWED`: "Only an owner can end support access. Nothing changed."
+    `NOT_ALLOWED`: "Only an owner or admin can end support access. Nothing changed."
   - Loading, empty ("Zella Voice support has no access to your account."), error and stale are separate states.
     A failed load never reads as "no access".
 - **Phone (360 px):** grants as stacked cards, the action as a full width 44 px button at the bottom of each open
@@ -56,7 +57,7 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Tests
 
-- Database (`tests/waiting_emails/run.sh`, M13 section, isolated Postgres): owner closes; admin, manager, staff,
+- Database (new `tests/support_access_end/run.sh`, isolated Postgres): owner and admin close; manager, staff,
   viewer refused; an owner of business B can't close or list A's grant (`TEN-7`); closing twice is `changed: false`;
   an expired grant can't be closed; audit row written with `by: owner`.
 - Web unit test: the card's state mapping (open, closed, expired, refused, failed load is not empty).
@@ -91,12 +92,15 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 - **Database:** a new file `sql/zella_business_number_moves.sql`, two functions, `authenticated` only:
   - `zella_business_number_moves(p_business)`: open moves of this business's own numbers (`from_business` only):
     the number, the state, when the hold ends, the consent as recorded. **Never** the receiving business's name or id
-    (`TEN-8`). Owners and admins (per 2.1), two step sign in when set up.
+    (`TEN-8`). Owners and admins (D-93), two step sign in when set up.
   - `zella_business_number_move_stop(p_move, p_reason)`: finds the business that owns the move (`from_business`), not
-    one the caller names (`TEN-3`). Allowed only for an active owner (or admin, per 2.1) of that business, and only in
-    the states the owner chooses (2.2). Locks the row; cancels it with the same columns as the admin cancel; audits
+    one the caller names (`TEN-3`). Allowed for an active owner or admin of that business, any time until Zella Voice
+    completes the move (prepared or approved, during or after the hold; D-93). Locks the row; cancels it with the same columns as the admin cancel; audits
     `telephony.number_move_stopped` on both businesses (`by: business`); raises a platform alert so a person follows
     up. Stopping twice changes nothing. Stable codes: `NOT_ALLOWED`, `NOT_FOUND`, `NOT_STOPPABLE`.
+  - A stopped move is `cancelled`. Trying again needs the business's new consent: Zella Voice prepares a new move
+    with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses a consent
+    time at or before the last stop of that number by its business (`CONSENT_BEFORE_STOP`).
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
 - **UI:** on Phone system > Phone numbers, a warning card above the list when a move is open: "(555) 010-0123 moves
   on Dec 5, 2026, 3:00 PM ET." Facts: consent as recorded. Button "Stop the move".
@@ -107,8 +111,9 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Tests
 
-- New `tests/business_number_moves/run.sh` (isolated Postgres): owner stops during the hold; the move can't then be
-  completed; admin, manager, staff, viewer per 2.1; the receiving business can't see or stop it; another business
+- New `tests/business_number_moves/run.sh` (isolated Postgres): owner stops during the hold, admin stops before
+  approval and after the hold; the move can't then be completed; manager, staff, viewer refused; old consent refused
+  for a new move; the receiving business can't see or stop it; another business
   can't (`TEN-7`); never returns the receiving business; after completion refused; twice is unchanged; audit on both
   businesses; rollback exact.
 - Existing `tests/aiphone_number_moves/run.sh` (42 checks) still passes.
@@ -143,9 +148,10 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 - **Show what's wrong (no live step):** Messaging setup reads the business's own `texting_registrations` row
   (row security already allows it). States as words: Not started, Submitted, Approved, Needs a change. For Needs a
   change: what the carriers said, and the date.
-- **Ask for a resubmission:** a button "I've fixed it, send it again" opens Business information to correct the
-  details, then records the request with a new function `zella_texting_registration_request_fix(p_business, p_note)`:
-  - owners and admins (per 3.1); only when the status is rejected; one open request at a time;
+- **Ask for a resubmission (D-93):** the business reads what the carriers said, fixes what it can in Business
+  information, and taps "Send it again". That records the request with a new function
+  `zella_texting_registration_request_fix(p_business, p_note)`:
+  - owners and admins (D-93); only when the status is rejected; one open request at a time;
   - adds `fix_requested_at` and `fix_requested_by` to `texting_registrations` (expand only, `DB-6`);
   - audited (`comms.texting_registration_fix_requested`); raises a platform alert for the Zella Voice team.
   - The team resubmits to the carrier provider and records `submitted` with the existing admin function, which
@@ -165,7 +171,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 ### Live steps that need the owner
 
 - Applying `zella_texting_registration.sql`, `zella_email_texting_registration.sql` and the new file to production.
-- Each resubmission to the carrier provider is done by the Zella Voice team in the provider dashboard, as today.
+- Each resubmission to the carrier provider is done by the Zella Voice team by hand, as today. No provider
+  integration (D-93).
 - Deploying the web app.
 
 ### Dependencies
@@ -176,27 +183,25 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ## Found while reading (not fixed here)
 
-- `sql/zella_email_texting_registration.sql` expects `zella_admin_set_texting_registration` with md5
-  `b82b84cf59ce7ed4452505ab06bbdd7a` (the version on `claude/fix-texting-sender` at 00521174, which its tests use).
-  `sql/zella_texting_registration.sql` on main guards for `cced591ac6007dddb26ec1ca02f9e0b2`. If they differ in
-  practice, applying main's two files in order stops with `VERSION_MISMATCH`. Not run; needs a check on an isolated
-  database before any apply.
-- §27 (role matrix) has no row for support access, number moves or texting registration. The build PRs add them
-  once the owner answers below.
+- **Version mismatch, checked 5 Dec 2026 on an isolated database** (production's structure, then the email
+  dependencies, then main's files in order): `sql/zella_texting_registration.sql` applies and leaves
+  `zella_admin_set_texting_registration` at md5 `cced591ac6007dddb26ec1ca02f9e0b2`. `sql/zella_email_texting_registration.sql`
+  then stops with `VERSION_MISMATCH`: it was written against `b82b84cf59ce7ed4452505ab06bbdd7a`, the version at
+  00521174 on `claude/fix-texting-sender`. The two differ in one line: main records a submission date only when a
+  submission is recorded; 00521174 filled it with `now()` on an approval or rejection. So M9 and M10 can't be applied
+  from main as they are. Not fixed here; the M10 build does not need the email file. Fixing it needs a new md5 in
+  the email file's guard (and a check that its tests still pass with main's version).
+- §27 (role matrix) had no row for support access, number moves or texting registration. Added in this PR (D-93).
 
-## Open questions for the owner
+## Owner decisions (D-93, 4 Dec 2026)
 
-1. Support access (M14)
-   1. Who may end support access: the owner only (as built today), or admins too?
-   2. Impersonation (acting as a team member) is not built. Should we build it now, or keep M14 unsent and make
-      "End it now" work for support access only?
-2. Number moves (M8)
-   1. Who may stop a move: the owner only, or admins too?
-   2. When can a move be stopped: only during the 24 hour hold, or also before it is approved (the business gets no
-      email then) and after the hold until Zella Voice completes it?
-   3. Once a business stops a move, can Zella Voice prepare it again, or does that need the business's new consent?
-3. Texting registration (M10)
-   1. Who may ask for a resubmission: the owner only, or admins too?
-   2. Is it enough to show what's wrong and let the business ask us to resubmit, with the Zella Voice team doing the
-      resubmission by hand? Or do you want the business to edit the submitted details and resubmit to the carrier
-      provider itself? That is a live step with a new provider integration, and needs its own approval.
+These replace the open questions of the first draft.
+
+1. Owners **and** admins of the business may use all three buttons.
+2. A number move can be stopped any time until Zella Voice completes it. Trying again later needs the business's new
+   consent.
+3. "Fix the registration" means the business sees what the carriers said and taps "Send it again". The Zella Voice
+   team resubmits by hand. No provider integration.
+4. Impersonation is not built now. M14's button works for support access grants only.
+
+The §27 role matrix has a row for each action (this PR).
