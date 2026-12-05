@@ -183,7 +183,7 @@ check the md5s again, and record what is there.
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
 `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql` (which needs
-`sql/zella_shared_number_stop.sql` first, above). Each refuses to
+`sql/zella_shared_number_stop.sql` first: see the next section, "STOP to the shared texting number"). Each refuses to
 run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zella_live_switches.sql` and then
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an

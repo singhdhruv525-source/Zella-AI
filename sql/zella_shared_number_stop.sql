@@ -9,10 +9,12 @@
 --      words as zella_handle_inbound_sms_keyword), the body's keyword when it is one, else null.
 --   2. zella_sms_e164(text): a number as +E.164 (10 digits = +1), else null. zella_shared_sms_number(): the shared
 --      platform number (setting sms_from_number) in that form, else null.
---   3. zella_shared_number_stop(p_from, p_keyword, p_provider_message_id): the rule, moved with the same behavior from
+--   3. zella_shared_number_stop(p_from, p_keyword, p_provider_message_id): the rule, moved from
 --      sql/zella_texting_inbound.sql (that file now calls it; one copy, ARC-7). Every business that sent this person a
---      text in the last 90 days (outbound, not a dry run or blocked, not a team alert, matched on the whole +E.164
---      number, never only its last 10 digits) gets the sender opted out of TEXTS only (channel sms; service and
+--      text FROM the shared number in the last 90 days (outbound, not a dry run or blocked, not a team alert, matched
+--      on the whole +E.164 number, never only its last 10 digits; a text with no sender recorded counts as sent from
+--      the shared number, so the opt-out never misses one, NN-8; a text sent only from the business's own number does
+--      not count) gets the sender opted out of TEXTS only (channel sms; service and
 --      marketing). Never email or calls; do-not-contact stays a separate action. No switch, module, capability, plan or
 --      business status is checked: a suspended or cancelled business still records it. One alert per sender
 --      (inbound_stop_shared_number; urgent when no business matched), with only the last 4 digits (PRV-7).
@@ -54,7 +56,7 @@ begin
       ('public.zella_sms_stop_keyword(text)', '0276cafa78919152e37bccd086becb50'),
       ('public.zella_sms_e164(text)', 'fef9a91ba4db8e2acfdefb966ac3dbba'),
       ('public.zella_shared_sms_number()', '32b4edd2b9b586db9722c364afcf2e71'),
-      ('public.zella_shared_number_stop(text,text,text)', 'd7daaadd1c406a74050f629f03ff48c6'),
+      ('public.zella_shared_number_stop(text,text,text)', '8ae0ce002081119c1c7b5542bd6d7ef8'),
       ('public.zella_route_inbound_sms_event(uuid)', 'cc0ecaaf3a1296da38b363011a47f442')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
@@ -91,13 +93,14 @@ begin
   return case when v = '' then null when length(v) = 10 then '+1' || v else '+' || v end;
 end $$;
 
--- The rule (moved from sql/zella_texting_inbound.sql, same behavior). p_keyword must be a STOP word; anything else is
+-- The rule (moved from sql/zella_texting_inbound.sql; only texts sent from the shared number count). p_keyword must be a STOP word; anything else is
 -- refused (INVALID_INPUT) so the rule can never opt anyone out for another word.
 create or replace function public.zella_shared_number_stop(p_from text, p_keyword text, p_provider_message_id text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   k text := public.zella_sms_stop_keyword(p_keyword); v_digits text := public.zella_digits(p_from);
-  v_from text := public.zella_sms_e164(p_from); v_mask text; v_ids uuid[] := '{}'; b record; v_ev jsonb;
+  v_from text := public.zella_sms_e164(p_from); v_shared text := public.zella_shared_sms_number();
+  v_mask text; v_ids uuid[] := '{}'; b record; v_ev jsonb;
 begin
   if k is null or v_digits is null or length(v_digits) < 10 then raise exception 'INVALID_INPUT'; end if;
   v_mask := '…' || right(v_digits, 4);
@@ -105,7 +108,10 @@ begin
   for b in select distinct m.business_id from sms_messages m
             where v_from is not null and m.direction = 'outbound' and m.created_at > now() - interval '90 days'
               and m.status not in ('dry_run', 'blocked') and coalesce(m.metadata ->> 'staff_alert', '') <> 'true'
-              and public.zella_sms_e164(m.to_number) = v_from loop
+              and public.zella_sms_e164(m.to_number) = v_from
+              -- sent FROM the shared number; a text with no sender recorded counts as the shared number, and so does
+              -- every text when no shared number is set, so the opt-out never misses a business (NN-8)
+              and (m.from_number is null or v_shared is null or public.zella_sms_e164(m.from_number) = v_shared) loop
     perform public.zella_record_consent(b.business_id, 'sms', 'opted_out', 'inbound_sms_keyword', null, p_from, null, 'marketing', k, v_ev);
     perform public.zella_record_consent(b.business_id, 'sms', 'opted_out', 'inbound_sms_keyword', null, p_from, null, 'transactional', k, v_ev);
     v_ids := v_ids || b.business_id;

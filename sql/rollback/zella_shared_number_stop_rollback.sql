@@ -28,7 +28,7 @@ begin
       ('public.zella_sms_stop_keyword(text)', '0276cafa78919152e37bccd086becb50'),
       ('public.zella_sms_e164(text)', 'fef9a91ba4db8e2acfdefb966ac3dbba'),
       ('public.zella_shared_sms_number()', '32b4edd2b9b586db9722c364afcf2e71'),
-      ('public.zella_shared_number_stop(text,text,text)', 'd7daaadd1c406a74050f629f03ff48c6'),
+      ('public.zella_shared_number_stop(text,text,text)', '8ae0ce002081119c1c7b5542bd6d7ef8'),
       ('public.zella_route_inbound_sms_event(uuid)', 'cc0ecaaf3a1296da38b363011a47f442')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', f.sig;

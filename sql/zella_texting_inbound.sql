@@ -8,7 +8,7 @@
 --     (zella_handle_inbound_sms_keyword: STOP opts out of that business only, START, HELP, C, R, replies, unchanged).
 --   - to the shared platform number (setting sms_from_number), a STOP word (STOP, STOPALL, UNSUBSCRIBE, CANCEL, END,
 --     QUIT): the sender is opted out of texts (service and marketing) of EVERY business that sent a text to that
---     number (the whole number in +E.164, never only its last 10 digits) in the last 90 days (any outbound text that was not a dry run or blocked, team alerts excluded), and an
+--     number (the whole number in +E.164, never only its last 10 digits) from the shared number in the last 90 days (any outbound text that was not a dry run or blocked, team alerts excluded; no sender recorded counts as the shared number), and an
 --     alert is raised (urgent when no business matched). Why: until now every business texted from this number, so
 --     the person may mean any of them, and an opt-out must always win (NN-8). An opt-out only stops contact, so
 --     over-including is the safe side; it is limited to businesses that really texted the person recently, so no
@@ -35,7 +35,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   if to_regprocedure('public.zella_shared_number_stop(text,text,text)') is null
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_shared_number_stop(text,text,text)'))) <> 'd7daaadd1c406a74050f629f03ff48c6'
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_shared_number_stop(text,text,text)'))) <> '8ae0ce002081119c1c7b5542bd6d7ef8'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_keyword(text)'))) is distinct from '0276cafa78919152e37bccd086becb50'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_sms_e164(text)'))) is distinct from 'fef9a91ba4db8e2acfdefb966ac3dbba'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_shared_sms_number()'))) is distinct from '32b4edd2b9b586db9722c364afcf2e71' then

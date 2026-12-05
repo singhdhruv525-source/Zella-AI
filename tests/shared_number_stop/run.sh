@@ -5,7 +5,8 @@
 # drops it by exact name when it ends, pass or fail. Checks:
 #   before: production has no router function, and a STOP routed for one business opts out of that business only (the gap);
 #   the file applies, and applies again;
-#   shared STOP: every business that texted the sender in the last 90 days is opted out of TEXTS (service and marketing),
+#   shared STOP: every business that texted the sender from the shared number (or with no sender recorded) in the last
+#     90 days is opted out of TEXTS (service and marketing), never one that texted only from its own number,
 #     a suspended and a cancelled business too (NN-8: never blocked); not one whose text is older than 90 days, a dry
 #     run or a team alert; never email or calls; one alert with only the last 4 digits;
 #   once per event: a second call for the same event changes nothing and returns the first result (repeated);
@@ -36,10 +37,12 @@ before=$(fp)
 
 # ---- test data (fake numbers +1555...) ----
 A=f8100000-0000-0000-0000-00000000000a; B=f8100000-0000-0000-0000-00000000000b; C=f8100000-0000-0000-0000-00000000000c
-D=f8100000-0000-0000-0000-00000000000d; E=f8100000-0000-0000-0000-00000000000e
+D=f8100000-0000-0000-0000-00000000000d; E=f8100000-0000-0000-0000-00000000000e; G=f8100000-0000-0000-0000-00000000000f
+H=f8100000-0000-0000-0000-000000000010
 SHARED=+15555550199; PH=+15556670123; PH2=+15556670124
 q "insert into public.businesses (id, name, timezone) values ('$A', 'A Test Salon', 'America/New_York'), ('$B', 'B Test Plumbing', 'America/New_York'),
-     ('$C', 'C Test Dental', 'America/New_York'), ('$D', 'D Test Gym', 'America/New_York'), ('$E', 'E Test Spa', 'America/New_York');
+     ('$C', 'C Test Dental', 'America/New_York'), ('$D', 'D Test Gym', 'America/New_York'), ('$E', 'E Test Spa', 'America/New_York'),
+     ('$G', 'G Test Florist', 'America/New_York'), ('$H', 'H Test Bakery', 'America/New_York');
    update public.businesses set suspended_at = now() - interval '1 day' where id = '$B';
    update public.businesses set cancelled_at = now() - interval '1 day', is_active = false where id = '$D';
    insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15555550101', 'active');
@@ -47,7 +50,8 @@ q "insert into public.businesses (id, name, timezone) values ('$A', 'A Test Salo
    insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, created_at, metadata) values
      ('$A', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '10 days', '{}'), ('$B', 'outbound', 'delivered', '$SHARED', '(555) 667-0123', 'x', now() - interval '89 days', '{}'),
      ('$D', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '5 days', '{}'), ('$C', 'outbound', 'sent', '$SHARED', '$PH', 'x', now() - interval '91 days', '{}'),
-     ('$C', 'outbound', 'dry_run', null, '$PH', 'x', now() - interval '1 day', '{}'), ('$E', 'outbound', 'sent', '$SHARED', '$PH', 'x', now(), '{\"staff_alert\": \"true\"}')" > /dev/null || { echo "setup failed"; exit 1; }
+     ('$C', 'outbound', 'dry_run', null, '$PH', 'x', now() - interval '1 day', '{}'), ('$E', 'outbound', 'sent', '$SHARED', '$PH', 'x', now(), '{\"staff_alert\": \"true\"}'),
+     ('$G', 'outbound', 'sent', null, '$PH', 'x', now() - interval '2 days', '{}'), ('$H', 'outbound', 'sent', '+15555550108', '$PH', 'x', now() - interval '2 days', '{}')" > /dev/null || { echo "setup failed"; exit 1; }
 ev() { q "insert into public.automation_events (business_id, event_type, source, idempotency_key, provider_event_id, payload)
           values ('$1', '${3:-message.received}', 'telnyx', 'test-' || gen_random_uuid(), 'test-msg', '$2'::jsonb) returning id" | head -1; }
 route() { q "select public.zella_route_inbound_sms_event('$1')"; }
@@ -70,10 +74,10 @@ applied=$(fp)
 
 # ---- shared STOP ----
 r=$(route "$E0"); j() { q "select '$r'::jsonb $1"; }
-[ "$(j "->> 'action'")" = opted_out ] && [ "$(j "-> 'shared_number' ->> 'businesses'")" = 3 ] \
-  && [ "$(cons 5556670123)" = "A Test Salon:sms:marketing:opted_out,A Test Salon:sms:transactional:opted_out,B Test Plumbing:sms:marketing:opted_out,B Test Plumbing:sms:transactional:opted_out,D Test Gym:sms:marketing:opted_out,D Test Gym:sms:transactional:opted_out" ] \
+[ "$(j "->> 'action'")" = opted_out ] && [ "$(j "-> 'shared_number' ->> 'businesses'")" = 4 ] \
+  && [ "$(cons 5556670123)" = "A Test Salon:sms:marketing:opted_out,A Test Salon:sms:transactional:opted_out,B Test Plumbing:sms:marketing:opted_out,B Test Plumbing:sms:transactional:opted_out,D Test Gym:sms:marketing:opted_out,D Test Gym:sms:transactional:opted_out,G Test Florist:sms:marketing:opted_out,G Test Florist:sms:transactional:opted_out" ] \
   && [ "$(q "select count(*) filter (where c.evidence ->> 'via' = 'shared_number') || ':' || count(*) filter (where c.evidence ->> 'via' is null) from public.contact_consents c where c.phone_digits = '5556670123' and c.business_id = '$A'")" = "2:2" ] \
-  && ok "a STOP to the shared number opts out of texts from the 3 businesses that texted the sender in 90 days, suspended and cancelled ones too; not C (91 days, dry run) or E (team alert)" || bad "shared stop: $r $(cons 5556670123)"
+  && ok "a STOP to the shared number opts out of texts from the 4 businesses that texted the sender from it in 90 days (G with no sender recorded counts as the shared number), suspended and cancelled ones too; not C (91 days, dry run), E (team alert) or H (texted only from its own number)" || bad "shared stop: $r $(cons 5556670123)"
 [ "$(q "select count(*) from public.contact_consents where phone_digits = '5556670123' and channel <> 'sms'")" = 0 ] && ok "texts only: no email or call opt-out recorded" || bad "channel"
 al=$(q "select severity || '|' || detail || '|' || meta::text from public.platform_alerts where kind = 'inbound_stop_shared_number' and dedupe_key = 'stop:' || md5('$PH')")
 [[ "$al" == warning* && "$al" == *"…0123"* && "$al" != *5556670123* ]] && ok "one alert, with only the last 4 digits" || bad "alert: $al"
