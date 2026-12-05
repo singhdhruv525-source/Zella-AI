@@ -436,10 +436,10 @@ test("page states words (UX writer, 5 Dec 2026): one 'Confirming your payment', 
 });
 
 // UX writer, 5 Dec 2026: a pack purchase whose reply was lost. The button sends the SAME purchase again with the same key
-// (no second charge, BIL-3), so it is "Check again" and the words never say "Don't pay again" next to it (UX-1, BRD-5).
-test("pack purchase, network lost: 'We couldn't confirm your purchase yet' with Check again (UX writer)", async () => {
+// (no second charge, BIL-3); DESIGN_SYSTEM.md names that action "Try again" (one name per action), and the words never say "Don't pay again" next to it (UX-1, BRD-5).
+test("pack purchase, network lost: 'We couldn't confirm your purchase yet' with Try again (UX writer, design system)", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
-  assert.ok(src.includes(`network: { label: "We couldn't confirm your purchase yet", body: "Don't start a new purchase. Check again to see whether it went through. If it didn't, this finishes the same purchase.", action: "Check again" }`));
+  assert.ok(src.includes(`network: { label: "We couldn't confirm your purchase yet", body: "Don't start a new purchase. Try again to see whether it went through. If it didn't, this finishes the same purchase.", action: "Try again" }`));
   assert.doesNotMatch(src, /check Billing and subscription in a moment/);
 });
