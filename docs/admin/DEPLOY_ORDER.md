@@ -562,6 +562,10 @@ turns the stop on.
    in the 7 days before a renewal.
    **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
    renewal date in the browser; that pull request follows #702 and ships before step 6.
+   **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your own phone.", true only when the
+   business has a fallback number. Don't deploy #702 and don't turn `payment_stop_live` on (step 6) until D-131
+   (`sql/zella_fallback_number_required.sql`, pull request #681) is applied, or G-37 (`has_fallback_number` from
+   `zella_payment_stop_state`) ships with the "Calls aren't being answered" words for a business without one (`NN-11`).
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
