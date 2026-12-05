@@ -42,3 +42,22 @@ test("business pages never ask for or show the technical reason (UX-3: the serve
     assert.ok(!/last_problem|\.problems\b/.test(src), `${file} reads delivery problems`);
   }
 });
+
+// CodeAnt (PR #291): the versions list holds only the 20 newest, and a call can fail (not_ready) with no version
+// published, so the database's member-safe status (zella_assistant_delivery_status: the flag and when, never the
+// reason) decides too. Staff can't read the status; then the versions list decides alone.
+test("the database's status shows the apology the versions list can't", () => {
+  const draftsOnly = Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, status: "draft", sync_status: "none" }));
+  // the failed published version is older than the 20 newest drafts
+  assert.equal(receptionistProblem(draftsOnly, { version: { sync_status: "failed" } }), RECEPTIONIST_PROBLEM);
+  // no version published, and a call couldn't be served, with none served since
+  assert.equal(receptionistProblem([], { version: null, last_problem: { at: "2026-12-05T10:00:00Z", problems: null }, last_served_at: null }), RECEPTIONIST_PROBLEM);
+  assert.equal(receptionistProblem([], { last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: "2026-12-05T09:00:00Z" }), RECEPTIONIST_PROBLEM);
+});
+test("a call served after the last problem, or no problem at all: no apology from the status", () => {
+  assert.equal(receptionistProblem([], { version: { sync_status: "live" }, last_problem: { at: "2026-12-05T10:00:00Z" }, last_served_at: "2026-12-05T10:05:00Z" }), null);
+  assert.equal(receptionistProblem([], { version: { sync_status: "live" }, last_problem: null, last_served_at: "2026-12-05T10:05:00Z" }), null);
+  assert.equal(receptionistProblem([], null), null);
+  // the status never overrules a failed published version the list shows
+  assert.equal(receptionistProblem([{ id: "2", status: "published", sync_status: "failed" }], { version: { sync_status: "live" } }), RECEPTIONIST_PROBLEM);
+});

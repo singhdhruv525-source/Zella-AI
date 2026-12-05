@@ -498,7 +498,9 @@ most often needed:
   replaces the table wide SELECT on `agent_config_versions` with column grants that leave out `sync_error`, and
   `zella_assistant_delivery_status` gives members the status flag and when the last problem happened, never the reason.
   A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
-  should read it (the file refuses to run over a changed column list). Recorded in `docs/ARCHITECTURE.md` (D-107,
+  should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
+  sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
+  the flag and when, never the reason; staff can't read it, so for them the versions list decides). Recorded in `docs/ARCHITECTURE.md` (D-107,
   §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
   been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only.
 

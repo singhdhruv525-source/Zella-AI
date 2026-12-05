@@ -214,10 +214,10 @@ function Editor({ agent, base, onSaved }) {
   );
 }
 
-function Versions({ workspace, versions, onRestored }) {
+function Versions({ workspace, versions, status, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
-  const apology = receptionistProblem(versions);
+  const apology = receptionistProblem(versions, status);
   async function restore(v) {
     if (!window.confirm(`Bring back version ${v.version}? It's published as a new version.`)) return;
     setBusy(v.id);
@@ -262,17 +262,19 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
   const canManage = MANAGE.includes(workspace.role);
   const { data, error, loading, reload } = useLoad(async () => {
     if (!agent || !canManage) return null;
-    const [current, versions] = await Promise.all([
+    const [current, versions, delivery] = await Promise.all([
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
       supabase.from("agent_config_versions").select("id, version, status, sync_status, created_at, config")
         .eq("agent_id", agent.id).order("version", { ascending: false }).limit(20),
+      // the flag and when (never the reason, D-107) for the apology; staff are refused it, and the list then decides
+      supabase.rpc("zella_assistant_delivery_status", { p_business_id: workspace.id }),
     ]);
     const list = orThrow(versions);
     // Start from what is live; if that can't be read, from the latest published version.
     const base = current.error ? (list.find((v) => v.status === "published")?.config ?? null) : current.data;
     if (!base) throw current.error ?? new Error(SETTINGS_DIDNT_LOAD);
-    return { base, versions: list };
-  }, [agent?.id, canManage]);
+    return { base, versions: list, status: delivery.error ? null : delivery.data };
+  }, [agent?.id, canManage, workspace.id]);
 
   if (!agent) return null;
   if (!canManage) return <p className="ba-muted pad-top">An owner, admin or manager can change what the AI receptionist says.</p>;
@@ -286,7 +288,7 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
             if (published) onNotice?.(`Version ${version} published. Rules apply from the next call; wording changes wait for the AI receptionist update.`);
             reload();
           }} />
-          <Versions workspace={workspace} versions={data.versions} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
+          <Versions workspace={workspace} versions={data.versions} status={data.status} onRestored={(version) => { onNotice?.(`Brought back as version ${version}. Rules apply from the next call; wording changes wait for the AI receptionist update.`); reload(); }} />
         </div>
       )}
     </>
