@@ -60,3 +60,18 @@ export function policyAsker(ask, apply) {
     return answer;
   };
 }
+
+// The notice in the receptionist editor when the server couldn't say how emergencies are handled (UX-1, UX-10): what
+// happened, that nothing changed, and Try again (which asks the server again). null when there is nothing to say: while
+// the first answer is awaited (the editor says it is checking) and once the server has answered.
+//   checking: a Try again is waiting for its answer; tries: how many times Try again was pressed
+export function emergencyCheckNotice(policy, { checking = false, tries = 0 } = {}) {
+  if (policy !== "unknown") return null;
+  const text = "How emergencies are handled couldn't be checked right now, so that setting isn't shown. Nothing was changed.";
+  return {
+    title: "Couldn't check how emergencies are handled",
+    text: tries > 0 && !checking ? `${text} Tried again just now.` : text,
+    button: checking ? "Checking…" : "Try again",
+    busy: checking,
+  };
+}
