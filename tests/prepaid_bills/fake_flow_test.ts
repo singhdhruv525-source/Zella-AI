@@ -156,6 +156,32 @@ Deno.test("withdrawn with its item on the draft: the draft and then its item are
   assertEquals(fake.finalizeAndPay(r.id).total, 109900);   // the plan price, never plus the early bill's item
 });
 
+Deno.test("the item created at the fake but its reply lost (CodeAnt on #703): the draft is not deleted, so the item never returns to pending", async () => {
+  const D = await business("Test Fake Prepaid Tailor");
+  await sql("select public.zella_prepaid_bill_sweep(50)");
+  const send = async (kind: string) => {
+    const id = await sql(`select id from public.billing_outbox where business_id = '${D.biz}' and kind = '${kind}' and status = 'pending'`);
+    const rows = JSON.parse(await sql(`select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.zella_billing_outbox_claim(1, '${id}') t`)) as Json[];
+    return { id, row: rows[0] };
+  };
+  const i = await send("prepay_invoice"); await sendOutboxRow(rpc, stripe, i.row as any);
+  const inv = await bill(D.biz, "stripe_invoice_id");
+  // the item: Stripe creates it (the same request the worker sends), and the reply never comes back
+  const it = await send("prepay_item");
+  const made = await stripe.post(it.row.path, it.row.body, it.row.idempotency_key);
+  assertEquals([fake.objects.get(made.id)!.invoice, await bill(D.biz, "coalesce(stripe_item_id, 'none')")], [inv, "none"]);
+  // past Stripe's idempotency window, the outbox claim holds it as lost (no failure step runs)
+  await sql(`update public.billing_outbox set first_sent_at = now() - interval '24 hours', lease_until = now() - interval '1 minute' where id = '${it.id}'`);
+  await sql(`select count(*) from public.zella_billing_outbox_claim(1, '${it.id}')`);
+  await sql("select public.zella_prepaid_bill_sweep(50)");
+  await work(D.biz);
+  assertEquals(await bill(D.biz, "status"), "failed");
+  assertEquals(fake.requests.filter((r) => r.method === "DELETE" && r.path === `/v1/invoices/${inv}`).length, 0);
+  assertEquals([fake.objects.get(inv)!.status, fake.objects.get(made.id)!.invoice], ["draft", inv]);   // still on the draft, never pending
+  const detail = await sql(`select detail from public.platform_alerts where kind = 'prepaid_item_unknown' and business_id = '${D.biz}' and severity = 'urgent'`);
+  assert(detail.includes(it.row.idempotency_key) && detail.includes(inv), detail);
+});
+
 Deno.test("the fake refuses an owner-paid invoice with no due date and leaves no invoice behind", async () => {
   const count = () => [...fake.objects.values()].filter((o) => o.object === "invoice" && o.customer === A.customer).length;
   const before = count();

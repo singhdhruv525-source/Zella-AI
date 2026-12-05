@@ -559,6 +559,10 @@ turns the stop on.
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
+   **Before payments go live, with the owner's approval:** verify in Stripe test mode the error Stripe returns when we
+   delete an invoice item that is already on an invoice. The file reads `invoice_not_editable` (the fake's code) as
+   "used by the renewal"; any other code falls to the safe hold (the credit stays deleting, the urgent alert
+   `prepaid_credit_unresolved`, the cleanup stops), so a different real code is safe but needs a person each time.
 5c. `sql/zella_prepaid_changes.sql` (G-23, D-143, D-144), after step 5b (it refuses with `VERSION_MISMATCH` otherwise).
    It changes 20 functions by md5 guard (archived first): the two confirms (`zella_owner_plan_change_confirm`
    `c48b353e…` to `fb532234…`, `zella_owner_extra_line_confirm` `9bd772d2…` to `18b014f9…`) through the gate,

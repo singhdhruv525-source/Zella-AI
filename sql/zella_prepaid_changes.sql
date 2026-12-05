@@ -89,7 +89,7 @@ declare s text; d text;
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": ["9c569e3284c13cd3c2df0f028e9d57c3", "be6de238f4b1e77a2ee487b05685ef6e"],
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
-    "public.zella_prepaid_bill_advance(uuid)": ["fb297112d27f3c1ae85fc7cfba4479b0", "aa4673078ae6eb399c5002341a5d7b73"],
+    "public.zella_prepaid_bill_advance(uuid)": ["8318351f719ee7f5463a4264aa55de5c", "aa4673078ae6eb399c5002341a5d7b73"],
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "7597487056525bd3df05840f33e26953"],
     "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8064e550f9dadc0d6b14efbbf7e7f652", "9c9104b1800380500438d222132fe6cc"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
@@ -98,7 +98,7 @@ declare s text; d text;
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
-    "public.zella_prepaid_bill_sweep(integer)": ["bf8b1ba3e0f727cd5a51d17b31f1c304", "44cff5bd21650b000c03efa0aee36f55"],
+    "public.zella_prepaid_bill_sweep(integer)": ["0faf893a062ab7bba91e40441c34d165", "a764098a87a08a2d1d94afc144adc503"],
     "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "f041dcf23687f155bdfe53f79ef151e4"],
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
     "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
@@ -108,7 +108,7 @@ declare s text; d text;
   created constant jsonb := '{
     "public.zella_prepaid_after_change(public.billing_outbox)": "aca9578611ab1d9cae873103c9c5a045",
     "public.zella_prepaid_bill_of_invoice(uuid,text)": "123027bd8d121cb139d32bca225848fc",
-    "public.zella_prepaid_bill_step(uuid)": "bcfe576b8985544852d902c149f1e725",
+    "public.zella_prepaid_bill_step(uuid)": "6c2029638e7d13591d9dada3b5ac1521",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "a51785a6b35c8d0db8cc97a7b19db6fd",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
     "public.zella_prepaid_changes_tick(uuid)": "aea39fcb5761ac2b6eebff3664e430a4",
@@ -360,6 +360,13 @@ begin
     if b.credit_status not in ('none', 'deleted', 'applied')
        or exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
                      and o.kind in ('prepay_credit', 'prepay_credit_r') and o.status in ('pending', 'retry_wait', 'sending', 'held')) then
+      return case when b.status = 'failed' then 'failed' else 'withdrawing' end;
+    end if;
+    -- an item we never recorded may be on the draft (its command on its way, or its reply lost): the draft stays for a
+    -- person, as G-03 (CodeAnt on #703; the sweep's alert prepaid_item_unknown)
+    if b.invoice_state = 'draft' and b.stripe_item_id is null
+       and exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.kind = 'prepay_item'
+                     and (o.status = 'sending' or (o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'))) then
       return case when b.status = 'failed' then 'failed' else 'withdrawing' end;
     end if;
     if b.invoice_state = 'draft' then
@@ -1031,10 +1038,13 @@ begin
   -- refused one is held too but its failure step already ran), once each (G-03, CodeAnt B and C on #703): a credit or
   -- re-created credit = credit_status 'unknown' and an urgent alert; an issuing step fails the bill; a cleanup step or a
   -- top-up step = the bill stays, an urgent alert names it. Reading Stripe's pending items to settle these is G-40.
-  for r in select o.id as oid, o.kind, p.id, p.business_id from public.billing_outbox o
+  for r in select o.id as oid, o.kind, o.idempotency_key, p.id, p.business_id, p.stripe_invoice_id, p.stripe_item_id from public.billing_outbox o
              join public.prepaid_bills p on p.id = o.local_id and p.business_id = o.business_id
             where o.local_kind = 'prepaid_bill' and o.status = 'held' and o.error = 'reply lost after Stripe''s idempotency window'
               and ((o.kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize') and p.status = 'issuing')
+                   or (o.kind = 'prepay_item' and p.stripe_item_id is null
+                       and not exists (select 1 from public.platform_alerts a where a.kind = 'prepaid_item_unknown' and a.business_id = p.business_id
+                                          and a.dedupe_key = 'prepaid_item_unknown:' || p.id))
                    or (o.kind = 'prepay_credit' and p.credit_status = 'none') or (o.kind = 'prepay_credit_r' and p.credit_status = 'deleted')
                    or (o.kind in ('prepay_credit_delete', 'prepay_draft_delete', 'prepay_item_delete', 'prepay_void',
                                   'prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')
@@ -1048,6 +1058,12 @@ begin
         perform public.zella_platform_alert('prepaid_credit_unknown', 'A Stripe credit may exist that we did not record: a person checks the subscription''s pending items',
           r.kind, 'urgent', r.business_id, 'prepaid_credit_unknown:' || r.id);
       end if;
+    end if;
+    if r.kind = 'prepay_item' and r.stripe_item_id is null then   -- the item may be on the draft: the draft is kept (step)
+      perform public.zella_platform_alert('prepaid_item_unknown', 'An early bill item may exist that we did not record: a person deletes the draft and its item',
+        'item key ' || r.idempotency_key || '; draft ' || coalesce(r.stripe_invoice_id, 'unknown')
+          || '. Deleting the draft returns its item to pending, where the renewal would charge it: delete the draft and then the item (void the invoice if it was finalized)',
+        'urgent', r.business_id, 'prepaid_item_unknown:' || r.id);
     end if;
     if r.kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize') then
       if public.zella_prepaid_fail(r.id, replace(r.kind, 'prepay_', '') || '_lost') <> 'none' then n_failed := n_failed + 1; end if;
@@ -1212,7 +1228,7 @@ declare s text; m text; v_bad text := '';
     "public.zella_stripe_grant_manual(jsonb,jsonb)": "9c9104b1800380500438d222132fe6cc", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
     "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "ec0d30e7fcbf407cffcfca3528534909",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "3da7067218cd419e529469e959bf5ed5",
-    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "44cff5bd21650b000c03efa0aee36f55",
+    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "a764098a87a08a2d1d94afc144adc503",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "f041dcf23687f155bdfe53f79ef151e4",
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": "eea60832e4802dd81e5c08603fc12c10", "public.zella_stripe_after_prepay_item_delete(billing_outbox)": "653918dc7d82451f9c150f3a52b69169"
   }';

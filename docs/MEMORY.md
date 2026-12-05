@@ -619,7 +619,10 @@ most often needed:
   our assumption until a test-mode proof); held replies of every step are handled by the sweep (B, C: credit `unknown`
   with alert `prepaid_credit_unknown`, cleanup step alert `prepaid_step_held`; reading Stripe's pending items is G-40);
   the customer link in the subscription's mode (G); every new function md5-guarded in apply and rollback (E, H). A (the
-  dispute branch) was not a defect: `zella_prepaid_renewal_ok` runs before it; a test proves it.
+  dispute branch) was not a defect: `zella_prepaid_renewal_ok` runs before it; a test proves it. Round of 16:15
+  (lead-approved): an item whose reply was lost or is in flight keeps the draft (no delete; urgent alert
+  `prepaid_item_unknown` with the item key and the draft; a resend can't reconcile it, Stripe's key window is past);
+  Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5b (owner's approval).
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
