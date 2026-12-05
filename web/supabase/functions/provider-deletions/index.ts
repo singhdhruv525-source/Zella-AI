@@ -6,14 +6,14 @@
 //             and the row is never sent; a row a hold left in flight answers "held" and is never sent again without a
 //             Zella Voice owner (both counted as "held"). A hold placed after "go" can't stop the request already let go; the
 //             hold alerts that it may have been sent (owner decision D-111). Then DELETE https://api.vapi.ai/call/<id>, and the
-//             result is recorded (done; not_found when Vapi no longer has it; failed is retried later; after 10 requests to
-//             Vapi it is a dead letter with an alert, retried only by a Zella Voice owner; a claim that ends before a
+//             result is recorded (done; not_found when Vapi no longer has it; failed is retried later; after 10 attempts it
+//             is a dead letter with an alert, retried only by a Zella Voice owner; a claim that ends before a
 //             request uses no attempt).
 // Needs VAPI_API_KEY to send anything; without it nothing is claimed ("not_configured"). Off until the owner turns vapi_deletion_live on (a live provider change). verify_jwt is off: the server key
 // is not a JWT; it is compared here.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-type Row = { id: string; provider: string; kind: string; external_id: string };
+type Row = { id: string; provider: string; kind: string; external_id: string; claim?: number };   // claim: this claim's own number
 export type Deps = {
   rpc: (fn: string, args: Record<string, unknown>) => Promise<{ ok: boolean; data: unknown }>;
   vapiDelete: (callId: string) => Promise<number>;   // HTTP status
@@ -44,7 +44,8 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
       } catch (e) { error = e instanceof Error ? e.name : "network"; }
     }
     // the result counts only once the database accepted it (otherwise the row is picked up again after 10 minutes)
-    const saved = await deps.rpc("zella_provider_deletion_result", { p_id: r.id, p_outcome: outcome, p_error: error });
+    // with this claim's number, so an answer that arrives late is never counted against a later claim
+    const saved = await deps.rpc("zella_provider_deletion_result", { p_id: r.id, p_outcome: outcome, p_error: error, p_claim: r.claim ?? null });
     if (saved.ok && saved.data === outcome) out[outcome]++; else out.unrecorded++;
   }
   return out;

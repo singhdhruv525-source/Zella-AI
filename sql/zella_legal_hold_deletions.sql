@@ -54,10 +54,11 @@
 --   11. zella_provider_deletion_result clears dispatched_attempt when it records an answer: nothing is out any more.
 --   12. A late answer for a row a hold cancelled while an earlier request was still out (2 (c)) is recorded as it
 --      happened: done and not_found become the row's status; a failed one leaves it cancelled.
---   13. zella_provider_deletions_claim counts an attempt only when the current one reached Vapi: reclaiming a row whose
---      current attempt was never let go keeps its attempt number, so an outage of the dispatch step never uses up the
---      10 attempts. The live switch, the hold filter and the cap are unchanged.
---   14. Dead letter (ARC-4, AUT-4, AUT-5; reviews on #232): the tenth failed request no longer leaves the row stranded
+--   13. zella_provider_deletions_claim counts an attempt only once its request was let go (it may have been sent; a
+--      'go' whose answer was lost counts too): reclaiming a row whose current attempt was never let go keeps its attempt
+--      number, so an outage of the dispatch step never uses up the 10 attempts. The live switch, the hold filter and the
+--      cap are unchanged.
+--   14. Dead letter (ARC-4, AUT-4, AUT-5; reviews on #232): the tenth failed attempt no longer leaves the row stranded
 --      as failed. zella_provider_deletion_result makes it 'dead_letter' (last_error "attempts_exhausted: <Vapi's
 --      error>") and raises an actionable alert (provider_deletion_failed, naming the business and the retry function).
 --      It is never claimed again by itself. Attempts can still pass 10 with no request reaching Vapi (a 'go' whose answer
@@ -70,7 +71,13 @@
 --      dead letter, or a row a hold left in flight, back in the queue with attempts from 0.
 --      Refused while the business is on hold (LEGAL_HOLD) and for any other row (NOT_RETRYABLE). Audited
 --      (provider_deletion.retried, with the reason).
---   Items 8, 11, 12 and 14 change zella_provider_deletion_result and items 13 and 15 zella_provider_deletions_claim by
+--   17. Each claim has its own number (claim_seq, never reset, also not by a retry): the claim hands it to the worker
+--      with the row, and the worker passes it back with the result (the new four-argument
+--      zella_provider_deletion_result). The current claim's answer is recorded as always. A late answer from an earlier
+--      claim (for example after an owner's retry, before or after the new claim) is recorded as that claim's: done or
+--      not_found finishes the row (Vapi no longer has the call); failed is 'stale' and never counts against the current
+--      attempt. The three-argument function stays for the earlier worker.
+--   Items 8, 11, 12 and 14 change zella_provider_deletion_result and items 13, 15 and 17 zella_provider_deletions_claim by
 --   exact text changes, each archived first (production's md5 aa01a2b3657bb4827a934d2f2e4a7275 and
 --   e4051e6ce14eb53580f892df4b359e82, sql/zella_privacy_retention.sql).
 --   ISOLATION AND LOCKS: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock, then the hold lock.
@@ -126,6 +133,10 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_hold_trg()'))) <> '2f6c7de3e226cc020e38e50fc3555324' then
     raise exception 'VERSION_MISMATCH: a different zella_provider_deletion_hold_trg() already exists';
   end if;
+  if to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)'))) <> 'f7d5757a823bfc171324ab490ac236d3' then
+    raise exception 'VERSION_MISMATCH: a different zella_provider_deletion_result(uuid,text,text,bigint) already exists';
+  end if;
   if to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)'))) <> '556be9cbbed527505cd526270871e753' then
     raise exception 'VERSION_MISMATCH: a different zella_provider_deletion_retry(uuid,uuid,text) already exists';
@@ -136,7 +147,8 @@ begin
   end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions'
               and ((column_name in ('dispatched_at', 'held_at') and data_type <> 'timestamp with time zone')
-                or (column_name = 'dispatched_attempt' and data_type <> 'integer'))) then
+                or (column_name = 'dispatched_attempt' and data_type <> 'integer')
+                or (column_name = 'claim_seq' and data_type <> 'bigint'))) then
     raise exception 'VERSION_MISMATCH: a provider_deletions column this file adds exists with another type';
   end if;
   if h = '36b7984955df89696bdd811d92048c21' then
@@ -165,6 +177,11 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions' and column_name = 'held_at') then
     alter table public.provider_deletions add column held_at timestamptz;
   end if;
+  -- 17. claim_seq: each claim's own number (never reset, also not by a retry), handed to the worker with the row and
+  --    passed back with the result, so a late answer is matched to its own claim
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions' and column_name = 'claim_seq') then
+    alter table public.provider_deletions add column claim_seq bigint not null default 0;
+  end if;
   -- 6. a business already on hold: its queued and failed deletions are cancelled now (the trigger sees later writes only).
   -- 9. a release in progress is waited for first (release updates legal_holds; share mode blocks it until this commits)
   lock table public.legal_holds in share mode;
@@ -189,7 +206,7 @@ declare s constant text := 'public.zella_provider_deletion_result(uuid,text,text
   o4 constant text := E'  if p_outcome = ''failed'' and (select attempts from public.provider_deletions where id = p_id) >= 10 then\n'
     || E'    perform public.zella_platform_alert(''provider_deletion_failed'', ''A call could not be deleted at Vapi'', left(p_error, 300), ''warning'', null, p_id::text);\n'
     || E'  end if;';
-  n4 constant text := E'  -- zella_legal_hold_deletions: the tenth failed request makes a dead letter (ARC-4, AUT-5), never a row left\n'
+  n4 constant text := E'  -- zella_legal_hold_deletions: the tenth failed attempt makes a dead letter (ARC-4, AUT-5), never a row left\n'
     || E'  -- stranded as failed: a person checks it at Vapi and retries it (zella_provider_deletion_retry) or leaves it. A\n'
     || E'  -- row the trigger cancelled (a hold) stays cancelled.\n'
     || E'  if p_outcome = ''failed'' and (select attempts from public.provider_deletions where id = p_id) >= 10 then\n'
@@ -197,7 +214,7 @@ declare s constant text := 'public.zella_provider_deletion_result(uuid,text,text
     || E'     where id = p_id and status = ''failed'';\n'
     || E'    if found then\n'
     || E'      perform public.zella_platform_alert(''provider_deletion_failed'', ''A call could not be deleted at Vapi'',\n'
-    || E'        left(''Stopped after 10 requests to Vapi ('' || coalesce(p_error, ''no answer'') || ''). Check the call at Vapi, then retry it with zella_provider_deletion_retry, or leave it.'', 300),\n'
+    || E'        left(''Stopped after 10 attempts ('' || coalesce(p_error, ''no answer'') || ''). Check the call at Vapi, then retry it with zella_provider_deletion_retry, or leave it.'', 300),\n'
     || E'        ''warning'', (select business_id from public.provider_deletions where id = p_id), p_id::text);\n'
     || E'    end if;\n'
     || E'  end if;';
@@ -215,7 +232,7 @@ declare s constant text := 'public.zella_provider_deletion_result(uuid,text,text
 begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
-  if h = 'f8c53bd50e3f5fb97a91170c613d6a29' then return; end if;
+  if h = '677951d71298282e58991405b6d1f5da' then return; end if;
   if h <> 'aa01a2b3657bb4827a934d2f2e4a7275' then raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h; end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1
      or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 or (length(d) - length(replace(d, o4, ''))) / length(o4) <> 1 then
@@ -234,24 +251,30 @@ do $$
 declare s constant text := 'public.zella_provider_deletions_claim(integer)'; d text; h text;
   o constant text := E'set status = ''sending'', attempts = attempts + 1, next_attempt_at = now()';
   o2 constant text := E'       and (business_id is null or not public.zella_retention_on_hold(business_id))\n';
+  o3 constant text := E'returning d.id, d.provider, d.object_kind, d.external_id)';
+  n3 constant text := E'returning d.id, d.provider, d.object_kind, d.external_id, d.claim_seq)';
+  o4 constant text := E'''external_id'', external_id)';
+  n4 constant text := E'''external_id'', external_id, ''claim'', claim_seq)';
   n2 constant text := E'       and (business_id is null or not public.zella_retention_on_hold(business_id))\n'
     || E'       -- zella_legal_hold_deletions: a row a hold left in flight is never claimed again; a person decides\n'
     || E'       and held_at is null\n';
   n constant text := E'set status = ''sending'',\n'
     || E'           -- zella_legal_hold_deletions: no new attempt when the current one never reached Vapi\n'
     || E'           attempts = case when d.status = ''sending'' and d.dispatched_attempt is distinct from d.attempts then d.attempts else d.attempts + 1 end,\n'
+    || E'           claim_seq = d.claim_seq + 1,   -- zella_legal_hold_deletions: this claim''s own number, passed back with the result\n'
     || E'           next_attempt_at = now()';
 begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
   d := pg_get_functiondef(s::regprocedure); h := md5(d);
-  if h = '5d4589ece817f0a35eb7d8ea9a694d09' then return; end if;
+  if h = '0442e14bd66ee8e073e30b02cf2dc787' then return; end if;
   if h <> 'e4051e6ce14eb53580f892df4b359e82' then raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h; end if;
-  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1 then
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 or (length(d) - length(replace(d, o2, ''))) / length(o2) <> 1
+     or (length(d) - length(replace(d, o3, ''))) / length(o3) <> 1 or (length(d) - length(replace(d, o4, ''))) / length(o4) <> 1 then
     raise exception 'VERSION_MISMATCH: % block not found once', s;
   end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_legal_hold_deletions', s, d, h) on conflict (migration, signature) do nothing;
-  execute replace(replace(d, o, n), o2, n2);
+  execute replace(replace(replace(replace(d, o, n), o2, n2), o3, n3), o4, n4);
 end $$;
 
 CREATE OR REPLACE FUNCTION public.zella_legal_hold_place(p_actor uuid, p_business uuid, p_reason text)
@@ -351,6 +374,31 @@ end $$;
 revoke all on function public.zella_provider_deletion_dispatch(uuid) from public, anon, authenticated;
 grant execute on function public.zella_provider_deletion_dispatch(uuid) to service_role;
 
+-- 17. the result with its claim's number (the provider-deletions worker from this pull request): the current claim's
+-- answer is recorded as always (the three-argument function); a late answer from an earlier claim is recorded as that
+-- claim's: done or not_found (Vapi no longer has the call) finishes the row; failed is 'stale' and is never counted
+-- against the current attempt. A finished row answers 'not_sending'. Server key only.
+create or replace function public.zella_provider_deletion_result(p_id uuid, p_outcome text, p_error text, p_claim bigint) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v public.provider_deletions;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
+  if p_outcome not in ('done', 'failed', 'not_found') then raise exception 'BAD_OUTCOME'; end if;
+  select * into v from public.provider_deletions where id = p_id for update;
+  if not found or v.status in ('done', 'not_found') then return 'not_sending'; end if;
+  if p_claim is null or p_claim > v.claim_seq then raise exception 'BAD_CLAIM'; end if;
+  if v.status = 'sending' and p_claim = v.claim_seq then
+    return public.zella_provider_deletion_result(p_id, p_outcome, p_error);
+  end if;
+  if p_outcome in ('done', 'not_found') then
+    update public.provider_deletions set status = p_outcome, done_at = now(), dispatched_attempt = null where id = p_id;
+    return p_outcome;
+  end if;
+  return 'stale';
+end $$;
+revoke all on function public.zella_provider_deletion_result(uuid, text, text, bigint) from public, anon, authenticated;
+grant execute on function public.zella_provider_deletion_result(uuid, text, text, bigint) to service_role;
+
 -- 16. a Zella Voice owner puts a dead letter, or a row a hold left in flight, back in the queue (owner decision D-118:
 -- the owner or the partner, D-80; server key only, with the owner's id, called by owner-provision-business with a fresh
 -- two step code): attempts start again from 0. The owner rule is sql/zella_platform_approvers.sql's
@@ -394,13 +442,16 @@ begin
   if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> 'c9e3588829277923f422ac0e2e3bde52' then
     raise exception 'PATCH_FAILED: zella_legal_hold_place is not this file''s version';
   end if;
-  if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text)'::regprocedure)) <> 'f8c53bd50e3f5fb97a91170c613d6a29' then
+  if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text)'::regprocedure)) <> '677951d71298282e58991405b6d1f5da' then
     raise exception 'PATCH_FAILED: zella_provider_deletion_result is not this file''s version';
+  end if;
+  if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text,bigint)'::regprocedure)) <> 'f7d5757a823bfc171324ab490ac236d3' then
+    raise exception 'PATCH_FAILED: zella_provider_deletion_result(uuid,text,text,bigint) is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_provider_deletion_retry(uuid,uuid,text)'::regprocedure)) <> '556be9cbbed527505cd526270871e753' then
     raise exception 'PATCH_FAILED: zella_provider_deletion_retry is not this file''s version';
   end if;
-  if md5(pg_get_functiondef('public.zella_provider_deletions_claim(integer)'::regprocedure)) <> '5d4589ece817f0a35eb7d8ea9a694d09' then
+  if md5(pg_get_functiondef('public.zella_provider_deletions_claim(integer)'::regprocedure)) <> '0442e14bd66ee8e073e30b02cf2dc787' then
     raise exception 'PATCH_FAILED: zella_provider_deletions_claim is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_provider_deletion_hold_trg()'::regprocedure)) <> '2f6c7de3e226cc020e38e50fc3555324'

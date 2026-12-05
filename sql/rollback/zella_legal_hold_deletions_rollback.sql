@@ -8,7 +8,8 @@
 -- list has no place for them; a person decides about each first (they are never turned back into queued deletions
 -- here). It also refuses while a deletion a hold left in flight (held_at) is still sending: without held_at a failed
 -- answer after the release would be retried. It also refuses while any deletion is a dead letter (a person retries or
--- settles it first; the old status list has no place for it). zella_provider_deletion_retry is dropped. It refuses (ROLLBACK_DRIFT) when a function, the trigger itself or the status check changed since (review on
+-- settles it first; the old status list has no place for it). zella_provider_deletion_retry and the four-argument
+-- zella_provider_deletion_result are dropped, and so is the column claim_seq. It refuses (ROLLBACK_DRIFT) when a function, the trigger itself or the status check changed since (review on
 -- #232: the trigger's events or a WHEN condition, and the status list, are checked, not only the function bodies).
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock, then the hold lock. Safe to run twice.
 -- Run with sql/rollback/run.sh, with the owner's approval, BEFORE the earlier provider-deletions edge function goes back
@@ -41,17 +42,22 @@ begin
   select pg_get_triggerdef(oid) into t from pg_trigger where tgrelid = 'public.provider_deletions'::regclass and tgname = 'zella_provider_deletion_hold';
   if h = '36b7984955df89696bdd811d92048c21' and rh = 'aa01a2b3657bb4827a934d2f2e4a7275' and ch = 'e4051e6ce14eb53580f892df4b359e82' and to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
      and to_regprocedure('public.zella_provider_deletion_dispatch(uuid)') is null
-     and to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)') is null and t is null and c not like '%cancelled%'
+     and to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)') is null
+     and to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)') is null and t is null and c not like '%cancelled%'
      and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions'
-                      and column_name in ('dispatched_at', 'dispatched_attempt', 'held_at')) then
+                      and column_name in ('dispatched_at', 'dispatched_attempt', 'held_at', 'claim_seq')) then
     return;   -- not applied, or already rolled back
   end if;
   if h <> 'c9e3588829277923f422ac0e2e3bde52' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', s, h; end if;
-  if rh <> 'f8c53bd50e3f5fb97a91170c613d6a29' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', rs, rh; end if;
-  if ch <> '5d4589ece817f0a35eb7d8ea9a694d09' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', cs, ch; end if;
+  if rh <> '677951d71298282e58991405b6d1f5da' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', rs, rh; end if;
+  if ch <> '0442e14bd66ee8e073e30b02cf2dc787' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', cs, ch; end if;
   if to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
      or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_hold_trg()'))) <> '2f6c7de3e226cc020e38e50fc3555324' then
     raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_hold_trg() has changed since the migration';
+  end if;
+  if to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)'))) <> 'f7d5757a823bfc171324ab490ac236d3' then
+    raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_result(uuid,text,text,bigint) has changed since the migration';
   end if;
   if to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)') is null
      or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)'))) <> '556be9cbbed527505cd526270871e753' then
@@ -89,9 +95,11 @@ begin
   drop function if exists public.zella_provider_deletion_hold_trg();
   drop function if exists public.zella_provider_deletion_dispatch(uuid);
   drop function if exists public.zella_provider_deletion_retry(uuid, uuid, text);
+  drop function if exists public.zella_provider_deletion_result(uuid, text, text, bigint);
   alter table public.provider_deletions drop column if exists dispatched_at;
   alter table public.provider_deletions drop column if exists dispatched_attempt;
   alter table public.provider_deletions drop column if exists held_at;
+  alter table public.provider_deletions drop column if exists claim_seq;
   alter table public.provider_deletions drop constraint provider_deletions_status_check;
   alter table public.provider_deletions add constraint provider_deletions_status_check
     check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found']));
