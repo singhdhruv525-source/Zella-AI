@@ -1,0 +1,652 @@
+-- Zella Voice: the plan bill 7 days before the renewal date with automatic payment off (owner decision D-138 of
+-- 5 Dec 2026, "It's a prepaid service"; docs/PAYMENTS_ARCHITECTURE.md A7.2 option A, A17 G-03; rules NN-6, NN-11,
+-- ARC-4, ARC-5, AUT-3, BIL-3, DB-8, SEC-7, SEC-9, TEN-1, TEN-3).
+-- Purpose: Stripe makes a subscription's renewal invoice only on the renewal date, so with automatic payment off every
+-- business would be stopped at each renewal (D-137) until it paid. This file issues the next period's bill 7 days early
+-- and keeps the renewal itself at $0 for what was prepaid:
+--   1. prepaid_bills: one row per business and period (unique business_id + period_start, the renewal moment), with a
+--      version (G-23 adds reissues), the amount and its line breakdown, the Stripe ids and the state of each step.
+--   2. zella_prepaid_bill_sweep (the billing worker calls it each run; ARC-5, the database decides): a Stripe
+--      subscription that is active or renewal_due, with automatic payment off as Stripe reported it (send_invoice),
+--      not cancelling, whose renewal moment is less than 7 days ahead and has no bill yet, gets one. The amount is the
+--      WHOLE recurring renewal (lead review, 5 Dec 2026): the plan Price plus every active extra line Price times its
+--      units, from our own links, the same set zella_stripe_bind_lines accepts. Pay as you go is usage and stays on the
+--      renewal invoice (§6.9); our credit never nets it. A line without a link, or a downgrade scheduled for that
+--      renewal, raises an alert and no bill is made (SEC-9: refuse, never guess). It also sends the reminders while the
+--      bill is unpaid: an in-app notice 3 days before, and the C5 email plus a notice 1 day before.
+--   3. The outbox chain, one command at a time, each with its own key (§8.1), each queued by the after-send step of the
+--      one before (zella_prepaid_bill_advance): the invoice (POST /v1/invoices, send_invoice, due on the renewal date,
+--      auto_advance false, pending_invoice_items_behavior exclude, so it can never sweep any other pending item) ->
+--      the item attached to that draft -> the credit (a negative pending invoice item on our subscription, for the same
+--      total) -> finalize. Keys prepay:<subscription>:<period epoch>:v<n>:invoice | :item | :credit | :finalize. The
+--      credit is placed BEFORE the bill is finalized: the bill can only be paid once its credit exists, so a paid bill
+--      never meets a full-price renewal. Every Stripe id is linked (billing_stripe_links) with its signed amount.
+--   4. The grants. zella_stripe_grant_subscription_cycle (one exact text change, archived first): a renewal that
+--      carries our prepaid credit opens the new period ONLY when that period's bill is paid; otherwise its period is
+--      kept on the bill and nothing opens, so the stop holds (D-137). New zella_stripe_grant_manual: our early bill
+--      paid (bound to its row, the amount equal) is recorded as paid; when the renewal already happened and is held on
+--      the row, the period opens at once (a late payment). Any other manual invoice is still not handled (BINDING).
+--   5. zella_payment_stop (#691's version, one exact text change): not stopped in the gap between the renewal moment and
+--      Stripe's $0 renewal invoice when the bill for the period starting at current_period_end is paid.
+--   6. The credit never lands anywhere else. A trigger on subscriptions: when Stripe reports automatic payment turned on,
+--      cancel at period end, or the subscription cancelled, an unpaid bill is withdrawn (draft deleted or invoice
+--      voided, key prepay_void:<invoice> / prepay_draft_delete:<invoice>) and its credit deleted (key
+--      prepay_credit_delete:<item>). A paid bill keeps its credit when automatic payment is turned on; when the
+--      business cancels, the credit is deleted and an urgent alert says the paid bill needs a refund (G-08 adds the
+--      automatic plan_prepay refund). An upgrade or extra line while a credit waits is allowed and prorated (owner
+--      decision D-144); keeping the credit out of that change's invoice and correcting the bill is G-23, which must
+--      land before payments are switched on.
+--   7. Emails (zella_billing_email_invoice_trg, two exact lines): no C1 or C3 for a $0 renewal that carries our credit;
+--      the early bill's C1 always says automatic payment is off and gives the due date; no C1 for a bill being
+--      withdrawn. New words (3-day reminder, "Paid in advance", "service paused until paid") are a follow-up that must
+--      land before payments are switched on.
+-- Who can do what after it: everything here is server only (SEC-7); no grants to anon or authenticated.
+-- Dependencies: sql/zella_payment_stop_renewal.sql (R12f), the billing chain to sql/zella_extra_line_money_rules.sql
+-- (docs/admin/DEPLOY_ORDER.md), built, not applied. Version guard (DB-3): each changed function is exactly the version
+-- those files make (archived first) or this file's; the new functions absent or this file's. Read committed only, under
+-- the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice (DB-2).
+-- Verify: tests/prepaid_bills/run.sh (SQL) and tests/prepaid_bills/fake_flow_test.ts (the fake Stripe).
+-- Rollback: sql/rollback/zella_prepaid_bills_rollback.sql (exact; refuses while any bill exists, DB-4).
+-- Needs the owner's approval before it is applied to production (NN-4); payments_live stays off.
+begin;
+do $$ begin   -- read committed only: a statement after the locks below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
+
+do $$
+declare s text; d text;
+  -- the functions this file changes by exact text: [the version it was written for, this file's]
+  known constant jsonb := '{
+    "public.zella_payment_stop(uuid)": ["813673f0127900cc9b20cf873ac65c90", "88958234998d0809de6eadacc07e9025"],
+    "public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)": ["96ca750a5334b9d42954f18ce6e90762", "50773555952d10fdf6b47b01628caf81"],
+    "public.zella_billing_email_invoice_trg()": ["9ed45258cca4a2d0e85fb4b82d0d6d64", "64f265923d6654d0cedbfba345ac9ba8"]
+  }';
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regclass('public.billing_extra_lines') is null
+     or to_regclass('public.payment_stop_events') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop_renewal.sql and the billing chain to sql/zella_extra_line_money_rules.sql first';
+  end if;
+  if to_regprocedure('public.zella_stripe_grant_manual(jsonb,jsonb)') is not null and not exists (
+       select 1 from public.zella_function_archive where migration = 'zella_prepaid_bills') then
+    raise exception 'VERSION_MISMATCH: zella_stripe_grant_manual already exists and is not this file''s';
+  end if;
+  for s in select jsonb_object_keys(known) loop
+    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+    d := pg_get_functiondef(s::regprocedure);
+    if md5(d) = known -> s ->> 0 then
+      insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_prepaid_bills', s, d, md5(d))
+      on conflict (migration, signature) do nothing;
+    elsif md5(d) <> known -> s ->> 1 then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 1. The bills
+-- ---------------------------------------------------------------------------------------------------------------
+-- Our links hold amounts of zero or more; the prepaid credit is the one link with a negative amount (the renewal's
+-- binding check compares it signed). The rollback puts the old check back only when no such link exists.
+alter table public.billing_stripe_links drop constraint if exists billing_stripe_links_expected_amount_minor_check;
+alter table public.billing_stripe_links add constraint billing_stripe_links_expected_amount_minor_check
+  check (expected_amount_minor >= 0 or (kind = 'invoice_item' and local_kind = 'prepaid_credit'));
+
+create table if not exists public.prepaid_bills (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete restrict,
+  subscription_id uuid not null,
+  stripe_subscription_id text not null check (stripe_subscription_id ~ '^[A-Za-z0-9_]{3,255}$'),
+  stripe_customer_id text not null check (stripe_customer_id ~ '^[A-Za-z0-9_]{3,255}$'),
+  period_start timestamptz not null,              -- the renewal moment: the subscription's current_period_end at issue
+  version integer not null default 1 check (version >= 1),
+  amount_minor bigint not null check (amount_minor > 0),
+  currency text not null default 'usd' check (currency = 'usd'),
+  lines jsonb not null check (jsonb_typeof(lines) = 'array'),   -- [{price, kind, unit_minor, quantity}], every recurring line
+  status text not null default 'issuing' check (status in ('issuing', 'open', 'paid', 'voiding', 'void', 'held')),
+  invoice_state text not null default 'none' check (invoice_state in ('none', 'draft', 'open', 'void', 'deleted')),
+  credit_status text not null default 'none' check (credit_status in ('none', 'placed', 'deleting', 'deleted', 'applied')),
+  stripe_invoice_id text unique,
+  stripe_item_id text unique,
+  stripe_credit_item_id text unique,
+  void_reason text check (void_reason in ('autopay_on', 'cancel', 'subscription_ended')),
+  renewal_invoice_id text,                        -- Stripe's $0 renewal, held here while the bill is unpaid
+  renewal_period_end timestamptz,
+  renewal_plan_version_id uuid,
+  reminded_3d_at timestamptz,
+  reminded_1d_at timestamptz,
+  paid_at timestamptz,
+  granted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (business_id, period_start),
+  -- TEN-5: the subscription is this business's own
+  constraint prepaid_bills_subscription_fk foreign key (subscription_id) references public.subscriptions(id) on delete restrict
+);
+create index if not exists prepaid_bills_subscription_idx on public.prepaid_bills (subscription_id);
+create index if not exists prepaid_bills_open_idx on public.prepaid_bills (period_start) where status in ('issuing', 'open') and paid_at is null;
+create index if not exists prepaid_bills_credit_idx on public.prepaid_bills (business_id) where credit_status in ('placed', 'deleting');
+alter table public.prepaid_bills enable row level security;
+revoke all on public.prepaid_bills from public, anon, authenticated;
+grant select, insert, update on public.prepaid_bills to service_role;
+-- the subscription row and the bill belong to the same business (TEN-5; subscriptions has one row per business)
+create or replace function public.zella_prepaid_bills_same_business() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from public.subscriptions s where s.id = new.subscription_id and s.business_id = new.business_id) then
+    raise exception 'BUSINESS_MISMATCH';
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_prepaid_bills_same_business on public.prepaid_bills;
+create trigger zella_prepaid_bills_same_business before insert or update of business_id, subscription_id on public.prepaid_bills
+  for each row execute function public.zella_prepaid_bills_same_business();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 2. What the next period costs, the issue, and the chain
+-- ---------------------------------------------------------------------------------------------------------------
+-- Every recurring line of the next period from our own links: the plan Price and each active extra line (a line
+-- 'ending' ends at the period end and is not renewed). Returns {total, lines} or {error}.
+create or replace function public.zella_prepaid_recurring(p_business uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare s public.subscriptions; k public.billing_stripe_links; v_lines jsonb; v_total bigint; v_missing int;
+begin
+  select * into s from public.subscriptions where business_id = p_business;
+  select * into k from public.billing_stripe_links where stripe_id = s.metadata ->> 'stripe_price' and kind = 'price'
+     and business_id = p_business and local_kind = 'plan_price';
+  if k.stripe_id is null or k.expected_amount_minor is null then return jsonb_build_object('error', 'plan_price_unknown'); end if;
+  if exists (select 1 from public.billing_plan_changes c where c.subscription_id = s.id and c.status in ('scheduled', 'confirmed', 'preparing', 'previewed')
+               and not (c.status = 'previewed' and c.preview_expires_at <= now())) then   -- an expired preview changes nothing
+    return jsonb_build_object('error', 'plan_change_open');
+  end if;
+  select count(*) filter (where l.stripe_id is null or l.expected_amount_minor is null) into v_missing
+    from public.billing_extra_lines e left join public.billing_stripe_links l on l.stripe_id = e.stripe_price and l.kind = 'price' and l.business_id = p_business
+   where e.business_id = p_business and e.status = 'active';
+  if v_missing > 0 then return jsonb_build_object('error', 'extra_price_unknown'); end if;
+  select jsonb_build_array(jsonb_build_object('price', k.stripe_id, 'kind', 'plan', 'unit_minor', k.expected_amount_minor, 'quantity', 1))
+         || coalesce((select jsonb_agg(jsonb_build_object('price', x.stripe_price, 'kind', x.local_kind, 'unit_minor', x.unit, 'quantity', x.n) order by x.stripe_price)
+                        from (select e.stripe_price, l.local_kind, l.expected_amount_minor as unit, count(*) as n
+                                from public.billing_extra_lines e join public.billing_stripe_links l on l.stripe_id = e.stripe_price and l.kind = 'price' and l.business_id = p_business
+                               where e.business_id = p_business and e.status = 'active' group by 1, 2, 3) x), '[]'::jsonb)
+    into v_lines;
+  select sum((x ->> 'unit_minor')::bigint * (x ->> 'quantity')::bigint) into v_total from jsonb_array_elements(v_lines) x;
+  return jsonb_build_object('total', v_total, 'lines', v_lines);
+end $$;
+
+create or replace function public.zella_prepaid_key(b public.prepaid_bills, p_step text) returns text
+language sql immutable set search_path = '' as $$
+  select 'prepay:' || b.stripe_subscription_id || ':' || extract(epoch from b.period_start)::bigint || ':v' || b.version || ':' || p_step;
+$$;
+
+-- The next command of a bill, from its state (the bill row is locked by the caller). Queuing is idempotent: the same
+-- key gives the same row (zella_billing_outbox_add), so a step that runs twice never makes a second command.
+create or replace function public.zella_prepaid_bill_advance(p_bill uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills; v_meta jsonb;
+begin
+  select * into b from public.prepaid_bills where id = p_bill for update;
+  if b.id is null then return 'missing'; end if;
+  v_meta := jsonb_build_object('business_id', b.business_id, 'prepaid_bill_id', b.id, 'version', b.version);
+  if b.status = 'issuing' then
+    if b.invoice_state = 'none' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_invoice', public.zella_prepaid_key(b, 'invoice'), 'POST', '/v1/invoices',
+        jsonb_build_object('customer', b.stripe_customer_id, 'collection_method', 'send_invoice', 'due_date', extract(epoch from b.period_start)::bigint,
+          'auto_advance', false, 'pending_invoice_items_behavior', 'exclude', 'description', 'Your Zella Voice plan, paid in advance',
+          'metadata', v_meta || jsonb_build_object('kind', 'prepaid_bill')), 'prepaid_bill', b.id);
+      return 'invoice';
+    elsif b.invoice_state = 'draft' and b.stripe_item_id is null then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_item', public.zella_prepaid_key(b, 'item'), 'POST', '/v1/invoiceitems',
+        jsonb_build_object('customer', b.stripe_customer_id, 'invoice', b.stripe_invoice_id, 'amount', b.amount_minor, 'currency', 'usd',
+          'description', 'Plan for the next period, paid in advance', 'metadata', v_meta || jsonb_build_object('kind', 'prepaid_bill')), 'prepaid_bill', b.id);
+      return 'item';
+    elsif b.invoice_state = 'draft' and b.credit_status = 'none' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit', public.zella_prepaid_key(b, 'credit'), 'POST', '/v1/invoiceitems',
+        jsonb_build_object('customer', b.stripe_customer_id, 'subscription', b.stripe_subscription_id, 'amount', -b.amount_minor, 'currency', 'usd',
+          'description', 'Paid in advance', 'metadata', v_meta || jsonb_build_object('kind', 'prepaid_credit')), 'prepaid_bill', b.id);
+      return 'credit';
+    elsif b.invoice_state = 'draft' and b.credit_status = 'placed' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_finalize', public.zella_prepaid_key(b, 'finalize'), 'POST',
+        '/v1/invoices/' || b.stripe_invoice_id || '/finalize', '{}'::jsonb, 'prepaid_bill', b.id);
+      return 'finalize';
+    end if;
+    return 'waiting';
+  elsif b.status = 'voiding' then
+    if b.credit_status = 'placed' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit_delete', 'prepay_credit_delete:' || b.stripe_credit_item_id, 'DELETE',
+        '/v1/invoiceitems/' || b.stripe_credit_item_id, '{}'::jsonb, 'prepaid_bill', b.id);
+      update public.prepaid_bills set credit_status = 'deleting', updated_at = now() where id = b.id;
+    end if;
+    if b.invoice_state = 'draft' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_draft_delete', 'prepay_draft_delete:' || b.stripe_invoice_id, 'DELETE',
+        '/v1/invoices/' || b.stripe_invoice_id, '{}'::jsonb, 'prepaid_bill', b.id);
+    elsif b.invoice_state = 'open' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.stripe_invoice_id, 'POST',
+        '/v1/invoices/' || b.stripe_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+    end if;
+    select * into b from public.prepaid_bills where id = b.id;
+    if b.credit_status in ('none', 'deleted') and b.invoice_state in ('none', 'void', 'deleted')
+       and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending') then
+      update public.prepaid_bills set status = 'void', updated_at = now() where id = b.id;
+      return 'void';
+    end if;
+    return 'withdrawing';
+  end if;
+  return 'none';
+end $$;
+
+-- Issues the bill for the business's next renewal (server only). Returns the bill id, or null when none is due or the
+-- recurring lines can't be priced from our own links (an alert, never a guess).
+create or replace function public.zella_prepaid_bill_issue(p_business uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare s public.subscriptions; v jsonb; v_customer text; b public.prepaid_bills;
+begin
+  select * into s from public.subscriptions where business_id = p_business for update;
+  if s.id is null or s.provider is distinct from 'stripe' or s.external_subscription_id is null or s.status not in ('active', 'renewal_due')
+     or s.metadata ->> 'collection_method' is distinct from 'send_invoice' or coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
+     or s.current_period_end is null or s.current_period_end <= now() or s.current_period_end > now() + interval '7 days' then
+    return null;
+  end if;
+  select * into b from public.prepaid_bills where business_id = p_business and period_start = s.current_period_end;
+  if b.id is not null then return b.id; end if;
+  v := public.zella_prepaid_recurring(p_business);
+  v_customer := public.zella_stripe_customer(p_business);
+  if v ? 'error' or v_customer is null then
+    perform public.zella_platform_alert('prepaid_bill_blocked', 'An early plan bill could not be issued: a person checks the prices',
+      coalesce(v ->> 'error', 'customer_unknown'), 'urgent', p_business, 'prepaid_blocked:' || p_business || ':' || extract(epoch from s.current_period_end)::bigint);
+    return null;
+  end if;
+  insert into public.prepaid_bills (business_id, subscription_id, stripe_subscription_id, stripe_customer_id, period_start, amount_minor, lines)
+  values (p_business, s.id, s.external_subscription_id, v_customer, s.current_period_end, (v ->> 'total')::bigint, v -> 'lines')
+  on conflict (business_id, period_start) do nothing returning * into b;
+  if b.id is null then return (select id from public.prepaid_bills where business_id = p_business and period_start = s.current_period_end); end if;
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (p_business, 'billing.prepaid_bill_issued', 'prepaid_bill', b.id, jsonb_build_object('period_start', b.period_start, 'amount_minor', b.amount_minor, 'lines', b.lines));
+  perform public.zella_prepaid_bill_advance(b.id);
+  return b.id;
+end $$;
+
+-- The scheduler (the billing worker calls it each run): issues the bills that are due and sends the reminders.
+create or replace function public.zella_prepaid_bill_sweep(p_limit integer default 50) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r record; n_issued int := 0; n_reminded int := 0; i public.billing_invoices; v_due text;
+begin
+  if not public.zella_payments_live() then return jsonb_build_object('off', true); end if;
+  for r in select s.business_id from public.subscriptions s
+            where s.provider = 'stripe' and s.status in ('active', 'renewal_due') and s.external_subscription_id is not null
+              and (s.metadata ->> 'collection_method') = 'send_invoice' and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
+              and s.current_period_end > now() and s.current_period_end <= now() + interval '7 days'
+              and not exists (select 1 from public.prepaid_bills p where p.business_id = s.business_id and p.period_start = s.current_period_end)
+            order by s.current_period_end limit greatest(1, least(coalesce(p_limit, 50), 200)) loop
+    if public.zella_prepaid_bill_issue(r.business_id) is not null then n_issued := n_issued + 1; end if;
+  end loop;
+  -- reminders, while unpaid and before the renewal moment: a notice 3 days before; the C5 email and a notice 1 day before
+  for r in select p.* from public.prepaid_bills p
+            where p.status = 'open' and p.paid_at is null and p.invoice_state = 'open' and p.period_start > now()
+              and ((p.reminded_3d_at is null and p.period_start <= now() + interval '3 days') or (p.reminded_1d_at is null and p.period_start <= now() + interval '1 day'))
+            order by p.period_start limit 200 for update skip locked loop
+    select * into i from public.billing_invoices where stripe_invoice_id = r.stripe_invoice_id;
+    continue when i.id is null;   -- Stripe's invoice event has not arrived yet: the next run
+    v_due := public.zella_business_time_text(r.business_id, r.period_start, false);
+    if r.period_start <= now() + interval '1 day' and r.reminded_1d_at is null then
+      perform public.zella_billing_email(r.business_id, 'C5', r.stripe_invoice_id, 'prepay_1d', jsonb_strip_nulls(jsonb_build_object('invoiceId', i.id,
+        'invoice', i.number, 'total', public.zella_usd_text(r.amount_minor), 'dueDate', v_due, 'autoPayOn', false)));
+      perform public.zella_notify_owners(r.business_id, 'prepaid_bill_due', 'Your plan bill is due tomorrow',
+        'Pay ' || public.zella_usd_text(r.amount_minor) || ' by ' || coalesce(v_due, 'your renewal date') || ' to keep your service on.', 'warning', 'settings/billing/invoices');
+      update public.prepaid_bills set reminded_1d_at = now(), reminded_3d_at = coalesce(reminded_3d_at, now()), updated_at = now() where id = r.id;
+    else
+      perform public.zella_notify_owners(r.business_id, 'prepaid_bill_due', 'Your plan bill is due soon',
+        'Pay ' || public.zella_usd_text(r.amount_minor) || ' by ' || coalesce(v_due, 'your renewal date') || ' to keep your service on.', 'info', 'settings/billing/invoices');
+      update public.prepaid_bills set reminded_3d_at = now(), updated_at = now() where id = r.id;
+    end if;
+    n_reminded := n_reminded + 1;
+  end loop;
+  return jsonb_build_object('issued', n_issued, 'reminded', n_reminded);
+end $$;
+
+-- After-send steps (zella_billing_outbox_result runs zella_stripe_after_<kind>). Each checks Stripe's answer against the
+-- bill, records it once, then asks for the next command. A repeat changes nothing.
+create or replace function public.zella_prepaid_bill_for(r public.billing_outbox) returns public.prepaid_bills
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills;
+begin
+  select * into b from public.prepaid_bills where id = r.local_id and business_id = r.business_id for update;
+  if b.id is null or r.local_kind is distinct from 'prepaid_bill' then raise exception 'BINDING: no prepaid bill for this command'; end if;
+  return b;
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_invoice(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if r.response ->> 'customer' is distinct from b.stripe_customer_id or r.response ->> 'status' is distinct from 'draft' then
+    raise exception 'BINDING: Stripe''s early bill is not the draft we asked for';
+  end if;
+  if b.stripe_invoice_id is not null and b.stripe_invoice_id <> r.stripe_id then raise exception 'BINDING: a second early bill invoice'; end if;
+  perform public.zella_stripe_link_add(r.stripe_id, 'invoice', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_bill', b.id, b.amount_minor);
+  update public.prepaid_bills set stripe_invoice_id = r.stripe_id, invoice_state = case when invoice_state = 'none' then 'draft' else invoice_state end, updated_at = now()
+   where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_item(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if (r.response ->> 'amount')::bigint is distinct from b.amount_minor or r.response ->> 'invoice' is distinct from b.stripe_invoice_id then
+    raise exception 'BINDING: Stripe''s early bill item differs';
+  end if;
+  if b.stripe_item_id is not null and b.stripe_item_id <> r.stripe_id then raise exception 'BINDING: a second early bill item'; end if;
+  perform public.zella_stripe_link_add(r.stripe_id, 'invoice_item', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_bill', b.id, b.amount_minor);
+  update public.prepaid_bills set stripe_item_id = r.stripe_id, updated_at = now() where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_credit(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if (r.response ->> 'amount')::bigint is distinct from -b.amount_minor or r.response ->> 'subscription' is distinct from b.stripe_subscription_id
+     or r.response ->> 'invoice' is not null then
+    raise exception 'BINDING: Stripe''s prepaid credit differs';
+  end if;
+  if b.stripe_credit_item_id is not null and b.stripe_credit_item_id <> r.stripe_id then raise exception 'BINDING: a second prepaid credit'; end if;
+  -- signed: the renewal's binding check accepts this line only at minus the bill's amount
+  perform public.zella_stripe_link_add(r.stripe_id, 'invoice_item', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_credit', b.id, -b.amount_minor);
+  update public.prepaid_bills set stripe_credit_item_id = r.stripe_id, credit_status = case when credit_status = 'none' then 'placed' else credit_status end, updated_at = now()
+   where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_finalize(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if r.stripe_id is distinct from b.stripe_invoice_id or (r.response ->> 'total')::bigint is distinct from b.amount_minor
+     or (r.response ->> 'amount_due')::bigint is distinct from b.amount_minor or r.response ->> 'status' not in ('open', 'paid') then
+    raise exception 'BINDING: Stripe''s finalized early bill differs';
+  end if;
+  update public.prepaid_bills set invoice_state = 'open', status = case when status = 'issuing' then 'open' else status end, updated_at = now() where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_void(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if r.response ->> 'status' is distinct from 'void' then raise exception 'BINDING: Stripe did not void the early bill'; end if;
+  update public.prepaid_bills set invoice_state = 'void', updated_at = now() where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_draft_delete(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if coalesce((r.response ->> 'deleted')::boolean, false) is not true then raise exception 'BINDING: Stripe did not delete the draft'; end if;
+  update public.prepaid_bills set invoice_state = 'deleted', updated_at = now() where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_stripe_after_prepay_credit_delete(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if coalesce((r.response ->> 'deleted')::boolean, false) is not true then raise exception 'BINDING: Stripe did not delete the credit'; end if;
+  update public.prepaid_bills set credit_status = 'deleted', updated_at = now() where id = b.id;
+  perform public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+-- A refused step (the outbox already holds it and raises an urgent alert): an issuing bill is held for a person; a
+-- credit Stripe could not delete because the renewal already used it is recorded as applied (the change waits for
+-- the next period, A7.2).
+create or replace function public.zella_prepaid_failed(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if r.kind = 'prepay_credit_delete' then
+    update public.prepaid_bills set credit_status = 'applied', updated_at = now() where id = b.id and credit_status = 'deleting';
+  elsif b.status = 'issuing' then
+    update public.prepaid_bills set status = 'held', updated_at = now() where id = b.id;
+  end if;
+end $$;
+create or replace function public.zella_stripe_failed_prepay_invoice(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+create or replace function public.zella_stripe_failed_prepay_item(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+create or replace function public.zella_stripe_failed_prepay_credit(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+create or replace function public.zella_stripe_failed_prepay_finalize(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+create or replace function public.zella_stripe_failed_prepay_credit_delete(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. Withdrawing a bill (automatic payment on, cancel at period end, the subscription ended)
+-- ---------------------------------------------------------------------------------------------------------------
+create or replace function public.zella_prepaid_bill_withdraw(p_bill uuid, p_reason text) returns text
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills;
+begin
+  if p_reason not in ('autopay_on', 'cancel', 'subscription_ended') then raise exception 'INVALID_INPUT'; end if;
+  select * into b from public.prepaid_bills where id = p_bill for update;
+  if b.id is null or b.status in ('voiding', 'void') or b.credit_status = 'applied' then return 'none'; end if;
+  if b.paid_at is not null then
+    if p_reason = 'autopay_on' then return 'kept'; end if;   -- paid: the credit stays and the renewal is $0 (A7.2)
+    -- paid, and the business is leaving: the credit must not land anywhere; the payment needs a refund (G-08 automates it)
+    if b.credit_status = 'placed' then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit_delete', 'prepay_credit_delete:' || b.stripe_credit_item_id, 'DELETE',
+        '/v1/invoiceitems/' || b.stripe_credit_item_id, '{}'::jsonb, 'prepaid_bill', b.id);
+      update public.prepaid_bills set credit_status = 'deleting', void_reason = p_reason, updated_at = now() where id = b.id;
+    end if;
+    perform public.zella_platform_alert('prepaid_refund_needed', 'A paid early plan bill needs a refund', p_reason, 'urgent', b.business_id, 'prepaid_refund:' || b.id);
+    return 'refund_needed';
+  end if;
+  update public.prepaid_bills set status = 'voiding', void_reason = p_reason, updated_at = now() where id = b.id;
+  -- commands of the issuing chain not yet on their way are never sent; one on its way finishes and is cleaned up
+  update public.billing_outbox set status = 'cancelled', updated_at = now()
+   where local_kind = 'prepaid_bill' and local_id = b.id and status in ('pending', 'retry_wait') and kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize');
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (b.business_id, 'billing.prepaid_bill_withdrawn', 'prepaid_bill', b.id, jsonb_build_object('reason', p_reason));
+  return public.zella_prepaid_bill_advance(b.id);
+end $$;
+
+create or replace function public.zella_prepaid_subscription_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_reason text; b record;
+begin
+  v_reason := case
+    when new.status in ('cancelled', 'expired') and old.status is distinct from new.status then 'subscription_ended'
+    when coalesce((new.metadata ->> 'cancel_at_period_end')::boolean, false) and not coalesce((old.metadata ->> 'cancel_at_period_end')::boolean, false) then 'cancel'
+    when new.metadata ->> 'collection_method' = 'charge_automatically' and old.metadata ->> 'collection_method' is distinct from 'charge_automatically' then 'autopay_on'
+  end;
+  if v_reason is null then return null; end if;
+  for b in select id from public.prepaid_bills where business_id = new.business_id and status not in ('voiding', 'void') and credit_status <> 'applied' loop
+    perform public.zella_prepaid_bill_withdraw(b.id, v_reason);
+  end loop;
+  return null;
+end $$;
+drop trigger if exists zella_prepaid_subscription on public.subscriptions;
+create trigger zella_prepaid_subscription after update of status, metadata on public.subscriptions
+  for each row execute function public.zella_prepaid_subscription_trg();
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 4. The grants
+-- ---------------------------------------------------------------------------------------------------------------
+-- Opens the period a paid bill's held renewal carries (the bill row is locked by the caller). True when opened.
+create or replace function public.zella_prepaid_open_held(p_bill uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills; s public.subscriptions; v_was text; per public.billing_periods;
+begin
+  select * into b from public.prepaid_bills where id = p_bill for update;
+  if b.renewal_period_end is null or b.granted_at is not null or b.paid_at is null or b.status <> 'paid' then return false; end if;
+  select * into s from public.subscriptions where id = b.subscription_id for update;
+  if s.external_subscription_id is distinct from b.stripe_subscription_id then raise exception 'BINDING: not this business''s current subscription'; end if;
+  if s.current_period_start is not null and s.current_period_start >= b.period_start then   -- already opened
+    update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id; return false;
+  end if;
+  v_was := s.status;
+  if s.status <> 'active' and not public.zella_subscription_transition_ok(s.status, 'active') then
+    raise exception 'BINDING: subscription is % and cannot renew', s.status;
+  end if;
+  update public.subscriptions set status = 'active', current_period_start = b.period_start, current_period_end = b.renewal_period_end, past_due_since = null, updated_at = now()
+   where id = s.id;
+  per := public.zella_billing_open_period(b.business_id, greatest(b.period_start, least(now(), b.renewal_period_end - interval '1 second')));
+  if per.id is not null and per.business_plan_id is distinct from b.renewal_plan_version_id then
+    raise exception 'BINDING: Stripe billed plan version % but the period uses %', b.renewal_plan_version_id, per.business_plan_id;
+  end if;
+  update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id;
+  perform public.zella_notify_owners(b.business_id, 'payment_received', 'Payment received', 'Thank you. Your plan bill is paid and your service is fully back on.', 'info', 'settings');
+  return true;
+end $$;
+
+-- Called by the renewal grant: true when the renewal may open the period. A renewal without our credit is an ordinary
+-- renewal (true). With it, the renewal must be the bill's period and recurring total; it opens only when the bill is
+-- paid, and is otherwise kept on the bill for the late payment.
+create or replace function public.zella_prepaid_renewal_ok(o jsonb, p_business uuid, p_start timestamptz, p_end timestamptz, v jsonb) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v_bill uuid; v_n int; b public.prepaid_bills; v_recurring bigint;
+begin
+  select count(*), min(l.local_id::text)::uuid into v_n, v_bill
+    from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x
+    join public.billing_stripe_links l on l.kind = 'invoice_item' and l.local_kind = 'prepaid_credit'
+     and l.stripe_id = coalesce(x #>> '{parent,invoice_item_details,invoice_item}', x ->> 'invoice_item');
+  if v_n = 0 then return true; end if;
+  if v_n > 1 then raise exception 'BINDING: more than one prepaid credit on a renewal'; end if;
+  select * into b from public.prepaid_bills where id = v_bill and business_id = p_business for update;
+  if b.id is null then raise exception 'BINDING: prepaid credit of another business'; end if;
+  if abs(extract(epoch from (p_start - b.period_start))) > 60 then raise exception 'BINDING: the renewal is not the prepaid period'; end if;
+  select coalesce(sum((x ->> 'amount')::bigint), 0) into v_recurring from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x
+   where coalesce(x #>> '{parent,invoice_item_details,invoice_item}', x ->> 'invoice_item') is null;
+  if v_recurring <> b.amount_minor then raise exception 'BINDING: the renewal''s recurring lines (%) differ from the prepaid bill (%)', v_recurring, b.amount_minor; end if;
+  update public.prepaid_bills set credit_status = 'applied', renewal_invoice_id = o ->> 'id', renewal_period_end = p_end,
+         renewal_plan_version_id = (v ->> 'plan_version_id')::uuid, updated_at = now() where id = b.id;
+  if b.paid_at is not null and b.status = 'paid' then
+    update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id;
+    return true;
+  end if;
+  return false;   -- unpaid: no new period; the stop holds from the renewal moment (D-137) until the bill is paid
+end $$;
+
+-- invoice.paid, billing reason manual: only our early bill is handled here; anything else is held for a person.
+create or replace function public.zella_stripe_grant_manual(o jsonb, b jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_biz uuid := (b ->> 'business_id')::uuid; p public.prepaid_bills;
+begin
+  if b ->> 'link_kind' is distinct from 'invoice' or b ->> 'local_kind' is distinct from 'prepaid_bill' then
+    raise exception 'BINDING: billing reason manual is not handled';
+  end if;
+  -- the subscription first, then the bill: the same order as the renewal grant and the withdrawal (no deadlock)
+  perform 1 from public.subscriptions where business_id = v_biz for update;
+  select * into p from public.prepaid_bills where id = (b ->> 'local_id')::uuid and business_id = v_biz for update;
+  if p.id is null or p.stripe_invoice_id is distinct from o ->> 'id' then raise exception 'BINDING: not our early bill'; end if;
+  if (o ->> 'amount_paid')::bigint is distinct from p.amount_minor then raise exception 'BINDING: early bill paid at another amount'; end if;
+  if p.paid_at is not null then return; end if;   -- already recorded (a second event for the same payment)
+  update public.prepaid_bills set paid_at = now(), status = case when status = 'void' then status else 'paid' end, updated_at = now() where id = p.id;
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (v_biz, 'billing.prepaid_bill_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.amount_minor, 'status_before', p.status));
+  if p.status = 'void' or (p.status = 'voiding' and p.credit_status in ('deleting', 'deleted')) then
+    -- paid while being withdrawn and its credit already going: the money is kept, nothing is guessed; a person refunds
+    -- or puts the credit back (G-23 automates the refund)
+    perform public.zella_platform_alert('prepaid_paid_while_withdrawn', 'An early plan bill was paid while it was being withdrawn',
+      coalesce(p.void_reason, 'void'), 'urgent', v_biz, 'prepaid_paid_withdrawn:' || p.id);
+    return;
+  end if;
+  if p.status = 'voiding' then
+    -- paid before Stripe voided it: the payment wins (Stripe refuses to void a paid invoice), the void is not sent
+    update public.billing_outbox set status = 'cancelled', updated_at = now()
+     where local_kind = 'prepaid_bill' and local_id = p.id and status in ('pending', 'retry_wait') and kind in ('prepay_void', 'prepay_draft_delete');
+    if p.void_reason is distinct from 'autopay_on' then   -- the business is leaving: credit deleted, refund alert
+      perform public.zella_prepaid_bill_withdraw(p.id, p.void_reason);
+      return;
+    end if;
+    update public.prepaid_bills set void_reason = null, updated_at = now() where id = p.id;
+  end if;
+  if not public.zella_prepaid_open_held(p.id) then
+    perform public.zella_notify_owners(v_biz, 'prepaid_bill_paid', 'Plan bill paid',
+      'Thank you. Your plan bill for the period starting ' || coalesce(public.zella_business_time_text(v_biz, p.period_start, false), 'on your renewal date')
+      || ' is paid, so your service continues without a break.', 'info', 'settings/billing/invoices');
+  end if;
+end $$;
+
+-- 5. The stop: a paid bill for the period starting at current_period_end means no stop in the gap before Stripe's $0
+-- renewal invoice opens the period.
+create or replace function public.zella_prepaid_bill_paid(p_business uuid, p_period_start timestamptz) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_period_start is not null and exists (select 1 from public.prepaid_bills where business_id = p_business and period_start = p_period_start
+                                                  and status = 'paid' and paid_at is not null);
+$$;
+
+-- 7. Email facts for the invoice email trigger
+create or replace function public.zella_prepaid_email_skip(i public.billing_invoices) returns boolean
+language sql stable security definer set search_path = public as $$
+  -- Stripe's $0 renewal that carries our credit: no invoice or paid email (A7.2)
+  -- (the credit line carries our item's metadata kind; or the subscription has a credit placed or just used)
+  select (i.kind = 'renewal' and i.total_minor = 0
+          and (exists (select 1 from jsonb_array_elements(i.lines) l where l ->> 'kind' = 'prepaid_credit')
+               or exists (select 1 from public.prepaid_bills p where p.business_id = i.business_id and p.stripe_subscription_id = i.stripe_subscription_id
+                            and p.credit_status in ('placed', 'applied') and p.period_start > now() - interval '2 days')))
+      -- a bill being withdrawn: never a "your invoice" email for it
+      or (i.status = 'open' and exists (select 1 from public.prepaid_bills p where p.stripe_invoice_id = i.stripe_invoice_id and p.status in ('voiding', 'void')));
+$$;
+
+create or replace function public.zella_prepaid_email_facts(i public.billing_invoices) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select jsonb_strip_nulls(jsonb_build_object('autoPayOn', false, 'prepaid', true,
+                     'dueDate', public.zella_business_time_text(p.business_id, p.period_start, false)))
+                     from public.prepaid_bills p where p.stripe_invoice_id = i.stripe_invoice_id), '{}'::jsonb);
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Exact text changes to three existing functions (archived above)
+-- ---------------------------------------------------------------------------------------------------------------
+do $x$
+declare d text; c jsonb; v_new text;
+  changes constant jsonb := jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_payment_stop(uuid)', 'to', '88958234998d0809de6eadacc07e9025',
+      'old', $o$and s.current_period_end is not null and now() >= s.current_period_end then$o$,
+      'new', $n$and s.current_period_end is not null and now() >= s.current_period_end
+        and not public.zella_prepaid_bill_paid(s.business_id, s.current_period_end) then   -- zella_prepaid_bills: the early bill is paid (D-138)$n$),
+    jsonb_build_object('sig', 'public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)', 'to', '50773555952d10fdf6b47b01628caf81',
+      'old', $o$  if s.current_period_start is not null and v_start <= s.current_period_start then return; end if;
+$o$,
+      'new', $n$  if s.current_period_start is not null and v_start <= s.current_period_start then return; end if;
+  -- zella_prepaid_bills (D-138): a renewal carrying our prepaid credit opens the period only when that bill is paid
+  if not public.zella_prepaid_renewal_ok(o, v_biz, v_start, v_end, v) then return; end if;
+$n$),
+    jsonb_build_object('sig', 'public.zella_billing_email_invoice_trg()', 'to', '64f265923d6654d0cedbfba345ac9ba8',
+      'old', $o$  if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
+$o$,
+      'new', $n$  if public.zella_prepaid_email_skip(new) then return null; end if;   -- zella_prepaid_bills: the $0 renewal, a withdrawn bill
+  d := d || public.zella_prepaid_email_facts(new);   -- zella_prepaid_bills: the early bill is owner-paid, with its due date
+  if new.status = 'open' and (tg_op = 'INSERT' or old.status = 'draft') then
+$n$));
+begin
+  for c in select * from jsonb_array_elements(changes) loop
+    d := pg_get_functiondef((c ->> 'sig')::regprocedure);
+    continue when md5(d) = c ->> 'to';
+    if (length(d) - length(replace(d, c ->> 'old', ''))) / length(c ->> 'old') <> 1 then
+      raise exception 'VERSION_MISMATCH: the text to change in % is not there exactly once', c ->> 'sig';
+    end if;
+    v_new := replace(d, c ->> 'old', c ->> 'new');
+    execute v_new;
+    if md5(pg_get_functiondef((c ->> 'sig')::regprocedure)) <> c ->> 'to' then
+      raise exception 'VERSION_MISMATCH: the changed % is not the expected version (%)', c ->> 'sig', md5(pg_get_functiondef((c ->> 'sig')::regprocedure));
+    end if;
+  end loop;
+end $x$;
+
+-- server only (SEC-7)
+do $$ declare f text; begin
+  foreach f in array array['zella_prepaid_bills_same_business()', 'zella_prepaid_recurring(uuid)', 'zella_prepaid_key(prepaid_bills,text)',
+    'zella_prepaid_bill_advance(uuid)', 'zella_prepaid_bill_issue(uuid)', 'zella_prepaid_bill_sweep(integer)', 'zella_prepaid_bill_for(billing_outbox)',
+    'zella_stripe_after_prepay_invoice(billing_outbox)', 'zella_stripe_after_prepay_item(billing_outbox)', 'zella_stripe_after_prepay_credit(billing_outbox)',
+    'zella_stripe_after_prepay_finalize(billing_outbox)', 'zella_stripe_after_prepay_void(billing_outbox)', 'zella_stripe_after_prepay_draft_delete(billing_outbox)',
+    'zella_stripe_after_prepay_credit_delete(billing_outbox)', 'zella_prepaid_failed(billing_outbox)', 'zella_stripe_failed_prepay_invoice(billing_outbox)',
+    'zella_stripe_failed_prepay_item(billing_outbox)', 'zella_stripe_failed_prepay_credit(billing_outbox)', 'zella_stripe_failed_prepay_finalize(billing_outbox)',
+    'zella_stripe_failed_prepay_credit_delete(billing_outbox)', 'zella_prepaid_bill_withdraw(uuid,text)', 'zella_prepaid_subscription_trg()',
+    'zella_prepaid_open_held(uuid)', 'zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)',
+    'zella_stripe_grant_manual(jsonb,jsonb)', 'zella_prepaid_bill_paid(uuid,timestamp with time zone)', 'zella_prepaid_email_skip(billing_invoices)',
+    'zella_prepaid_email_facts(billing_invoices)'] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+commit;

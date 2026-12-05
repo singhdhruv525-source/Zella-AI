@@ -528,10 +528,18 @@ turns the stop on.
    `5104596d…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a and the billing chain to `sql/zella_extra_line_money_rules.sql`
+   (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`813673f0…` to `88958234…`),
+   `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`) and `zella_billing_email_invoice_trg` (`9ed45258…`
+   to `64f26592…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
+   `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
+   `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
+   follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+Rollback, newest part first (`sql/rollback/zella_prepaid_bills_rollback.sql` before step 5a's: it refuses while any early
+bill exists; then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). It refuses while the switch is on or
 a request to turn it on waits, and keeps `payment_stop_events` when it has rows.

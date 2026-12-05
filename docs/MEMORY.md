@@ -593,6 +593,13 @@ most often needed:
   renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
   these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
+- **G-03, the plan bill 7 days early (owner decision D-138; lead review 5 Dec 2026; built, not applied):**
+  `sql/zella_prepaid_bills.sql`. The bill covers the whole recurring renewal (plan + active extra lines). Step order
+  invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The renewal grant opens
+  a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
+  applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
+  go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in
+  advance", "service paused until paid"); G-08 adds the automatic refund of a paid bill on cancel.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

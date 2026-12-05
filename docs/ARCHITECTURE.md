@@ -2415,6 +2415,22 @@ moves the period and ends the stop at once (D-136). Automatic payment on stops o
 notice says the bill is unpaid, never that a payment failed, and `zella_payment_stop_state` gives the reason to the
 banner. The 7-day early bill (D-138, G-03) extends this check when it is built.
 
+**The plan bill 7 days early with automatic payment off (D-138, G-03; `sql/zella_prepaid_bills.sql`, built, not
+applied).** The billing worker asks `zella_prepaid_bill_sweep` each run. For a Stripe `send_invoice` subscription whose
+renewal is less than 7 days ahead, one `prepaid_bills` row per business and period holds the next period's bill: the
+WHOLE recurring renewal (the plan Price and every active extra line, from our own price links; pay as you go stays on
+the renewal invoice). The worker sends, one command at a time: the invoice (owner-paid, due on the renewal date,
+excluding every other pending item), its item, a credit of minus the same total pending on our subscription, then
+finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. Stripe's renewal is then $0; it opens the new
+period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
+`zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
+turned on or a cancel withdraws an unpaid bill (void, credit deleted); a paid bill keeps its credit when auto pay is
+turned on, and a cancel deletes the credit and raises an urgent refund alert (G-08 automates the refund). Reminders: an
+in-app notice 3 days before, the C5 email and a notice 1 day before. No invoice or paid email for the $0 renewal. An
+unknown price or an open plan change raises an alert and no bill is guessed. Owner decision D-144 (5 Dec 2026): an
+upgrade or extra line while a credit waits is allowed and prorated; keeping the credit out of that change and
+correcting the bill is G-23, which must be applied before payments are switched on.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |

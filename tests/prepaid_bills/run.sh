@@ -1,0 +1,265 @@
+#!/bin/bash
+# The plan bill 7 days before the renewal date with automatic payment off (owner decision D-138, 5 Dec 2026;
+# docs/PAYMENTS_ARCHITECTURE.md A7.2, A17 G-03), sql/zella_prepaid_bills.sql. Stripe is never called here: each command's
+# answer is recorded as the billing worker would record it, and each Stripe event is a made up object applied through
+# the real pipeline. The same flow against the local fake Stripe: fake_flow_test.ts (run at the end).
+# Checks: before (no early bill exists); apply, twice, rollback exact, twice, apply again; the sweep issues one bill per
+# business and period for the WHOLE recurring renewal (plan + active extra lines), never for auto pay on, cancelling,
+# more than 7 days ahead, an unknown price (alert); the chain invoice -> item -> credit -> finalize, one key each, each
+# step once even when an after-send runs twice; C1 says auto pay is off; reminders 3 days and 1 day before (C5), once;
+# unpaid at the renewal: stopped, Stripe's $0 renewal opens nothing and sends no email; paid late: the period opens at
+# once; paid early: no stop in the one-hour gap, the $0 renewal opens the period; a renewal that differs from the bill
+# and a manual invoice that isn't ours are held; auto pay turned on, cancel at period end and a withdrawal mid-chain;
+# server only; the rollback refuses while a bill exists
+# and on drift. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default
+# zpc_tpl), database ZT_DB (default zpc_prepaid). ZT_BEFORE=1: the "before" check only (red first, TDD).
+set -u
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpc_tpl}
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../locations/lib.sh"
+loc_build ${ZT_DB:-zpc_prepaid}
+M=zella_prepaid_bills
+loc_people
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes \
+         zella_stripe_embedded_checkout zella_stripe_owner_pay zella_extra_line_money_rules zella_ai_model_gate zella_payment_stop \
+         zella_payment_stop_automations zella_payment_stop_notice zella_payment_stop_renewal; do
+  apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
+done
+fin() { [ -n "${ZT_KEEP:-}" ] && { loc_done; return; }   # ZT_KEEP=1 keeps the database to look at a failure
+        "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
+        "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; loc_done; }
+
+BA=$(mkbiz 'Test Maple Salon' 'America/Chicago'); BB=$(mkbiz 'Test Birch Salon' 'America/Chicago'); BC=$(mkbiz 'Test Cedar Salon' 'America/Chicago')
+BD=$(mkbiz 'Test Dogwood Salon' 'America/Chicago'); BE=$(mkbiz 'Test Elm Salon' 'America/Chicago'); BF=$(mkbiz 'Test Fir Salon' 'America/Chicago')
+for b in $BA $BB $BC $BD $BE $BF; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+member "$BA" "${U}01" owner > /dev/null; member "$BB" "${U}06" owner > /dev/null
+q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
+# a paying Stripe customer as Checkout leaves it, auto pay as given, renewal in $3 from now
+stripe_setup() { # business n collection_method period_end_from_now
+  local plan_id; plan_id=$(q "select id from public.business_plans where business_id = '$1' order by version desc limit 1")
+  q "select public.zella_stripe_link_add('cus_$2', 'customer', '$1', false); select public.zella_stripe_link_add('sub_$2', 'subscription', '$1', false, 'checkout', null, null);
+     select public.zella_stripe_link_add('price_$2', 'price', '$1', false, 'plan_price', '$plan_id', 109900);
+     insert into public.subscriptions (business_id, status, billing_interval, provider, external_subscription_id, current_period_start, current_period_end, metadata)
+     values ('$1', 'active', 'monthly', 'stripe', 'sub_$2', now() + interval '$4' - interval '30 days', now() + interval '$4',
+             jsonb_build_object('stripe_item', 'si_$2', 'stripe_price', 'price_$2', 'collection_method', '$3'));
+     select public.zella_billing_open_period('$1', now())" > /dev/null || bad "setup $2"
+}
+stripe_setup "$BA" A send_invoice '5 days'
+stripe_setup "$BB" B send_invoice '6 days'
+stripe_setup "$BC" C send_invoice '4 days'
+stripe_setup "$BD" D charge_automatically '5 days'
+stripe_setup "$BE" E send_invoice '10 days'
+stripe_setup "$BF" F send_invoice '5 days'
+# A has one active extra number ($15/month) on the subscription
+q "select public.zella_stripe_link_add('price_xA', 'price', '$BA', false, 'extra_phone_number_price', null, 1500);
+   insert into public.billing_extra_lines (business_id, kind, catalog_version, price_cents, status, reason, requested_by, requested_as, stripe_price, subscription_id,
+     location_id, activated_at)
+   values ('$BA', 'extra_phone_number', 'v1', 1500, 'active', 'Test extra', '${U}07', 'platform_admin', 'price_xA', (select id from public.subscriptions where business_id = '$BA'),
+     (select id from public.locations where business_id = '$BA' order by created_at limit 1), now())" > /dev/null || bad "extra line setup"
+# F's plan Price is not linked: no bill may be guessed
+q "delete from public.billing_stripe_links where stripe_id = 'price_F'" > /dev/null
+
+# ---- before: the defect (D-138 not built)
+[ -z "$(q "select to_regclass('public.prepaid_bills')")" ] && ok "before: no early bill exists, so an auto-pay-off business would be stopped at every renewal" || bad "before"
+[ "${ZT_BEFORE:-0}" = 1 ] && { fin; exit 1; }
+
+apply_cycle $M
+
+# ---- helpers
+bill() { q "select $2 from public.prepaid_bills where business_id = '$1'"; }
+cmd() { q "select $3 from public.billing_outbox where business_id = '$1' and kind = '$2' order by created_at desc limit 1"; }
+ncmd() { q "select count(*) from public.billing_outbox where business_id = '$1' and kind = '$2'"; }
+# the worker's answer to this business's waiting command of one kind: id, then extra response json (merged over the body)
+sent() { # business kind stripe_id extra_json
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  [ -n "$id" ] || { echo none; return; }
+  id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')"); [ -n "$id" ] || { echo none; return; }
+  q "select public.zella_billing_outbox_result('$id', true, '$3', (select coalesce(body, '{}') - 'metadata' || jsonb_build_object('id', '$3', 'livemode', false) || '${4:-{\}}'::jsonb from public.billing_outbox where id = '$id'),
+     null, false, false, (select attempts from public.billing_outbox where id = '$id'))" 2>&1 | tail -1
+}
+refused() { # business kind
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')")
+  q "select public.zella_billing_outbox_result('$id', false, null, '{}', 'invalid_request_error', false, false, (select attempts from public.billing_outbox where id = '$id'))"
+}
+evt() { # type, object json: stored and applied through the pipeline
+  local id evn; evn=$(date +%s%N)$RANDOM   # unique per call (a $(...) subshell can't keep a counter)
+  q "select public.zella_stripe_event_store(jsonb_build_object('id', 'evt_prepay_$evn', 'type', '$1', 'livemode', false, 'created', extract(epoch from now())::bigint,
+     'data', jsonb_build_object('object', (\$j\$$2\$j\$::jsonb) - 'lines')), false)" > /dev/null
+  id=$(q "select id from public.billing_events where external_event_id = 'evt_prepay_$evn'")
+  q "update public.billing_events set next_attempt_at = now() where id = '$id'" > /dev/null
+  q "select public.zella_stripe_apply_event('$id', \$j\$$2\$j\$::jsonb, false)"
+}
+# a Stripe invoice: id status reason customer sub total paid period_start(epoch) then lines price:amount or item:<id>:amount
+inv() {
+  python3 - "$@" <<'PY'
+import json, sys
+i, st, reason, cus, sub, total, paid, start, *lines = sys.argv[1:]
+start = int(start); data = []
+for l in lines:
+    p = l.split(":")
+    if p[0] == "item": d = {"amount": int(p[2]), "parent": {"invoice_item_details": {"invoice_item": p[1]}}, "metadata": {}}
+    else: d = {"amount": int(p[1]), "quantity": 1, "pricing": {"price_details": {"price": p[0]}}}
+    d["period"] = {"start": start, "end": start + 2592000}; data.append(d)
+o = {"id": i, "object": "invoice", "status": st, "billing_reason": reason, "customer": cus, "currency": "usd", "livemode": False, "total": int(total),
+     "amount_due": int(total), "amount_paid": int(paid), "number": "ZV-" + i[-4:], "period_start": start, "period_end": start,
+     "lines": {"data": data, "has_more": False}, "invoice_pdf": "https://invoice.example.com/" + i + ".pdf"}
+if sub: o["parent"] = {"subscription_details": {"subscription": sub}}
+print(json.dumps(o))
+PY
+}
+epoch() { q "select extract(epoch from $1)::bigint"; }
+stop() { q "select coalesce(public.zella_payment_stop('$1') ->> '$2', '')"; }
+# moves a business's renewal moment (subscription and bill) to now plus the interval, as time passing would
+move() { q "update public.prepaid_bills set period_start = now() + interval '$2' where business_id = '$1';
+           update public.subscriptions set current_period_end = now() + interval '$2', current_period_start = now() + interval '$2' - interval '30 days' where business_id = '$1'" > /dev/null; }
+
+# ---- the sweep issues (D-138), for the whole recurring renewal
+R=$(srv "select public.zella_prepaid_bill_sweep(50)")
+[ "$(bill "$BA" "amount_minor || '|' || jsonb_array_length(lines) || '|' || status")" = "111400|2|issuing" ] \
+  && ok "auto pay off, renewal in 5 days: one bill for the whole recurring renewal (plan \$1,099 + extra number \$15)" || bad "issue A: $R / $(bill "$BA" "amount_minor || '|' || lines::text")"
+[ "$(bill "$BA" "period_start = (select current_period_end from public.subscriptions where business_id = '$BA')")" = t ] && ok "the bill's period starts at the renewal moment" || bad "period"
+EA=$(bill "$BA" "extract(epoch from period_start)::bigint")
+[ "$(cmd "$BA" prepay_invoice idempotency_key)" = "prepay:sub_A:$EA:v1:invoice" ] && ok "first command: the invoice, key prepay:<subscription>:<period>:v1:invoice (§8.1)" || bad "key $(cmd "$BA" prepay_invoice idempotency_key)"
+[ "$(cmd "$BA" prepay_invoice "body ->> 'collection_method' || '|' || (body ->> 'due_date') || '|' || (body ->> 'pending_invoice_items_behavior') || '|' || (body ->> 'auto_advance')")" = "send_invoice|$EA|exclude|false" ] \
+  && ok "the invoice is owner-paid, due on the renewal date, excludes every other pending item, and is not finalized by Stripe on its own" || bad "invoice body"
+[ "$(bill "$BB" amount_minor)/$(bill "$BC" amount_minor)" = "109900/109900" ] && ok "plan only when there are no extras" || bad "B C"
+[ "$(q "select count(*) from public.prepaid_bills where business_id in ('$BD', '$BE', '$BF')")" = 0 ] && ok "auto pay on, more than 7 days ahead, an unknown price: no bill" || bad "others"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BF'")" = 1 ] && ok "an unknown price raises an alert, never a guessed bill (SEC-9)" || bad "alert F"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(q "select count(*) from public.prepaid_bills")/$(ncmd "$BA" prepay_invoice)" = "3/1" ] && ok "the sweep again: no second bill or command (AUT-3)" || bad "twice"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BF'")" = 1 ] && ok "the alert is not repeated" || bad "alert twice"
+
+# ---- the chain: invoice -> item -> credit -> finalize
+[ "$(sent "$BA" prepay_invoice in_A1 '{"status":"draft","customer":"cus_A"}')" = sent ] && [ "$(bill "$BA" "stripe_invoice_id || invoice_state")" = in_A1draft ] \
+  && ok "the draft is recorded and linked to the bill" || bad "invoice"
+[ "$(cmd "$BA" prepay_item "body ->> 'invoice' || '|' || (body ->> 'amount') || '|' || idempotency_key")" = "in_A1|111400|prepay:sub_A:$EA:v1:item" ] \
+  && ok "then the item, attached to that draft, for the whole amount" || bad "item"
+[ "$(sent "$BA" prepay_item ii_A1 '{"invoice":"in_A1"}')" = sent ] && [ "$(cmd "$BA" prepay_credit "body ->> 'subscription' || '|' || (body ->> 'amount') || '|' || idempotency_key")" = "sub_A|-111400|prepay:sub_A:$EA:v1:credit" ] \
+  && ok "then the credit: minus the same amount, pending on our subscription, before the bill can be paid" || bad "credit cmd"
+[ "$(ncmd "$BA" prepay_finalize)" = 0 ] && ok "nothing is finalized before the credit exists" || bad "early finalize"
+[ "$(sent "$BA" prepay_credit ii_AC '{"invoice":null}')" = sent ] && [ "$(bill "$BA" credit_status)" = placed ] \
+  && [ "$(q "select expected_amount_minor || local_kind from public.billing_stripe_links where stripe_id = 'ii_AC'")" = "-111400prepaid_credit" ] \
+  && ok "the credit is placed and linked at minus the amount (signed: the renewal's binding check)" || bad "credit placed"
+# the after-send step again (a repeat): never a second credit or finalize
+q "select public.zella_stripe_after_prepay_credit(o) from public.billing_outbox o where business_id = '$BA' and kind = 'prepay_credit'" > /dev/null
+q "select public.zella_stripe_after_prepay_item(o) from public.billing_outbox o where business_id = '$BA' and kind = 'prepay_item'" > /dev/null
+[ "$(ncmd "$BA" prepay_credit)/$(ncmd "$BA" prepay_finalize)" = "1/1" ] && ok "an after-send that runs twice never makes a second credit or finalize (BIL-3)" || bad "twice credit"
+[ "$(sent "$BA" prepay_finalize in_A1 '{"status":"open","total":111400,"amount_due":111400}')" = sent ] && [ "$(bill "$BA" "status || invoice_state")" = openopen ] \
+  && ok "finalized: the bill is open" || bad "finalize"
+# Stripe's invoice.finalized event (fetched): our manual invoice, recorded, C1 with owner-paid words
+OA=$(inv in_A1 open manual cus_A '' 111400 0 "$EA" item:ii_A1:111400)
+[ "$(evt invoice.finalized "$OA")" = applied ] && [ "$(q "select kind || status from public.billing_invoices where stripe_invoice_id = 'in_A1'")" = manualopen ] && ok "invoice.finalized: recorded as our manual bill" || bad "finalized evt"
+[ "$(q "select (data ->> 'autoPayOn') || '|' || (data ->> 'prepaid') || '|' || coalesce(data ->> 'dueDate', '') from public.billing_email_intents where business_id = '$BA' and code = 'C1'")" = "false|true|$(q "select public.zella_business_time_text('$BA', period_start, false) from public.prepaid_bills where business_id = '$BA'")" ] \
+  && ok "C1: automatic payment off, with the due date on the business's clock" || bad "C1 $(q "select data from public.billing_email_intents where business_id = '$BA' and code = 'C1'")"
+# a failed step holds the bill (C): the outbox raises the alert
+sent "$BC" prepay_invoice in_C1 '{"status":"draft","customer":"cus_C"}' > /dev/null; refused "$BC" prepay_item > /dev/null
+[ "$(bill "$BC" status)" = held ] && ok "a refused step holds the bill for a person (the outbox alerts)" || bad "held $(bill "$BC" status)"
+
+# ---- reminders (renewal in 2 days: the 3-day notice; then 20 hours: the C5 email)
+move "$BA" '2 days'
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(q "select count(*) from public.staff_notifications where business_id = '$BA' and kind = 'prepaid_bill_due'")" -ge 1 ] && [ -n "$(bill "$BA" reminded_3d_at)" ] \
+  && [ "$(q "select count(*) from public.billing_email_intents where business_id = '$BA' and code = 'C5'")" = 0 ] && ok "3 days before: an in-app reminder, no email yet" || bad "3d"
+move "$BA" '20 hours'
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(q "select count(*) || (max(data ->> 'autoPayOn')) from public.billing_email_intents where business_id = '$BA' and code = 'C5'")" = 1false ] && ok "1 day before: the C5 email, once" || bad "C5"
+
+# ---- unpaid at the renewal moment (D-137): stopped; Stripe's $0 renewal opens nothing and sends nothing
+move "$BA" '-10 minutes'
+[ "$(stop "$BA" stopped)/$(stop "$BA" reason)" = true/renewal_unpaid ] && ok "unpaid at the renewal moment: stopped (D-137)" || bad "A stop"
+RA=$(inv in_AR paid subscription_cycle cus_A sub_A 0 0 "$(bill "$BA" "extract(epoch from period_start)::bigint")" price_A:109900 price_xA:1500 item:ii_AC:-111400)
+[ "$(evt invoice.paid "$RA")" = applied ] && [ "$(bill "$BA" "credit_status || '|' || (renewal_period_end is not null) || '|' || (granted_at is null)")" = "applied|true|true" ] \
+  && [ "$(stop "$BA" stopped)" = true ] && ok "Stripe's \$0 renewal with our credit: recorded on the bill, no period opened, still stopped" || bad "R unpaid: $(stop "$BA" stopped) $(bill "$BA" credit_status)"
+[ "$(q "select count(*) from public.billing_email_intents where business_id = '$BA' and code in ('C1', 'C3') and dedupe_key like '%in_AR%'")" = 0 ] && ok "no invoice or paid email for the \$0 renewal" || bad "R email"
+# paid late: the period opens at once
+P0=$(bill "$BA" period_start)
+[ "$(evt invoice.paid "$(inv in_A1 paid manual cus_A '' 111400 111400 "$EA" item:ii_A1:111400)")" = applied ] \
+  && [ "$(bill "$BA" "status || (paid_at is not null) || (granted_at is not null)")" = paidtruetrue ] \
+  && [ "$(q "select current_period_start = '$P0'::timestamptz from public.subscriptions where business_id = '$BA'")" = t ] && [ "$(stop "$BA" stopped)" = false ] \
+  && ok "paid after the renewal: the period opens at once and the stop ends (the manual grant)" || bad "late pay $(bill "$BA" status) $(stop "$BA" stopped)"
+[ "$(q "select count(*) from public.payments where business_id = '$BA' and amount_minor = 111400 and status = 'succeeded'")" = 1 ] && ok "the payment is recorded once" || bad "payment"
+evt invoice.paid "$(inv in_A1 paid manual cus_A '' 111400 111400 "$EA" item:ii_A1:111400)" > /dev/null
+[ "$(q "select count(*) from public.payments where business_id = '$BA' and amount_minor = 111400")" = 1 ] && ok "a second event for the same payment changes nothing" || bad "replay"
+
+# ---- paid early (B): no stop in the one-hour gap; the $0 renewal opens the period
+for s in invoice item credit finalize; do sent "$BB" prepay_$s $([ $s = credit ] && echo ii_BC || ([ $s = item ] && echo ii_B1 || echo in_B1)) \
+  "$(case $s in invoice) echo '{"status":"draft","customer":"cus_B"}';; item) echo '{"invoice":"in_B1"}';; credit) echo '{"invoice":null}';; finalize) echo '{"status":"open","total":109900,"amount_due":109900}';; esac)" > /dev/null; done
+EB=$(bill "$BB" "extract(epoch from period_start)::bigint")
+evt invoice.finalized "$(inv in_B1 open manual cus_B '' 109900 0 "$EB" item:ii_B1:109900)" > /dev/null
+[ "$(evt invoice.paid "$(inv in_B1 paid manual cus_B '' 109900 109900 "$EB" item:ii_B1:109900)")" = applied ] && [ "$(bill "$BB" "status || (granted_at is null)")" = paidtrue ] \
+  && [ "$(q "select count(*) from public.staff_notifications where business_id = '$BB' and kind = 'prepaid_bill_paid'")" -ge 1 ] && ok "paid early: recorded, the owner is told, nothing opens before the renewal" || bad "B paid"
+move "$BB" '-10 minutes'
+[ "$(stop "$BB" stopped)" = false ] && ok "the one-hour gap: renewal moment passed, Stripe's \$0 renewal not here yet, bill paid: not stopped" || bad "gap"
+q "update public.prepaid_bills set status = 'open', paid_at = null where business_id = '$BB'" > /dev/null
+[ "$(stop "$BB" stopped)" = true ] && ok "the same gap with the bill unpaid: stopped (the check reads the payment)" || bad "gap unpaid"
+q "update public.prepaid_bills set status = 'paid', paid_at = now() where business_id = '$BB'" > /dev/null
+EB=$(bill "$BB" "extract(epoch from period_start)::bigint")
+[ "$(evt invoice.paid "$(inv in_BR paid subscription_cycle cus_B sub_B 0 0 "$EB" price_B:109900 item:ii_BC:-109900)")" = applied ] \
+  && [ "$(q "select current_period_start = to_timestamp($EB) from public.subscriptions where business_id = '$BB'")" = t ] && [ -n "$(bill "$BB" granted_at)" ] \
+  && ok "Stripe's \$0 renewal with the bill paid: the new period opens" || bad "B renewal"
+# a renewal that is not the prepaid amount, and a manual invoice that isn't ours: held for a person
+move "$BC" '-10 minutes'
+q "update public.prepaid_bills set credit_status = 'placed', stripe_credit_item_id = 'ii_CC' where business_id = '$BC'; select public.zella_stripe_link_add('ii_CC', 'invoice_item', '$BC', false, 'prepaid_credit', (select id from public.prepaid_bills where business_id = '$BC'), -109900)" > /dev/null
+EC=$(bill "$BC" "extract(epoch from period_start)::bigint")
+q "select public.zella_stripe_link_add('price_C2', 'price', '$BC', false, 'plan_price', (select id from public.business_plans where business_id = '$BC' limit 1), 129900)" > /dev/null
+[ "$(evt invoice.paid "$(inv in_CR paid subscription_cycle cus_C sub_C 20000 20000 "$EC" price_C2:129900 item:ii_CC:-109900)")" = quarantined ] && ok "a renewal whose recurring lines differ from the bill is held for a person" || bad "C differ"
+q "select public.zella_stripe_link_add('in_Cx', 'invoice', '$BC', false, 'other', null, 5000)" > /dev/null
+[ "$(evt invoice.paid "$(inv in_Cx paid manual cus_C '' 5000 5000 "$EC")")" = quarantined ] && ok "any other manual invoice is still held (BINDING), as before" || bad "manual other"
+
+# ---- withdrawals: auto pay turned on, cancel at period end, mid-chain
+q "delete from public.prepaid_bills where business_id = '$BC'" > /dev/null 2>&1
+q "update public.subscriptions set current_period_end = now() + interval '4 days', current_period_start = now() - interval '26 days', metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BD';
+   update public.subscriptions set current_period_end = now() + interval '5 days' where business_id = '$BE'" > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+for s in invoice item credit finalize; do sent "$BD" prepay_$s $([ $s = credit ] && echo ii_DC || ([ $s = item ] && echo ii_D1 || echo in_D1)) \
+  "$(case $s in invoice) echo '{"status":"draft","customer":"cus_D"}';; item) echo '{"invoice":"in_D1"}';; credit) echo '{"invoice":null}';; finalize) echo '{"status":"open","total":109900,"amount_due":109900}';; esac)" > /dev/null; done
+[ "$(bill "$BD" "status || credit_status")" = openplaced ] || bad "D setup $(bill "$BD" "status || credit_status")"
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BD'" > /dev/null
+[ "$(bill "$BD" "status || '|' || void_reason || '|' || credit_status")" = "voiding|autopay_on|deleting" ] && [ "$(cmd "$BD" prepay_void idempotency_key)" = "prepay_void:in_D1" ] \
+  && [ "$(cmd "$BD" prepay_credit_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_DC prepay_credit_delete:ii_DC" ] \
+  && ok "auto pay turned on, bill unpaid: the bill is voided and its credit deleted (A7.2)" || bad "D withdraw $(bill "$BD" "status || '|' || coalesce(void_reason,'') || '|' || credit_status")"
+sent "$BD" prepay_credit_delete ii_DC '{"deleted":true}' > /dev/null; sent "$BD" prepay_void in_D1 '{"status":"void"}' > /dev/null
+[ "$(bill "$BD" "status || invoice_state || credit_status")" = voidvoiddeleted ] && ok "then void, with no credit left" || bad "D void"
+# E: withdrawn mid-chain (only the draft exists): the draft is deleted, the waiting item is never sent
+sent "$BE" prepay_invoice in_E1 '{"status":"draft","customer":"cus_E"}' > /dev/null
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BE'" > /dev/null
+[ "$(cmd "$BE" prepay_item status)/$(cmd "$BE" prepay_draft_delete "method || ' ' || path")" = "cancelled/DELETE /v1/invoices/in_E1" ] \
+  && ok "cancel at period end mid-chain: the waiting item is cancelled and the draft deleted" || bad "E $(cmd "$BE" prepay_item status)"
+sent "$BE" prepay_draft_delete in_E1 '{"deleted":true}' > /dev/null
+[ "$(bill "$BE" status)" = void ] && ok "then void" || bad "E void"
+# B (paid, renewed): auto pay on changes nothing; A (paid, period opened) cancelling: nothing to withdraw (credit applied)
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BB'" > /dev/null
+[ "$(bill "$BB" status)" = paid ] && ok "a paid bill keeps its place when auto pay is turned on" || bad "B kept"
+
+# ---- a paid bill, business cancelling before the renewal: credit deleted, refund alert (G-08 automates the refund)
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\",\"cancel_at_period_end\":false}', current_period_end = now() + interval '3 days',
+     current_period_start = now() - interval '27 days', status = 'active' where business_id = '$BD'" > /dev/null
+q "delete from public.prepaid_bills where business_id = '$BD'" > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+ED=$(bill "$BD" "extract(epoch from period_start)::bigint")
+for s in invoice item credit finalize; do sent "$BD" prepay_$s $([ $s = credit ] && echo ii_D2C || ([ $s = item ] && echo ii_D2 || echo in_D2)) \
+  "$(case $s in invoice) echo '{"status":"draft","customer":"cus_D"}';; item) echo '{"invoice":"in_D2"}';; credit) echo '{"invoice":null}';; finalize) echo '{"status":"open","total":109900,"amount_due":109900}';; esac)" > /dev/null; done
+evt invoice.finalized "$(inv in_D2 open manual cus_D '' 109900 0 "$ED" item:ii_D2:109900)" > /dev/null
+evt invoice.paid "$(inv in_D2 paid manual cus_D '' 109900 109900 "$ED" item:ii_D2:109900)" > /dev/null
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BD'" > /dev/null
+[ "$(bill "$BD" "status || credit_status")" = paiddeleting ] && [ "$(q "select count(*) from public.platform_alerts where kind = 'prepaid_refund_needed' and business_id = '$BD'")" = 1 ] \
+  && ok "paid, then cancel at period end: the credit is deleted and an urgent alert asks for the refund" || bad "D refund $(bill "$BD" "status || credit_status")"
+
+# ---- server only, and the rollback guards
+[[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"
+[[ "$(as "${U}01" "select count(*) from public.prepaid_bills")" == *"permission denied"* ]] && ok "a signed in person can't read the bills" || bad "auth read"
+[ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses while bills exist (DB-4)" || bad "rollback blocked: $(rollback_err $M)"
+PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift
+"${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
+"${PG0[@]}" -d "$CP" -c "delete from public.prepaid_bills" -c "delete from public.billing_stripe_links where expected_amount_minor < 0" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
+out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
+[ "$(out "$REPO/sql/$M.sql")/$(out "$REPO/sql/rollback/${M}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "the file and its rollback refuse a function changed by hand (DB-3)" || bad "drift"
+"${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
+
+# ---- the same flow against the local fake Stripe (never Stripe)
+if command -v deno > /dev/null; then
+  FOUT=$(cd "$HERE" && NO_COLOR=1 ZP_DB=$DB deno test --no-lock --allow-net=127.0.0.1 --allow-env --allow-run=psql --allow-read fake_flow_test.ts 2>&1)
+  if echo "$FOUT" | grep -qE '^ok \| [0-9]+ passed \| 0 failed'; then ok "fake Stripe flow: $(echo "$FOUT" | grep -oE '[0-9]+ passed \| 0 failed')"; else bad "fake Stripe flow: $(echo "$FOUT" | grep -E 'FAILED|error|=>' | head -5)"; fi
+else bad "deno is not installed: the fake Stripe flow did not run"; fi
+fin
