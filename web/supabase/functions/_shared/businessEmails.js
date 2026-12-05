@@ -117,6 +117,8 @@ const up = (s) => s[0].toUpperCase() + s.slice(1);
 // a count as people read it: 1,600 (a number written by the database already arrives as words)
 const num = (v) => (typeof v === "number" ? v.toLocaleString("en-US") : String(v));
 const BILLING = "/app/settings/billing/plan";
+// receipts, invoices, their PDFs, billing history and the payment card live on "Invoices and payments"
+const INVOICES = "/app/settings/billing/invoices";
 
 // The shared footers (approved with the mock-up, MA4): why this person got it, and how to stop or change it. A mandatory
 // email always says "always sent"; an optional one always says how to turn it off.
@@ -641,7 +643,7 @@ export const EMAILS = [
     tone: "good", icon: "receipt", label: "Paid", subject: `Welcome to Zella Voice: payment of ${d.amount} received`, headline: "Payment received. Welcome aboard",
     summary: { text: "Thank you. Your plan is active.", tiles: [["Paid", d.amount, null, true], ["Plan", d.plan]] },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [[`${d.plan} plan`, d.amount, d.period]], total: ["Paid", d.amount], note: "Amounts in US dollars. Your receipt is in Settings > Billing." }],
-    button: ["View your receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View your receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A2", "billing_a", "Trial started", "a card is saved and the trial begins", M, (d) => ({
     tone: "brand", icon: "spark", label: "Trial", subject: "Your trial has started", headline: "Your trial has started",
     // a card known: the charge it will take; none known: never a saved card, ask for one (as A3 does)
@@ -650,7 +652,7 @@ export const EMAILS = [
       : d.hasCard ? `Nothing is charged today. Unless you cancel, we will charge your ${cardText(d)} ${d.amount} on ${d.trialEnd}.`
       : `Nothing is charged today. Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`,
       tiles: [["Trial ends", d.trialEnd], ["First charge", d.amount, null, true]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A3", "billing_a", "Trial ending soon", "3 days before the trial ends", M, (d) => ({
     tone: "info", icon: "clock", label: "Trial", subject: `Your trial ends on ${d.trialEnd}`, headline: "Your trial ends soon",
     // a card known: the scheduled charge; none known: payment needed, add a card (BILLING_EMAILS A3)
@@ -658,20 +660,20 @@ export const EMAILS = [
     summary: { text: has(d, "autoPayOn") && d.autoPayOn === false ? `On ${d.trialEnd} we will email your invoice for ${d.amount}, to pay by the link in the email or in the app.`
       : d.hasCard ? `On ${d.trialEnd} we will charge your ${cardText(d)} ${d.amount} and your plan continues. Nothing to do.`
       : `Add a card before ${d.trialEnd} so your plan continues at ${d.amount} when the trial ends.`, tiles: [["Trial ends", d.trialEnd, null, true], ["Then", d.amount]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A4", "billing_a", "Trial converted, paid", "the first charge after the trial succeeds", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.amount}`, headline: "Your plan is active",
     summary: { text: "Your trial is over and your first payment went through. Thank you.", tiles: [["Paid", d.amount, null, true], ["Card", `ending ${d.card}`]] },
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A5", "billing_a", "Trial ended without payment", "the trial ends with no working card", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your trial ended: add a card to continue", headline: "Your AI receptionist is paused",
     summary: { text: `Your trial ended and there is no working card, so calls now go to ${d.fallbackPhone}. Add a card and your AI receptionist answers again within a minute.` },
-    button: ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("A6", "billing_a", "Setup fee charged", "the setup fee is paid", M, (d) => ({
     tone: "good", icon: "receipt", label: "Paid", subject: `Setup fee received: ${d.setupFee}`, headline: "Setup fee received",
     summary: { text: "This covers building and tuning your AI receptionist with you." },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [["Setup fee", d.setupFee]], total: ["Paid", d.setupFee], note: `Paid with the card ending ${d.card}. Amounts in US dollars.` }],
-    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("B1", "billing_b", "Your plan renews soon", "3 days before each renewal (yearly plans also 7 days before)", M, (d) => ({
     tone: "info", icon: "cal", label: "Renewal", subject: `Your plan renews on ${d.renewDate}`, headline: "Your plan renews soon",
@@ -680,14 +682,14 @@ export const EMAILS = [
       : d.hasCard ? `On ${d.renewDate} we will charge your ${cardText(d)} about ${d.amount} plus any pay as you go minutes. Nothing to do.`
       : `Add a card or update yours before ${d.renewDate} so your plan renews without a break. It will be about ${d.amount} plus any pay as you go minutes.`,
       tiles: [["Plan", d.plan], ["About", d.amount, null, true], ["Renews", d.renewDate]] },
-    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    button: (has(d, "autoPayOn") && d.autoPayOn === false) || d.hasCard ? ["Billing settings", L(d, BILLING)] : ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B2", "billing_b", "Card expiring soon", "30 days before the saved card expires", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Your card expires before your next renewal", headline: "Time for a new card",
     summary: { text: `The card ending ${d.card} expires before your renewal on ${d.renewDate}. Update it so your AI receptionist keeps answering.` },
     button: ["Update card", PAYMENTS(d)], footer: BILL_FOOT })),
   e("B3", "billing_b", "No card on file", "automatic payment is on but the card was removed or can't be used", M, (d) => ({
     tone: "heads", icon: "card", label: "Card", subject: "Add a card before your next renewal", headline: "There's no card to charge",
-    summary: { text: `Add a card before ${d.renewDate} so your plan renews without a break.` }, button: ["Add a card", L(d, BILLING)], footer: BILL_FOOT })),
+    summary: { text: `Add a card before ${d.renewDate} so your plan renews without a break.` }, button: ["Add a card", L(d, INVOICES)], footer: BILL_FOOT })),
   e("B4", "billing_b", "Price change notice", "30 days before the plan's price changes", M, (d) => ({
     tone: "info", icon: "money", label: "Price", subject: "Your plan's price is changing", headline: "A change to your price",
     summary: { text: `From your renewal on ${d.priceDate}, your plan's price changes. You can change plan or cancel at any time before then.` },
@@ -702,20 +704,20 @@ export const EMAILS = [
       tiles: [["Total", d.total, null, true], ["Period", d.period]] },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars. The invoice PDF is Stripe's, our payment provider's." }],
     // the PDF link is this invoice's own, from Stripe; without one there is no PDF link (never a generic page under its name)
-    button: ["View invoice", L(d, BILLING)], ...(has(d, "pdfUrl") && /^https:\/\//.test(d.pdfUrl) ? { secondary: [["Invoice PDF", d.pdfUrl]] } : {}), footer: BILL_FOOT })),
+    button: ["View invoice", L(d, INVOICES)], ...(has(d, "pdfUrl") && /^https:\/\//.test(d.pdfUrl) ? { secondary: [["Invoice PDF", d.pdfUrl]] } : {}), footer: BILL_FOOT })),
   e("C2", "billing_c", "Receipt", "a pay as you go or pack charge succeeds without a Stripe invoice", M, (d) => ({
     tone: "good", icon: "receipt", label: "Paid", subject: `Receipt: ${d.packPrice}`, headline: "Here's your receipt", sub: d.date,
     summary: { text: "Thank you. Your payment went through." },
     blocks: [{ t: "receipt", title: "Receipt", status: ["Paid", "good"], lines: [[`${d.packMinutes} minutes pack`, d.packPrice]], total: ["Paid", d.packPrice], note: `Paid with the card ending ${d.card}. Amounts in US dollars.` }],
-    button: ["View the receipt (PDF)", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View the receipt (PDF)", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
   e("C3", "billing_c", "Paid", "every successful payment", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: `Payment received: ${d.total}`, headline: `Payment received: ${d.total}`, sub: `Paid ${d.date}`,
     summary: { text: `Thank you. Invoice ${d.invoice} is paid in full.`, tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
     blocks: [{ t: "receipt", title: "Receipt", ref: `Invoice ${d.invoice}`, status: ["Paid", "good"], lines: [["Invoice total", d.total]], total: ["Paid", d.total], note: "Amounts in US dollars. No card details are stored by Zella Voice." }],
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C4", "billing_c", "Invoice canceled", "an invoice already emailed is canceled", M, (d) => ({
     tone: "info", icon: "doc", label: "Canceled", subject: `Invoice ${d.invoice} was canceled`, headline: "No need to pay this invoice",
-    summary: { text: `Invoice ${d.invoice} was canceled, so you don't need to pay it.` }, button: ["Billing history", L(d, BILLING)], footer: BILL_FOOT })),
+    summary: { text: `Invoice ${d.invoice} was canceled, so you don't need to pay it.` }, button: ["Billing history", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C5", "billing_c", "Invoice due tomorrow", "1 day before the due date, if unpaid and automatic payment is off", M, (d) => ({
     tone: "heads", icon: "clock", label: "Due tomorrow", subject: `Invoice ${d.invoice} is due tomorrow`, headline: "Your invoice is due tomorrow",
     summary: { text: "Pay with the button below, or in the app under Settings > Billing.", tiles: [["Amount", d.total, null, true], ["Due", d.dueDate]] },
@@ -724,12 +726,12 @@ export const EMAILS = [
     tone: "info", icon: "doc", label: "Invoice", subject: `Replacement invoice ${d.invoice}`, headline: "A corrected invoice",
     summary: { text: "This invoice replaces one we canceled. The only change is the corrected pay as you go minutes." },
     blocks: [{ t: "receipt", title: "Invoice", ref: d.invoice, lines: d.lines.map(([k, v]) => [k, v]), total: ["Total", d.total], note: "Amounts in US dollars." }],
-    button: ["View invoice", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View invoice", L(d, INVOICES)], footer: BILL_FOOT })),
   e("C7", "billing_c", "Credit note", "an issued invoice is reduced", M, (d) => ({
     tone: "good", icon: "receipt", label: "Credit note", subject: `Credit note for invoice ${d.invoice}`, headline: "Your invoice was reduced",
     summary: { text: `Invoice ${d.invoice} was reduced by ${d.credit}.` },
     blocks: [{ t: "nowAfter", done: true, title: "Your invoice", items: [["Invoice total", `Reduced by ${d.credit}`, d.newTotal, "New total"]] }],
-    button: ["Download PDF", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["Download PDF", L(d, INVOICES)], footer: BILL_FOOT })),
 
   e("D1", "billing_d", "Payment failed", "the first charge fails, or the due date passes unpaid", M, (d) => ({
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment of ${d.total} didn't go through`, headline: "Your payment didn't go through",
@@ -763,7 +765,7 @@ export const EMAILS = [
   e("D6", "billing_d", "Payment recovered", "the overdue invoice is paid", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: "Payment received: everything is back on", headline: "Welcome back",
     summary: { text: "Thank you. Your AI receptionist is answering calls again.", tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },
-    button: ["View receipt", L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", L(d, INVOICES)], footer: BILL_FOOT })),
   e("D7", "billing_d", "Payment reversed by the bank", "a payment is reversed outside a dispute", M, (d) => ({
     tone: "heads", icon: "card", label: "Reversed", subject: "Your bank reversed a payment", headline: "A payment was reversed",
     summary: { text: `Your bank reversed ${d.refund} of a payment. Please check with your bank, or pay the amount again so your plan stays active.` }, button: ["Billing settings", L(d, BILLING)], footer: BILL_FOOT })),
@@ -863,7 +865,7 @@ export const EMAILS = [
   e("F4", "billing_f", "Auto reload charged", "auto reload succeeds", M, (d) => ({
     tone: "good", icon: "refresh", label: "Auto reload", subject: `Topped up: ${d.packMinutes} minutes added`, headline: "Topped up automatically",
     summary: { text: `Every caller got an answer. ${d.packPrice} charged; ${d.limitLeft} left of your ${d.limit} monthly limit.` },
-    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, BILLING)], footer: BILL_FOOT })),
+    button: ["View receipt", has(d, "documentUrl") ? d.documentUrl : L(d, INVOICES)], footer: BILL_FOOT })),
   e("F5", "billing_f", "Auto reload failed", "the auto reload charge fails", M, (d) => ({
     tone: "urgent", icon: "card", label: "Auto reload", subject: "Auto reload didn't go through", headline: "We couldn't top up your minutes",
     summary: { text: `${d.reason} Once your minutes run out, new calls go to ${d.fallbackPhone}.` }, button: ["Update card", PAYMENTS(d)], footer: BILL_FOOT })),
@@ -933,7 +935,7 @@ export const EMAILS = [
 
   e("I1", "billing_i", "Yearly billing summary", "each January", O, (d) => ({
     tone: "info", icon: "doc", label: "Statement", subject: `Your ${d.year} billing summary`, headline: "Your year in invoices",
-    summary: { text: "Every invoice and refund from last year in one place, ready for your accountant." }, button: ["See the summary", L(d, BILLING)], footer: BILL_FOOT_OPT })),
+    summary: { text: "Every invoice and refund from last year in one place, ready for your accountant." }, button: ["See the summary", L(d, INVOICES)], footer: BILL_FOOT_OPT })),
   e("I2", "billing_i", "Monthly statement", "the first of each month", O, (d) => ({
     tone: "info", icon: "doc", label: "Statement", subject: `Your ${d.month} statement`, headline: `Your statement for ${d.month}`,
     summary: { text: "Your month in billing.", tiles: [["Invoiced", d.invoiced], ["Paid", d.paid], ["Credits", d.credits], ["Balance", d.balance, null, true]] }, footer: BILL_FOOT_OPT })),
