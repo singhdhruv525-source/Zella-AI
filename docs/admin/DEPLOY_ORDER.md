@@ -365,6 +365,8 @@ the owner's approval (`NN-4`).
 
 **Data change approved (owner, 5 Dec 2026, `DB-5`):** on apply, saved callback settings, open callbacks and industry
 defaults above 2 are set to 2, with the old values backed up for an exact rollback and one audit row per business.
+The same approval also covers turning automatic AI calls off (`auto_call`) on open callbacks that have already used
+all their attempts (the fourth count in step 2; owner decision D-195, 5 Dec 2026), backed up and audited the same way.
 This approves that data change as part of applying the file. Applying the file itself still needs its own approval
 (step 3).
 
