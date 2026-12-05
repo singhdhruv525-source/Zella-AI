@@ -1,0 +1,426 @@
+# Plan: choose the AI model for one business
+
+Owner request, 5 Dec 2026: in the Zella Voice admin, under **AI and phone**, the two Zella Voice owners can choose the
+AI model one business uses.
+
+**Status: plan only.** Nothing here is built or applied. No product code, no migration, no live switch, no
+production change. Each build step below is its own pull request, and each production step needs the owner's
+approval (NN-3, NN-4, DEC-1).
+
+Rules that shape this plan: AI-15, AI-16, AI-19, BIZ-4, BIZ-10, BIL-1, BIL-8, CST-1 to CST-3, PRV-8, PRV-10, ARC-6,
+ARC-7, ARC-8, TEN-1 to TEN-10, SEC-5 to SEC-9, DB-3, DB-4, DB-13, SCL-1, SCL-3, UX-1 to UX-23, NN-6, NN-11.
+
+---
+
+## 1. What the owners decided (5 Dec 2026)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Who makes the change | Only the two Zella Voice owners: the owner and the partner (`zella_platform_is_approver`). One of them acts alone. No request and approve step. |
+| 2 | Which AI jobs | All six model settings: `voice_llm_provider` and `voice_llm_model` (phone calls), `call_intel_model` (call summaries), `knowledge_ai_model` (knowledge drafts), `review_ai_model` (review reply drafts), `spam_ai_model` (spam opinion). Only for businesses on **Nova and above**. |
+| 3 | Where | AI and phone, a list of businesses with a model dropdown in front of each business name. |
+| 4 | Price | No price rule. Nothing changes a business's price by itself (BIL-1). **Price effect: owner to decide** (decision D4). The cost of each choice is still metered per business and per model (CST-1, CST-3). |
+| 5 | "Recommended" | Each dropdown shows "Recommended" next to the model best suited to the business's industry, regulated industries included. How a recommendation is set is decision D2. |
+
+### What "Nova and above" includes
+
+From `sql/zella_pricing_v11.sql` (`pricing_plans`, `sort_order`) and `docs/admin/PRICING_BUILD.md` §2, the plans in
+order are **Core, Nova, Apex, Custom**. "Nova and above" means:
+
+| Plan tier (`business_plans.tier`) | Can have its own model |
+|---|---|
+| `core` | No |
+| `nova` | **Yes** |
+| `apex` | **Yes** |
+| `custom` | **Yes** |
+| `base`, `pro` (old tiers, test data only, being retired by the contract step in PRICING_BUILD §2) | No (decision D6) |
+| No saved plan, or only a shared subscription plan | No (fails closed, SEC-9; decision D6) |
+
+The threshold is stored as data (platform setting `business_model_choice_min_tier`, value `nova`) and compared by the
+catalog's `sort_order`, so no screen or function has a plan name written into a branch (ARC-6).
+
+---
+
+## 2. How each AI job finds its model today
+
+Traced on `origin/main` (e4430847). Every job reads one platform-wide setting through `zella_setting(...)`. Nothing
+reads a per-business value. `sql/zella_ai_rollouts.sql` says the same: "Nothing applies a model per business yet."
+
+| Job | Setting | Where it is read | How the worker gets it |
+|---|---|---|---|
+| Phone calls (inbound) | `voice_llm_provider`, `voice_llm_model` | `zella_assistant_config(business)` (`sql/zella_voice_assistant.sql`, baseline `05_functions_1.sql`), called per call by `zella_assistant_for_call` from the `voice-rules` edge function | The assistant is built fresh for every inbound call (`sql/zella_assistant_delivery.sql`), so a per-business value would reach the **next** call with nothing to sync. The function also checks the value against the provider's model list it holds and refuses any provider it has not checked. |
+| Phone calls (outbound) | none | `n8n/src/call-plan.js` sends a stored provider assistant id (`assistantId: c.assistant_id`) | The outbound assistant is stored at the provider, not built per call. **A per-business model would not reach outbound calls** until outbound calls are built per call too (see §15, surprise 5). AI talk-back is off until counsel approves the consent wording (L1). |
+| Call summaries | `call_intel_model` | `zella_claim_call_insights` (`sql/zella_business_clock.sql`, after `sql/zella_model_defaults.sql`) | Put on each claimed item (`'model', v_model`) and saved on `call_insights.model`. |
+| Knowledge drafts | `knowledge_ai_model` | `zella_claim_gap_drafts` | Put on each claimed item. |
+| Review reply drafts | `review_ai_model` | `zella_review_claim_ai` | Put on each claimed item. |
+| Spam opinion | `spam_ai_model` | `zella_spam_claim_work` | Put on each item's `ai` request. |
+
+Good news for the design: every claim already puts the model **on each item**, and each item already knows its
+business. So a per-business model is a change inside the claim functions only. The n8n workers keep reading
+`item.model` and decide nothing (ARC-3, AUT-2).
+
+Two existing guards stay as they are:
+
+- `sql/zella_ai_model_gate.sql`: the allowed list `ai_model_choices`, `ai_model_eval_runs`, change requests, and a
+  trigger that refuses API writes to the six platform settings.
+- `sql/zella_model_defaults.sql` (applied): no model name as a fallback inside database functions. A missing setting
+  means no work is claimed (or, for calls, a "not ready" problem), never a guessed model.
+
+---
+
+## 3. Precedence (ARC-6)
+
+```mermaid
+flowchart LR
+  P["Platform setting<br/>(today's value for everyone)"] --> I["Industry recommendation<br/>shown in the dropdown only,<br/>never applied by itself"]
+  I --> B["Business choice<br/>(only if every check passes now)"]
+  B --> E["Model the job uses"]
+```
+
+1. **Platform setting** (`platform_settings`): the value every business uses unless a valid business choice exists.
+2. **Industry recommendation**: a label in the admin dropdown. It never changes what a business uses. Turning a
+   recommendation into a business's model is always an owner's pick.
+3. **Business choice**: used only when **all** of these hold at the moment the job asks:
+   - the kill switch `business_model_choice_live` is on (decision D8);
+   - the value is still on the allowed list (`ai_model_choices`);
+   - the latest evaluation run for that value **for this business's industry** passed (decision D1);
+   - the business's plan in force now is Nova or above;
+   - the choice is not paused.
+
+If any check fails, the job uses the platform setting and the reason is recorded. A call is never refused because a
+business choice stopped being valid (REL-3, BIL-5).
+
+Future rollouts (`sql/zella_ai_rollouts.sql`) fit between 1 and 3: when the rollout applier is built, it uses the
+same one resolver (ARC-7). A business with its own choice for a setting is **pinned**: a platform rollout of that
+setting skips it (decision D11), and it cannot be picked as that rollout's pilot.
+
+**One resolver, one place (ARC-7):** `zella_ai_model_for(p_business uuid, p_key text)` returns
+`{ value, provider, source: 'business' | 'platform', reason }`. Server only (`service_role`); never granted to
+`authenticated` or `anon`. Every job calls it; nothing else decides.
+
+---
+
+## 4. Data
+
+All new tables: row security on, no policies, `revoke all` from `public`, `anon`, `authenticated`; `service_role` gets
+`select` only. Every write goes through a `security definer` function with a pinned `search_path` that authorizes
+first (SEC-5, SEC-6, SEC-8). Business members get nothing new.
+
+### 4.1 `business_ai_models` (tenant-owned, TEN-10)
+
+One row per business and setting that has its own choice.
+
+| Column | Rule |
+|---|---|
+| `business_id uuid not null` | references `businesses (id)` on delete cascade (TEN-1) |
+| `setting_key text not null` | one of `zella_ai_model_keys()` |
+| `value text not null` | with `setting_key`, references `ai_model_choices (setting_key, value)` **on delete restrict**, so a value can't leave the allowed list while a business uses it |
+| `eval_run_id uuid not null` | references `ai_model_eval_runs (id)`: the passing run the choice was made on |
+| `state text not null` | `active` or `paused` (check) |
+| `paused_reason text` | `plan_below_min`, `eval_not_passing`, `not_on_list`, or null; check: set exactly when paused |
+| `reason text not null` | 3 to 300 characters, typed by the owner |
+| `chosen_by uuid not null`, `chosen_at timestamptz not null` | who and when |
+| primary key | `(business_id, setting_key)`: uniqueness includes `business_id` (TEN-10) |
+| index | `(setting_key, value)` for "which businesses use this value" (DB-15) |
+
+**Phone calls are one choice.** `voice_llm_provider` and `voice_llm_model` are written together, in one transaction,
+as two rows, or not at all (check function `zella_business_voice_pair_ok`). The resolver never mixes a business
+provider with a platform model.
+
+### 4.2 `business_ai_model_history` (tenant-owned, append-only)
+
+Every set, clear, pause and resume: `business_id`, `setting_key`, `old_value`, `new_value`, `action`, `actor` (null
+for an automatic pause), `reason`, `eval_run_id`, `at`. No updates or deletes (trigger refuses). This is the before
+and after record DB-13 asks for, and the source for undo.
+
+### 4.3 `industry_ai_model_recommendations` (platform-owned, TEN-10)
+
+`industry_id`, `setting_key`, `value`, `eval_run_id not null` (a passing run for that industry), `set_by`, `reason`,
+`set_at`; primary key `(industry_id, setting_key)`; plus an append-only history table like 4.2. Only the two owners
+write it (decision D2, option A).
+
+### 4.4 Changes to existing tables (expand only, DB-6)
+
+| Table | Change | Why |
+|---|---|---|
+| `ai_model_eval_runs` | add `industry_id uuid null` (references `industries`), add `provider text null` (required when the key is `voice_llm_model`), index `(setting_key, value, industry_id, seq desc)` | today a run has no industry, so "passed for this business's industry" can't be answered (AI-16, BIZ-10) |
+| `zella_ai_model_eval_record` | new overload with `p_industry` and `p_provider`; the old one keeps working and records a run with no industry | the future runner records one run per industry |
+| `assistant_deliveries` | add `llm_provider`, `llm_model`, `model_source` (`business` or `platform`) | which model each call was served with, for cost by model |
+| `knowledge_gaps`, review drafts, `spam_incidents` | record the model used on the item (`call_insights.model` already exists) | cost by model per job |
+
+### 4.5 Usage and cost by model (CST-1, CST-3, BIL-9)
+
+- **`ai_model_usage`** (tenant-owned, append-only, ready for monthly partitions, SCL-3): `business_id`, `job`,
+  `provider`, `model`, `source` (`business` or `platform`), `seconds` (calls) or `input_tokens` and
+  `output_tokens` (jobs), `source_table`, `source_id`, `occurred_at`; unique `(source_table, source_id, job)` so a
+  retried report counts once (BE-4, BIL-3). No message text, transcript or phone number (PRV-7).
+  - Calls: written when the end-of-call report is recorded, with the model from `assistant_deliveries`.
+  - Jobs: the worker reports the provider's token counts in the completion call it already makes. The database
+    writes the row; the worker decides nothing.
+- **`ai_model_rates`** (platform-owned): `provider`, `model`, `unit` (`per_minute`, `per_1k_input_tokens`,
+  `per_1k_output_tokens`), `rate_micro_usd bigint` (millionths of a dollar, an integer, DB-11), `effective_from`,
+  `created_by`. Seen and added only by the two owners, like provider rates today (AP10, O3). Earlier usage keeps
+  the rate in force when it happened.
+- **Estimated cost** = usage times the rate in force, computed when read. It is always labelled "estimated". With no
+  rate entered it says "No rate entered", never $0 (UX-1, NN-11).
+- **What it does not do:** it never changes a price, an allowance or an invoice (BIL-1). It is information for the
+  owners' price decision (D4).
+
+### 4.6 Kill switch (ARC-8, INC-1)
+
+New live switch `business_model_choice_live` in `live_switch_catalog`, **off** by default. Off: the resolver ignores
+every business choice and every job uses the platform setting, at once, without deleting any choice. Turning it on
+follows the existing rule: both owners (one asks, the other approves). Either owner can turn it off alone (AA12).
+
+---
+
+## 5. Database functions
+
+| Function | Who | What it does |
+|---|---|---|
+| `zella_ai_model_for(business, key)` | server only | the resolver in §3 |
+| `zella_business_model_choices(actor, search, plan, state, limit, offset)` | the two owners (`zella_platform_is_approver`), else `APPROVER_REQUIRED` | one page (at most 50, server paginated, SCL-1) of businesses on Nova and above, each with: industry, plan, each setting's current value and source, state and reason, the options with their evaluation state **for this industry**, the recommendation, the estimated cost this month, and a pending plan change that drops below Nova (with its date). Exact totals. |
+| `zella_business_model_set(actor, business, key, value, provider, reason)` | the two owners, a fresh authenticator code (edge `mfa_gate.ts`) | refuses with a stable code (DB-12): `APPROVER_REQUIRED`, `UNKNOWN_SETTING`, `NOT_IN_ALLOWED_LIST`, `PLAN_BELOW_MIN`, `NEEDS_PASSING_EVAL` (none or latest failed for this industry), `PROVIDER_NOT_CHECKED`, `PAIR_REQUIRED`, `BUSINESS_NOT_ACTIVE`, `UNCHANGED`. Locks the business's row first, writes the choice and history, the audit record (§8) and one platform alert for the other owner. Idempotent: the same value again answers `UNCHANGED` and changes nothing. |
+| `zella_business_model_clear(actor, business, key, reason)` | the two owners, fresh code | back to the platform setting; history and audit |
+| `zella_business_model_resume(actor, business, key, reason)` | the two owners, fresh code | re-checks every rule, then makes a paused choice active again (decision D3) |
+| `zella_industry_model_recommend_set(actor, industry, key, value, reason)` / `_clear` | the two owners, fresh code | needs a passing run for that industry (`NEEDS_PASSING_EVAL`) |
+| `zella_business_models_check()` | server only, timed job `zella_business_models_check`, hourly, **created off** | pauses choices that stopped being valid (plan, evaluation, list), one alert per business, setting and reason; never deletes |
+| `zella_ai_model_rate_add(actor, ...)`, `zella_ai_model_costs(actor, from, to, business)` | the two owners | rates and estimated cost by business, job and model |
+
+Every function: `security definer`, `set search_path = ''` or `public`, authorization as the first statement,
+execute revoked from everyone and granted to `service_role` only (SEC-5 to SEC-7). The business named in a call is
+checked against the row it touches, never trusted (TEN-3, TEN-4).
+
+---
+
+## 6. How each job uses it
+
+| Job | Change | Effect |
+|---|---|---|
+| Phone calls (inbound) | `zella_assistant_config` asks `zella_ai_model_for` for the voice pair, then runs its existing provider check on the result. If the business value fails that check, it uses the platform value and records why (never "not ready" because of a business choice). `zella_assistant_for_call` writes the model and source on `assistant_deliveries`. | the next inbound call after a change |
+| Phone calls (outbound) | not covered by this plan: the outbound assistant is stored at the provider. Covering it needs outbound calls to be built per call; a separate plan, owner to decide (§11) | none |
+| Call summaries, knowledge drafts, review drafts, spam opinion | each claim function asks the resolver **per item** instead of reading the setting once | the next claimed item; an item already claimed keeps the model it was claimed with |
+| n8n workers | no logic change. Remove the model-name fallbacks (`|| '<model name>'`) in `n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js` and the call summary workflow, so a missing model is never replaced by a guess (AI-19); rebuild with `node n8n/src/build.mjs`, check the diff holds only that (AUT-8) | none while the item carries a model |
+| Rollouts | `zella_ai_rollout_pilot` refuses a business with its own choice for that setting (`BUSINESS_HAS_OWN_MODEL`); the 5% group skips such businesses | pinned businesses stay as chosen |
+
+Each replaced function is version-guarded by md5 (DB-3), its old definition is kept in `zella_function_archive`, and
+the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.sql` uses.
+
+---
+
+## 7. The plan gate and what happens on a downgrade
+
+- **Checked every time a job asks**, against the plan **in force now** (`zella_billing_period_bounds` and
+  `zella_billing_plan_at`, as `zella_language_plan_info` does), not the plan saved for later.
+- **Upgrade to Nova or above:** the business appears in the list at once.
+- **Downgrade below Nova:** downgrades start at the next billing period (REQ-BIL-01). Until then the choice works and
+  the row says "Plan changes to Core on Jan 1. The model goes back to the platform default then." From that date the
+  resolver uses the platform setting, and the hourly check marks the choice **paused** (`plan_below_min`) with one
+  alert to the two owners. Nothing is deleted.
+- **Back to Nova or above later:** the choice stays paused until an owner resumes it (decision D3, recommended A).
+- **Where the downgrade is chosen:** the admin plan change shows the same line as a warning before saving. The
+  business owner's own plan change in the CRM shows nothing about models (§8).
+- **Failed payment, suspension, cancellation:** everything already stops (§17.8); no extra step.
+
+---
+
+## 8. Privacy: model names are for Zella Voice admins only
+
+- No business-facing function, view, export, report, email, text or app screen returns a business's model, its
+  source, its cost or its recommendation. The tables have no grant to `authenticated`.
+- `zella_assistant_config` and `zella_brain_context` are already `service_role` only; keep it that way. The assistant
+  sent to the voice provider carries the model, as today; it never reaches the business.
+- **Audit records need care.** `audit_logs` is readable by business members for rows that carry their `business_id`
+  (`09_policies.sql`, "business members can view audit logs", plus a `select` grant to `authenticated`). An audit
+  row with the business id and a model name would leak it. Recommended (decision D7, option A): the audit row
+  (`platform.business_model_set`, `_cleared`, `_paused`, `_resumed`) is written with **no** `business_id` column
+  value and the business id inside its data, so only platform admins read it; the tenant-owned
+  `business_ai_model_history` (4.2) carries `business_id` for TEN-1 and is server only. This reads TEN-1 ("including
+  logs") narrowly, so the owner decides.
+- The AI receptionist never says which model it runs on. Its prompt never contains the model name (SEC-23).
+- Tests check all of this (§10).
+
+---
+
+## 9. The admin screen
+
+**Place:** AI and phone, new view **Models** at `/ai-phone/models`, in the same sidebar item. Reads and writes go
+through new actions in `owner-provision-business/aiphone.ts` (`business_models`, `business_model_set`,
+`business_model_clear`, `business_model_resume`, `industry_model_recommend`, `ai_model_costs`); the set, clear,
+resume and recommend actions join the fresh-code list in `mfa_gate.ts`. The view is shown only when the server says
+the viewer is one of the two owners (decision D5); every other admin gets the server's refusal, and the menu item is
+hidden as well (UX-3).
+
+**One primary action per screen (UX-7):** "Save model" in the confirm sheet.
+
+### 9.1 Desktop (1280 px and wider)
+
+A table that scrolls inside itself (UX-21), 25 rows a page, server paginated, with search by business name and chips:
+All, Own model, Paused, Differs from recommended.
+
+| Phone calls model (dropdown) | Business | Industry | Plan | Other AI jobs | Estimated AI cost, this month | State |
+|---|---|---|---|---|---|---|
+
+- The phone calls dropdown sits **in front of the business name**, as asked. The other five jobs open from "Other AI
+  jobs (2 chosen)" into a row panel with one dropdown each (decision D9).
+- Each dropdown lists: "Platform default (value)", then every allowed value, each with its evaluation state for this
+  industry ("Passed for Dental on Dec 3", "Failed", "Not tested for Dental"), a **Recommended** tag where an owner set
+  one for this industry, and the estimated monthly cost at this business's own last 30 days of use. A value without a
+  passing evaluation for this industry is shown **disabled with its reason**, never hidden and never pickable.
+- Picking a value opens the confirm sheet: business, job, from and to, the evaluation result, the cost change
+  (estimated), "Used from the next call" (or "from the next item"), a reason field, the authenticator code, and
+  "Save model". Undo is the same sheet with "Platform default".
+- State column always has a word (UX-14): Platform default, Own model, Paused (plan below Nova), Paused (evaluation
+  no longer passes), Paused (removed from the allowed list), Plan changes on (date).
+
+### 9.2 Phone (360 px)
+
+One card per business: name, industry, plan tag, and a full-width "Phone calls model" button showing the current
+value and state. Tapping it opens a bottom sheet of option cards (radio), the Recommended tag at the right of its
+card, the cost line under each, and a sticky "Save model" button at the bottom. A refusal shows in plain words under
+the chosen card. "Other AI jobs" is a second button on the card that opens the same sheet per job. All targets at
+least 44 px (UX-19).
+
+**UXKIN references (D-82),** looked up 5 Dec 2026:
+
+- Binge, "Choose a subscription plan" (journey `j_vwQ9hUUMuGt0`): one selected option card with a check, a tag on the
+  right of the card, "Show more options" below. Used for the option cards and the Recommended tag.
+- Uber, "Explore booking options" (journey `j_DJXmgUF9dACH`): the confirm panel at the bottom of the screen with one
+  primary button. Used for the sticky "Save model" sheet.
+- Uber Eats promotions screen (from the same search): the refusal reason in plain words directly under the field.
+  Used for refused states.
+
+These guide layout only; colors, type and spacing come from the existing design tokens (UX-13).
+
+### 9.3 Every state (UX-1, UX-2)
+
+| State | What the owner sees |
+|---|---|
+| Loading | skeleton rows with "Loading businesses" |
+| Empty | "No business is on Nova or above yet. Businesses appear here when their plan is Nova, Apex or Custom." |
+| Not built yet | while no evaluation runner exists: "No evaluation has been recorded, so no model can be chosen yet." The dropdowns show the options disabled with that reason (NN-11). |
+| Error | "The list couldn't be read. Nothing was changed." and Try again; never a 0 count |
+| Stale | the last list with "Not refreshed since 10:42. Try again." |
+| Saving | the button disabled, "Saving" |
+| Refused | the reason in words, for example "This model hasn't passed the Dental evaluation, so it can't be used for this business. Nothing changed." |
+| Failed | "We couldn't confirm the save. Reloading to check what is saved." then the re-read result |
+| Saved | "Model saved. It is used from the next call." (past tense, after the server confirmed) |
+| Kill switch off | a banner: "Business models are switched off. Every business uses the platform default." The list still shows each choice. |
+
+Checks before merge (QA-4): unit tests for the pure rules in `web/src/admin/aiPhone.js`, lint, build, screenshots at
+360 and 1280 at device scale factor 2, keyboard and screen reader names, accessibility check.
+
+---
+
+## 10. Emails and notices
+
+- **To businesses: none.** The business is not told (decision D10, recommended A).
+- **To the two owners:** platform alerts in the existing channel, shown on AI and phone Today:
+  - when one owner sets, clears or resumes a model, the other owner gets a "for your information" alert (no
+    approval, as the owners decided);
+  - when a choice is paused (plan, evaluation, list), one alert per business, setting and reason;
+  - a weekly cost line per business with its own model is a later option, not in this plan.
+- No new email template.
+
+---
+
+## 11. Tests
+
+Run on the isolated Postgres only (`sql/baseline/restore.sh`, QA-1), with the three-business suite (§6.12) extended.
+Every case is written first and seen failing (QA-3).
+
+| Area | Cases |
+|---|---|
+| Cross-business | owner sets a model for A: B's jobs still use the platform value; B's members can't read A's choice; a claim batch with items of A and B gives each its own model; a request body naming another business id is checked against the row and refused |
+| Members can't see it | every role of A (owner to viewer) through `authenticated`: no select on the new tables; no execute on the new functions; no model name in `audit_logs` rows they can read; `zella_call_insights_list` and other member reads return no model |
+| Wrong role | read-only admin, admin with `ai.configure`, super admin who is not an owner, no actor, unknown actor: `APPROVER_REQUIRED`; the owner and the partner pass; a former partner is refused; set without a fresh code is refused at the edge |
+| Wrong plan | Core, `base`, `pro`, no plan, shared subscription only: `PLAN_BELOW_MIN`; Nova, Apex, Custom: allowed; a downgrade saved for next period: still used until then, paused after; upgrade again: stays paused until resumed |
+| Not on the list | `NOT_IN_ALLOWED_LIST`; removing a value in use is refused by the foreign key |
+| No passing evaluation | no run: `NEEDS_PASSING_EVAL`; latest run failed after an earlier pass: refused; a pass for another industry only: refused; a pass with no industry: refused (decision D1 A); evaluation fails later: the hourly check pauses it and jobs fall back |
+| Phone calls pair | provider without model, or model without provider: `PAIR_REQUIRED`; a provider the assistant check doesn't know: `PROVIDER_NOT_CHECKED`; the resolver never mixes sources |
+| Resolver | kill switch off: platform for everyone; every pause reason: platform plus reason; no platform value and no business value: no work claimed, as today |
+| Idempotency and races | same value twice: `UNCHANGED`, one history row; two owners saving the same row at once: one wins, the other gets the new state; a retried usage report: one ledger row |
+| Rollouts | a pinned business can't be a pilot; the 5% group skips it |
+| Cost | no rate: "No rate entered", never 0; rate change mid-month: each use priced at its own rate; other admins get no cost keys |
+| Rollback | each file's rollback restores every replaced function to its archived md5, leaves no new object, and refuses while any business choice exists (the owners clear them first, which returns every business to the platform default) |
+| n8n | `node n8n/test.mjs`: a missing model is never replaced by a name |
+| Edge | `deno test` for the new `aiphone.ts` actions: right RPC, right actor, fresh code required |
+| Web | `aiPhone.js` rules: state words, disabled options with reasons, cost wording |
+
+---
+
+## 12. Rollback
+
+- **Fastest:** turn off `business_model_choice_live` (either owner, alone). Every job uses the platform setting
+  from the next call; nothing is deleted.
+- **One business:** choose "Platform default" for it.
+- **Code:** each SQL file ships with an exact rollback in `sql/rollback/` that restores the archived function
+  definitions (md5 checked), drops only the objects it created, and refuses while choices exist (DB-4, DB-5). The
+  edge and web changes roll back by deploying the previous reviewed version.
+
+---
+
+## 13. Small pull requests
+
+Each one: one purpose, its own tests, its own rollback, docs kept true in the same PR (`docs/ARCHITECTURE.md`
+§6.11, §17.1, §18.5a, §18.5b; `docs/SCHEMA_STATUS.md`; `docs/admin/DEPLOY_ORDER.md`; `docs/PRODUCT.md`).
+
+| PR | What | Changes behavior? |
+|---|---|---|
+| 1 | Data and rules: eval runs by industry, `business_ai_models`, history, recommendations, the resolver, set, clear, resume, recommend, the list read, the kill switch (off), the hourly check (off) | No: no job reads the resolver yet |
+| 2 | Jobs use the resolver: `zella_assistant_config`, the four claim functions, `assistant_deliveries` columns, rollout pinning; n8n fallback removal and rebuild | Only when the kill switch is on and a choice exists |
+| 3 | Usage and cost: `ai_model_usage`, `ai_model_rates`, workers report token counts, the cost read | No change to any price or limit |
+| 4 | Edge actions in `aiphone.ts` and `mfa_gate.ts` | No |
+| 5 | The Models screen, desktop and phone | No |
+
+**Deploy order** (each step its own approval, NN-4): `sql/zella_platform_approvers.sql`, `sql/zella_ai_model_gate.sql`,
+`sql/zella_pricing_v11.sql` and `sql/zella_ai_rollouts.sql` must be applied first; then PR 1, PR 3, PR 2, PR 4, PR 5;
+then the owners enter rates, the evaluation runner records results, owners set recommendations, and both owners turn
+on the switch for **one business first** (Part 3).
+
+**Blocker to say plainly:** no evaluation runner exists and no per-industry evaluation set exists
+(`ai_eval_cases` holds per-business knowledge questions only). Until both exist, the screen can be built and tested,
+but no model can be chosen for any business. Building the runner is its own plan.
+
+---
+
+## 14. Owner decisions
+
+Plain words, options, and my recommendation. Nothing in this list is decided until the owner says so.
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| D1 | Must the model's passing test be for **this business's industry**? | A. Yes, always. B. Only for regulated industries; a general pass is enough for others. C. A general pass is enough. | **A.** Each industry has its own test set (AI-16, BIZ-10), and a model that passes for salons may fail a dental caller's privacy case. |
+| D2 | How is "Recommended" set? | A. An owner marks one model per industry and job, allowed only when that model passed that industry's test. B. Automatic: the best test score wins. C. No recommendation until tests exist. | **A**, and show nothing until a test exists (C happens by itself). B ignores cost and can flip week to week. |
+| D3 | A business drops below Nova, then comes back up. | A. Its choice stays paused until an owner resumes it. B. It comes back by itself. C. The choice is deleted at the downgrade. | **A.** Nothing important changes without an owner (P5); one click to resume. |
+| D4 | **Price effect** of a chosen model. | Open. Possible shapes: no charge; a monthly add-on per job; passing on the cost above the platform default. | **Owner to decide** (BIL-1, BIZ-7). Suggest deciding after 30 days of the cost numbers in §4.5. |
+| D5 | Who can **see** the Models list? | A. Only the two owners. B. All admins see the models; only owners see cost. | **A** for now. Fewer eyes on cost and on which business runs what. |
+| D6 | Old tiers (`base`, `pro`), businesses with no plan, a free trial. | A. Not eligible; a trial counts as the plan it is on. B. Treat `pro` like Nova. | **A.** Fails closed (SEC-9); old tiers are test data. |
+| D7 | Audit record without leaking the model name to the business. | A. Audit row without the business id column (id inside its data), plus a private history table with the business id. B. Add a "platform only" flag to `audit_logs` and narrow the business policy. | **A.** Smaller change. It reads TEN-1 narrowly, which is why you decide. |
+| D8 | A kill switch for business models. | A. Yes: a live switch, off at first, both owners to turn it on, either owner to turn it off. B. No switch. | **A** (ARC-8, INC-1). |
+| D9 | Screen shape for six jobs. | A. Phone calls dropdown in front of the name; the other five open per row. B. Six dropdown columns. C. One page per business. | **A.** Matches your ask and fits a phone. |
+| D10 | Does the business learn anything? | A. Nothing. B. A neutral line, "Your receptionist uses a setup chosen by Zella Voice," with no name. | **A.** Your privacy rule; nothing to explain. |
+| D11 | When the platform default changes, what happens to businesses with their own model? | A. They keep their choice (pinned). B. They follow the platform. | **A**, and the list flags "differs from platform default" so you can review. |
+| D12 | Outbound calls use a model stored at the provider, so a choice won't reach them. | A. Inbound only for now; plan outbound later. B. Hold the feature until outbound is built per call. | **A.** AI talk-back is off until counsel approves anyway (L1). |
+
+Also confirm one thing the owners already said: **one owner acts alone** here, while a platform-wide model change
+still needs the other owner's approval. The plan follows that and sends the other owner an alert each time.
+
+---
+
+## 15. Surprises found while tracing (not fixed here, AGT-4)
+
+1. `ai_model_eval_runs` has no industry, no evaluation runner exists, and there are no per-industry evaluation sets.
+   No model can be picked until these exist.
+2. `zella_ai_model_decide` and `zella_ai_model_choice_add` check only the `zella_owner` role, not
+   `zella_platform_is_approver`, so the partner can't approve platform model changes, unlike the other approvals
+   in §18.5a.
+3. `n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js` and `n8n/workflows/zella-call-intelligence.json`
+   still fall back to a written model name when the item has none (AI-19). The call summary workflow is not produced
+   by `n8n/src/build.mjs` (AUT-6).
+4. `audit_logs` rows with a `business_id` are readable by that business's members, so any admin audit row that holds
+   private platform detail with a business id is visible to the business.
+5. Outbound calls use a stored provider assistant, not one built per call.
+6. `voice_pricing` stores rates as `numeric` with one rate for all AI models, not integer minor units per model
+   (DB-11); the new rates table does not copy that.
+7. `agents_list` loads every receptionist and pages in the browser (SCL-1). The new list pages on the server.
