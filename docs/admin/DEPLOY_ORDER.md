@@ -547,7 +547,7 @@ Rollback: the previous web build, the previous edge function, then
 
 1. `sql/zella_number_release_expiry.sql` (needs only `sql/zella_number_orders.sql`, applied). It adds one function and
    the job `zella_number_release_expiry`, created switched off. Approval needed (`NN-4`).
-2. The web build that shows "Expired after 7 days" (the same build as R1 and R2 is fine).
+2. The web build that shows "Expired" and "The number is still active." (the same build as R1 and R2 is fine).
 3. Switching the job on is a separate owner approval (`cron.alter_job(job_id, active := true)`), one change on its own.
    Before it, count what it would close, read only: `select count(*) from number_orders where kind = 'release' and
    status = 'requested' and created_at <= now() - interval '7 days';` (it closes nothing while `number_orders_enabled` is on).

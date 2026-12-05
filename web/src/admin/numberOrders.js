@@ -67,8 +67,18 @@ export function cancelledOrder(r, id) {
 
 // The words sql/zella_number_release_expiry.sql records on a release request it closed (no person decided it; D-114).
 export const EXPIRED_REASON = "Expired: not decided within 7 days while number ordering was off.";
+const isExpired = (row) => row?.status === "cancelled" && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
 // Who decided an order, for the Decided column.
 export function decidedBy(row) {
   if (row?.decided_by_email) return row.decided_by_email;
-  return row?.status === "cancelled" && row.decision_reason === EXPIRED_REASON ? "Expired after 7 days" : "Unknown";
+  return isExpired(row) ? "No one, expired after 7 days" : "Unknown";
+}
+// The status word and tone: an expired request is "Expired", never "Canceled" (no person canceled it; UX-14, BRD-4).
+export function orderStatus(row) {
+  if (isExpired(row)) return ["Expired", "warning"];
+  return ORDER_STATUS[row?.status] ?? [row?.status, undefined];
+}
+// What an expired request means for the business: the number was not released (NN-11).
+export function expiredNote(row) {
+  return isExpired(row) ? "Expired after 7 days while number ordering was off. The number is still active. Ask again if it should still be released." : "";
 }
