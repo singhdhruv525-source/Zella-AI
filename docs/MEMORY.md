@@ -610,7 +610,8 @@ most often needed:
   a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
   applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
   go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in
-  advance", "service paused until paid"); G-08 adds the automatic refund of a paid bill on cancel.
+  advance", "service paused until paid"); a paid bill on cancel raises an urgent alert only; a Zella
+  Voice owner refunds it from the admin dashboard after a retention call (no automatic refunds, G-08).
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
@@ -618,7 +619,7 @@ most often needed:
   bill's total. Inside the last hour the confirm is refused `CHANGE_AFTER_RENEWAL` (lead review of b19171a9: a held
   change would carry a stale quote); the owner changes after the renewal.
   Once the change is paid: unpaid bill = void then v<n+1> on the same row (C1 `replaces`); paid = credit swapped (delete
-  first, never two) and a top-up bill, both needed for the period; lower = refund alert until G-08. A later change
+  first, never two) and a top-up bill, both needed for the period; lower = an urgent refund alert only (a Zella Voice owner refunds from the admin dashboard, G-08). A later change
   that lowers the total to what was paid withdraws an unpaid top-up (void, or draft then item deleted). A top-up Stripe
   refuses for good (owner, 5 Dec 2026: the difference is always paid, never given away; the service stays on when the
   failure is ours, BIL-4): withdrawn, `topup_state` `owed` with the exact amount, urgent alert "Bill this difference",
