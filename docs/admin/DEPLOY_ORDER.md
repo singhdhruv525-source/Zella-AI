@@ -518,13 +518,14 @@ Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff ne
 change: the database already gives staff no way in (`tests/export_staff_access/run.sh`). The change is in the edge
 function and the admin web app. Each step needs the owner's approval on its own (`NN-4`, `DEC-1`):
 
-1. Read only, before deploying: links the old `export_download` already signed stay usable until their export
-   expires (at most 7 days), and removing the action doesn't end them. This returns how many exports could still have
-   such a link and changes nothing:
+1. Read only, before deploying, a gate: links the old `export_download` already signed stay usable until their
+   export expires (at most 7 days). Removing the action doesn't revoke them, so the deploy waits until no export can
+   still have one. This returns how many exports could still have such a link and changes nothing:
    `select count(*) from public.business_export_jobs where status = 'ready' and expires_at > now();`
-   Zero: nothing is left to close. Above zero, the owner decides before step 1: let those links run out with their
-   export, or end them now by removing those exports' files early (deleting a business's export is the owner's
-   decision, never a deploy step).
+   Don't start step 2 until this count is 0. Above 0, this returns when it reaches 0 (read only):
+   `select max(expires_at) from public.business_export_jobs where status = 'ready' and expires_at > now();`
+   Wait until then and run the count again. Ending those links sooner means deleting those exports' files, which
+   deletes a business's data: only as its own owner approval (`NN-4`, `DEC-1`), never a deploy step.
 2. Deploy `owner-provision-business` (removes `export_download`; `export_status` returns named fields only). Verify
    with a harmless request: `export_download` answers "Unknown action" (400).
 3. Deploy the web app (the Whole business export card has no Download button and says Zella Voice can't open it).

@@ -38,4 +38,16 @@ c=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_n
   -c "$CQ" -c "rollback" 2>&1) || fail "the deploy order's count fails: $c"
 [ "$(tail -n1 <<< "$c")" = "1" ] || fail "the deploy order's count is not 1 for one live ready export: $c"
 ok "the deploy order's count of exports with links still live runs as written (1 of 4: ready and not expired)"
+# CodeAnt P1 (#258): the old links can't be revoked by the deploy, so the deploy waits until that count is 0, and the
+# section says when it reaches 0 (a read-only query of the latest expiry) and never offers to deploy above 0
+SEC=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' | sed 's/  */ /g')
+[[ "$SEC" == *"Don't start step 2 until this count is 0."* ]] || fail "the deploy order doesn't wait for the count to be 0"
+[[ "$SEC" == *'`select max(expires_at) from public.business_export_jobs where status = '"'ready'"' and expires_at > now();`'* ]] || fail "the deploy order doesn't say when the count reaches 0"
+[[ "$SEC" != *"let those links run out with their export, or"* ]] || fail "the deploy order still offers to deploy with live links"
+MQ=$(grep -o '`select max(expires_at) from public.business_export_jobs [^`]*`' <<< "$SEC" | sed -e 's/^`//' -e 's/`$//' -e 's/;$//') || true
+m=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_name, status, requested_by, request_reason, expires_at) values
+  ('Live', 'ready', gen_random_uuid(), 'test only', now() + interval '6 days'), ('Old', 'ready', gen_random_uuid(), 'test only', now() - interval '1 day')" \
+  -c "select (($MQ) - now()) between interval '5 days 23 hours' and interval '6 days'" -c "rollback" 2>&1) || fail "the deploy order's end time query fails: $m"
+[ "$(tail -n1 <<< "$m")" = "t" ] || fail "the deploy order's end time is not the live export's expiry: $m"
+ok "the deploy order waits until no export can still have an old link (count 0), says when that is, and never deploys above 0"
 echo "ALL PASSED ($pass checks)"
