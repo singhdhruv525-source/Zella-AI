@@ -293,7 +293,12 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    business, becomes held with error `RETIRED:D5`. Before applying, run this read-only count and show it to the owner
    with the apply request; the owner approves the data change explicitly:
    `select count(*), count(distinct business_id) from public.billing_email_intents where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));`
-   The rollback puts those rows back to pending (a stale claim comes back as pending, not claimed).
+   It also holds every D5 copy already in the platform outbox (queued or sending); count those too:
+   `select status, count(*), count(distinct business_id) from public.platform_emails where code = 'D5' and status in ('queued', 'sending') group by status;`
+   The rollback puts the intents back to pending (a stale claim comes back as pending, not claimed) and the outbox
+   copies back to the status they had. Expected today: zero of both, because D5 is only made by the 5-day sweep,
+   which runs only while payments are live; apply this step before payments go live, while the billing worker job is
+   still off, so no claim can be in flight.
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).

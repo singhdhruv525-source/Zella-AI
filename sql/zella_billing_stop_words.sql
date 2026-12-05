@@ -10,7 +10,8 @@
 --   2. zella_billing_email_subscription_trg (sql/zella_billing_email_fixes.sql's version, archived first): D5 ("Your
 --      service is paused", 5 days after) is retired, as there is no such moment any more; D1 says service stopped. D6
 --      and A2 unchanged. A D5 already queued (pending, or a claim gone stale) is held with error RETIRED:D5, so the
---      worker never sends it (CodeAnt on #699).
+--      worker never sends it, and a D5 copy already in the platform outbox (queued or sending) is held with its earlier
+--      status kept in last_error (CodeAnt on #699).
 --   3. zella_stripe_payment_problem (email fixes' version, archived first): the owner's in-app notice no longer says "so
 --      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
@@ -158,4 +159,8 @@ end $$;
 -- "service is paused" words (CodeAnt on #699). Marked RETIRED:D5 so the rollback puts back exactly these rows.
 update public.billing_email_intents set status = 'held', error = 'RETIRED:D5', claimed_at = null
  where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));
+-- A D5 copy already handed to the platform outbox (queued, or sending) is held too, its earlier status kept in the
+-- marker so the rollback restores it exactly; sent ones are history and stay (CodeAnt on #699).
+update public.platform_emails set status = 'held', last_error = 'RETIRED:D5 was ' || status
+ where code = 'D5' and status in ('queued', 'sending');
 commit;

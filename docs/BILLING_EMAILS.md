@@ -27,8 +27,9 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
   invoice can never be paid twice; once it is paid, both show "Paid".
 - Every unpaid invoice is shown in the app with a **Pay now** button (red banner on the Today page when one is due or
   overdue), whatever the choice.
-- An invoice not paid by its due date follows the failed-payment path (section D): reminders, final notice, pause on
-  day 5, restored as soon as it is paid.
+- An unpaid plan bill follows the failed-payment path (section D): service stops at once (at the failed charge with
+  auto-debit on, D-63; on the renewal date with auto-debit off, D-137) and is restored as soon as it is paid. D5 (the old
+  day 5 pause) is retired.
 
 ## 3. Every email, by moment
 
@@ -227,7 +228,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - D4 is sent only with automatic payment on (D-197): none with it off or unknown.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.
+- Auto-debit off (D-137, D-138): service stops at once on the renewal date while the plan bill is unpaid, and comes back
+  as soon as it is paid; no day 4 path and no day 5 pause. Auto-debit on (D-63, D-142): service stops at once when the
+  charge fails.
 - Renewal notice: auto-debit text with a working card; auto-debit-off text; payment-needed text with no card or a failed last charge.
 - Mismatch held; bounce recorded and alerted; optional email off → not sent, mandatory → always sent.
 - Stripe sandbox proof that Stripe itself sends no customer email, except its expiring card email if the owner chooses that for B2 (then Zella Voice's B2 stays disabled, and the test checks that it is never sent).
