@@ -110,6 +110,34 @@ Tests: `tests/messaging_safety_order/run.sh` (all three files, and both orders o
 `tests/messaging_safety_order/target_guard_test.sh` (the test uses only a database it creates), `tests/texting_sender/run.sh`
 (the four texting files on top of live switches and contact window).
 
+## Two owners (owner decision D-80, 4 Dec 2026)
+
+The owner and the partner get exactly the same platform rights. Each step needs its own approval (`NN-4`); none turns
+a switch on.
+
+1. After "Admin safety" step 2a (`sql/zella_platform_approvers.sql`, with pull request #240): apply
+   `sql/zella_partner_equal_owner.sql`. It refuses to run without them (`VERSION_MISMATCH`).
+2. Apply `sql/zella_partner_equal_owner_pending.sql`. It changes only the functions whose files are applied and says
+   which it skipped (`skipped ...: sql/<file>.sql is not applied yet`).
+3. Deploy `owner-provision-business` (it asks the database who is an owner, `owner_flag.ts`), then the web app (it reads
+   `platform_owner`). Before step 1 the deployed function treats only the owner role as an owner, as today.
+4. **After every later apply of one of these files, run `sql/zella_partner_equal_owner_pending.sql` again** (its own
+   approval): `zella_ai_model_gate.sql`, `zella_offers_owner_only.sql`, `zella_plan_discount_rule.sql`,
+   `zella_business_staff_notes.sql`, `zella_setup_saves.sql`, `zella_business_email.sql`,
+   `zella_business_email_mailbox_link.sql`, `zella_billing_tab_reads.sql`. Until it runs, that file's owner checks let
+   in the owner role only (the partner is refused; nobody gains anything).
+
+Rollback, newest first: the previous web build, the previous edge function, then
+`sql/rollback/zella_partner_equal_owner_pending_rollback.sql`, then `sql/rollback/zella_partner_equal_owner_rollback.sql`
+(it refuses while an `owner_change` request waits, while no active admin holds the owner role, or while a purge run
+approved by one owner waits to run). Roll both back before rolling back any file they changed.
+**Before the first step**, check read only that an active admin holds the owner role and that no purge run approved by
+one owner waits (`select count(*) from platform_admins where role = 'zella_owner' and is_active` is at least 1;
+`select count(*) from retention_purge_runs where status = 'approved' and (owner_approved_by is null or
+second_approved_by is null)` is 0). The previous web build and edge function already treat only the owner role as an
+owner, so if the partner is the only owner, give an admin the owner role first, with the owner's written approval
+(review 6194759454). Run or cancel a waiting one approval run first.
+
 ## AI and phone (owner decisions AP1 to AP12, AA4 to AA16; 2 Dec 2026)
 
 Each step needs its own approval; none turns a switch or a timed job on. After `zella_platform_approvers.sql`:
@@ -160,6 +188,48 @@ run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zel
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
+
+## Team text alerts (owner decisions, 4 Dec 2026; branch `claude/staff-sms-dry-run`)
+
+One migration, its own approval (`NN-4`): `sql/zella_staff_sms_dry_run.sql`. Once applied, while `sms_live` is off
+each urgent alert that would be texted to the team is recorded as a dry run with its reason instead of waiting to
+expire, and an emergency is never texted (email and the in-app pop-up only). Alerts already waiting are recorded by the
+dispatcher (`zella_dispatch_n8n`) on its next runs; the `zella_dispatch` job that runs it is off in production (last
+recorded in `docs/MEMORY.md`), so until the owner turns it on they stay waiting, and nothing wakes Staff Texts either.
+
+**Order with `sql/zella_event_dispatch.sql` (built, not applied):** this file changes `zella_dispatch_n8n`
+(48ebbf41 to 49cd9b00), and `zella_event_dispatch.sql` accepts only 48ebbf41. Apply `zella_event_dispatch.sql` first
+(it leaves the dispatcher unchanged, so this file's guard still passes). Applied the other way round,
+`zella_event_dispatch.sql` stops with `VERSION_MISMATCH` and changes nothing until its guard is updated.
+
+Never re-run `sql/zella_notify_via.sql` or `sql/zella_staff_sms.sql` afterwards: they have no version guard and would
+put the old functions back. Rollback: `sql/rollback/zella_staff_sms_dry_run_rollback.sql`.
+
+**Before applying: nothing in flight (D-81).** The file stops new hand-offs, but it can't recall a text the old claim
+already handed to n8n: an emergency handed out before it commits could still be texted. So, in order:
+
+1. No new team text claims: `sms_live` is off (off as last recorded in `docs/MEMORY.md`; check it), or, if it is
+   on, the owner first deactivates the n8n workflow "Zella Voice - Staff Texts" (its own approval, `NN-3`). Check:
+   `select public.zella_setting('sms_live', 'false'::jsonb);`
+2. Nothing in flight: n8n shows no running "Zella Voice - Staff Texts" execution, and this query returns no rows. A row
+   is a team text handed to n8n for an emergency and not yet reported back: wait for its execution to end, or find its
+   execution in n8n and record what happened; never apply while a row remains.
+
+   ```sql
+   select m.id, m.created_at, s.business_id
+     from public.sms_messages m
+     join public.staff_notifications s
+       on s.business_id = m.business_id and s.id::text = split_part(m.metadata ->> 'dedupe_key', ':', 2)
+    where m.metadata ->> 'staff_alert' = 'true' and m.direction = 'outbound' and m.status = 'queued'
+      and s.kind = 'emergency_call';
+   ```
+3. Apply the file. Then, before saying emergencies are never texted: the query above still returns no rows, and this
+   one returns 0. Only then turn Staff Texts back on, if step 1 turned it off.
+
+   ```sql
+   select count(*) from public.staff_notifications
+    where kind = 'emergency_call' and sms_status in ('pending', 'sending');
+   ```
 
 ## Billing chain: email fixes, card payment at sign-up, packs last 90 days (owner decisions, 4 Dec 2026)
 
@@ -308,6 +378,38 @@ Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql
 applied, `ROLLBACK_DRIFT`; the pack-90-days rollback does not check, so keep the order). Packs granted meanwhile keep
 their recorded 90-day end. Re-running `sql/zella_stripe_owner_pay.sql` after this file refuses (`VERSION_MISMATCH`), so
 it can't silently put the period-end version back.
+
+## Resolution notes left by earlier erasures (branch `claude/erased-notes-cleanup`, 4 Dec 2026)
+
+Built, not applied. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
+`DEC-1`). Owner approved building it on 4 Dec 2026.
+
+1. `sql/zella_erase_customer_resolution_note.sql` (PR #215, merged; built, not applied): future erasures scrub
+   `customer_requests.resolution_note`.
+2. `sql/zella_erased_notes_cleanup.sql`: the owner only dry run and clean up for customers erased before step 1. It
+   refuses to run until step 1 is applied (`VERSION_MISMATCH`); it works with or without
+   `sql/zella_customer_erasure_hold.sql` (PR #223, merged on 4 Dec 2026; built, not applied). Applying it changes no
+   data.
+3. A separate owner action, not a deploy: signed in as a Zella Voice owner, run
+   `zella_admin_erased_notes_dry_run()`, take the backup of the affected column written in the file's header (it holds
+   the notes, so it goes only to the owner's encrypted backup store), then run
+   `zella_admin_erased_notes_clear('<the confirmation the dry run gave>')`. Clearing **cannot be undone** except from
+   that backup.
+   - Before clearing, check the backup against the dry run: every row's `confirmation` column equals the dry run's
+     confirmation, and the number of rows equals its total. The confirmation is a hash of exactly which requests are
+     cleared and the words in each, and can be recomputed from the file alone (the header says how). If they differ,
+     run a new dry run and a new backup.
+   - The clean up refuses (`CONFIRM_MISMATCH`) if any of those rows or words changed after the dry run, so it never
+     clears a note that is not in the backup.
+
+Rollback, newest first:
+
+1. `sql/rollback/zella_erased_notes_cleanup_rollback.sql` (drops the four functions only; cleared notes stay cleared).
+2. Only if `sql/zella_customer_erasure_hold.sql` (PR #223, merged on 4 Dec 2026) has been applied to production:
+   `sql/rollback/zella_customer_erasure_hold_rollback.sql` first. #215's rollback accepts only #215's version of
+   `zella_erase_customer` and stops with `ROLLBACK_DRIFT` (changing nothing) while #223 is on top of it. If #223's file
+   is not applied, skip this step.
+3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.
 
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 

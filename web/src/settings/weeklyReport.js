@@ -46,7 +46,7 @@ export function scheduleFacts(schedule, when) {
   const runs = s.job_on
     ? `Mondays at 08:00 UTC, for the week before. Next run ${when(s.next_run_at)}.`
     : s.job_found
-      ? "Not running: the weekly scheduled job is switched off. The Zella Voice owner switches it on."
+      ? "Not running: the weekly scheduled job is switched off. A Zella Voice owner switches it on."
       : "Not running: the weekly scheduled job isn't set up on this database.";
   return [
     ["Report", "One weekly summary of the whole platform"],
@@ -60,7 +60,7 @@ export function scheduleFacts(schedule, when) {
 // The server's refusal in words.
 export function reportError(message) {
   return /NOT_ALLOWED/.test(String(message ?? ""))
-    ? "Your admin role can't read the weekly platform report. The Zella Voice owner can give it the Weekly platform report permission in Platform roles."
+    ? "Your admin role can't read the weekly platform report. A Zella Voice owner can give it the Weekly platform report permission in Platform roles."
     : String(message ?? "Something went wrong.");
 }
 

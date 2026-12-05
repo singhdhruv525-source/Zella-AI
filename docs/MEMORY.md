@@ -653,6 +653,10 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Emergency alerts and team texts (owner, 4 Dec 2026):** an emergency reaches the business by email from Zella Voice
+  and the in-app pop-up, never by text. All other urgent alerts keep today's texts to team members who turned text
+  alerts on, from the Zella Voice platform number. While texting is off, each such alert is recorded as a dry run with
+  its reason, never left to expire (`sql/zella_staff_sms_dry_run.sql`, built, not applied).
 - **Emergencies and passing calls to a person (owner decisions D-81 and D-83, 4 Dec 2026):** while passing calls to
   a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
   the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
@@ -1291,7 +1295,7 @@ most often needed:
   person needs security.manage (or is another owner). Recordings at Vapi are not deleted (provider copy, needs Vapi).
 
 - **Business purge (BIZ-13d, built 16 Nov 2026, not deployed):** a cancelled business is deleted only by an approved
-  purge run (two people, one a Zella Voice owner), after a recorded final export offer at least 14 days old (default
+  purge run (one approval from a Zella Voice owner who did not ask; owner decision 4 Dec 2026, sql/zella_partner_equal_owner.sql), after a recorded final export offer at least 14 days old (default
   taken), with its name typed and purges switched on. It waits for: legal approval of the cancelled business period,
   lane B's `zella_draft_delete.sql` and the owner's ACC-10 decision (`audit_logs.business_id` to ON DELETE SET NULL, so
   its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
