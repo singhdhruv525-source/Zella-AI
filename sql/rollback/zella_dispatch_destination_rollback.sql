@@ -16,7 +16,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "96d61a54d76dc8431c24e283f290503b"
+    "public.zella_dispatch_destination_guard()": "f7fb4fcc738a91fa198bf2eb7cd83ef5"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop

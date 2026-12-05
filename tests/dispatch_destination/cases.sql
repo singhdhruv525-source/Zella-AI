@@ -254,5 +254,25 @@ select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-
   'ida@example.com', null, 's', 't', null, 'zt5-email-ok', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'an email retry for another customer of the business');
 reset role;
 
+-- 51-54: a stored message keeps its recipient. An email retried by update (sql/zella_business_email_send.sql writes
+-- to_email = p_to on a failed row) to another valid recipient is refused, also in two steps; moving a text to another
+-- customer of the business with the same number is refused; the exact same recipient still requeues
+update public.email_messages set status = 'failed' where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok';
+select pg_temp.refused($q$update public.email_messages set to_email = 'admin-a@example.com', status = 'queued'
+  where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok'$q$, 'DESTINATION_MISMATCH', 'an owner email retried by update to another active member');
+select pg_temp.refused($q$update public.email_messages set to_email = 'admin-a@example.com'
+  where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok'$q$, 'DESTINATION_MISMATCH', 'a failed owner email pointed at another member before its requeue');
+insert into public.customers (id, business_id, first_name, phone) values
+ ('7e000000-0000-4000-8000-0000000000c4', '7e000000-0000-4000-8000-00000000000a', 'Jo', '+15555550107'),
+ ('7e000000-0000-4000-8000-0000000000c5', '7e000000-0000-4000-8000-00000000000a', 'Kim', '(555) 555-0107');
+set local role service_role;
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c4', '+15555550107', null, 'zt5', 'zt5-sms-jo', 'queued', '{}');
+reset role;
+select pg_temp.refused($q$update public.sms_messages set customer_id = '7e000000-0000-4000-8000-0000000000c5'
+  where metadata ->> 'dedupe_key' = 'zt5-sms-jo'$q$, 'DESTINATION_MISMATCH', 'a text moved to another customer with the same number');
+update public.email_messages set to_email = ' Owner-A@example.com', status = 'queued' where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok';
+select pg_temp.ok((select status from public.email_messages where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok') = 'queued',
+  'the same recipient (another case and spacing) still requeues by update');
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;

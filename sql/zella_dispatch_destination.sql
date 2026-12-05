@@ -32,6 +32,10 @@
 --   - a retry under an existing dedupe key (the log functions requeue the stored row, and the worker sends to the
 --     destination it passed) must name exactly that row's customer and destination (same +E.164 or address); another
 --     customer, no customer, or another member's number is refused, and the stored row stays as it was.
+--   - a stored message keeps its recipient: an update may not point a row at another destination or another customer
+--     (a retry by update, as sql/zella_business_email_send.sql writes to_email = p_to on a failed email, or any direct
+--     write), even one that would pass on its own; the same destination in another form is fine. Clearing a
+--     destination (erasure) and the foreign key's cleanup of a deleted customer are the only changes allowed.
 --   - on an update the guard runs when the destination, the customer, the business or the direction changes, and
 --     whenever the row becomes sendable again (status moves to queued from any other status: a failed text requeued,
 --     or a row written before this guard, which is then refused unless its destination passes; the row itself is
@@ -60,7 +64,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 96d61a54d76dc8431c24e283f290503b
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, f7fb4fcc738a91fa198bf2eb7cd83ef5
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -82,7 +86,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "96d61a54d76dc8431c24e283f290503b"
+    "public.zella_dispatch_destination_guard()": "f7fb4fcc738a91fa198bf2eb7cd83ef5"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -151,6 +155,15 @@ begin
        and not (new.status = 'queued' and old.status is distinct from 'queued') then
       if v_new is not distinct from v_old then return new; end if;                    -- status, receipt, body updates
       if v_new is null and v_old is not null then return new; end if;                -- clearing a destination (erasure)
+    end if;
+    -- a stored message keeps its recipient: an update (a retry by update, as sql/zella_business_email_send.sql does
+    -- with to_email = p_to, or any direct write) may not point it at another destination or another customer, even
+    -- one that would pass on its own; the same destination in another form (case, spacing, number format) is fine
+    if not v_same_customer
+       or (v_new is not null and (case when v_channel = 'sms' then public.zella_sms_destination(v_old) else lower(trim(v_old)) end)
+           is distinct from (case when v_channel = 'sms' then public.zella_sms_destination(v_new) else lower(trim(v_new)) end)) then
+      raise exception 'DESTINATION_MISMATCH: a stored outgoing % keeps the customer and destination it was logged for', v_channel
+        using errcode = 'check_violation';
     end if;
   end if;
   if not public.zella_dispatch_destination_ok(new.business_id, new.customer_id, v_channel, v_new) then
