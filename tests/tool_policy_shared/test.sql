@@ -121,9 +121,14 @@ begin
   r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-1');
   r := public.zella_ai_tool('zt-call-b1', 'f2000000-0000-0000-0000-00000000000a', 'transfer_to_human', '{"reason": "customer_requests_human"}', 'zt-b1-2');
   -- the hand over callback may carry the reason needs_human or, once the calls trigger saw the transfer fail,
-  -- transfer_failed (sql/zella_one_callback_per_transfer.sql keeps one per call, D-95): a repeat adds no second one of either
-  assert (select max(x.k) from (select count(*) k from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
-            and reason in ('needs_human', 'transfer_failed') and priority in ('high', 'urgent') group by reason) x) = 1, 'Brain: not exactly one callback';
+  -- transfer_failed: a repeat adds no second one of either, and with sql/zella_one_callback_per_transfer.sql applied
+  -- (D-95) the two reasons are one callback in total
+  assert (select count(*) = case when exists (select 1 from public.zella_function_archive where migration = 'zella_one_callback_per_transfer')
+                                 then 1 else count(distinct reason) end and count(*) > 0
+            from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550121')
+             and reason in ('needs_human', 'transfer_failed') and priority in ('high', 'urgent')), 'Brain: not exactly one callback: '
+    || (select string_agg(reason || '/' || status, ',') from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a'
+          and public.zella_digits(contact_number) = public.zella_digits('+15555550121'));
   -- the base path's own checks still come first: "use the emergency action" for a claimed emergency (no callback) ...
   insert into public.calls (business_id, direction, status, external_call_id, from_number)
   values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-b2', '+15555550122');
@@ -210,10 +215,15 @@ begin
   assert (select string_agg(external_call_id || '=' || transfer_status || ':' || needs_human, ',' order by external_call_id) from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'))
          = 'zt-call-o1=connected:true,zt-call-o2=failed:true', 'a reported outcome was erased: '
          || (select string_agg(external_call_id || '=' || coalesce(transfer_status, 'null'), ',') from public.calls where external_call_id in ('zt-call-o1', 'zt-call-o2'));
-  -- each call has its hand over callback (needs_human, or transfer_failed for the call the provider reported failed, D-95)
-  assert (select count(distinct c.external_call_id) from public.callbacks b join public.calls c on c.id = b.call_id
-           where c.external_call_id in ('zt-call-o1', 'zt-call-o2') and b.reason in ('needs_human', 'transfer_failed')) = 2,
-    'the follow up was not queued';
+  -- each call has its open hand over callback (needs_human, or transfer_failed for the call the provider reported
+  -- failed), and with sql/zella_one_callback_per_transfer.sql applied (D-95) exactly one per call
+  assert (select count(distinct c.external_call_id) = 2
+                 and (count(*) = 2 or not exists (select 1 from public.zella_function_archive where migration = 'zella_one_callback_per_transfer'))
+            from public.callbacks b join public.calls c on c.id = b.call_id
+           where c.external_call_id in ('zt-call-o1', 'zt-call-o2') and b.reason in ('needs_human', 'transfer_failed')
+             and b.status not in ('completed', 'cancelled', 'needs_review')),
+    'the follow up was not queued, or a call has two: ' || (select string_agg(c.external_call_id || '=' || b.reason || '/' || b.status, ',')
+      from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id in ('zt-call-o1', 'zt-call-o2'));
 
   -- review 6200608422: a refused transfer never overwrites an open emergency callback's summary or call. A's caller
   -- reported an emergency on zt-call-a3 (callback "EMERGENCY - Smoke in the hall", urgent); the same caller then asks
