@@ -1,8 +1,8 @@
 -- Rollback of sql/zella_billing_stop_words.sql: zella_billing_nonpayment_sweep (with its 5-day pause),
 -- zella_billing_email_subscription_trg (with D5) and zella_stripe_payment_problem (with the old notice) go back exactly
 -- to the versions before it, from the archive. No subscription or notice row is touched. The D5 intents the file held
--- (error RETIRED:D5) go back to pending with their earlier error: a pending one exactly as before; a stale claim
--- (claimed more than 10 minutes earlier) comes back as pending with no claim, which the worker treats the same way; the
+-- (error RETIRED:D5) go back to pending with their earlier error: a pending one exactly as before; a claimed one comes
+-- back as pending with no claim, which the worker claims again the same way; the
 -- outbox copies it held go back to queued or sending with their earlier last_error, as they were (DB-4). A copy put
 -- back to "sending" is what it was before: it may have reached the provider (ARC-4). Each function
 -- must be that file's version (or already the earlier one), otherwise ROLLBACK_DRIFT and nothing changes. Safe to run

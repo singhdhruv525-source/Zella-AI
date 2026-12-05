@@ -9,7 +9,7 @@
 --      longer read here (the setting itself is not changed).
 --   2. zella_billing_email_subscription_trg (sql/zella_billing_email_fixes.sql's version, archived first): D5 ("Your
 --      service is paused", 5 days after) is retired, as there is no such moment any more; D1 says service stopped. D6
---      and A2 unchanged. A D5 already queued (pending, or a claim gone stale) is held with error RETIRED:D5, so the
+--      and A2 unchanged. A D5 already queued (pending, or claimed, however recently) is held with error RETIRED:D5, so the
 --      worker never sends it, and a D5 copy already in the platform outbox (queued or sending) is held with its earlier
 --      status kept in last_error (CodeAnt on #699). Any earlier error is kept inside the marker after a "|"
 --      ("RETIRED:D5|<error>", "RETIRED:D5 was sending|<error>") so the rollback restores it exactly (DB-4). A copy
@@ -34,7 +34,7 @@
 -- and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
 -- Verify: tests/billing_stop_words/run.sh, _shared/billingEmails_test.ts.
 -- Rollback: sql/rollback/zella_billing_stop_words_rollback.sql (exact: the 5-day step, D5 and the old notice return;
--- the D5s this file held, error RETIRED:D5, go back to pending with their earlier error; a stale claim comes back as
+-- the D5s this file held, error RETIRED:D5, go back to pending with their earlier error; a claimed one comes back as
 -- pending, which the worker claims the same way; the outbox copies go back to queued or sending with their earlier
 -- last_error).
 -- Needs the owner's approval before it is applied to production (NN-4).
@@ -160,11 +160,12 @@ begin
   return 'applied';
 end $$;
 
--- A D5 queued before this file (pending, or a claim gone stale) is held as retired, so the worker never sends the old
+-- A D5 queued before this file (pending, or claimed, however recently: a claim left by the worker's last run would be
+-- reclaimed once it ages and sent; CodeAnt round 13 on #699) is held as retired, so the worker never sends the old
 -- "service is paused" words (CodeAnt on #699). Marked RETIRED:D5 so the rollback puts back exactly these rows.
 -- Any earlier error stays inside the marker, after a "|", so the rollback restores it exactly (DB-4).
 update public.billing_email_intents set status = 'held', error = 'RETIRED:D5' || coalesce('|' || error, ''), claimed_at = null
- where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));
+ where code = 'D5' and status in ('pending', 'claimed');   -- applied while the billing worker job is off (DEPLOY_ORDER)
 -- A D5 copy already handed to the platform outbox (queued, or sending) is held too, its earlier status and error kept
 -- in the marker so the rollback restores them exactly; sent ones are history and stay (CodeAnt on #699). A "sending"
 -- copy may already have reached the provider (ARC-4): held only means it is never sent again (NN-11).

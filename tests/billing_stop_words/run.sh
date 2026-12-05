@@ -81,9 +81,12 @@ evt evt_b1 invoice.payment_failed "$(inv in_Ab1 open subscription_cycle 109900 0
 [[ "$(note "$BA" payment_failed)" == *"is not paused"* ]] && ok "before: the failed payment notice says the receptionist is not paused" || bad "before notice $(note "$BA" payment_failed)"
 reset
 [ -f "$F" ] || { bad "sql/zella_billing_stop_words.sql does not exist yet"; loc_done; exit 1; }
-# CodeAnt on #699 (round 6): a D5 queued before the change (pending, or a claim gone stale) must not be sent after it
+# CodeAnt on #699 (round 6): a D5 queued before the change (pending, or claimed) must not be sent after it
 q "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', 'D5', 'email:D5:old1:20261201', '{}'::jsonb), ('$BB', 'D6', 'email:D6:keep1:20261201', '{}'::jsonb)" > /dev/null
 q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, claimed_at) values ('$BA', 'D5', 'email:D5:old2:20261201', '{}'::jsonb, 'claimed', now() - interval '1 hour')" > /dev/null
+# CodeAnt round 13 on #699: a claim left by the worker's last run (recent, not yet stale) is held too; the worker is off
+# while this file is applied, so no claim is in flight, and a recent one would otherwise be reclaimed and sent later
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, claimed_at) values ('$BA', 'D5', 'email:D5:old5:20261201', '{}'::jsonb, 'claimed', now() - interval '1 minute')" > /dev/null
 # CodeAnt on #699 (22ce45ac): a D5 copy already handed to the platform outbox (queued, or sending) is held too
 PE() { q "insert into public.platform_emails (business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory, status) values ('$BA', '$1', '$2', 'owner@example.com', 'Subject', '<p>x</p>', 'x', true, '$3')" > /dev/null; }
 PE D5 email:D5:pe1:20261201:u1 queued; PE D5 email:D5:pe2:20261201:u1 sending; PE D6 email:D6:pe3:20261201:u1 queued; PE D5 email:D5:pe4:20261201:u1 sent
@@ -96,15 +99,15 @@ FP0=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 FP1=$(fp)
 IST() { q "select status || '/' || coalesce(error, '') from public.billing_email_intents where dedupe_key = '$1'"; }
-[ "$(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D6:keep1:20261201)" = "held/RETIRED:D5|held/RETIRED:D5|pending/" ] \
-  && ok "a D5 already queued (pending, or a stale claim) is held as retired, never sent; other codes untouched (CodeAnt on #699)" || bad "queued D5 $(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D6:keep1:20261201)"
+[ "$(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D5:old5:20261201)|$(IST email:D6:keep1:20261201)" = "held/RETIRED:D5|held/RETIRED:D5|held/RETIRED:D5|pending/" ] \
+  && ok "a D5 already queued (pending, or claimed, stale or recent) is held as retired, never sent; other codes untouched (CodeAnt on #699)" || bad "queued D5 $(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D5:old5:20261201)|$(IST email:D6:keep1:20261201)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again, changing nothing (DB-2)" || bad "twice"
 PST() { q "select status || '/' || coalesce(last_error, '') from public.platform_emails where dedupe_key = '$1'"; }
 [ "$(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)|$(PST email:D5:pe4:20261201:u1)" = "held/RETIRED:D5 was queued|held/RETIRED:D5 was sending|queued/|sent/" ] \
   && ok "a D5 already in the platform outbox (queued or sending) is held; other codes and sent ones untouched (CodeAnt on #699)" || bad "outbox D5 $(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)|$(PST email:D5:pe4:20261201:u1)"
 [ "$(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)" = "held/RETIRED:D5|RETRY: timeout|held/RETIRED:D5 was sending|provider timeout" ] \
   && ok "a held D5 keeps its earlier error inside the marker (DB-4)" || bad "marker keeps error $(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)"
-q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D6:keep1:20261201', 'email:D5:old4:20261201')" > /dev/null
+q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D5:old5:20261201', 'email:D6:keep1:20261201', 'email:D5:old4:20261201')" > /dev/null
 
 # ---- the sweep (G-07)
 pd "$BA" past_due '6 days'; pd "$BB" past_due '31 days'; pd "$BZ" paused_nonpayment '40 days'
