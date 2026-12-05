@@ -299,13 +299,19 @@ begin
   elsif coalesce(auth.jwt() ->> 'role', '') in ('anon', 'authenticated') then
     raise exception 'NOT_ALLOWED';
   end if;
+  -- other_place: the profile's address doesn't name the business's city, so the page asks the owner to look before
+  -- linking (owner review of #271; never blocks: a business may have moved). Only when both are known.
   return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'address_line', x.address_line,
-                     'can_link', x.reason is null, 'reason', x.reason) order by x.title, x.id)
-    from (select c.id, c.title, c.address_line,
+                     'can_link', x.reason is null, 'reason', x.reason, 'business_place', x.place,
+                     'other_place', coalesce(x.city <> '' and x.address_line is not null
+                                             and strpos(lower(x.address_line), lower(x.city)) = 0, false)) order by x.title, x.id)
+    from (select c.id, c.title, c.address_line, nullif(btrim(b.city), '') as city,
+                 nullif(concat_ws(', ', nullif(btrim(b.city), ''), nullif(btrim(b.state), '')), '') as place,
                  case when not c.google_verified then 'not_verified'
                       when c.google_role not in ('primary_owner', 'owner', 'manager') then 'google_role' end as reason
             from public.google_profile_candidates c
             join public.google_profile_connections k on k.business_id = c.business_id and k.id = c.connection_id and k.status = 'connected'
+            join public.businesses b on b.id = c.business_id
            where c.business_id = p_business_id and c.expires_at > now()) x), '[]'::jsonb);
 end $fn$;
 
