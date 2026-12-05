@@ -602,9 +602,18 @@ approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
    select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
           to_regprocedure('public.zella_mfa_satisfied()') is not null,
           to_regclass('public.tenant_mismatches') is null
-            or (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
-                  from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches')
-               = 'id:uuid:NO:gen_random_uuid(),occurred_at:timestamp with time zone:NO:now(),scope:text:NO:-,trusted_business_id:uuid:YES:-,other_business_id:uuid:YES:-,actor_kind:text:NO:-,function_name:text:NO:-,reason:text:NO:-,ids:jsonb:NO:''{}''::jsonb,alert_id:uuid:YES:-';
+            or md5(concat_ws('|',
+                   (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
+                      from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches'),
+                   (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = to_regclass('public.tenant_mismatches')),
+                   (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = to_regclass('public.tenant_mismatches')),
+                   (select string_agg(policyname || ':' || permissive || ':' || array_to_string(roles, ' ') || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by policyname)
+                      from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches'),
+                   (select string_agg(r || ':' || x || ':' || has_table_privilege(r, to_regclass('public.tenant_mismatches')::oid, x), ',' order by r, x)
+                      from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
+                   (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
+                      from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
+                   (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) = '8a35c7e22aa9aaa637e18ea94aed59cb';
    ```
 2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
    the new table is empty and nothing calls the functions yet. Verify:
@@ -613,7 +622,9 @@ approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_mismatch_log_rollback.sql ...`. It refuses
    while another function still calls the log (`IN_USE`: roll those back first), while the log holds records
    (`ROWS_PRESENT`: export them first; then the owner may discard them with `set zella.discard_tenant_mismatches = 'yes'`
-   in the same session), and when anything it added changed since (`ROLLBACK_DRIFT`). Alerts already raised stay.
+   in the same session), and when anything it added changed since (`ROLLBACK_DRIFT`; for the table: columns, constraints, indexes, policies,
+   grants, trigger and row security). It waits at most 5 seconds for the table and otherwise stops (`LOCK_BUSY`). Alerts
+   already raised stay.
 
 Tests: `tests/tenant_mismatch_log/run.sh`, `tests/security/tenant_mismatch_test.sql` (in `tests/security/run.sh`).
 

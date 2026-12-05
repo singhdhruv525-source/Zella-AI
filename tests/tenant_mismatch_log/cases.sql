@@ -63,20 +63,20 @@ select 'PASS path a: the refused write rolled back, the refusal is recorded unde
 \set ON_ERROR_STOP off
 begin;
 set local role service_role;
-select public.zella_record_tenant_mismatch('{"function": "zt6_lost", "reason": "lost_with_the_refusal"}');
-select public.zella_refuse_tenant_mismatch('{"function": "zt6_adapter_path", "reason": "call_other_business", "actor_kind": "webhook",
+select public.zella_record_tenant_mismatch('{"function": "n8n_zt6_lost", "reason": "lost_with_the_refusal"}');
+select public.zella_refuse_tenant_mismatch('{"function": "n8n_zt6_adapter_path", "reason": "call_other_business", "actor_kind": "webhook",
   "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}');
 commit;
 \set ON_ERROR_STOP on
 do $$ begin
-  if exists (select 1 from public.tenant_mismatches where function_name = 'zt6_lost') then raise exception 'FAIL a record inside the refused transaction survived'; end if;
+  if exists (select 1 from public.tenant_mismatches where function_name = 'n8n_zt6_lost') then raise exception 'FAIL a record inside the refused transaction survived'; end if;
 end $$;
 set role service_role;
-select public.zella_record_tenant_mismatch(public.zella_tenant_mismatch_clean('{"function": "zt6_adapter_path", "reason": "call_other_business",
+select public.zella_record_tenant_mismatch(public.zella_tenant_mismatch_clean('{"function": "n8n_zt6_adapter_path", "reason": "call_other_business",
   "actor_kind": "webhook", "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}')) is not null as recorded \gset
 reset role;
 do $$ begin
-  if (select count(*) from public.tenant_mismatches where function_name = 'zt6_adapter_path' and actor_kind = 'webhook'
+  if (select count(*) from public.tenant_mismatches where function_name = 'n8n_zt6_adapter_path' and actor_kind = 'webhook'
         and ids = '{"provider_call_id": "zt6-call-b"}') <> 1 then raise exception 'FAIL the adapter''s record is missing'; end if;
   if (select count(*) from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 1
      or (select occurrences from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 2 then
@@ -102,24 +102,45 @@ select 'PASS junk input is stored as unknown, unspecified, service, platform wit
 
 -- Personal data in a key name never reaches the log: only known ID keys keep their name (PRV-7).
 set role service_role;
-select public.zella_record_tenant_mismatch('{"function": "zt6_keys", "reason": "call_other_business",
+select public.zella_record_tenant_mismatch('{"function": "n8n_zt6_keys", "reason": "call_other_business",
   "ids": {"email_ann_example_com": "evt_k1", "john_smith": "evt_k2", "call_id": "6a000000-0000-4000-8000-0000000001cb"}}') is not null as r3 \gset
 -- a name under a known ID key is redacted too: only a UUID or a provider token (prefix, separator, a digit) is kept
-select public.zella_record_tenant_mismatch('{"function": "zt6_values", "reason": "call_other_business",
+select public.zella_record_tenant_mismatch('{"function": "n8n_zt6_values", "reason": "call_other_business",
   "ids": {"customer_id": "Alice", "lead_id": "john_smith", "call_id": "ANN-LEE", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}}') is not null as r4 \gset
 reset role;
 do $$ declare m public.tenant_mismatches; begin
-  select * into strict m from public.tenant_mismatches where function_name = 'zt6_keys';
+  select * into strict m from public.tenant_mismatches where function_name = 'n8n_zt6_keys';
   if m.ids::text ~* 'ann|example|john|smith' then raise exception 'FAIL personal data in a key reached the log: %', m.ids; end if;
   if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "evt_k1", "other_2": "evt_k2"}'::jsonb then
     raise exception 'FAIL unknown keys not renamed: %', m.ids;
   end if;
-  select * into strict m from public.tenant_mismatches where function_name = 'zt6_values';
+  select * into strict m from public.tenant_mismatches where function_name = 'n8n_zt6_values';
   if m.ids <> '{"customer_id": "redacted", "lead_id": "redacted", "call_id": "redacted", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}'::jsonb then
     raise exception 'FAIL a name under a known key was kept: %', m.ids;
   end if;
 end $$;
 select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log; a name under a known key (Alice, john_smith) is redacted';
+
+-- The function and the reason are codes, never free text: a function is kept only when it names a real database
+-- function or an n8n or edge adapter (n8n_..., edge_...), a reason only when it is a known code; else unknown and
+-- unspecified, in the row and in the alert.
+set role service_role;
+select public.zella_record_tenant_mismatch('{"function": "alice", "reason": "john_smith", "business_id": "6a000000-0000-4000-8000-00000000000a"}') is not null as r5 \gset
+select public.zella_record_tenant_mismatch('{"function": "zella_record_tenant_mismatch", "reason": "call_id"}') is not null as r6 \gset
+select public.zella_record_tenant_mismatch('{"function": "edge_vapi_webhook", "reason": "resource_ids"}') is not null as r7 \gset
+reset role;
+do $$ begin
+  if exists (select 1 from public.tenant_mismatches where function_name ~ 'alice' or reason ~ 'john|smith')
+     or exists (select 1 from public.platform_alerts where kind = 'tenant_mismatch' and (detail ~* 'alice|john|smith' or meta::text ~* 'alice|john|smith')) then
+    raise exception 'FAIL a name in function or reason reached the log or the alert';
+  end if;
+  if not exists (select 1 from public.tenant_mismatches where function_name = 'unknown' and reason = 'unspecified' and trusted_business_id = '6a000000-0000-4000-8000-00000000000a')
+     or not exists (select 1 from public.tenant_mismatches where function_name = 'zella_record_tenant_mismatch' and reason = 'call_id')
+     or not exists (select 1 from public.tenant_mismatches where function_name = 'edge_vapi_webhook' and reason = 'resource_ids') then
+    raise exception 'FAIL known functions and reason codes were not kept';
+  end if;
+end $$;
+select 'PASS a name given as the function or the reason is stored as unknown and unspecified; real function names, adapters and known reason codes are kept';
 
 -- Who may do what (SEC-6, SEC-7).
 do $$ begin

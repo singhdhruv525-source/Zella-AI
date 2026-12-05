@@ -2,11 +2,13 @@
 -- added. Nothing else existed before, so this restores the previous state exactly. The tenant_mismatch alerts already
 -- raised stay in platform_alerts (alert history is kept).
 -- Security records are never thrown away silently: while tenant_mismatches holds any row this stops (ROWS_PRESENT).
--- It locks the table before counting, so a record written while it runs is counted too.
+-- It locks the table before counting, so a record written while it runs is counted too; it waits at most 5 seconds for
+-- that lock, then stops (LOCK_BUSY).
 -- To discard them anyway, the owner first exports them, then runs this with
 --   set zella.discard_tenant_mismatches = 'yes';   (in the same session, before this file)
 -- Refuses on drift (ROLLBACK_DRIFT): an object that is not this file's version is never dropped, the table included
--- (its columns with types, not null and defaults, its append only trigger and its row security). Safe to run twice.
+-- (its columns with types, not null and defaults, constraints, indexes, policies, grants, its append only trigger and
+-- its row security). Safe to run twice.
 -- Callers (G1, G3, G6 functions and adapters) must be rolled back first: the file refuses while another function's
 -- body still names zella_record_tenant_mismatch or zella_refuse_tenant_mismatch (IN_USE).
 -- Run with sql/rollback/run.sh.
@@ -21,7 +23,7 @@ do $$
 declare f record; n bigint; users text;
 begin
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '7478bd81da2e8896a3bb33aa1c7007bc'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', 'e545ade045c4f6f77cb946fff3e7c110'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -37,18 +39,31 @@ begin
     raise exception 'IN_USE: roll back the functions that call the mismatch log first: %', users;
   end if;
   if to_regclass('public.tenant_mismatches') is not null then
-    -- the table must be exactly this migration's: columns (name, type, not null, default, as the apply guard checks),
-    -- its append only trigger (enabled) and row security; a changed or different table is never dropped
-    if (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
-          from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches')
-         is distinct from 'id:uuid:NO:gen_random_uuid(),occurred_at:timestamp with time zone:NO:now(),scope:text:NO:-,trusted_business_id:uuid:YES:-,other_business_id:uuid:YES:-,actor_kind:text:NO:-,function_name:text:NO:-,reason:text:NO:-,ids:jsonb:NO:''{}''::jsonb,alert_id:uuid:YES:-'
-       or not exists (select 1 from pg_trigger t where t.tgrelid = 'public.tenant_mismatches'::regclass and t.tgname = 'zella_tenant_mismatches_append_only'
-                        and t.tgenabled = 'O' and t.tgfoid = to_regprocedure('public.zella_tenant_mismatches_append_only()'))
-       or not (select c.relrowsecurity from pg_class c where c.oid = 'public.tenant_mismatches'::regclass) then
+    -- the table must be exactly this migration's: columns (name, type, not null, default), constraints, indexes,
+    -- policies, grants, the append only trigger and row security (the apply guard's fingerprint); a changed or different
+    -- table is never dropped
+    if (select md5(concat_ws('|',
+                (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
+                   from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches'),
+                (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = to_regclass('public.tenant_mismatches')),
+                (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = to_regclass('public.tenant_mismatches')),
+                (select string_agg(policyname || ':' || permissive || ':' || array_to_string(roles, ' ') || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by policyname)
+                   from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches'),
+                (select string_agg(r || ':' || x || ':' || has_table_privilege(r, to_regclass('public.tenant_mismatches')::oid, x), ',' order by r, x)
+                   from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
+                (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
+                   from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
+                (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches'))))) is distinct from '8a35c7e22aa9aaa637e18ea94aed59cb' then
       raise exception 'ROLLBACK_DRIFT: public.tenant_mismatches is not the table this migration created';
     end if;
     -- lock first, then count: a record being written now is waited for and counted, never dropped unseen
-    execute 'lock table public.tenant_mismatches in access exclusive mode';
+    -- waiting at most 5 seconds: a writer holding the table longer stops this with LOCK_BUSY, nothing changed
+    perform set_config('lock_timeout', '5s', true);
+    begin
+      execute 'lock table public.tenant_mismatches in access exclusive mode';
+    exception when lock_not_available then
+      raise exception 'LOCK_BUSY: tenant_mismatches is in use; run this again when no refusal is being recorded';
+    end;
     execute 'select count(*) from public.tenant_mismatches' into n;
     if n > 0 and coalesce(current_setting('zella.discard_tenant_mismatches', true), '') <> 'yes' then
       raise exception 'ROWS_PRESENT: tenant_mismatches holds % security records; export them, then set zella.discard_tenant_mismatches = ''yes''', n;

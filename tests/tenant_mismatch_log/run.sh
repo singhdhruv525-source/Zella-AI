@@ -56,6 +56,14 @@ check=$(awk '/<!-- tenant-mismatch-log-check -->/ {m = 1; next} m && /^ *```sql/
 if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a table without its defaults"; fi
 [[ "$out" == *VERSION_MISMATCH* ]] || fail "defaults drift refusal: $out"
 "${P[@]}" -c "drop table public.tenant_mismatches" > /dev/null
+# the same columns and defaults, but without the check constraints: refused too
+"${P[@]}" -c "create table public.tenant_mismatches (id uuid primary key default gen_random_uuid(), occurred_at timestamptz not null default now(),
+  scope text not null, trusted_business_id uuid, other_business_id uuid, actor_kind text not null, function_name text not null, reason text not null,
+  ids jsonb not null default '{}'::jsonb, alert_id uuid)" > /dev/null
+[ "$("${P[@]}" -c "$check" | cut -d'|' -f3)" = f ] || fail "the pre-apply check passed a table without its constraints"
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a table without its constraints"; fi
+[[ "$out" == *VERSION_MISMATCH* ]] || fail "constraints drift refusal: $out"
+"${P[@]}" -c "drop table public.tenant_mismatches" > /dev/null
 [ "$(state)" = "$before" ] || fail "could not restore after the drift checks"
 ok "the file refuses a function or table that is not its version and changes nothing (VERSION_MISMATCH)"
 
@@ -77,28 +85,33 @@ if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then
 "${P[@]}" -c "drop function public.zt6_caller()" > /dev/null
 ok "the rollback refuses while another function still calls the log (IN_USE)"
 
-"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) stable" > /dev/null
+"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) volatile" > /dev/null
 if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback ran over a drifted function"; fi
 [[ "$out" == *ROLLBACK_DRIFT* ]] || fail "rollback drift refusal: $out"
-"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) immutable" > /dev/null
+"${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) stable" > /dev/null
 [ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
 ok "the rollback refuses a drifted function and changes nothing (ROLLBACK_DRIFT)"
 
-# a changed table (a column, its append only trigger or its row security) is never dropped by the rollback
-for change in "alter table public.tenant_mismatches add column zt6_extra text" \
-              "alter table public.tenant_mismatches disable trigger zella_tenant_mismatches_append_only" \
-              "alter table public.tenant_mismatches disable row level security"; do
+# a changed table (a column, a constraint, an index, a policy, a grant, its append only trigger or its row security)
+# is never dropped by the rollback
+T=public.tenant_mismatches
+changes=(
+  "alter table $T add column zt6_extra text|alter table $T drop column zt6_extra"
+  "alter table $T add constraint zt6_check check (reason <> 'x')|alter table $T drop constraint zt6_check"
+  "drop index public.tenant_mismatches_occurred_idx|create index tenant_mismatches_occurred_idx on $T (occurred_at desc)"
+  "create policy zt6_open on $T for select to authenticated using (true)|drop policy zt6_open on $T"
+  "grant select on $T to authenticated|revoke select on $T from authenticated"
+  "alter table $T disable trigger zella_tenant_mismatches_append_only|alter table $T enable trigger zella_tenant_mismatches_append_only"
+  "alter table $T disable row level security|alter table $T enable row level security")
+for c in "${changes[@]}"; do
+  change=${c%%|*}; undo=${c#*|}
   "${P[@]}" -c "$change" > /dev/null
   if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback dropped a changed table ($change)"; fi
   [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is not null")" = t ] || fail "table drift refusal ($change): $out"
-  case "$change" in
-    *add\ column*) "${P[@]}" -c "alter table public.tenant_mismatches drop column zt6_extra" > /dev/null ;;
-    *trigger*) "${P[@]}" -c "alter table public.tenant_mismatches enable trigger zella_tenant_mismatches_append_only" > /dev/null ;;
-    *) "${P[@]}" -c "alter table public.tenant_mismatches enable row level security" > /dev/null ;;
-  esac
+  "${P[@]}" -c "$undo" > /dev/null
 done
 [ "$(state)" = "$after" ] || fail "could not restore after the table drift checks"
-ok "the rollback refuses a changed table (a column, its append only trigger, its row security) and keeps it (ROLLBACK_DRIFT)"
+ok "the rollback refuses a changed table (a column, a constraint, an index, a policy, a grant, its trigger, its row security) and keeps it (ROLLBACK_DRIFT)"
 
 PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback > /dev/null 2>&1; rollback > /dev/null 2>&1
 [ "$(state)" = "$before" ] || fail "the rollback did not restore production's catalog exactly"
@@ -110,11 +123,19 @@ ok "the file applies again after the rollback"
 
 # a record being written while the rollback runs is never dropped with the table: the rollback locks the table first,
 # waits for the writer, then counts (ROWS_PRESENT)
-( "${P[@]}" -c "begin; set local role service_role; select public.zella_record_tenant_mismatch('{\"function\": \"zt6_inflight\", \"reason\": \"call_other_business\"}') is not null; select pg_sleep(3); commit;" > /dev/null 2>&1 ) &
+( "${P[@]}" -c "begin; set local role service_role; select public.zella_record_tenant_mismatch('{\"function\": \"n8n_zt6_inflight\", \"reason\": \"call_other_business\"}') is not null; select pg_sleep(3); commit;" > /dev/null 2>&1 ) &
 writer=$!; sleep 1
 if out=$(rollback 2>&1); then wait "$writer"; fail "the rollback dropped the table under an in-flight record"; fi
 wait "$writer"
-[[ "$out" == *ROWS_PRESENT* ]] && [ "$("${P[@]}" -c "select count(*) from public.tenant_mismatches where function_name = 'zt6_inflight'")" = 1 ] \
+[[ "$out" == *ROWS_PRESENT* ]] && [ "$("${P[@]}" -c "select count(*) from public.tenant_mismatches where function_name = 'n8n_zt6_inflight'")" = 1 ] \
   || fail "in-flight record: $out"
 ok "the rollback locks the table before counting, so a record written meanwhile is kept (ROWS_PRESENT)"
+
+# a writer that holds the table longer than the rollback's lock timeout (5 seconds): the rollback stops with LOCK_BUSY
+( "${P[@]}" -c "begin; lock table public.tenant_mismatches in row exclusive mode; select pg_sleep(8); commit;" > /dev/null 2>&1 ) &
+writer=$!; sleep 1
+if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then wait "$writer"; fail "the rollback ran past a busy table"; fi
+wait "$writer"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is not null")" = t ] || fail "lock busy: $out"
+ok "the rollback waits at most 5 seconds for the table, then stops with LOCK_BUSY and changes nothing"
 echo "ALL PASSED ($pass checks)"

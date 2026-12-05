@@ -63,7 +63,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '7478bd81da2e8896a3bb33aa1c7007bc'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', 'e545ade045c4f6f77cb946fff3e7c110'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -72,10 +72,21 @@ begin
     end if;
   end loop;
   if to_regclass('public.tenant_mismatches') is not null then
-    -- names, types, not-null and defaults: an insert relies on the defaults (id, occurred_at, ids)
-    select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position) into cols
-      from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches';
-    if cols is distinct from 'id:uuid:NO:gen_random_uuid(),occurred_at:timestamp with time zone:NO:now(),scope:text:NO:-,trusted_business_id:uuid:YES:-,other_business_id:uuid:YES:-,actor_kind:text:NO:-,function_name:text:NO:-,reason:text:NO:-,ids:jsonb:NO:''{}''::jsonb,alert_id:uuid:YES:-' then
+    -- the whole table as this file makes it: columns (name, type, not null, default), constraints, indexes, policies,
+    -- grants, the append only trigger and row security (the same fingerprint as the rollback and the DEPLOY_ORDER check)
+    select md5(concat_ws('|',
+          (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
+             from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches'),
+          (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = to_regclass('public.tenant_mismatches')),
+          (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = to_regclass('public.tenant_mismatches')),
+          (select string_agg(policyname || ':' || permissive || ':' || array_to_string(roles, ' ') || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by policyname)
+             from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches'),
+          (select string_agg(r || ':' || x || ':' || has_table_privilege(r, to_regclass('public.tenant_mismatches')::oid, x), ',' order by r, x)
+             from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
+          (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
+             from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
+          (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) into cols;
+    if cols is distinct from '8a35c7e22aa9aaa637e18ea94aed59cb' then
       raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
     end if;
   end if;
@@ -121,10 +132,10 @@ drop trigger if exists zella_tenant_mismatches_append_only on public.tenant_mism
 create trigger zella_tenant_mismatches_append_only before update or delete on public.tenant_mismatches
   for each row execute function public.zella_tenant_mismatches_append_only();
 
--- The one sanitizer: known top level keys only, known ID key names only (others become other_<n>), codes as plain
--- identifiers, IDs only (PRV-7).
+-- The one sanitizer: known top level keys only, known ID key names only (others become other_<n>), the function and
+-- the reason as known codes only, IDs only (PRV-7).
 create or replace function public.zella_tenant_mismatch_clean(p jsonb)
-returns jsonb language plpgsql immutable set search_path = '' as $$
+returns jsonb language plpgsql stable set search_path = '' as $$
 declare
   u constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
   v_in jsonb := case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end;
@@ -134,6 +145,12 @@ declare
     'customer_id', 'event_id', 'external_call_id', 'file_id', 'followup_task_id', 'invitation_id', 'lead_id', 'location_id',
     'message_id', 'phone_number_id', 'provider_call_id', 'provider_event_id', 'provider_message_id', 'record_id', 'resource_id',
     'service_id', 'staff_id', 'task_id', 'template_id', 'user_id', 'work_item_id'];
+  -- reason codes: <thing>_id, <thing>_ids or <thing>_other_business for a known thing, or one of the general codes
+  things constant text := 'appointment|automation|booking|call|callback|conversation|crew_staff|customer|destination|event|'
+    || 'external_call|file|followup_task|invitation|lead|location|message|number|phone_number|provider_call|provider_event|'
+    || 'provider_message|record|resource|sender|service|staff|task|template|user|work_item';
+  codes constant text[] := array['business_mismatch', 'envelope_mismatch', 'provider_mapping_mismatch'];
+  f text := v_in ->> 'function'; r text := v_in ->> 'reason';
 begin
   if jsonb_typeof(v_in -> 'ids') = 'object' then
     for k, v in select key, value from jsonb_each(v_in -> 'ids') order by key loop
@@ -153,8 +170,13 @@ begin
     end loop;
   end if;
   return jsonb_build_object(
-    'function', case when v_in ->> 'function' ~ '^[a-z_][a-z0-9_]{0,62}$' then v_in ->> 'function' else 'unknown' end,
-    'reason', case when v_in ->> 'reason' ~ '^[a-z][a-z0-9_]{0,60}$' then v_in ->> 'reason' else 'unspecified' end,
+    -- codes only, never free text (PRV-7): a function is kept when it names a real database function or an n8n or edge
+    -- adapter (n8n_..., edge_...); a reason when it is a known code; anything else is unknown or unspecified
+    'function', case when f ~ '^[a-z_][a-z0-9_]{0,62}$'
+                       and (f ~ '^(n8n|edge)_[a-z0-9_]+$' or exists (select 1 from pg_catalog.pg_proc p where p.proname = f))
+                     then f else 'unknown' end,
+    'reason', case when r ~ '^[a-z][a-z0-9_]{0,60}$' and (r = any (codes) or r ~ ('^(' || things || ')(_ids?|_other_business)$'))
+                   then r else 'unspecified' end,
     'actor_kind', case when v_in ->> 'actor_kind' in ('member', 'call', 'link', 'webhook', 'worker', 'api_key', 'scheduler', 'service')
                        then v_in ->> 'actor_kind' else 'service' end,
     'business_id', case when v_in ->> 'business_id' ~ u then lower(v_in ->> 'business_id') end,
