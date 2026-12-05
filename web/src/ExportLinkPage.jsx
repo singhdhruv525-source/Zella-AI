@@ -17,7 +17,7 @@ const PROBLEMS = {
 function readExportLink(search) {
   const q = new URLSearchParams(search);
   const job = (q.get("j") ?? "").trim().toLowerCase(), token = (q.get("t") ?? "").trim().toLowerCase();
-  return /^[0-9a-f-]{36}$/.test(job) && /^[0-9a-f]{64}$/.test(token) ? { job, token } : null;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(job) && /^[0-9a-f]{64}$/.test(token) ? { job, token } : null;
 }
 
 export default function ExportLinkPage() {

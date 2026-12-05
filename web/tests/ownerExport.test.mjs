@@ -19,7 +19,9 @@ test("the pop-up: only the owner's own export, only once its email is sent or qu
   assert.equal(exportToAnnounce(null), null);
   // the words are true to each state; "mailed" only when it is
   assert.match(exportWords(job({ email: "sent" })), /mailed/i);
-  assert.match(exportWords(job({ email: "not_sent_email_off" })), /email is switched off/i);
+  // designer review of #269 (BIZ-3, UX-10): the owner is told what happened and what to do, never a switch name
+  assert.equal(exportWords(job({ email: "not_sent_email_off" })), "Ready. No email was sent. You can open it here, signed in, for 7 days.");
+  assert.doesNotMatch(exportWords(job({ email: "not_sent_email_off" })), /switch/i);
   assert.doesNotMatch(exportWords(job({ email: "not_sent_email_off" })), /mailed/i);
   assert.match(exportWords(job({ status: "requested", email: "none" })), /waiting for Zella Voice to approve/i);
 });
@@ -66,4 +68,39 @@ test("the list is read again only while the owner's own export is still on its w
 test("the owner's export list reads again every 30 seconds while an export is on its way, only when the page is visible", () => {
   const s = src("settings/OwnerExport.jsx");
   assert.match(s, /useEffect\(\(\) => \{\s*if \(!open\) return undefined;[\s\S]*?visibilityState === "visible"[\s\S]*?state\.reload\(\)[\s\S]*?30_000/);
+});
+
+// Designer review of #269 (must 1, UX-10): rpc() throws friendly words, so the error code is kept on the error and the
+// two export codes get their own words; any other error keeps its friendly words.
+test("an expired or already open export gets its own words, from the error code, not the friendly text", async () => {
+  const { exportErrorWords } = await import("../src/ownerExport.js");
+  const err = (code) => Object.assign(new Error(`That didn't work. Try again, or contact Zella Voice support if it keeps happening. Reference: ${code}.`), { code });
+  assert.equal(exportErrorWords(err("EXPIRED")), "This export's 7 days are over. Ask for a new one.");
+  assert.equal(exportErrorWords(err("EXPORT_OPEN")), "An export is already on its way.");
+  assert.equal(exportErrorWords(err("OTHER")), err("OTHER").message);
+  assert.equal(exportErrorWords(new Error("Couldn't reach Zella Voice.")), "Couldn't reach Zella Voice.");
+  const card = src("settings/OwnerExport.jsx");
+  assert.match(card, /code: String\(error\.message \?\? ""\)\.trim\(\)/);
+  assert.equal((card.match(/exportErrorWords\(err\)/g) ?? []).length, 2);
+  assert.doesNotMatch(card, /err\.message === "/);
+});
+
+// CodeAnt nitpick on #269: another owner's export doesn't carry its address (email_to is hidden), so its words never
+// say it went to "you" or that it opens here
+test("another owner's ready export says it was mailed to the owner who asked, not to you", async () => {
+  const { exportWords } = await import("../src/ownerExport.js");
+  const other = { status: "ready", mine: false, email: "sent", email_to: null, can_open: false };
+  assert.equal(exportWords(other), "Ready. A link that downloads it for 7 days was mailed to the owner who asked for it.");
+  assert.match(exportWords({ ...other, mine: true, email_to: "owner@example.com" }), /mailed to owner@example\.com\. You can also open it here\./);
+});
+
+// CodeAnt nitpicks on #269: closing the pop-up is cleared only once the server recorded it; a failure keeps it open
+// with words to try again (UX-2). An export asked for while the app is open starts the pop-up's reading again.
+test("the pop-up closes only after the server recorded it, and wakes when an export is asked for", () => {
+  const pop = src("settings/ExportMailedNotice.jsx");
+  assert.match(pop, /const \{ error \} = await supabase\.rpc\("zella_owner_export_seen"/);
+  assert.match(pop, /if \(error\) \{ setFailed\(true\); return; \}/);
+  assert.match(pop, /That didn't save, so this message may show again\. Try OK again\./);
+  assert.match(pop, /addEventListener\("zella:export-asked"/);
+  assert.match(src("settings/OwnerExport.jsx"), /dispatchEvent\(new Event\("zella:export-asked"\)\)/);
 });

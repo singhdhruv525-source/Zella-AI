@@ -51,7 +51,7 @@ const popup = (p) => p.getByRole("dialog", { name: "Your export has been mailed.
     check(`${w} owner, email off: no pop-up (a dry run is not mailed)`, (await popup(p).count()) === 0);
     await p.goto(`${APP}/app/settings/security/data`); await p.waitForTimeout(2500);
     const body = await p.locator("body").innerText();
-    check(`${w} owner, email off: the card says email is off and no email went out`, body.includes("Email is switched off, so no email went out"));
+    check(`${w} owner, email off: the card says no email was sent`, body.includes("Ready. No email was sent.") && !/switched off/i.test(body));
     check(`${w} owner: the export can be opened here`, (await p.getByRole("button", { name: "Open files" }).count()) === 1);
     check(`${w} owner: asking again waits while one is open or not`, (await p.getByRole("button", { name: "Ask for an export" }).count()) === 1);
     check(`${w} owner, email off: no sideways scroll`, await noScroll(p));

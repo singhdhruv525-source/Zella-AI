@@ -12,6 +12,7 @@ import { when } from "./SettingsKit";
 export default function ExportMailedNotice({ workspace }) {
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true, timer = null;
     if (workspace?.role !== "owner") return undefined;
@@ -26,13 +27,19 @@ export default function ExportMailedNotice({ workspace }) {
       })
       .catch(() => {});
     read();
-    return () => { live = false; clearTimeout(timer); };
+    // an export asked for while the app is open (Data management) starts the reading again
+    const asked = () => { clearTimeout(timer); later(); };
+    window.addEventListener("zella:export-asked", asked);
+    return () => { live = false; clearTimeout(timer); window.removeEventListener("zella:export-asked", asked); };
   }, [workspace?.id, workspace?.role]);
   if (!job) return null;
   async function close() {
-    setBusy(true);
-    await supabase.rpc("zella_owner_export_seen", { p_id: job.id }).then(() => null, () => null);
-    setBusy(false); setJob(null);
+    setBusy(true); setFailed(false);
+    // closed only once the server recorded it, so it doesn't come back on another device (UX-2)
+    const { error } = await supabase.rpc("zella_owner_export_seen", { p_id: job.id }).then((r) => r, (e) => ({ error: e }));
+    setBusy(false);
+    if (error) { setFailed(true); return; }
+    setJob(null);
   }
   return (
     <Modal title="Your export has been mailed." icon="mark_email_read" onClose={close} busy={busy}
@@ -40,6 +47,7 @@ export default function ExportMailedNotice({ workspace }) {
       <div className="ba-modal-body">
         <p>We sent a link to {job.email_to ?? "your email address"}. It downloads your export until {when(job.expires_at)}. Please don't forward that email.</p>
         <p className="ba-muted">You can also open it from Settings, Data management.</p>
+        {failed && <p className="ba-error" role="alert">That didn't save, so this message may show again. Try OK again.</p>}
       </div>
     </Modal>
   );

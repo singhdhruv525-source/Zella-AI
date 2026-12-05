@@ -24,9 +24,22 @@ export function exportWords(j) {
     case "failed": return "It couldn't be made. You can ask again.";
     case "expired": return "Its 7 days are over. Ask again if you need a new one.";
     case "ready":
-      if (j.email === "sent" || j.email === "queued") return `Ready. A link that downloads it for 7 days was mailed to ${j.email_to ?? "you"}. You can also open it here.`;
-      if (j.email === "not_sent_email_off") return "Ready. Email is switched off, so no email went out. You can open it here, signed in, for 7 days.";
+      if (j.email === "sent" || j.email === "queued") {
+        // another owner's export doesn't carry its address and opens only for them
+        if (!j.mine) return "Ready. A link that downloads it for 7 days was mailed to the owner who asked for it.";
+        return `Ready. A link that downloads it for 7 days was mailed to ${j.email_to ?? "you"}. You can also open it here.`;
+      }
+      if (j.email === "not_sent_email_off") return "Ready. No email was sent. You can open it here, signed in, for 7 days.";
       return "Ready. No email has gone out yet. You can open it here, signed in, for 7 days.";
     default: return "";
   }
+}
+
+// rpc() throws friendly words; the database's code stays on the error (err.code), so these two get their own words
+const ERROR_WORDS = {
+  EXPIRED: "This export's 7 days are over. Ask for a new one.",
+  EXPORT_OPEN: "An export is already on its way.",
+};
+export function exportErrorWords(err) {
+  return ERROR_WORDS[err?.code] ?? err?.message ?? String(err);
 }

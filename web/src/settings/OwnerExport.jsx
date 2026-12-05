@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
-import { exportWords } from "../ownerExport";
+import { exportErrorWords, exportWords } from "../ownerExport";
 import { Banner, Card, LoadState, useAsync, when } from "./SettingsKit";
 
 // Settings > Security and privacy > Data management > Whole business export (D-88, owner, 4 Dec 2026). Only the
@@ -9,7 +9,7 @@ import { Banner, Card, LoadState, useAsync, when } from "./SettingsKit";
 // the owner who asked (V6), and only that owner opens it here, signed in, for 7 days. Every step is audited.
 async function rpc(name, args) {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(friendly(error));
+  if (error) throw Object.assign(new Error(friendly(error)), { code: String(error.message ?? "").trim() });
   return data;
 }
 
@@ -30,8 +30,8 @@ export default function OwnerExport({ w }) {
 
   async function ask() {
     setBusy("ask"); setMsg({ text: "", error: "" });
-    try { await rpc("zella_owner_export_request", { p_business: w.id }); setMsg({ text: "Asked. Zella Voice approves that it runs, then it's prepared and mailed to you.", error: "" }); state.reload(); }
-    catch (err) { setMsg({ text: "", error: err.message === "EXPORT_OPEN" ? "An export is already on its way." : err.message }); }
+    try { await rpc("zella_owner_export_request", { p_business: w.id }); setMsg({ text: "Asked. Zella Voice approves that it runs, then it's prepared and mailed to you.", error: "" }); state.reload(); window.dispatchEvent(new Event("zella:export-asked")); }
+    catch (err) { setMsg({ text: "", error: exportErrorWords(err) }); }
     finally { setBusy(""); }
   }
   async function openFiles(j) {
@@ -41,7 +41,7 @@ export default function OwnerExport({ w }) {
       const { data, error } = await supabase.storage.from("business-exports").createSignedUrls(f.paths, 300);
       if (error) throw new Error(friendly(error));
       setLinks({ expiresAt: f.expires_at, items: (data ?? []).filter((x) => x.signedUrl) });
-    } catch (err) { setMsg({ text: "", error: err.message === "EXPIRED" ? "This export's 7 days are over. Ask for a new one." : err.message }); }
+    } catch (err) { setMsg({ text: "", error: exportErrorWords(err) }); }
     finally { setBusy(""); }
   }
 

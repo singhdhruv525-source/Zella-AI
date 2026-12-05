@@ -308,8 +308,8 @@
  "V6": {
   "subject": "Your data export is ready",
   "preheader": "The export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.",
-  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.\n\nDownload your export: https://app.example.com/app/settings/security/data\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "9932165aa6130b839ceb395b7ca9a0df94789d64b7bb4d1f5adef44bff480f2a"
+  "text": "Zella Voice, Harbor Hair Studio\nExport\n\nYour export is ready\n\nThe export you asked for is ready. The button opens a Zella Voice page where you download it. The link works for 7 days, only for this export. Please don't forward this email.\n\nDownload your export: https://app.example.com/export?j=00000000-0000-4000-8000-000000000000&t=sample\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because this affects your calls or your account.\nChange who gets it: Service notices are always sent. To send a copy to someone else too, go to Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "bfcb2f5844f6492c13121a17533a6a5b471d7cba4c262c95e746f6eff274cfdd"
  },
  "M1": {
   "subject": "Your account is read only until $1,079.00 is paid",
