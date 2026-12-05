@@ -361,6 +361,20 @@ async function shot(page, look, width, state, axeSource) {
       && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
     await o.ctx.close();
   }
+  // D-202 (owner, 5 Dec 2026): paused with an uncollectible plan bill ("Unpaid", no Pay now): the alert's next step is
+  // support, with no promise about how it is paid
+  {
+    const u = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=uncollectible`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+    await u.page.waitForSelector(".zpay-alert.is-danger", { timeout: 10000 }).catch(() => {});
+    const ua = await u.page.locator(".zpay-alert.is-danger").innerText().catch(() => "");
+    check("uncollectible bill (D-202): the paused alert ends with support, the bill is listed as Unpaid without Pay now",
+      ua.trim().endsWith("Calls go to your own phone. This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.")
+      && !/appear under Invoices|Pay the bill/.test(ua)
+      && (await u.page.locator(".zpay-row[data-invoice='ZV-0042'] .zpay-chip").innerText()) === "Unpaid"
+      && (await u.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, ua);
+    check("uncollectible bill: no page errors, nothing left this machine", u.errors.length === 0 && u.hits.length === 0, [...u.errors, ...u.hits].join("; "));
+    await u.ctx.close();
+  }
   // CodeAnt round 5 on #702: the stop is read again while the panel is open. The renewal passes unpaid with the panel
   // open (focus shows the paused alert); a failed read keeps it, with the UX writer's stale line; paid in another tab,
   // the alert goes (UX-1, NN-6)

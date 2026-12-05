@@ -14,6 +14,8 @@
 //   renewalunpaid Auto pay is off and the renewal date (Nov 30) passed unpaid: the open bill is the NEW period's
 //              (Nov 30 to Dec 30, as the early bill G-03 lists it); the period end stays Nov 30, since only a paid plan bill
 //              moves it (sql/zella_payment_stop_renewal.sql); the subscription is active, not past due
+//   uncollectible as renewalunpaid, but Stripe marked the renewal's bill uncollectible: listed as "Unpaid", never payable
+//              (zella_owner_invoices offers only open or failed bills); D-202's words when paused
 //   stripefail Stripe's form can't load: the error offers Stripe's secure page as the only fallback
 //   canada     as "", with a business address in Canada: Stripe's billing address fields in Canada's format
 //   addonfail  as "": the texts add on bought after the plan payment is declined ("Plan paid. 500 texts not added")
@@ -40,10 +42,10 @@ const day = (d) => new Date(Date.UTC(2026, 10, d)).toISOString();
 // schedule: when "Stripe's event" lands after an Auto pay change (a test passes its own to control it; review round 4)
 export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (fn, ms) => setTimeout(fn, ms) } = {}) {
   const live = scenario !== "off";
-  const renewal = scenario === "renewalunpaid";
+  const renewal = scenario === "renewalunpaid" || scenario === "uncollectible";
   const st = {
     invoices: [
-      { id: OPEN, number: "ZV-0042", status: scenario === "paid" ? "paid" : "open", total_minor: 24900, amount_due_minor: scenario === "paid" ? 0 : 24900,
+      { id: OPEN, number: "ZV-0042", status: scenario === "paid" ? "paid" : scenario === "uncollectible" ? "uncollectible" : "open", total_minor: 24900, amount_due_minor: scenario === "paid" ? 0 : 24900,
         amount_paid_minor: scenario === "paid" ? 24900 : 0, currency: "usd", period_start: day(renewal ? 30 : 20), period_end: day(renewal ? 60 : 30) + "", hosted_invoice_url: "https://invoice.stripe.example/ZV-0042",
         invoice_pdf: scenario === "paid" ? "https://invoice.stripe.example/ZV-0042.pdf" : null, paid_at: scenario === "paid" ? day(21) : null, created_at: day(20) },
       { id: PAID, number: "ZV-0031", status: "paid", total_minor: 89800, amount_due_minor: 0, amount_paid_minor: 89800, currency: "usd",

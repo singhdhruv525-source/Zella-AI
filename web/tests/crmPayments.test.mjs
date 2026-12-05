@@ -444,3 +444,15 @@ test("an uncollectible bill with an amount due is listed, never 'will appear'", 
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   assert.match(src, /billListed: bill === "listed" \|\| bill === "uncollectible"/);
 });
+
+// Screen team check of D-202 on the real screen (conduct 34): a stand in scenario with the renewal's bill marked
+// uncollectible by Stripe ("Unpaid", never payable), Auto pay off, as renewalunpaid otherwise.
+test("stand in: uncollectible: the renewal's bill is listed as uncollectible with an amount due and no Pay now", async () => {
+  const api = createFakeBillingApi({ scenario: "uncollectible", delay: 0 });
+  const [invoices, autopay] = await Promise.all([api.invoices(FAKE_BUSINESS), api.autopayStatus(FAKE_BUSINESS)]);
+  const bill = invoices.find((i) => i.number === "ZV-0042");
+  assert.deepEqual([bill.status, bill.amount_due_minor > 0, bill.payable], ["uncollectible", true, false]);
+  assert.equal(autopay.on, false);
+  const { openBillState } = await import("../src/billing/payState.js");
+  assert.equal(openBillState(invoices), "uncollectible");
+});
