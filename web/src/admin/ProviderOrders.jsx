@@ -4,6 +4,7 @@ import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, orderActions,
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
+import { navigate } from "../router";
 
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
@@ -11,6 +12,9 @@ import { isPlatformOwner } from "../lib/platformOwner.js";
 // the partner, never the one who asked, approves (AA1), and only then is the provider called. Asking is recorded while ordering is off (owner decision A4);
 // approving, buying and releasing stay off until both keys are set and an owner switches number orders on, and the
 // database refuses to place an order until then, whatever this page shows.
+
+// the action cell's class: DataTable puts it full width under the facts on a phone (owner-table--cards)
+const ACTION_CELL = "col-actions";
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
@@ -24,18 +28,20 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const done = (m) => { say(m); data.reload(); };
   return (
     <>
-      <Panel title="Buy and release numbers" description="An admin asks, either Zella Voice owner approves, and only then is Telnyx or Vapi called. If no one decides within 48 hours, both are reminded again; nothing approves itself. Every step is in the audit log."
+      <Panel title="Buy and release numbers" description="An admin asks, a Zella Voice owner who didn't ask approves, and only then are Telnyx or Vapi called. If no one decides within 48 hours, both owners are reminded. Nothing approves itself. Every step is in the audit log."
         action={manage && o && <span className="ao-actions">
-          <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "purchase", key: newKey() })}>Ask to buy a number</button>
+          {/* one Ask to buy a number on the page: the page head's (UX-7, #401 design N2) */}
           <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "release", key: newKey() })}>Ask to release a number</button>
         </span>}>
         <ErrorNote error={data.error} onRetry={data.reload} />
         {o && (
           <>
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
-              ["Number orders", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
-            {blocked && <NotAvailable title={o.telnyx && o.vapi ? "Number ordering is off" : "Not connected yet"} tip="Number ordering switch (number_orders_enabled)">{blocked} Until then nothing is bought, released or sent to a provider. Requests are still recorded for an owner to decide once it is on.</NotAvailable>}
-            <DataTable rows={o.orders} empty="No number orders yet." columns={[
+              ["Number ordering", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
+            {blocked && (o.telnyx && o.vapi
+              ? <NotAvailable title="Number ordering is off">A Zella Voice owner switches it on in <button type="button" className="ap-link" onClick={() => navigate("/ai-phone/switches")}>AI and phone, Switches</button>. Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>
+              : <NotAvailable title="Not connected yet">{blocked} Until then nothing is bought, released or sent to Telnyx or Vapi. You can still ask; a Zella Voice owner decides once it is on.</NotAvailable>)}
+            <DataTable rows={o.orders} cards empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
               ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
@@ -46,7 +52,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
                 {a.cancel && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancel: r })}>Cancel</button>}
                 {a.resolve && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ resolve: r, outcome: "" })}>Record outcome</button>}
-              </span>; }],
+              </span>; }, ACTION_CELL],
             ]} />
           </>
         )}
@@ -64,7 +70,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
           <p>Asked by {dialog.decide.requested_by_email ?? "another admin"}: {dialog.decide.request_reason}</p>
           {dialog.approve && (dialog.decide.kind === "purchase"
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
-            : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
+            : <p>The number is removed from Vapi and released at Telnyx. It can't be recovered.</p>)}
         </GuardConfirm>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
@@ -131,11 +137,11 @@ export function OrderDialog({ dialog, onClose, onDone }) {
               <span className="ao-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
                 <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
             {searching && <p className="op-muted" role="status">{searching}</p>}
-            {found?.length > 0 && <label className="owner-field"><span>Choose a number from the search</span>
+            {found?.length > 0 && <label className="owner-field"><span>Number from the search</span>
               <select value={found.some((n) => n.e164 === f.e164) ? f.e164 : ""} onChange={set("e164")}><option value="">Choose…</option>
                 {found.map((n) => <option key={n.e164} value={n.e164}>{n.e164}{n.region ? `, ${n.region}` : ""}{n.monthly ? `, ${n.monthly} ${n.currency ?? ""} a month` : ""}</option>)}</select></label>}
             {/* a request doesn't need ordering on (A4): the number can be typed when searching isn't available */}
-            <label className="owner-field"><span>Or type the number, with its country code</span>
+            <label className="owner-field"><span>Or type the number, with its country code (like +15551234567)</span>
               <input value={f.e164} onChange={set("e164")} inputMode="tel" maxLength={20} placeholder="+15551234567" autoComplete="off" /></label>
             <p className="op-muted">Searching needs number ordering on. Nothing is bought until a Zella Voice owner who didn't ask approves it.</p>
             <label className="owner-field"><span>For business (optional)</span>
@@ -169,7 +175,7 @@ export function ProviderErrors({ manage }) {
       {!manage && <p className="op-muted">Reading provider errors needs telephony.manage.</p>}
       {state?.loading && <p className="op-muted">Loading…</p>}
       <ErrorNote error={state?.error} onRetry={load} />
-      {state?.data?.off && <NotAvailable title="Number orders are switched off">Provider errors are read only once a Zella Voice owner switches number orders on, so no provider was asked.</NotAvailable>}
+      {state?.data?.off && <NotAvailable title="Number ordering is off">Provider errors are read only once a Zella Voice owner switches number ordering on, so no provider was asked.</NotAvailable>}
       {state?.data && !state.data.off && <>{part("Vapi", state.data.vapi)}{part("Telnyx", state.data.telnyx)}</>}
     </Panel>
   );

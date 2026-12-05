@@ -1,4 +1,4 @@
-// Number orders (Voice & numbers > Providers): words for each state and why ordering is off. Pure: tested in
+// Number ordering (AI and phone > Numbers, Orders and moves): words for each state and why ordering is off. Pure: tested in
 // tests/numberOrders.test.mjs.
 
 export const ORDER_STATUS = {
@@ -12,7 +12,7 @@ export const ORDER_KIND = { purchase: "Buy", release: "Release" };
 export function ordersBlocked(o) {
   if (!o) return "";
   if (!o.telnyx || !o.vapi) return "Not connected yet. The Telnyx and Vapi keys aren't both added on the server.";
-  if (!o.enabled) return "Number orders are switched off. A Zella Voice owner switches them on (number_orders_enabled).";
+  if (!o.enabled) return "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.";
   return "";
 }
 
@@ -40,8 +40,8 @@ export function typedNumber(v) {
 // requested order counts; anything else isn't known to have been recorded (UX-2, NN-11).
 export function requestOutcome(r) {
   if (!r?.order || typeof r.order !== "object" || r.order.status !== "requested") {
-    throw new Error("The answer couldn't be read, so it isn't known whether the request was recorded. Reload the page to check before asking again.");
+    throw new Error("Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again.");
   }
   if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
-  return "Sent. Either Zella Voice owner approves it before anything is bought or released.";
+  return "Request sent for approval. Nothing is bought or released until a Zella Voice owner who didn't ask approves it.";
 }
