@@ -513,7 +513,7 @@ the owner's approval (`NN-4`):
 1. Needs `sql/zella_platform_approvers.sql`, then `sql/zella_number_moves.sql`, applied first.
 2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
    `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
-   is `3e641bc7e0030cfba38e0f7905ef2a4f`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+   is `9f0f4947233cd6f0a726b47f093e3455`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
 3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
    Phone numbers).
 4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
