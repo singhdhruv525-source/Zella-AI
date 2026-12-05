@@ -127,6 +127,23 @@ if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 1): 
 else bad "security: a suite with no result was not reported (exit $CODE)"; show security_refused; fi
 cleaned "security"
 
+# 12. sample data (owner decision D-134): two businesses' rows in the run's own copy; an apply that deletes one and a
+# rollback that changes one are failures; the data goes with the copy at the end, and the run checks nothing is left
+fx="$HERE/fixtures/sample_loss"
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=0 \
+  ZRR_SAMPLE="$fx/sample.sql" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "SAMPLE loaded" && has "FAIL zrrfx_trim: apply lost sample data" && has "public.customers 5a5a0000-0000-4000-8000-0000000000b1" \
+   && has "FAIL zrrfx_rename: rollback changed sample data" && has "name" \
+   && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: a lost row at an apply and a changed value at a rollback fail the run; the data is removed with the copy"
+else bad "sample data: loss not reported or not removed (exit $CODE)"; show sample_loss; fi
+cleaned "sample data"
+ZRR_SAMPLE="$HERE/fixtures/sample_loss/sample.sql" rehearse clean
+if [ "$CODE" = 0 ] && has "SAMPLE loaded" && has "PASS zrrfx_alpha: apply: sample data kept" && has "PASS zrrfx_alpha: rollback: sample data kept" && has "PASS sample data: removed with this run's databases"; then
+  ok "sample data: files that keep every sample row pass"
+else bad "sample data: a clean run with sample data did not pass (exit $CODE)"; show clean_sample; fi
+cleaned "sample data, clean"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
