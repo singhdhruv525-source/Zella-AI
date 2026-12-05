@@ -98,6 +98,8 @@ const popup = (p) => p.getByRole("dialog", { name: "Your export has been mailed.
     await p.getByRole("button", { name: "Approve" }).first().click(); await p.waitForTimeout(800);
     const dlg = await p.getByRole("dialog").innerText().catch(() => "");
     check(`${w} admin approval: who asked and when, never the contents`, /Asked by the business's owner on/i.test(dlg) && !/Asked by the business owner\b(?! on)/.test(dlg.replace("Asked by the business's owner", "")), dlg.replace(/\s+/g, " ").slice(0, 200));
+    // and never anything of the export itself: no file, table, path, row or download (CodeAnt, PR #269)
+    check(`${w} admin approval: no export contents`, !/\.json|\.csv|manifest|tables\/|\/tables|business-exports|row(s)? of|download/i.test(dlg), dlg.replace(/\s+/g, " ").slice(0, 200));
     check(`${w} admin: no sideways scroll`, await noScroll(p));
     await p.screenshot({ path: `${OUT}/admin-approve-${w}.png` });
     await ctx.close();
