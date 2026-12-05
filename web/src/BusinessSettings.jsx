@@ -10,6 +10,8 @@ import { ReviewLinkPanel } from "./BusinessDrafts";
 import { makeTerm } from "./businessWorkspace";
 import { moduleName } from "./industryModules";
 import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
+import { emergencyFact } from "./emergencyPolicy.js";
+import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
 import { TeamPage } from "./BusinessTeam";
@@ -363,6 +365,7 @@ function ReceptionistEdit({ w, onNotice }) {
 
 function ConfigFacts({ w, onGo, pick }) {
   const state = useAgent(w);
+  const [emergencyPolicy] = useEmergencyPolicy();   // the Emergencies line says what the server does (UX-1)
   return (
     <LoadState state={state}>{(d) => {
       if (!roleIn(w, LEAD)) return <Banner tone="warn">An owner, admin or manager can see and change how calls are handled.</Banner>;
@@ -370,7 +373,7 @@ function ConfigFacts({ w, onGo, pick }) {
       return (
         <>
           <Card title="Current settings" sub="What the AI receptionist does right now (the live version).">
-            <Facts rows={pick(rules, d.config ?? {})} />
+            <Facts rows={pick(rules, d.config ?? {}, emergencyPolicy)} />
           </Card>
           <LinkRows rows={[{ title: "Change these", detail: "Voice and personality: instructions, after hours, hand over and emergencies", onClick: () => onGo("settings/receptionist/voice") }]} />
         </>
@@ -382,7 +385,7 @@ function ConfigFacts({ w, onGo, pick }) {
 const callHandling = (r) => [["After hours", { take_message: "Takes a message and creates a callback", book_only: "Only books appointments", info_only: "Only answers questions" }[r.after_hours_mode] ?? "Takes a message"],
   ["Passing calls to a person", r.transfer_enabled === false || !r.transfer_number ? "Off" : `To ${r.transfer_number}${r.transfer_open_hours_only ? " during opening hours" : ""}`],
   ["Questions it can't answer", "Says it doesn't know, offers a callback, and logs the question for Knowledge"], ["Missed calls", "Become callbacks automatically"]];
-const escalation = (r) => [["Emergencies", r.emergency_enabled === false ? "Off" : "Flags the call, alerts the owners at once, creates an urgent callback"],
+const escalation = (r, emergencyPolicy) => [["Emergencies", emergencyFact(r, emergencyPolicy)],
   ["Fallback number", r.fallback_number ?? "Not set"], ["Failed transfer", "Takes a message and creates a callback; never says it connected you"], ["Nobody available", "Creates a callback for the team"]];
 
 function Booking({ w, onGo }) {
@@ -976,7 +979,7 @@ function registry(w) {
       page("knowledge", "Business knowledge", (c) => <KnowledgePage workspace={w} refreshKey={0} onNotice={c.onNotice} />, "faq policies questions answers"),
       page("website", "Website knowledge sources", () => <WebsiteSources w={w} />, "website crawl sitemap pages read approve"),
       page("calls", "Call handling", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => callHandling(r)} />, "after hours transfer message callback missed"),
-      page("escalation", "Escalation and fallback", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => escalation(r)} />, "emergency human handoff voicemail fallback"),
+      page("escalation", "Escalation and fallback", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => escalation(r, policy)} />, "emergency human handoff voicemail fallback"),
       page("booking", "Appointment booking", (c) => <Booking w={w} onGo={c.onGo} />, "book schedule notice duration"),
       page("testing", "AI testing", () => <AiTesting w={w} />, "test scenarios validation"),
       page("versions", "Version history", (c) => only(lead, <ReceptionistEdit w={w} onNotice={c.onNotice} />), "versions restore"),
@@ -984,7 +987,7 @@ function registry(w) {
     { key: "phone", label: "Phone system", icon: "call", items: [
       page("numbers", "Phone numbers", () => <PhoneNumbers w={w} />, "number provider routing"),
       page("setup", "Phone setup", () => <PhoneSetup w={w} />, "forwarding test call"),
-      page("routing", "Call routing", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r) => [...callHandling(r).slice(0, 2), ...escalation(r).slice(0, 2)]} />, "after hours emergency transfer"),
+      page("routing", "Call routing", (c) => <ConfigFacts w={w} onGo={c.onGo} pick={(r, _config, policy) => [...callHandling(r).slice(0, 2), ...escalation(r, policy).slice(0, 2)]} />, "after hours emergency transfer"),
       page("usage", "Voice usage", () => <VoiceUsage w={w} />, "minutes charges"),
       page("recording", "Call recording and privacy", () => <Recording w={w} />, "recording transcript consent"),
       page("troubleshooting", "Troubleshooting", () => <PhoneTroubleshooting w={w} />, "status failed calls"),
