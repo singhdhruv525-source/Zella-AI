@@ -453,8 +453,9 @@ merged before this pull request. Its own approval (`NN-4`):
    a copy an earlier worker already queued as N1 is never sent again as N2.
 2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
    it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
-   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())
-   from public.businesses limit 1;` returns a time with the zone named.
+   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now(),
+   null, null) from public.businesses limit 1;` returns a time with the zone named (the function takes the business,
+   call, time, notification and person; `tests/emergency_alert_email/run.sh` runs this query as written).
 3. Deploy the web app (the call view's "Emergency email" section and the link that opens a call). Before step 2 the
    section shows nothing.
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
@@ -509,7 +510,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `zella_erase_customer_resolution_note`), `zella_onboarding_pack_90_days` (#230, after `zella_stripe_owner_pay` and
   `zella_pack_90_days`), `zella_staff_sms_dry_run` (#246, after `zella_event_dispatch`), `zella_partner_equal_owner`
   and `zella_partner_equal_owner_pending` (#247, after `zella_admin_access_safety`, `zella_live_switches` and
-  `zella_platform_approvers`; the second after every file whose owner checks it changes).
+  `zella_platform_approvers`; the second after every file whose owner checks it changes). Merging main 9156f3f7 added
+  `zella_inbound_email_sender` (#256; it needs only production's receiver), before `zella_money_dates`: 123 pending
+  (133 applied, 124 before the baseline, 380 files).
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
@@ -542,7 +545,7 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   DETAILS section before the function's last `return t;`, so ai dates' TODAY section stays and the payment rule is
   still last.
 
-**Result on origin/main (bcc1d044, 5 Dec 2026, `--keep-going`): FAILED** (420 checks passed, 21 failed). 104 of 122
+**Result on origin/main (9156f3f7, 5 Dec 2026, `--keep-going`): FAILED** (424 checks passed, 21 failed). 105 of 123
 files apply, run twice, roll back exactly (with the 11 declared keeps), and apply again to the same state; the schema
 after every rollback equals the start. 18 files fail at their apply (8 causes; the other 9 fail because a file they
 build on failed), and 3 security tests that pass on production fail after the pending files. Before the rollbacks the
@@ -616,3 +619,17 @@ production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on pr
 file applied: `appointment_records`, `call_privacy`, `callback_scheduling`, `caller_and_courtesy`, `invitations`,
 `lifecycle`, `mfa`, `platform_alerts`, `platform_roles`, `record_files`. The rehearsal lists them every run and fails only
 on a test that passes on production and fails after the pending files. `callback_scheduling` passes after them.
+
+## Inbound email sender (pull request replacing #209)
+
+`sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
+the From address. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
+`DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure));`
+   must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway).
+2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
+   No workflow, edge function or web change goes with it. Inbound email is switched off today, so no live email is
+   affected until it is switched on.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
+   function changed since; brings back the loose From parse).
