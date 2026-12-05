@@ -134,8 +134,13 @@ request already sent to Google before Disconnect cannot be recalled: its result 
 boundary as for texts and emails (`ARC-4`, Part 12 of the rulebook).
 
 **Approved replies that are waiting (D-90.3).** Each Google review records the location it came from
-(`reviews.google_location_id`, set at import; existing rows filled from their source). A reply is posted only when the
-business's verified link points to that same location, so:
+(`reviews.google_location_id`, set at import). A reply is posted only when the business's verified link points to that
+same location, so:
+- Reviews imported before the sign-in (option A, owner, 5 Dec 2026): **no backfill.** The old typed-in link may have
+  pointed at the wrong location, so the file never guesses where an old review came from: its `google_location_id`
+  stays empty (unknown origin). An approved reply on one never posts to any profile, whatever is connected later. It
+  counts as waiting, and 7 days after it was approved (`google_reply_wait_days`) the daily job marks it
+  `google_disconnected` ("Not posted"), so the owner sees it and can answer it on Google directly (D-90.3).
 - Disconnected or sign-in expired: approved replies stay `approved` and wait. The page shows "Waiting: Google is
   disconnected."
 - Reconnected to the **same** profile: they post as normal.
@@ -166,7 +171,7 @@ production baseline, not from #212's text.
 | `oauth_states.provider` check | adds `google_profile`; `zella_oauth_state_issue` accepts it (exact edit, archived first) |
 | new `google_profile_connections` | `id`, `business_id` (unique: one per business for now), `google_subject_hash` (sha256 of Google's account id), `google_email` (shown to the owner), `vault_secret_name`, `scopes`, `status` (`connected`, `needs_reconnect`, `disconnected`), `connected_by`, `connected_at`, `last_error`, `updated_at`; unique `(business_id, id)` for composite keys; RLS on, no browser writes, read through functions |
 | new `google_profile_candidates` | `id`, `business_id`, `connection_id`, `account_id`, `location_id`, `title`, `address_line`, `google_verified`, `expires_at`; composite FK `(business_id, connection_id)`; server only; removed on link or expiry |
-| `reviews` new column | `google_location_id` (location the review came from; filled from `review_sources` for existing Google reviews); `post_error` gains the reasons `other_profile` and `google_disconnected` |
+| `reviews` new column | `google_location_id` (location the review came from, set at import; never backfilled: reviews from before the sign-in keep it empty and their replies never post, option A); `post_error` gains the reasons `other_profile` and `google_disconnected` |
 | `google_profile_connections.disconnected_at` | starts the 7 day wait (D-90.3) |
 | new setting | `google_reply_wait_days` = 7 |
 | `review_sources` new columns | `verification` (`unverified` default, or `google_sign_in`), `connection_id` (composite FK `(business_id, connection_id)`), `verified_at`, `location_title`; check: `google_sign_in` needs a connection; partial unique index on `(provider, location_id) where verification = 'google_sign_in'` |
@@ -230,7 +235,9 @@ Database (`tests/features/`, three-business security suite, `TEN-15`):
   be linked (D-90.5).
 - Waiting replies (D-90.3): after disconnect they aren't claimed; reconnecting the same profile lets them post;
   connecting a different profile marks them `other_profile` and none is ever claimed for the new location; after 7
-  days the job marks them `google_disconnected`; a run twice changes nothing more; history keeps the approved words.
+  days the job marks them `google_disconnected`; a run twice changes nothing more; history keeps the approved words. A
+  reply on a review from before the sign-in (no location, option A) is never claimed, also after the same profile is
+  linked, and is marked `google_disconnected` 7 days after it was approved.
 - Expired, replayed or reused state; state for another business, another person or another provider (`google`,
   `gmail`) refused; consume works exactly once.
 - Location already linked to another business: `LOCATION_LINKED_ELSEWHERE`, nothing changed, alert raised; concurrent
