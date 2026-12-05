@@ -630,7 +630,8 @@ most often needed:
 - **#169 rebuild, D-112 to D-117 (owner, 5 Dec 2026; `docs/admin/PR169_REBUILD_PLAN.md`):** #169 is rebuilt on `main` as
   small pull requests and then closed by the owner. **D-112:** no read only stage; a failed plan payment stops every
   automation and the AI receptionist at once (D-63 stands); the business can still sign in, and the app and CRM show a
-  clear alert and notification that its calls are not being handled and that it should pay, with a way to pay.
+  clear alert and notification that its calls are not being handled and that it should pay, with a way to pay. While
+  unpaid it can look at its data and pay, and can't add or change anything until it has paid (built as R12).
   **D-113:** `auth_invite_emails_live` is a normal live switch (two people on, one off), covers every invitation email
   (staff and owner), is added switched off; switching it on right after the apply is a separate owner approval.
   **D-114:** a release request expires on its own only while `number_orders_enabled` is off. **D-115:** admin role
