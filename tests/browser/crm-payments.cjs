@@ -639,6 +639,10 @@ async function shot(page, look, width, state, axeSource) {
     await u.page.waitForSelector(".zgc.is-confirming", { timeout: 10000 }).catch(() => {});
     check("unknown: Stripe didn't answer: \"Checking your payment…\", never \"nothing was charged\"", (await u.page.locator("#zgc-status").innerText().catch(() => "")) === "Checking your payment…"
       && !/weren't charged|Nothing was charged/.test(await u.page.locator(".zgc-status").innerText()));
+    // UX writer, 5 Dec 2026 (option A): the slow confirmation's "Don't pay again", and a caption that isn't the label again
+    check("unknown: \"Don't pay again: this page updates on its own.\" and the caption \"Keep this page open.\"",
+      (await u.page.locator(".zgc-status").innerText().catch(() => "")).includes("We couldn't confirm your payment yet. Don't pay again: this page updates on its own.")
+      && (await u.page.locator(".zgc-stage-caption").innerText().catch(() => "")) === "Keep this page open.");
     await u.page.waitForSelector(".zgc.is-error", { timeout: 15000 }).catch(() => {});
     check("unknown: the server says Stripe has no payment: \"The payment didn't go through\" with Pay again (review)", (await u.page.locator("#zgc-status").innerText().catch(() => "")) === "The payment didn't go through"
       && await u.page.isVisible("button:has-text('Pay again')"));

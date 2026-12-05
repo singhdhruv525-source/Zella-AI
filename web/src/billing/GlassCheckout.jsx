@@ -271,7 +271,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
   const words = { ...base, ...(over[m.state === "error" ? m.kind : m.state] ?? {}),
     ...(m.state === "error" && m.kind === "refused" && m.words ? { body: `${m.words} You weren't charged.` } : {}),
     ...(m.state === "error" && m.kind !== "refused" && m.words ? { body: m.words } : {}),
-    ...(m.state === "confirming" && unknown ? { label: "Checking your payment…", body: "We couldn't confirm your payment yet. Please don't pay again; we'll update this page." } : {}),
+    ...(m.state === "confirming" && unknown ? { label: "Checking your payment…", body: "We couldn't confirm your payment yet. Don't pay again: this page updates on its own." } : {}),
     ...(m.state === "ready" && (live.bank || (sending && slowBank)) ? { label: "Waiting for your bank to confirm…", body: "Approve the payment in your bank's window. Keep this page open." } : {}) };
   const server = m.state === "confirmed" ? cardWords(m.card ?? card) : null;
   // what the card shows: only Stripe's events and preview, the server's answer, and the name from Stripe's billing address
@@ -428,7 +428,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
             {m.state !== "confirmed" && (
               <svg className="zgc-ring" viewBox="0 0 40 40" width="40" height="40"><circle className="zgc-ring-track" cx="20" cy="20" r="16" /><circle className="zgc-ring-arc" cx="20" cy="20" r="16" /></svg>
             )}
-            <p className="zgc-stage-caption">{m.state === "confirmed" ? words.label : unknown ? "Checking your payment…" : "Keep this page open."}</p>
+            <p className="zgc-stage-caption">{m.state === "confirmed" ? words.label : "Keep this page open."}</p>
           </div>
         )}
       </div>

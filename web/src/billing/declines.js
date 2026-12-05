@@ -20,7 +20,7 @@ const BY_CODE = {
   processing_error: { title: "This card couldn't be processed", body: "Try again in a moment, or try another card. You weren't charged." },
 };
 const BANK = { title: "Your bank didn't confirm the payment", body: "You weren't charged. Try again, or try another card." };
-const UNKNOWN = { title: "Checking your payment…", body: "We couldn't confirm your payment yet. Please don't pay again; we'll update this page." };
+const UNKNOWN = { title: "Checking your payment…", body: "We couldn't confirm your payment yet. Don't pay again: this page updates on its own." };
 
 // err: what stripeEmbedded.js (or the stand in) threw: { code: "DECLINED" | "BANK_FAILED" | "UNKNOWN_OUTCOME", decline_code?, stripe_code? }
 export function declineOf(err) {

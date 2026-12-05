@@ -223,7 +223,8 @@ test("card problems in the owner's words: declines by Stripe's code, the bank's 
   const unk = declineOf({ code: "UNKNOWN_OUTCOME" });
   assert.equal(unk.kind, "unknown");
   assert.ok(!/weren't charged|Nothing was charged/.test(unk.body), "unknown never says you weren't charged");
-  assert.equal(unk.body, "We couldn't confirm your payment yet. Please don't pay again; we'll update this page.");
+  // UX writer, 5 Dec 2026 (option A, BRD-4): the same "Don't pay again" sentence as the slow confirmation
+  assert.equal(unk.body, "We couldn't confirm your payment yet. Don't pay again: this page updates on its own.");
   assert.equal(declineOf({ code: "LOCAL_CHECK", message: "Complete the card details first." }), null, "a local check is not a decline");
   assert.equal(savedCardDecline("insufficient_funds").title, "This card doesn't have enough funds");
   assert.equal(savedCardDecline("stolen_card").title, "Your card was declined");
@@ -423,8 +424,13 @@ test("page states words (UX writer, 5 Dec 2026): one 'Confirming your payment', 
   assert.doesNotMatch(STATUS_WORDS.pending.body, /charged twice/, "the page can't check that (BRD-5)");
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/GlassCheckout.jsx", import.meta.url), "utf8");
-  assert.match(src, /unknown \? "Checking your payment…" : "Keep this page open\."\}<\/p>/, "the caption under the spinner never repeats the status box");
+  assert.match(src, /words\.label : "Keep this page open\."\}<\/p>/, "the caption under the spinner never repeats the status box");
   // the slow (pending) state too: the box already says "Still confirming" (UX writer answer (a): "pending: same")
   assert.doesNotMatch(src, /m\.state === "pending" \? "Still confirming"/, "pending: the caption never repeats the box's label");
-  assert.match(src, /m\.state === "confirmed" \? words\.label : unknown \? "Checking your payment…" : "Keep this page open\."/);
+  assert.match(src, /m\.state === "confirmed" \? words\.label : "Keep this page open\."/);
+  // the unknown payment (UX writer, 5 Dec 2026, option A): the box keeps "Checking your payment…"; the caption is the same
+  // "Keep this page open." (never the label again), and the body matches the slow confirmation's "Don't pay again"
+  assert.doesNotMatch(src, /unknown \? "Checking your payment…" : "Keep this page open/, "unknown: the caption never repeats the box's label");
+  assert.ok(src.includes(`label: "Checking your payment…", body: "We couldn't confirm your payment yet. Don't pay again: this page updates on its own."`), "unknown: the status box's words");
+  assert.doesNotMatch(src, /Please don't pay again; we'll update this page/);
 });
