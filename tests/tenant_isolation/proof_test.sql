@@ -9,6 +9,12 @@
 begin;
 create temp table zti_result (finding text, passed boolean, detail text) on commit drop;
 grant all on zti_result to authenticated, service_role;
+-- A case passes only on a real refusal: a foreign key or same-business check (23503, 23514), a revoked column (42501),
+-- or a stable refusal code. Any other error (a missing function, a wrong argument, a bug in this file) is a failure.
+create function public.zti_is_refusal(p_state text, p_msg text) returns boolean language sql immutable as $f$
+  select p_state in ('23503', '23514', '42501')
+      or (p_state = 'P0001' and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|NOT_ALLOWED|NOT_VALID|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS)')
+$f$;
 
 -- Two businesses, A and B, each with an owner and a manager; a customer, a call, an appointment and a number each.
 insert into public.industries (id, name, slug) values ('7a000000-0000-4000-8000-000000000001', 'Tenant audit industry', 'zti-audit') on conflict do nothing;
@@ -47,6 +53,8 @@ insert into public.calendar_connections (id, business_id) values ('7a000000-0000
 insert into public.knowledge_gaps (id, business_id, question, question_key) values ('7a000000-0000-4000-8000-0000000007cb', '7a000000-0000-4000-8000-00000000000b', 'B question', 'b question');
 insert into public.appointment_reminders (id, business_id, appointment_id, customer_id, kind, due_at, status) values
  ('7a000000-0000-4000-8000-0000000005cb', '7a000000-0000-4000-8000-00000000000b', '7a000000-0000-4000-8000-0000000002cb', '7a000000-0000-4000-8000-0000000000cb', 'reminder', now(), 'sending');
+insert into public.integrations (id, business_id, provider, integration_type, status) values
+ ('7a000000-0000-4000-8000-0000000008cb', '7a000000-0000-4000-8000-00000000000b', 'shopify', 'store', 'active');
 
 -- F-01: a server writer links Business B's callback to Business A's call (TEN-5, TEN-13).
 set local role service_role;
@@ -54,34 +62,34 @@ do $$ declare v uuid; begin
   v := public.zella_create_callback('7a000000-0000-4000-8000-00000000000b', '+15555550102', 'requested', 'normal', 'zti', null, null,
          '7a000000-0000-4000-8000-0000000001ca', null, 'system', 'missed_call_follow_up');
   insert into zti_result values ('F-01', false, 'B callback ' || v || ' saved with A''s call');
-exception when others then insert into zti_result values ('F-01', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-01', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-02: the same writer links Business B's callback to Business A's appointment (no FK at all).
 do $$ declare v uuid; begin
   v := public.zella_create_callback('7a000000-0000-4000-8000-00000000000b', '+15555550103', 'appointment_request', 'normal', 'zti', null, null,
          null, '7a000000-0000-4000-8000-0000000002ca', 'system', 'missed_call_follow_up');
   insert into zti_result values ('F-02', false, 'B callback ' || v || ' saved with A''s appointment');
-exception when others then insert into zti_result values ('F-02', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-02', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-04: knowledge gaps take a call and a customer of another business (AI path, server writer).
 do $$ declare v uuid; begin
   v := public.zella_log_knowledge_gap('7a000000-0000-4000-8000-00000000000b', 'zti question about parking',
          '7a000000-0000-4000-8000-0000000001ca', '7a000000-0000-4000-8000-0000000000ca');
   insert into zti_result values ('F-04', false, 'B knowledge gap ' || v || ' saved with A''s call and A''s customer');
-exception when others then insert into zti_result values ('F-04', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-04', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-05: the dispatch boundary takes the destination number from the worker (REQ-AUT-ISO-02).
 do $$ declare r jsonb; begin
   r := public.zella_log_outbound_sms('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000ca',
          '+15555550102', null, 'zti body', 'zti-dedupe-key-1', 'dry_run', '{}');
   insert into zti_result values ('F-05', false, 'A''s text for A''s customer logged to B''s customer number: ' || r::text);
-exception when others then insert into zti_result values ('F-05', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-05', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-06: a work item is completed with no claim token or envelope (TEN-13): Business B's reminder, by id alone.
 do $$ declare r text; begin
   r := public.zella_complete_reminder('7a000000-0000-4000-8000-0000000005cb', true, null);
   insert into zti_result values ('F-06', false, 'B''s reminder marked ' || r || ' by id alone, no claim token');
-exception when others then insert into zti_result values ('F-06', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-06', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-07: an inbound text is bound to the business named by the caller of the function, not to the number it reached.
 do $$ begin
@@ -94,7 +102,7 @@ do $$ declare r jsonb; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
          jsonb_build_object('channel', 'sms', 'from', '+15555550102', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
   insert into zti_result values ('F-07', false, 'event for B accepted although its "to" number belongs to A: ' || r::text);
-exception when others then insert into zti_result values ('F-07', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-07', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-08: a call whose number belongs to A and whose Vapi phone ID belongs to B goes to B, with no refusal or alert.
 do $$ declare v uuid; begin
@@ -102,6 +110,14 @@ do $$ declare v uuid; begin
   if v is null then insert into zti_result values ('F-08', true, 'conflict refused');
   else insert into zti_result values ('F-08', false, 'conflicting number and phone ID resolved to ' || case when v = '7a000000-0000-4000-8000-00000000000b' then 'Business B' else v::text end); end if;
 end $$;
+-- F-20: a store lookup log for Business A marks Business B's store connection as broken (server writer, TEN-3).
+do $$ begin
+  perform public.zella_store_lookup_log('7a000000-0000-4000-8000-00000000000a', 'zti-provider-call-a', '7a000000-0000-4000-8000-0000000008cb',
+          'store_unauthorized', false);
+  if (select status from public.integrations where id = '7a000000-0000-4000-8000-0000000008cb') = 'error' then
+    insert into zti_result values ('F-20', false, 'A''s lookup log set B''s store connection to error');
+  else insert into zti_result values ('F-20', true, 'B''s connection unchanged'); end if;
+exception when others then insert into zti_result values ('F-20', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
 -- F-03 (Sev1): a manager of A points A's appointment at B's record through the suggestion column, then reads its title.
@@ -113,20 +129,20 @@ do $$ declare j jsonb; begin
   if j::text like '%B PRIVATE RECORD TITLE%' then
     insert into zti_result values ('F-03', false, 'A''s manager read B''s record title through the suggestion');
   else insert into zti_result values ('F-03', false, 'link to B''s record saved (title not shown): ' || left(j::text, 200)); end if;
-exception when others then insert into zti_result values ('F-03', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident.
 do $$ declare v uuid; begin
   v := public.zella_spam_list_add('7a000000-0000-4000-8000-00000000000a', 'block', 'call', '+15555550199', 'zti', null, '7a000000-0000-4000-8000-0000000004cb');
   insert into zti_result values ('F-09', false, 'A''s spam entry and incident event saved against B''s incident');
-exception when others then insert into zti_result values ('F-09', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-09', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-15 (Sev3): a manager of A saves A's blocked time against B's calendar connection.
 do $$ begin
   insert into public.blocked_times (business_id, title, start_time, end_time, connection_id)
   values ('7a000000-0000-4000-8000-00000000000a', 'zti', now() + interval '3 days', now() + interval '3 days 1 hour', '7a000000-0000-4000-8000-0000000006cb');
   insert into zti_result values ('F-15', false, 'A''s blocked time saved with B''s calendar connection');
-exception when others then insert into zti_result values ('F-15', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-15', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-16 (Sev3): a manager of A saves a knowledge answer linked to B's question.
 do $$ declare v uuid; begin
@@ -135,25 +151,82 @@ do $$ declare v uuid; begin
   if (select gap_id from public.knowledge_items where id = v) is not null then
     insert into zti_result values ('F-16', false, 'A''s knowledge item saved with B''s question');
   else insert into zti_result values ('F-16', true, 'link cleared'); end if;
-exception when others then insert into zti_result values ('F-16', true, sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-16', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
--- F-10 (schema, TEN-5): every link between two tenant tables has a composite FK with business_id or a guard trigger.
-do $$ declare n_single int; n_composite int; begin
-  select count(*) filter (where not ('business_id' = any (cols))), count(*) filter (where 'business_id' = any (cols))
-    into n_single, n_composite
-    from (select array(select attname::text from pg_attribute where attrelid = c.conrelid and attnum = any (c.conkey)) cols
-            from pg_constraint c join pg_namespace n on n.oid = c.connamespace
-           where c.contype = 'f' and n.nspname = 'public' and c.confrelid <> 'public.businesses'::regclass
-             and exists (select 1 from pg_attribute where attrelid = c.conrelid and attname = 'business_id')
-             and exists (select 1 from pg_attribute where attrelid = c.confrelid and attname = 'business_id')) f;
-  insert into zti_result values ('F-10', n_single = 0, n_single || ' tenant links use a single column FK, ' || n_composite || ' are composite');
+-- F-10 (schema, TEN-5, REQ-DB-ISO-03): every link between two tenant tables is a composite foreign key that pairs
+-- business_id with the parent's business_id. Three counts must all be zero: single column foreign keys, composite keys
+-- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key and no
+-- same-business guard trigger (zella_tenant_link_guard naming the column). Not counted: business_id itself, user and
+-- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
+-- causation_id; see the audit's appendix A).
+do $$ declare n_single int; n_badcomp int; n_nofk int; begin
+  with tenant as (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                   where n.nspname = 'public' and c.relkind = 'r'
+                     and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped)),
+  fk as (select c.conrelid, c.confrelid, c.conkey, c.confkey,
+                array(select attname::text from pg_attribute where attrelid = c.conrelid and attnum = any (c.conkey)) cols
+           from pg_constraint c
+          where c.contype = 'f' and c.conrelid in (select oid from tenant) and c.confrelid in (select oid from tenant)
+            and c.confrelid <> 'public.businesses'::regclass)
+  select (select count(*) from fk where not ('business_id' = any (cols))),
+         (select count(*) from fk where 'business_id' = any (cols) and not exists (
+            select 1 from generate_subscripts(fk.conkey, 1) i
+             where (select attname from pg_attribute where attrelid = fk.conrelid and attnum = fk.conkey[i]) = 'business_id'
+               and (select attname from pg_attribute where attrelid = fk.confrelid and attnum = fk.confkey[i]) = 'business_id')),
+         (select count(*) from pg_attribute a
+           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
+             and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
+             and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
+             and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))
+             and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                              where t.tgrelid = a.attrelid and not t.tgisinternal and p.proname = 'zella_tenant_link_guard'
+                                and pg_get_triggerdef(t.oid) ~ ('''' || a.attname || ':')))
+    into n_single, n_badcomp, n_nofk;
+  insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0,
+    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK and no guard');
 end $$;
 
--- F-11 (TEN-12): unmapped or conflicting provider events have a quarantine table.
+-- F-11 (TEN-12): an inbound email to an address no business owns is kept in quarantine and alerted, not dropped. The
+-- webhook key is a fake test value (SEC-4); everything is rolled back.
+select vault.create_secret('test-secret', 'zella_resend_webhook_key');
+select set_config('zti.alerts_before', (select count(*) from public.platform_alerts)::text, true);
+set local role service_role;
+select set_config('zti.f11', public.zella_receive_inbound_email('test-secret', jsonb_build_object('message_id', 'zti-unmapped-1',
+         'from', 'someone@example.com', 'to', 'zzzzzzzzzzzz@inbound.example.com', 'subject', 'zti', 'text', 'zti'))::text, true);
+reset role;
+do $$ declare r jsonb := current_setting('zti.f11')::jsonb; n_alerts int; n_q int := 0; begin
+  if to_regclass('public.quarantined_events') is not null then
+    execute 'select count(*) from public.quarantined_events' into n_q;
+  end if;
+  select count(*) - current_setting('zti.alerts_before')::int into n_alerts from public.platform_alerts;
+  insert into zti_result values ('F-11', n_q > 0 and n_alerts > 0,
+    'unmapped inbound email answered ' || coalesce(r ->> 'result', r::text) || '; quarantined rows ' || n_q
+    || case when to_regclass('public.quarantined_events') is null then ' (no quarantined_events table)' else '' end
+    || '; new alerts ' || n_alerts);
+end $$;
+
+-- F-18 (TEN-8): the whole business export takes every table that has a business_id column, so any table that holds
+-- another business's identifiers, or platform-only records, goes into the export unless someone remembers to exclude
+-- it (fail open). Probe: a new table with business_id and other_business_id columns (rolled back).
+create table public.zti_export_probe (id uuid primary key, business_id uuid, other_business_id uuid);
 do $$ begin
-  insert into zti_result values ('F-11', to_regclass('public.quarantined_events') is not null,
-    case when to_regclass('public.quarantined_events') is null then 'no quarantined_events table' else 'present' end);
+  insert into zti_result values ('F-18', not ('zti_export_probe' = any (public.zella_export_tables())),
+    case when 'zti_export_probe' = any (public.zella_export_tables())
+         then 'a new table naming another business joins the export by default; platform tables in the export today: '
+              || (select string_agg(t, ', ' order by t) from unnest(public.zella_export_tables()) t
+                   where t in ('legal_holds', 'billing_quarantine', 'platform_alerts', 'provisioning_steps', 'platform_emails'))
+         else 'export tables are an explicit list' end);
+end $$;
+
+-- F-19 (TEN-6, SUP-1, PRV-7): the platform admin message monitor shows an inbound customer's full email address, and
+-- the admin call and message lists keep no audit record of staff reading a business's data. Read from the function
+-- definitions (the admin role fixture is not part of this file).
+do $$ declare d_msg text := pg_get_functiondef('public.zella_admin_messages'::regproc);
+              d_calls text := pg_get_functiondef('public.zella_admin_calls'::regproc); begin
+  insert into zti_result values ('F-19', d_msg !~ '''from'', g\.from_email' and d_msg ~* 'audit' and d_calls ~* 'audit',
+    case when d_msg ~ '''from'', g\.from_email' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
+    || case when d_msg !~* 'audit' or d_calls !~* 'audit' then 'zella_admin_messages and zella_admin_calls write no audit record' else '' end);
 end $$;
 
 select case when passed then 'PASS ' else 'KNOWN FAIL ' end || finding || ': ' || detail from zti_result order by finding;

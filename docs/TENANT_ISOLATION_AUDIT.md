@@ -13,8 +13,12 @@ workflows (read only). Production itself was not read or changed. Files that are
 `sql/` that are not in `sql/MANIFEST`) are not production; where one of them fixes a finding, the finding says so.
 
 **Proof.** `tests/tenant_isolation/proof_test.sql` (run with `tests/tenant_isolation/run.sh`, isolated Postgres only)
-holds one case per finding. Each case asserts the **target** behavior: Business A's actor or event with Business B's
-record is refused. Today 14 checks print `KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
+holds a case for every finding that can be shown on the isolated copy: F-01 to F-11, F-15, F-16 and F-18 to F-20.
+F-12 has none (it needs two businesses sharing one provider call ID, which the schema forbids today), F-13 and F-14 are
+shown by the design and the catalog counts, and F-17's case is in PR #710. Each case asserts the **target** behavior:
+Business A's actor or event with Business B's record is refused. A case passes only on a real refusal (a foreign key
+or same business check, a revoked column, or a stable refusal code); any other error fails it. Today 17 checks print
+`KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
 group turns its cases into `PASS` and moves them into its own test and the three business suite (`TEN-15`).
 
 **Severity.** Sev1: a signed in member (or the public) can read or change another business's data. Sev2: only server
@@ -54,7 +58,9 @@ path bypasses it, so those paths must check ownership themselves, and the schema
 | Queue claims | 25 | 19 use `SKIP LOCKED`; **1** returns a claim token. Of 25 completion functions, **1** takes a claim token; the rest act on an item ID alone (§6.9 envelope not built). |
 | Edge functions | 21 | Every public one authenticates first: Stripe and identity webhooks check signatures over raw bytes; voice-rules checks Vapi's HMAC in the database; staff, billing, store, calendar, email and voice sample functions check the user's session, then let the database check the role for the business named; customer links use signed tokens; database woken jobs use a secret header checked by the database. No edge function trusts a business ID without a database role check. |
 | n8n workflows | 30 | Provider webhooks (Vapi results, Resend inbound and events, Meta) are checked in the database (`zella_vapi_authenticate`, `zella_receive_inbound_email_signed`, `zella_meta_receive`). The **event gateway** (`n8n/src/gateway-validate.js:14`, `:37`) takes `business_id` from the request body behind one shared header secret (F-07). |
-| Storage | 1 bucket with policies | `brand-assets`: paths `business/<uuid>/…` checked by `zella_can_write_brand_asset` (owner or admin of that UUID). Other buckets have no policies for signed in users, so only server code reaches them (record files go through `record-files`). |
+| Storage | 5 buckets, 2 with policies for signed in users | `brand-assets` (public read by link): paths `business/<uuid>/…` checked by `zella_can_write_brand_asset` (owner or admin of that UUID). `record-files`: every read, upload and delete needs a `crm_record_files` row with that exact path that the person may see or edit (`zella_record_file_storage_ok`); the server names the path `<business>/<record>/<file>` (`zella_begin_record_file`). `business-documents`, `business-exports` and `voice-samples` have no policies for signed in users: only server code reaches them. The export worker reads only files under the job's business folder (`zella_export_files`); export links are signed only for the person who asked or a Zella Voice owner. A restrictive two step sign in policy covers every bucket. No gap found. |
+| Views | 1 | `calls_view` runs with its owner's rights (`security_invoker` off) but filters on membership, the calls module and two step sign in inside the view (`SEC-10`): present. |
+| Realtime | none | No publication in the rebuild and no channel use in `web/src`. Production's `supabase_realtime` publication can only be confirmed by a read only production check (owner approval). |
 | Scheduled jobs | 23 `cron.schedule` names in `sql/` | They call database functions that loop over businesses; none takes a business from outside. |
 
 ## 3. Scenarios: what the code does today
@@ -235,8 +241,11 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-15 | Sev3 | TEN-5 | Members may write `blocked_times.connection_id` (no FK) naming another business's calendar connection; that business's calendar refresh or disconnect then deletes the row. | proof F-15 | Composite FK to `calendar_connections`; revoke the column from signed in users (only sync writes it). |
 | F-17 | Sev3 | AUT-4 | `zella_report_call_failure` writes no callback when the call ID is wrong or missing, even with a phone given (found by the F-01 engineer; no n8n workflow calls it today). Not a cross business gap. | test in PR #710 pins today's behavior | Decide what a failure report without a known call should do; never drop it silently. |
 | F-16 | Sev3 | TEN-5 | Members may insert `knowledge_items.gap_id` (no FK) naming another business's question. | proof F-16 | Reset on insert in `zella_knowledge_guard` (only the answer function sets it); composite FK. |
+| F-18 | Sev3 | TEN-8, PRV-2 | The whole business export (`zella_export_tables`, `sql/zella_business_export.sql`) takes **every** table with a `business_id` column (fail open). Today no exported table holds another business's identifiers (the new `tenant_mismatches` was kept out by PR #712), but platform only records go into the business's export: `billing_quarantine`, `legal_holds`, `platform_alerts`, `platform_emails`, `provisioning_steps`, staff entries in `audit_logs`, `owner_onboarding_sections.admin_note`. Any future table that names a second business joins the export unless someone remembers to exclude it. | proof F-18 | An explicit list of exported tables and columns (fail closed), with a CI test that every new `business_id` table is classified. Which platform records the business receives is an owner decision (asked). |
+| F-19 | Sev3 | TEN-6, SUP-1, PRV-7 | `zella_admin_messages` returns an inbound customer's full email address (`'from', g.from_email`) and subject to any staff member with `businesses.view`; it, `zella_admin_calls` and 10 other admin list reads that take a business write no audit record of staff reading that business's data. | proof F-19 (function definitions) | Mask the sender like every other address (`zella_admin_mask`); audit staff reads that name one business or search by a person's number or email. |
+| F-20 | Sev3 | TEN-3, TEN-13 | `zella_store_lookup_log` (2 overloads, service role) updates `integrations` by ID with no business check: a lookup logged for A can set B's store connection to `error`. Its only caller, `zella_store_lookup_finish`, checks the business first, but the direct grant leaves the path open. | proof F-20 | Check the integration's business inside the log function, or revoke it from the service role (only the finish function calls it). |
 
-**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 9 Sev3 (F-09 to F-17).
+**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 12 Sev3 (F-09 to F-20).
 
 ## 4a. Status of each finding (kept current)
 
@@ -247,13 +256,17 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
 | F-04, F-09, F-15, F-16 | fix being built | G3 | |
 | F-05 | fix being built | G5 | |
-| F-06 | design first | G4 | |
+| F-06 | fix in review: queue 1, appointment reminders (owner option B, one queue at a time); other queues follow | G4 | #713 (`claude/tenant-g4-reminders`) |
 | F-07 | fix being built; the shared platform number keeps today's handling (owner, option a) and stays open until `sql/zella_texting_inbound.sql` is applied | G6 | |
-| F-08 | built fix waits for the owner's apply decision (`sql/zella_call_routing_conflict.sql`) | none | |
+| F-08 | built fix ready for the owner's apply decision (`sql/zella_call_routing_conflict.sql`; its test passed again on 5 Dec 2026, 33 checks) | none | |
 | F-10 | waits for G1 and G3 to settle the pattern | G7 | |
-| F-11, F-12, F-13 | fix being built (F-13 first) | G6 | |
+| F-13 | fix in review | G6 (REC) | #712 (`claude/tenant-g6-rec`) |
+| F-11, F-12 | fix being built after REC | G6 | |
 | F-14 | each fix updates ARCHITECTURE | DOC | |
-| F-17 | open, needs a product answer | none | |
+| F-17 | decided 5 Dec 2026 (main, within AUT-4 and P1; owner informed): never drop it; callback when a phone is known, mismatch recorded, platform alert when there is no phone; fix being built | G3 | |
+| F-18 | open; owner question on which platform records a business's export contains | EXP | |
+| F-19 | open | ADM | |
+| F-20 | open | G3 (PR B) | |
 
 The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
 `suite/<group>_test.sql`.
@@ -271,15 +284,30 @@ The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #
 | G7 Composite FK program | F-10 | after G1 and G3 settle the pattern | Expand, move, contract (`DB-6`). |
 | REC Mismatch record | F-13 | first piece shared by G1, G3, G6 | |
 | DOC | F-14 | with each group | |
+| EXP Export list | F-18 | all | After the owner's answer; one change to `zella_export_tables` (the pending `sql/zella_business_staff_notes.sql` patches the same function). |
+| ADM Admin reads | F-19 | all | |
 
-## 6. Not checked
+## 6. Checked in the second pass (5 Dec 2026) and not checked
 
+Checked: views (section 2), every storage bucket and policy (section 2), Realtime (section 2), the whole business export
+(F-18), the 78 `zella_admin_*` functions (all 67 that signed in people may run check a platform permission first
+through `zella_admin_require`, `zella_admin_can` or `zella_onboarding_admin_check`; F-19), AI tool and voice functions
+(every read of a business's table is filtered by the bound business or follows a row already loaded for it; F-20), and
+the signed in security definer functions screened again by script (215 statements that act on an ID without naming the
+business; the ones linking a second ID, such as a staff member, a related customer or an assignee, check it against
+the row's own business; no new gap).
+
+Cross business counts in spam handling ("seen at 3 other businesses") are allowed by REQ-COM-ISO-05: a count only, no
+other business's data.
+
+Not checked, or only partly:
 - Production itself (not read; the rebuild is proven equal by `tests/lib/live_check.sh` as of 30 Nov 2026).
-- Realtime: no Realtime use was found in the web app code read for this audit; not tested.
-- The 249 built but not applied files were not audited one by one; their effect is noted only where they fix a finding.
-- Each of the 464 signed in functions was screened by script for ID parameters written without a business check, then
-  the hits were read by hand. Functions whose checks are less direct may hide further gaps; the F-10 schema work
-  closes that class in the database regardless of the writer.
+- The 249 built but not applied files were screened by script, not audited one by one: no table without row security,
+  no open write policy, no security definer function without a pinned `search_path`; 66 new single column links
+  between tenant tables (F-10 grows unless G7's schema test runs before each apply). Each file still needs this
+  review when it is proposed for apply.
+- The script screen of signed in functions finds direct shapes only; F-10's schema work closes the class in the
+  database regardless of the writer.
 
 ## Appendix B. Columns a signed in user may write that point at another row
 
