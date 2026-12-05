@@ -86,7 +86,7 @@ begin
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
     public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
-    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text);
+    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid);
 
   -- data: removed only when nobody ever connected
   v_used := to_regclass('public.google_profile_connections') is not null and exists (select 1 from public.google_profile_connections);
@@ -100,7 +100,7 @@ begin
     alter table public.review_sources drop column if exists verification, drop column if exists connection_id, drop column if exists verified_at,
       drop column if exists location_title, drop column if exists waiting_since;
     alter table public.reviews drop constraint if exists reviews_google_location_id_check;
-    alter table public.reviews drop column if exists google_location_id;
+    alter table public.reviews drop column if exists google_location_id, drop column if exists post_sending_at;
     drop table if exists public.google_profile_candidates;
     drop table if exists public.google_profile_connections;
     delete from public.platform_settings where key = 'google_reply_wait_days' and value = '7'::jsonb;

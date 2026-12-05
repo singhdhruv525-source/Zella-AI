@@ -9,6 +9,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZT_DB:-zgbrand_$$}   # one database per run (concurrent runs never share one)
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# never the shared template build_live.sh keeps: this script changes its database and drops it at the end
+[ "$DB" != "${ZPG_TEMPLATE:-zlive}" ] || { echo "REFUSED: ZT_DB is build_live.sh's template ($DB); choose another name" >&2; exit 1; }
 F="$REPO/sql/zella_review_post_result_brand.sql"; RB="$REPO/sql/rollback/zella_review_post_result_brand_rollback.sql"
 PS=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 trap '"${PS[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1' EXIT

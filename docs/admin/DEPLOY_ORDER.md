@@ -587,7 +587,9 @@ turned on only by the owner, one business first. Each step needs the owner's app
    updates the live workflow with only these changes (`AUT-7`), selects the Custom Auth credential "Zella Google profile
    client" (the same Google Cloud client as `google-profile`) on "Get fetch token" and "Get post token", and removes the
    old shared Google OAuth2 credential. It keeps no execution data (a token passes through). Unpublished until the
-   owner turns on `reviews_live`.
+   owner turns on `reviews_live`. Each reply passes the database's final check ("Final check",
+   `zella_review_post_begin`, ARC-4) just before "Post reply on Google"; only its go posts. It needs step 2's file, so
+   this workflow never goes live before that file is applied.
 7. `sql/zella_review_post_result_brand.sql` (any time; independent of the steps above): the alert after 5 failed reply
    posts says "Zella Voice" in full. Guarded on production's `zella_review_post_result` (`1d925f2b…`); rollback
    `sql/rollback/zella_review_post_result_brand_rollback.sql`; tests `tests/review_post_result_brand/run.sh`.

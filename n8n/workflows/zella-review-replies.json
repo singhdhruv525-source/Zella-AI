@@ -960,6 +960,74 @@
     },
     {
       "parameters": {
+        "method": "POST",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_begin",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a5ac6ab5-e16e-450f-8f17-9899a0c565b4",
+      "name": "Final check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        480
+      ],
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Zella Supabase service role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "5bcb8ff2-af82-4fcb-8fee-7173385ea547",
+              "leftValue": "={{ $json.statusCode === 200 && $json.body?.go === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "323f6e03-474a-4d9e-8930-8d2e29bb0f12",
+      "name": "Final check ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        540
+      ]
+    },
+    {
+      "parameters": {
         "method": "PUT",
         "url": "={{ $('Plan post').item.json.url }}",
         "authentication": "none",
@@ -968,7 +1036,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $json.access_token }}"
+              "value": "=Bearer {{ $('Read post token').item.json.access_token }}"
             }
           ]
         },
@@ -1377,7 +1445,7 @@
       "main": [
         [
           {
-            "node": "Post reply on Google",
+            "node": "Final check",
             "type": "main",
             "index": 0
           }
@@ -1389,6 +1457,29 @@
             "index": 0
           }
         ]
+      ]
+    },
+    "Final check": {
+      "main": [
+        [
+          {
+            "node": "Final check ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final check ok": {
+      "main": [
+        [
+          {
+            "node": "Post reply on Google",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Post sign-in refused": {
