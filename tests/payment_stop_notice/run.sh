@@ -83,6 +83,11 @@ due > /dev/null; [ "$(notes "$A")" = 4 ] && ok "a new failed payment is told aga
 
 # rollback
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fn)" = 1 ] && ok "rollback refuses repeatable read" || bad "rb iso"
+# CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
+# report enforcement this part no longer gives); under the switch's own lock
+SW0=$(fn); switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fn)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
+switch false
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fn)" = 0 ] && [ "$(job)" = none ] && [ "$(q "select to_regclass('public.subscriptions_payment_stop_idx') is null")" = t ] \
   && [ "$(q "select count(*) from public.payment_stop_notices")" -ge 4 ] && [ "$(notes "$A")" = 4 ] \
   && ok "rollback removes the job, function and index, keeps the records and the notifications" || bad "rb"
