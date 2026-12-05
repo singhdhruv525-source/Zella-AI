@@ -8,6 +8,8 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 import ManageMenu from "./ManageMenu";
+import { DotText } from "../admin/adminOps";
+import { humanize } from "../copy/labels";
 import RolePicker from "./RolePicker";
 
 export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
@@ -42,7 +44,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const [raiseChecked, setRaiseChecked] = useState(false);
   const roleDialog = (m) => ({
     title: `Change ${m.name || "this member"}'s role?`,
-    body: `Their role now: ${roleLabel(m.role)}. The new role decides what they can see and do in this business's workspace. An owner can only be made or changed through an ownership transfer.`,
+    body: `Their role now: ${roleLabel(m.role)}. The new role decides what they can see and do in this business's workspace. Only the business owner can make someone an Admin. An owner can only be made or changed through an ownership transfer.`,
     button: "Change role", reason: { min: 10, max: 300 }, needsRole: m,
     // called from the pop-up with the role and check box shown now (see onRun below)
     run: (reason, role, checked) => callOwnerFunction("member_set_role", {
@@ -109,11 +111,11 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     <td>{m.name || <span className="op-muted">No name yet</span>}</td>
                     <td data-label="Email">{emailOf("members", m.user_id, m.email) || <span className="op-muted">Not known</span>}</td>
                     <td data-label="Role">{roleLabel(m.role)}</td>
-                    <td data-label="Status"><Pill tone={m.status === "active" ? "success" : "neutral"}>{m.status}</Pill></td>
+                    <td data-label="Status"><DotText tone={m.status === "active" ? "success" : "neutral"}>{humanize(m.status)}</DotText></td>
                     <td data-label="Added">{formatDate(m.created_at)}</td>
                     {signIn && <>
                       <td data-label="Last sign in">{m.last_sign_in_at ? formatDateTime(m.last_sign_in_at) : <span className="op-muted">Never</span>}</td>
-                      <td data-label="Two step">{m.two_step === true ? <Pill tone="success">On</Pill> : m.two_step === false ? <Pill tone="neutral">Off</Pill> : <span className="op-muted">Not known</span>}</td>
+                      <td data-label="Two step">{m.two_step === true ? <DotText tone="success">On</DotText> : m.two_step === false ? <DotText tone="neutral">Off</DotText> : <span className="op-muted">Not known</span>}</td>
                     </>}
                     {canManage && (
                       // DESIGN_SYSTEM Tables: one .sm action (the everyday one, Change role) plus the more_horiz menu; the

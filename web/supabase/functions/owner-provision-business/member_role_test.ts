@@ -35,7 +35,7 @@ Deno.test("member_set_role refuses before the database: an owner role, an unknow
   for (const [fields, words] of [
     [{ role: "owner" }, MEMBER_ROLE_ERRORS.OWNER_NOT_HERE[0]],
     [{ role: "boss" }, MEMBER_ROLE_ERRORS.BAD_ROLE[0]],
-    [{ reason: "short" }, "Give a reason of at least 10 characters"],
+    [{ reason: "short" }, MEMBER_ROLE_ERRORS.REASON_REQUIRED[0]],
     [{ expected: "" }, STALE_PAGE],
   ] as const) {
     const { c, calls } = client({ data: {} });
@@ -77,7 +77,7 @@ Deno.test("a raise is viewer < staff < manager < admin; anything else is not a r
 Deno.test("member_set_role refuses a raise without the check box, and nothing reaches the database", async () => {
   for (const raiseChecked of [undefined, false, "true", 1]) {
     const { c, calls } = client({ data: {} });
-    const e = await assertRejects(() => run(c, { role: "admin", expected: "staff", raiseChecked }), InputError);
+    const e = await assertRejects(() => run(c, { role: "manager", expected: "viewer", raiseChecked }), InputError);
     assertEquals([e.message, (e as InputError).status], [RAISE_CHECK_NEEDED, 400]);
     assertEquals(calls, []);
   }
@@ -101,4 +101,34 @@ Deno.test("refusals say whether anything changed (UX-10)", () => {
 Deno.test("member_set_role writes no audit row of its own (the database records member.role_changed)", () => {
   const { c } = client({});
   assertEquals(detailHandlers(c, {}, kit, "admin-1").audited.member_set_role({}), null);
+});
+
+Deno.test("an open invitation that would undo the change has its own words (CodeAnt, #697)", () => {
+  assertEquals(MEMBER_ROLE_ERRORS.OPEN_INVITATION, ["This person has an open invitation to this business, and accepting it would bring back the invitation's role. Cancel the invitation first. Nothing was changed.", 409]);
+});
+
+Deno.test("the reason is counted in characters as the database counts them, so emoji can't pass short (CodeAnt nitpick)", async () => {
+  for (const reason of ["😀😀😀😀😀", "😀".repeat(301)]) {
+    const { c, calls } = client({ data: {} });
+    await assertRejects(() => run(c, { reason }), InputError, MEMBER_ROLE_ERRORS.REASON_REQUIRED[0]);
+    assertEquals(calls, []);
+  }
+  const { c, calls } = client({ data: { user_id: "m1", role: "manager", before: "staff", status: "active" } });
+  await run(c, { reason: "😀".repeat(10) });
+  assertEquals(calls.length, 1);
+});
+
+// L2 (owner, 5 Dec 2026): from the admin path a member is made at most a Manager; only the business owner makes an Admin
+Deno.test("member_set_role refuses Admin before the database, even with the check box (REQ-LC-06, L2)", async () => {
+  const { c, calls } = client({ data: {} });
+  const e = await assertRejects(() => run(c, { role: "admin", expected: "staff", raiseChecked: true }), InputError);
+  assertEquals([e.message, (e as InputError).status], MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
+  assertEquals(e.message, "Only the business owner can make someone an Admin. Nothing was changed.");
+  assertEquals(calls, []);
+});
+
+Deno.test("an Admin can still be moved down from here", async () => {
+  const { c, calls } = client({ data: { user_id: "m1", role: "manager", before: "admin", status: "active" } });
+  await run(c, { role: "manager", expected: "admin", raiseChecked: undefined });
+  assertEquals(calls.length, 1);
 });

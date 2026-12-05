@@ -1200,8 +1200,9 @@ most often needed:
   `member.role_changed`; `sql/zella_admin_member_role.sql`, built, not applied). Raising a role needs the pop-up's
   check box; the edge refuses a raise without `raiseChecked: true` (`SEC-18`). One role list with each role's line:
   `copy/labels.js` `MEMBER_ROLES` ("Viewer", not "View only", in both apps). Member rows: one `.sm` Change role plus the
-  `more_horiz` menu (`ManageMenu icon`); the only active owner's row says "Only owner". The owner notice on role
-  changes waits for the owner's answer (L1).
+  `more_horiz` menu (`ManageMenu icon`); the only active owner's row says "Only owner". Owner answers (5 Dec 2026): L1 always notify the
+  business's owners in the app (kind `member_role_changed_by_zella_voice`); L2 at most Manager from the admin path
+  (`ADMIN_OWNER_ONLY`, REQ-LC-06, replaces D-115 here). `OPEN_INVITATION` refuses a change a pending invitation would undo.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The

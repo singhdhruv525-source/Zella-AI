@@ -88,12 +88,16 @@ export const MEMBER_ROLES = ["admin", "manager", "staff", "viewer"] as const;
 export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
   OWNER_NOT_HERE: ["An owner can't be made or changed here. That needs an ownership transfer. Nothing was changed.", 409],
   BAD_ROLE: ["Choose Admin, Manager, Staff or Viewer.", 400],
+  // L2 (owner, 5 Dec 2026, replaces D-115 for this path): only the business owner makes someone an Admin (REQ-LC-06)
+  ADMIN_OWNER_ONLY: ["Only the business owner can make someone an Admin. Nothing was changed.", 403],
   REASON_REQUIRED: ["Give a reason of 10 to 300 characters.", 400],
   STALE: ["This member's role changed meanwhile. Reload the page to see it. Nothing was changed.", 409],
   NO_CHANGE: ["This member already has that role. Nothing was changed.", 409],
   NOT_MEMBER: ["This person isn't a member of this business anymore. Reload the page. Nothing was changed.", 404],
   NOT_FOUND: ["This business wasn't found. Nothing was changed.", 404],
   NOT_ALLOWED: ["Your admin role doesn't allow changing a member's role. Nothing was changed.", 403],
+  // accepting it would give a member who isn't active the invitation's role back (zella_accept_my_invitations)
+  OPEN_INVITATION: ["This person has an open invitation to this business, and accepting it would bring back the invitation's role. Cancel the invitation first. Nothing was changed.", 409],
 };
 // the design system: never "database update" on screens
 export const ROLE_CHANGE_MISSING = "Changing a member's role isn't available yet. Nothing was changed.";
@@ -259,11 +263,14 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const memberId = k.requireId(fields.userId, "member");
       const next = k.text(fields.role, 20);
       const expected = k.text(fields.expected, 20);
-      const reason = k.text(fields.reason, 301);
+      // read past 300 UTF-16 units so a long reason in emoji isn't cut mid character; checked in characters below
+      const reason = k.text(fields.reason, 1201);
       if (next === "owner") throw new k.InputError(...MEMBER_ROLE_ERRORS.OWNER_NOT_HERE);
       if (!(MEMBER_ROLES as readonly string[]).includes(next)) throw new k.InputError(...MEMBER_ROLE_ERRORS.BAD_ROLE);
-      const bad = reasonProblem(reason);
-      if (bad) throw new k.InputError(bad);
+      if (next === "admin") throw new k.InputError(...MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
+      // 10 to 300 characters as the database counts them (code points: an emoji is one, not two), CodeAnt nitpick
+      const chars = [...reason].length;
+      if (chars < 10 || chars > 300) throw new k.InputError(...MEMBER_ROLE_ERRORS.REASON_REQUIRED);
       if (!expected) throw new k.InputError(STALE_PAGE, 409);
       // only a real true counts as the second confirmation (SEC-18)
       if (isRoleRaise(expected, next) && fields.raiseChecked !== true) throw new k.InputError(RAISE_CHECK_NEEDED, 400);

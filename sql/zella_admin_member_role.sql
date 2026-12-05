@@ -4,13 +4,17 @@
 -- (sql/zella_business_member_admin.sql), but not change their role.
 --   zella_admin_member_set_role(actor, business, member, role, expected role, reason): server only (the edge action
 --   member_set_role, which checked the admin's session and two step sign in; the database checks the admin again:
---   businesses.manage, NOT_ALLOWED). Admin, manager, staff and viewer only: nobody is made an owner and an owner is never
+--   businesses.manage, NOT_ALLOWED). Manager, staff and viewer as the new role (and Admins moved down): nobody is made an owner and an owner is never
 --   changed here (D-115: that waits for ownership transfer, G4), OWNER_NOT_HERE. A reason of 10 to 300 characters
 --   (REASON_REQUIRED). One change to the business's members at a time (the business row is held), only from the role
 --   the page showed (STALE), never to the same role (NO_CHANGE). A member of another business is NOT_MEMBER (TEN-7).
+--   Every active owner of the business is told in the app, one notification each (L1, owner 5 Dec 2026, as D-151; no
+--   name or email address in it, UX-24).
 --   The member's status is kept (a deactivated member stays deactivated). Audit member.role_changed on that business
 --   (role before and after, the reason) in the same transaction. Codes: NOT_ALLOWED, BAD_ROLE, OWNER_NOT_HERE,
---   REASON_REQUIRED, NOT_FOUND, NOT_MEMBER, STALE, NO_CHANGE. Answer { user_id, role, before, status }.
+--   ADMIN_OWNER_ONLY (L2, owner 5 Dec 2026: from here a member is made at most a Manager; only the business owner makes
+--   an Admin, REQ-LC-06; an existing Admin can still be moved down), REASON_REQUIRED, NOT_FOUND, NOT_MEMBER, STALE, NO_CHANGE, OPEN_INVITATION (a member who isn't active has an open
+--   invitation to this business: accepting it would give them its role back, so it is closed first). Answer { user_id, role, before, status }.
 -- Who can do what after it: admins with businesses.manage change admin, manager, staff and viewer roles through the
 -- edge; signed in and signed out callers can't run it (SEC-7). The business app's own team page is unchanged.
 -- Dependencies: sql/zella_number_orders.sql (zella_actor_can; applied).
@@ -32,7 +36,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
   end if;
   if to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'de29eff3243b9605c51ab6fca0ae0b2c' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '6c3c063c4ec080d57ce9f531c5e03307' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_member_set_role already exists';
   end if;
 end $$;
@@ -45,6 +49,8 @@ begin
   -- D-115: owners are made and changed only by ownership transfer
   if p_role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
   if p_role is null or p_role not in ('admin', 'manager', 'staff', 'viewer') then raise exception 'BAD_ROLE'; end if;
+  -- L2 (owner, 5 Dec 2026, replaces D-115 for this path): only the business owner makes someone an Admin (REQ-LC-06)
+  if p_role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
   -- one change to this business's members at a time
   perform 1 from public.businesses where id = p_business for update;
@@ -55,18 +61,31 @@ begin
   -- only from what the page showed
   if m.role is distinct from p_expected then raise exception 'STALE'; end if;
   if m.role = p_role then raise exception 'NO_CHANGE'; end if;
+  -- accepting an open invitation gives a member who isn't active the invitation's role back (zella_accept_my_invitations),
+  -- which would silently undo this change: close the invitation first (CodeAnt, #697)
+  if m.status <> 'active' and exists (select 1 from public.business_invitations i where i.business_id = p_business and i.auth_user_id = p_user
+       and i.status in ('pending', 'sent') and i.role <> 'owner' and (i.expires_at is null or i.expires_at > now())) then
+    raise exception 'OPEN_INVITATION';
+  end if;
   update public.business_members set role = p_role where business_id = p_business and user_id = p_user;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, p_actor, 'member.role_changed', 'business_member', null,
           jsonb_build_object('user_id', p_user, 'role', m.role, 'status', m.status),
           jsonb_build_object('user_id', p_user, 'role', p_role, 'status', m.status, 'reason', v_reason));
+  -- L1 (owner, 5 Dec 2026): the business's owners are always told, in the app, one notification each, as for an
+  -- invitation (D-151); no name or email address in it, so a push carries no personal data (UX-24)
+  perform public.zella_notify(p_business, 'member_role_changed_by_zella_voice', 'Zella Voice changed a role on your team',
+                              'A Zella Voice admin changed a team member''s role from ' || case m.role when 'staff' then 'staff member' else m.role end
+                                || ' to ' || case p_role when 'staff' then 'staff member' else p_role end || '. Open Team access to see who.',
+                              'info', 'settings', p_user, o.user_id)
+     from public.business_members o where o.business_id = p_business and o.role = 'owner' and o.status = 'active';
   return jsonb_build_object('user_id', p_user, 'role', p_role, 'before', m.role, 'status', m.status);
 end $$;
 revoke all on function public.zella_admin_member_set_role(uuid, uuid, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.zella_admin_member_set_role(uuid, uuid, uuid, text, text, text) to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'de29eff3243b9605c51ab6fca0ae0b2c' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '6c3c063c4ec080d57ce9f531c5e03307' then
     raise exception 'VERSION_MISMATCH: zella_admin_member_set_role after the change is not this file''s version';
   end if;
 end $$;

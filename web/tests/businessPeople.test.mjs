@@ -16,9 +16,11 @@ import { ROLE_CHOICES, roleChoices, roleLabel } from "../src/business/people.js"
 
 test("role choices: admin, manager, staff and viewer, never owner, never the role they have", () => {
   assert.deepEqual(ROLE_CHOICES.map(([v]) => v), ["admin", "manager", "staff", "viewer"]);
-  assert.deepEqual(roleChoices({ role: "staff", status: "active" }).map(([v]) => v), ["admin", "manager", "viewer"]);
+  // L2 (owner, 5 Dec 2026): the admin path makes at most a Manager; only the business owner makes an Admin (REQ-LC-06)
+  assert.deepEqual(roleChoices({ role: "staff", status: "active" }).map(([v]) => v), ["manager", "viewer"]);
+  assert.deepEqual(roleChoices({ role: "admin", status: "active" }).map(([v]) => v), ["manager", "staff", "viewer"]);
   assert.deepEqual(roleChoices({ role: "owner", status: "active" }), []);   // owners change only by ownership transfer
-  assert.deepEqual(roleChoices({ role: "viewer", status: "suspended" }).map(([v]) => v), ["admin", "manager", "staff"]);
+  assert.deepEqual(roleChoices({ role: "viewer", status: "suspended" }).map(([v]) => v), ["manager", "staff"]);
   assert.deepEqual(roleChoices(null), []);
   assert.equal(roleLabel("manager"), "Manager");
   assert.equal(roleLabel("owner"), "Owner");
@@ -76,7 +78,7 @@ test("the role pop-up: picker, a check box only when raising, and the words the 
   const t = src("business/PeopleTab.jsx");
   assert.match(t, /<RolePicker /);
   assert.doesNotMatch(t, /<option value="">Choose a role<\/option>/);
-  assert.match(t, /Their role now: \$\{roleLabel\(m\.role\)\}\. The new role decides what they can see and do in this business's workspace\. An owner can only be made or changed through an ownership transfer\./);
+  assert.match(t, /Their role now: \$\{roleLabel\(m\.role\)\}\. The new role decides what they can see and do in this business's workspace\. Only the business owner can make someone an Admin\. An owner can only be made or changed through an ownership transfer\./);
   assert.match(t, /raising && \(/);
   assert.match(t, /I checked the business owner asked for this\./);
   // the pop-up sends the role and check box shown when Change role is pressed; only a ticked box counts
@@ -112,4 +114,11 @@ test("onlyOwner: the only active owner can't be deactivated, so its row doesn't 
   assert.equal(onlyActiveOwner([a, b, c], a), true);
   assert.equal(onlyActiveOwner([a, { ...b, status: "active" }, c], a), false);
   assert.equal(onlyActiveOwner([a, c], c), false);
+});
+
+test("Members states are DotText (a dot and a word), never coloured pills (DESIGN_SYSTEM A9)", () => {
+  const t = src("business/PeopleTab.jsx");
+  assert.match(t, /<td data-label="Status"><DotText tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\)\}<\/DotText><\/td>/);
+  assert.match(t, /m\.two_step === true \? <DotText tone="success">On<\/DotText> : m\.two_step === false \? <DotText tone="neutral">Off<\/DotText> : <span className="op-muted">Not known<\/span>/);
+  assert.doesNotMatch(t, /<Pill tone=\{m\.status/);
 });

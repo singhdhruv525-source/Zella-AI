@@ -113,7 +113,7 @@ is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownersh
 sensitive action (`SEC-18`): the pop-up asks for a second confirmation (a check box) and the edge action
 `member_set_role` refuses a raise without `raiseChecked: true`, before the database. The one role list with each role's
 line is `web/src/copy/labels.js` `MEMBER_ROLES` (the business role is called "Viewer" in both apps), shown by
-`web/src/business/RolePicker.jsx`.
+`web/src/business/RolePicker.jsx`. Owner answers of 5 Dec 2026 on #697: L1, every role change made here sends each active business owner one in-app notification (as D-151 for invitations; kind `member_role_changed_by_zella_voice`, no name or email address, UX-24); L2, from here a member is made at most a Manager: only the business owner makes someone an Admin (REQ-LC-06; replaces D-115 for this path; `ADMIN_OWNER_ONLY`, refused by the edge and the database), an existing Admin can still be moved down. A member who isn't active with an open invitation to the business can't be changed until the invitation is closed (`OPEN_INVITATION`: accepting it would bring back the invitation's role).
 
 **REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
 - `businesses.view` / `businesses.manage`
