@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# The failed payment stop, part R12b (#169 rebuild, docs/admin/PR169_REBUILD_PLAN.md section 5; owner decisions D-112,
+# D-124, D-125, D-132 of 5 Dec 2026), sql/zella_payment_stop_writes.sql: members' writes to the business's data are
+# refused with PAYMENT_REQUIRED while the business is stopped and payment_stop_live is on; a dry run only while off.
+# Checks: before (a stopped business's member writes freely); refuses repeatable read; applies, twice; every table with
+# business_id is listed exactly once, every guarded table has the trigger and no other table has it; while off: nothing
+# refused, each write counted as a dry run; while on: every guarded table refuses a member of the stopped business
+# (each table, one by one), no exempt table does, and the same writes by a member of another business are never refused;
+# through row security as the app does: a customer change, a new appointment, a removed blocked time refused; opt-out
+# fields allowed (NN-8), a mixed change refused; the server key (AI receptionist, webhooks, workers) and a Zella Voice
+# admin never refused; a write a trigger makes for an allowed write is never refused; consent and data erasure
+# functions allowed; taking a member off the team and one's own availability allowed, an invitation refused (D-132);
+# paying ends it at once; rollback (twice), R12a's rollback refuses while the guard exists, applies again; drift refused.
+# Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites}
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
+F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
+trg() { q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and not tgisinternal"; }
+MA=${U}8; MB=${U}9
+q "insert into auth.users (id, email, invited_at) values ('$MA', 'a@aiphone.test', now()), ('$MB', 'b@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MA', 'owner', 'active'), ('$B', '$MB', 'owner', 'active');
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$A', 'past_due', now() - interval '1 hour'), ('$B', 'active', null)" > /dev/null || { bad fixtures; finish; exit 1; }
+claims() { printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"%s\"}'" "$1" "${2:-authenticated}"; }
+# as a member, the way a function the app calls writes (row security not in play)
+mem() { "${P[@]}" -c "set client_min_messages = warning" -c "$(claims "$1")" -c "$2" 2>&1 | grep -v -E '^(DETAIL|HINT|CONTEXT|LINE|QUERY| )' | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^$' | tail -1; }
+# as a member through the API role and row security, the way the app's direct table writes run
+app() { "${P[@]}" -c "set client_min_messages = warning" -c "$(claims "$1")" -c "set role authenticated" -c "$2" 2>&1 | grep -v -E '^(DETAIL|HINT|CONTEXT|LINE|QUERY| )' | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^$' | tail -1; }
+switch() { q "update public.platform_settings set value = '$1'::jsonb where key = 'payment_stop_live'" > /dev/null; }
+writes() { q "select coalesce((select (counts #>> '{$1,writes}') from public.payment_stop_events where business_id = '$A'), '0')"; }
+# every table in a list (guarded true or false): one attempted write each as a member of business $2; prints the
+# tables whose answer was (want=refused) not PAYMENT_REQUIRED, or (want=allowed) PAYMENT_REQUIRED. Nothing is kept.
+sweep() { "${P[@]}" -c "set client_min_messages = warning" -c "$(claims "$3")" -c "do \$\$
+declare t text; e text; bad text[] := '{}';
+begin
+  for t in select table_name from public.payment_stop_tables where guarded = $1 order by 1 loop
+    begin
+      if t = 'businesses' then update public.businesses set name = name where id = '$2';
+      else execute format('insert into public.%I (business_id) values (%L)', t, '$2'); end if;
+      raise exception 'WROTE';
+    exception when others then e := sqlerrm; end;
+    if ('$4' = 'refused') <> (e = 'PAYMENT_REQUIRED') then bad := bad || (t || '=' || left(e, 40)); end if;
+  end loop;
+  raise notice 'BAD:%', array_to_string(bad, ',');
+end \$\$" 2>&1 | grep -o 'BAD:.*' | sed 's/^BAD://'; }
+CU=ca000000-0000-0000-0000-0000000002a1; BT=ca000000-0000-0000-0000-0000000002a2
+q "insert into public.customers (id, business_id, first_name, phone) values ('$CU', '$A', 'Pat', '+15125550301');
+   insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BT', '$A', 'Lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "seed"
+
+[ "$(app "$MA" "update public.customers set notes = 'before' where id = '$CU'")" = "" ] && ok "before: a stopped business's member changes a customer freely" || bad "before"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies: 89 guarded tables" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+M1=$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && [ "$(q "select md5(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure))")" = "$M1" ] && ok "applies again (one trigger each)" || bad "twice"
+[ "$(q "select count(*) from (select c.relname::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relispartition and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped) union select 'businesses') x full join public.payment_stop_tables l on l.table_name = x.t where x.t is null or l.table_name is null")" = 0 ] \
+  && ok "every table with a business's rows is listed exactly once (178)" || bad "list"
+[ "$(q "select count(*) from public.payment_stop_tables l where l.guarded <> exists (select 1 from pg_trigger t where t.tgrelid = ('public.' || l.table_name)::regclass and t.tgname = 'zella_payment_stop_guard' and t.tgenabled = 'O' and (t.tgtype & 31) = 31)")" = 0 ] \
+  && ok "each guarded table has the trigger (before, each row, insert, update and delete); no other table has it" || bad "triggers"
+"${P[@]}" -c "alter table public.calls add column zz int" > /dev/null; q "create table public.zz_new (id int, business_id uuid)" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zz_new* ]] && ok "a new table with business_id that isn't decided stops the file" || bad "new table"
+q "drop table public.zz_new; alter table public.calls drop column zz" > /dev/null
+
+# switch off: a dry run only (D-125)
+switch false
+[ "$(app "$MA" "update public.customers set notes = 'off' where id = '$CU'")" = "" ] && [ "$(writes dry_run)" = 1 ] && ok "while off: the member's change goes through, counted as a dry run" || bad "off $(writes dry_run)"
+[ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "while off: no guarded table refuses" || bad "off sweep"
+
+# switch on
+switch true
+R=$(sweep true "$A" "$MA" refused); [ "$R" = "" ] && ok "while on: each of the 89 guarded tables refuses a member of the stopped business with PAYMENT_REQUIRED" || bad "guarded not refused: $R"
+R=$(sweep false "$A" "$MA" allowed); [ "$R" = "" ] && ok "no table outside the list refuses (opt-outs, billing, notices, duties, records)" || bad "exempt refused: $R"
+R=$(sweep true "$B" "$MB" allowed); [ "$R" = "" ] && ok "another business's member is never refused (other businesses untouched)" || bad "B refused: $R"
+[ "$(app "$MA" "update public.customers set notes = 'on' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "through row security: a customer change is refused" || bad "app customer"
+[ "$(app "$MA" "insert into public.appointments (business_id, customer_id, start_time, end_time) values ('$A', '$CU', now() + interval '2 days', now() + interval '2 days 1 hour')")" = PAYMENT_REQUIRED ] && ok "a new appointment is refused" || bad "app appointment"
+[ "$(app "$MA" "delete from public.blocked_times where id = '$BT'")" = PAYMENT_REQUIRED ] && [ "$(q "select count(*) from public.blocked_times where id = '$BT'")" = 1 ] && ok "a delete is refused, the row kept" || bad "app delete"
+[ "$(q "select notes from public.customers where id = '$CU'")" = off ] && ok "nothing refused was saved" || bad "saved"
+[ "$(app "$MA" "update public.customers set do_not_sms = true, do_not_call = true, updated_at = now() where id = '$CU'")" = "" ] && [ "$(q "select do_not_sms and do_not_call from public.customers where id = '$CU'")" = t ] \
+  && ok "an opt-out is always recorded (NN-8)" || bad "opt-out"
+[ "$(app "$MA" "update public.customers set do_not_email = true, notes = 'sneak' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "an opt-out mixed with another change is refused" || bad "mixed"
+[ "$(srv "update public.customers set notes = 'server' where id = '$CU'")" = "" ] && ok "the server key (AI receptionist, webhooks, workers) is never refused" || bad "server"
+[ "$(mem "${U}3" "update public.customers set notes = 'admin' where id = '$CU'")" = "" ] && ok "a Zella Voice admin is never refused" || bad "admin"
+[ "$(mem "$MA" "update public.customers set notes = 'x' where id = '$CU'" | head -1)" = PAYMENT_REQUIRED ] && [ "$(mem "" "update public.customers set notes = 'anon' where id = '$CU'")" = "" ] \
+  && ok "a session with no person (the server) is never refused" || bad "no person"
+q "create function public.zz_side() returns trigger language plpgsql security definer set search_path = public as \$\$ begin update public.customers set notes = 'side' where id = '$CU'; return new; end \$\$;
+   create trigger zz_side after insert on public.contact_consents for each row execute function public.zz_side()" > /dev/null
+R=$(mem "$MA" "insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source) values ('$A', '$CU', 'sms', 'transactional', 'opted_out', 'staff')")
+[ "$(q "select notes from public.customers where id = '$CU'")" = side ] && ok "a write a trigger makes for an allowed write is never refused" || bad "side: $R"
+q "drop trigger zz_side on public.contact_consents; drop function public.zz_side()" > /dev/null
+# zella_erase_customer itself fails on production's schema today (it sets customers.qualification to null, which is
+# not null; reported separately), so this proves only that the guard lets its writes through: the error, if any, is
+# never PAYMENT_REQUIRED
+R=$("${P[@]}" -c "$(claims "$MA")" -c "select public.zella_erase_customer('$A', '$CU')" 2>&1 | grep -m1 '^ERROR' || echo none)
+[[ "$R" != *PAYMENT_REQUIRED* ]] && ok "the erasure function for a data request is not refused by the guard (PRV-5); its own answer: $R" || bad "erase refused"
+[ "$(mem "$MA" "update public.business_members set accepts_work = false where user_id = '$MA'")" = "" ] && ok "a person's own availability is allowed (own profile)" || bad "own"
+q "insert into auth.users (id, email, invited_at) values ('${U}a', 'c@aiphone.test', now()); insert into public.business_members (business_id, user_id, role, status) values ('$A', '${U}a', 'staff', 'active')" > /dev/null
+[ "$(mem "$MA" "update public.business_members set role = 'admin' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "a role change is refused" || bad "role"
+[ "$(mem "$MA" "update public.business_members set status = 'suspended' where user_id = '${U}a'")" = "" ] && ok "taking a member off the team is allowed (D-132, security)" || bad "deactivate: $(q "select status from public.business_members where user_id = '${U}a'")"
+[ "$(mem "$MA" "update public.business_members set status = 'active' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "putting them back is refused" || bad "reactivate"
+[ "$(mem "$MA" "insert into public.business_invitations (business_id, email, role) values ('$A', 'new@aiphone.test', 'staff')")" = PAYMENT_REQUIRED ] && ok "an invitation is refused (D-132)" || bad "invite"
+
+# paying ends it at once
+q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
+[ "$(app "$MA" "update public.blocked_times set title = 'Paid' where id = '$BT'")" = "" ] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Paid ] && [ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "paid: every guarded table takes writes again at once" || bad "paid"
+
+# rollback
+switch false
+[[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_payment_stop_guard* ]] && ok "R12a's rollback refuses while the guard exists" || bad "R12a rb"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses repeatable read" || bad "rb iso"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(trg)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_tables') is null and to_regprocedure('public.zella_payment_stop_guard()') is null")" = t ] && ok "rollback removes every trigger, the function and the list" || bad "rb"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "rollback twice" || bad "rb twice"
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
+switch true
+[ "$(app "$MA" "update public.customers set first_name = 'Sam' where business_id = '$A'")" = "" ] && ok "after the rollback nothing is refused" || bad "after rb"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies again after the rollback" || bad "reapply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed guard" || bad "drift apply"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
+finish
