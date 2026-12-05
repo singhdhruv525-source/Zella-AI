@@ -20,7 +20,7 @@ declare f record; n bigint; users text;
 begin
   for f in select * from (values
       ('public.zella_tenant_mismatch_clean(jsonb)', 'a7838bd3866487e58e8a35ec1c4b1828'),
-      ('public.zella_record_tenant_mismatch(jsonb)', 'e3711cc8895f3a42c0753eab085ad046'),
+      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then

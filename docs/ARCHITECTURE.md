@@ -533,7 +533,8 @@ guarded work in a subtransaction, and on a `TENANT_MISMATCH` refusal calls `zell
 answers with a refusal; a refusal that reaches n8n or an edge function is posted by that adapter to the same function
 in a new request. Each record goes to the append only, server only `tenant_mismatches` (function, reason code, actor
 kind, the trusted business, the business owning the foreign record, record and provider IDs only, never personal data,
-`PRV-7`; kept 7 years, `PRV-4`) and raises one grouped urgent platform alert, `tenant_mismatch`, that alert rules can't
+`PRV-7`; kept 7 years, `PRV-4`; a platform security record with no `business_id` column on purpose, so the whole
+business export and other per business sweeps never pick it up, `TEN-8`) and raises one grouped urgent platform alert, `tenant_mismatch`, that alert rules can't
 switch off. `zella_refuse_tenant_mismatch(jsonb)` raises the same convention for guards; a signed in person's error
 never names the other business or its records (`SEC-14`). Not covered yet: a signed in member's direct table write
 refused by a guard trigger is refused but not recorded; there is no admin read of the log yet (`TEN-6`; the alert is

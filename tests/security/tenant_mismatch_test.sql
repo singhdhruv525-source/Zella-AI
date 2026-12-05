@@ -41,10 +41,10 @@ do $$ begin assert pg_temp.worker_for_a('6b000000-0000-4000-8000-0000000000cb') 
 reset role;
 do $$ begin
   assert not exists (select 1 from public.sms_messages where message_body = 'zt6'), 'nothing was sent or queued';
-  assert (select count(*) from public.tenant_mismatches where business_id = '6b000000-0000-4000-8000-00000000000a'
+  assert (select count(*) from public.tenant_mismatches where trusted_business_id = '6b000000-0000-4000-8000-00000000000a'
             and other_business_id = '6b000000-0000-4000-8000-00000000000b' and reason = 'customer_other_business'
             and ids = '{"customer_id": "6b000000-0000-4000-8000-0000000000cb"}') = 1, 'one record under A naming B';
-  assert not exists (select 1 from public.tenant_mismatches where '6b000000-0000-4000-8000-00000000000c' in (business_id, other_business_id)), 'C untouched';
+  assert not exists (select 1 from public.tenant_mismatches where '6b000000-0000-4000-8000-00000000000c' in (trusted_business_id, other_business_id)), 'C untouched';
 end $$;
 
 -- A guard trigger is a security definer function: it calls the refuse helper as its owner, whoever writes.
@@ -75,7 +75,7 @@ do $$ declare u text; v_det text; begin
 end $$;
 reset role;
 do $$ begin
-  assert (select count(*) from public.tenant_mismatches where '6b000000-0000-4000-8000-00000000000a' in (business_id, other_business_id)) = 1
+  assert (select count(*) from public.tenant_mismatches where '6b000000-0000-4000-8000-00000000000a' in (trusted_business_id, other_business_id)) = 1
      and (select count(*) from public.platform_alerts where kind = 'tenant_mismatch') = 1
      and (select occurrences from public.platform_alerts where kind = 'tenant_mismatch') = 1, 'the refuse helper wrote nothing';
 end $$;

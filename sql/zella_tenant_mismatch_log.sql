@@ -15,8 +15,10 @@
 --   browser is not trusted to report it, and holds no service credential).
 -- WHAT IT ADDS (new objects only; nothing existing changes):
 --   1. public.tenant_mismatches: append only (updates refused; deletes only of rows older than 7 years, PRV-4 audit
---      and security retention). Mixed scope (TEN-10): scope 'business' when the trusted business is known, else
---      'platform'. Holds the function, the reason code, the actor kind, the trusted business, the business that owns
+--      and security retention). A platform security record that names businesses (TEN-10): it has NO business_id
+--      column on purpose, so per business sweeps that find tenant tables by that column (the whole business export,
+--      zella_export_tables, TEN-8) never pick it up and give one business rows naming another. The trusted business is
+--      trusted_business_id (input key business_id); scope is 'business' when it is known, else 'platform'. Holds the function, the reason code, the actor kind, the trusted business, the business that owns
 --      the foreign record, and record or provider IDs only. No phone numbers, emails, names or message text (PRV-7):
 --      any ID value that is not a UUID or a short opaque token is stored as "redacted". No foreign key to businesses on
 --      purpose: a security record outlives a deleted business (PRV-4). Row security on, no policies for signed in
@@ -60,7 +62,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_tenant_mismatch_clean(jsonb)', 'a7838bd3866487e58e8a35ec1c4b1828'),
-      ('public.zella_record_tenant_mismatch(jsonb)', 'e3711cc8895f3a42c0753eab085ad046'),
+      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
@@ -70,7 +72,7 @@ begin
   if to_regclass('public.tenant_mismatches') is not null then
     select string_agg(column_name || ':' || data_type, ',' order by ordinal_position) into cols
       from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches';
-    if cols is distinct from 'id:uuid,occurred_at:timestamp with time zone,scope:text,business_id:uuid,other_business_id:uuid,actor_kind:text,function_name:text,reason:text,ids:jsonb,alert_id:uuid' then
+    if cols is distinct from 'id:uuid,occurred_at:timestamp with time zone,scope:text,trusted_business_id:uuid,other_business_id:uuid,actor_kind:text,function_name:text,reason:text,ids:jsonb,alert_id:uuid' then
       raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
     end if;
   end if;
@@ -80,17 +82,17 @@ create table if not exists public.tenant_mismatches (
   id uuid primary key default gen_random_uuid(),
   occurred_at timestamptz not null default now(),
   scope text not null check (scope in ('business', 'platform')),
-  business_id uuid,
+  trusted_business_id uuid,
   other_business_id uuid,
   actor_kind text not null check (actor_kind in ('member', 'call', 'link', 'webhook', 'worker', 'api_key', 'scheduler', 'service')),
   function_name text not null check (function_name ~ '^[a-z_][a-z0-9_]{0,62}$'),
   reason text not null check (reason ~ '^[a-z][a-z0-9_]{0,60}$'),
   ids jsonb not null default '{}'::jsonb check (jsonb_typeof(ids) = 'object'),
   alert_id uuid,
-  constraint tenant_mismatches_scope_business_check check ((scope = 'business') = (business_id is not null))
+  constraint tenant_mismatches_scope_business_check check ((scope = 'business') = (trusted_business_id is not null))
 );
 create index if not exists tenant_mismatches_occurred_idx on public.tenant_mismatches (occurred_at desc);
-create index if not exists tenant_mismatches_business_idx on public.tenant_mismatches (business_id, occurred_at desc) where business_id is not null;
+create index if not exists tenant_mismatches_business_idx on public.tenant_mismatches (trusted_business_id, occurred_at desc) where trusted_business_id is not null;
 create index if not exists tenant_mismatches_other_business_idx on public.tenant_mismatches (other_business_id, occurred_at desc) where other_business_id is not null;
 alter table public.tenant_mismatches enable row level security;
 revoke all on table public.tenant_mismatches from public, anon, authenticated, service_role;
@@ -157,7 +159,7 @@ begin
   v_alert := public.zella_platform_alert('tenant_mismatch', 'A cross-business request was refused',
     (c ->> 'function') || ': ' || (c ->> 'reason'), 'urgent', null, 'tenant_mismatch',
     jsonb_build_object('last_id', v_id, 'last_function', c ->> 'function', 'last_reason', c ->> 'reason'));
-  insert into public.tenant_mismatches (id, scope, business_id, other_business_id, actor_kind, function_name, reason, ids, alert_id)
+  insert into public.tenant_mismatches (id, scope, trusted_business_id, other_business_id, actor_kind, function_name, reason, ids, alert_id)
   values (v_id, case when c ->> 'business_id' is null then 'platform' else 'business' end, (c ->> 'business_id')::uuid,
           (c ->> 'other_business_id')::uuid, c ->> 'actor_kind', c ->> 'function', c ->> 'reason', c -> 'ids', v_alert);
   return v_id;

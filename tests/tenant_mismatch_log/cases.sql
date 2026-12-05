@@ -39,7 +39,7 @@ reset role;
 do $$ declare m public.tenant_mismatches; begin
   if exists (select 1 from public.customers where first_name = 'zt6 refused write') then raise exception 'FAIL the refused write was kept'; end if;
   select * into strict m from public.tenant_mismatches;
-  if m.scope <> 'business' or m.business_id <> '6a000000-0000-4000-8000-00000000000a' or m.other_business_id <> '6a000000-0000-4000-8000-00000000000b'
+  if m.scope <> 'business' or m.trusted_business_id <> '6a000000-0000-4000-8000-00000000000a' or m.other_business_id <> '6a000000-0000-4000-8000-00000000000b'
      or m.actor_kind <> 'worker' or m.function_name <> 'zt6_entry' or m.reason <> 'customer_other_business' then
     raise exception 'FAIL wrong record: %', row_to_json(m);
   end if;
@@ -90,7 +90,7 @@ select public.zella_record_tenant_mismatch('{"function": "Drop Table x;", "reaso
 reset role;
 do $$ begin
   if (select count(*) from public.tenant_mismatches where function_name = 'unknown' and reason = 'unspecified' and actor_kind = 'service'
-        and scope = 'platform' and business_id is null and ids = '{}') <> 2 then raise exception 'FAIL junk input not normalized'; end if;
+        and scope = 'platform' and trusted_business_id is null and ids = '{}') <> 2 then raise exception 'FAIL junk input not normalized'; end if;
   if (select occurrences from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 4 then
     raise exception 'FAIL a switched off rule silenced the urgent alert';
   end if;
@@ -131,4 +131,13 @@ do $$ declare ok boolean; begin
   if exists (select 1 from public.tenant_mismatches where function_name = 'zt6_old') then raise exception 'FAIL an expired row could not be deleted'; end if;
 end $$;
 select 'PASS rows are never updated or deleted, except deletion after their 7 year retention';
+-- A business export never carries the log (TEN-8): it names other businesses and their record IDs.
+do $$ begin
+  if 'tenant_mismatches' = any (public.zella_export_tables()) then raise exception 'FAIL tenant_mismatches is in a business export'; end if;
+  if exists (select 1 from unnest(public.zella_export_tables()) t join information_schema.columns c
+               on c.table_schema = 'public' and c.table_name = t and c.column_name = 'other_business_id') then
+    raise exception 'FAIL a business export includes a table naming other businesses';
+  end if;
+end $$;
+select 'PASS a business export never includes the log or any table with an other_business_id column';
 drop function public.zt6_entry();
