@@ -17,6 +17,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_x" || exit 1
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "${DB}_d" || exit 1
+zella_require_not_template "$DB" "${DB}_x" "${DB}_d" || exit 1   # never the template build_live.sh copies
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 MIG="$REPO/sql/zella_no_card_details.sql"; RB="$REPO/sql/rollback/zella_no_card_details_rollback.sql"
 SIG="public.zella_brain_prompt(uuid)"; PROD_MD5=87466ed3ae42a7f4767fbcae7de238c0; NEW_MD5=291dd344249d98c486c88edde1327297

@@ -17,6 +17,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${DB:-zella_fixc}
 # never the shared template: build_live.sh would hand it back as it is, and this suite would change it (review 6182355085)
 if [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ]; then echo "run.sh: DB must differ from ZPG_TEMPLATE" >&2; exit 1; fi
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_not_template "$DB" "${DB}_mail" || exit 1   # its second database too
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_live_switches.sql"; RB="$REPO/sql/rollback/zella_live_switches_rollback.sql"
