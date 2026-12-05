@@ -92,6 +92,8 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-161 (5 Dec 2026)** | an admin-started upgrade only when the business asked; the prorated bill is paid at once by the business owner on the confirm screen (D-159); the plan changes only when paid; unpaid, the pending upgrade ends within the preview window | A11.1 | not built (G-33) |
 | **D-162 (5 Dec 2026)** | a downgrade over the new plan's limits shows the lost benefits and the price to keep the extras; accepted extras are added to the bill | A11.2 | not built (G-34) |
 | **D-200 (5 Dec 2026)** | unpaid pay-as-you-go usage alone never stops service; only an unpaid plan bill does (D-137); usage gets the normal unpaid-invoice reminders | A7.2 | the stop rule already follows it (#691); #703's grant is being aligned |
+| **D-201 (5 Dec 2026), "New period, never overage"** | when the early bill is verified paid, the new period opens at the renewal moment from our scheduler; Stripe's renewal events only confirm and record. With automatic payment on, the renewal hour's usage is counted and moved into the new period once Stripe's paid event opens it. Usage timestamped after the renewal moment is never charged as pay-as-you-go | A7.2, §6.3 | not built: G-44 |
+| **D-202 (5 Dec 2026)** | a plan bill Stripe marks uncollectible is listed but not payable in the app, and the paused alert says only: "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." No promise to take the payment or turn service back on | A8 | #702 |
 | **D-197 (5 Dec 2026)** | keep the D4 final notice: sent the day before Stripe's last automatic card retry, only when automatic payment is on, with its SMS; only D5 (the old day 5 pause) is retired | `docs/BILLING_EMAILS.md` | in review (#699) |
 | **D-153 (5 Dec 2026)** | turning automatic payment back on while stopped charges the open plan bill at once (idempotent); service resumes when it is paid | A9 | not built (G-28) |
 | **D-154 (5 Dec 2026)** | grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | A8 | not built (G-29) |
@@ -343,9 +345,13 @@ Rules that make it safe:
   and the draft are removed and the normal renewal invoice becomes the bill.
 - **One payable plan bill.** The early bill is the only plan bill with money due; Stripe's renewal invoice is $0 for the
   plan. The `prepaid_bills` row (unique business + period, with a version) ties them together.
-- **The grant.** The new plan period opens from the renewal invoice once Stripe has finalized it with our credit line
-  (`invoice.finalized`, billing reason `subscription_cycle`, the plan line netted to $0 by our credit, bound to the
-  `prepaid_bills` row) **and** the period's early bill is paid. It never waits for the rest of that invoice to be paid:
+- **The grant (D-201, owner, 5 Dec 2026: "New period, never overage").** When the period's early bill is verified paid
+  (its own `invoice.paid`, fetched and bound to the `prepaid_bills` row and amount), our scheduler opens the new plan
+  period at the renewal moment itself, with its allowances, so usage after the renewal moment never lands in the old
+  period or as pay-as-you-go. Stripe's renewal invoice (`invoice.finalized` and `invoice.paid`, billing reason
+  `subscription_cycle`, the plan line netted to $0 by our credit, bound to the `prepaid_bills` row) only confirms and
+  records it; a mismatch there raises an alert and changes nothing already granted (G-44). Before G-44 is built, the
+  period opens from that finalized renewal invoice, as #703 builds it. It never waits for the rest of that invoice to be paid:
   pay-as-you-go usage on it is a separate charge. With automatic payment off, an invoice that still has usage on it
   stays open for the owner to pay, and that never holds back the plan period or its allowances. The early bill's own
   `invoice.paid` (billing reason `manual`, bound to the `prepaid_bills` row and amount) opens the period at once when the
@@ -360,8 +366,10 @@ Rules that make it safe:
   stopped; then the early bill paid: the period opens once (#703; CodeAnt on #689).
 - **Unpaid usage is not the plan bill (D-200, owner, 5 Dec 2026).** Unpaid pay-as-you-go usage alone never stops
   service; only an unpaid plan bill does (D-137). Usage gets the normal unpaid-invoice reminders.
-- **No stop in the gap.** Between the renewal moment and Stripe's $0 renewal invoice (about an hour) the period has not
-  moved yet: the stop check treats "early bill for the next period paid" as not stopped.
+- **No stop and no overage in the gap.** Between the renewal moment and Stripe's $0 renewal invoice (about an hour) the
+  stop check treats "early bill for the next period paid" as not stopped, and with D-201 the new period is already open,
+  so that hour's usage counts against the new allowances. Test (G-44): a call just after the renewal moment with the
+  early bill paid and Stripe's renewal not yet arrived is counted in the new period, never charged as pay-as-you-go.
 - **The credit item never lands anywhere else.** Before any other invoice for the subscription can be created (a plan
   change, an extra line, a final invoice after a cancel, auto pay turned on), the worker deletes the pending credit item
   (`DELETE /v1/invoiceitems/{id}`) and voids or reissues the early bill. If Stripe says the item is already on an
@@ -396,9 +404,12 @@ Rules that make it safe:
 
 **D-144: an upgrade or a new extra line while the credit waits.** The change is allowed and paid with its own
 prorated invoice, and must never absorb the prepaid credit. The worker deletes the credit
-(`prepay_credit_delete:{item}`), sends the change with its unchanged body, and re-creates the credit for the current
-bill total as soon as Stripe returns the change's invoice (`prepay:{sub}:{period}:v{n}:credit_r{k}`). The early bill
-is corrected once the change is paid. Two credits are never on the subscription at once: the swap happens only more
+(`prepay_credit_delete:{item}`), sends the change with its unchanged body, and as soon as Stripe returns the change's
+invoice re-creates the credit for the bill's **unchanged** total, the old plan's (`prepay:{sub}:{period}:v{n}:credit_r{k}`):
+the change is `pending_if_incomplete` (A11.1), so the subscription keeps the old price until the change is paid.
+Only once the change is verified paid and applied are the credit and the early bill corrected to the new total. If the
+change's payment fails, or the pending change expires, nothing more happens: the credit stays at the old total, which
+matches the price the renewal will charge (#708 tests both; CodeAnt on #689). Two credits are never on the subscription at once: the swap happens only more
 than an hour before renewal. A change confirmed in the last hour before renewal, while
 the credit is placed, is refused (`CHANGE_AFTER_RENEWAL`, with the renewal time on the business's clock): nothing is
 queued or held, because its 15-minute quote would be stale after the renewal (D-161). The owner makes it after the
@@ -900,6 +911,7 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-39 | High | Two built paths refund automatically, against the owner's 5 Dec 2026 rule: `zella_extra_line_refund_payment` (`sql/zella_extra_line_money_rules.sql:174-187`) and `zella_extra_line_refund_late` (`sql/zella_location_number_billing.sql:627-639`) queue `POST /v1/refunds` for a payment that arrives after an extra line was withdrawn or not paid in time ("refunded automatically"). Both are on `main`, built and off. | Backend: replace the automatic refund with a `billing_refunds` row in status `requested` (kind `error`, the amount, the reason) and an urgent alert; a Zella Voice owner decides it from the dashboard (G-08). Tests that no refund command is queued without that decision. |
 | G-42 | Medium | D-197 keeps D4 (the day before Stripe's last automatic retry, auto pay on only), but nothing queues D4 today: #699 only gates its renderer (autoPayOn === true), and `docs/BILLING_EMAILS.md` says D4 is not queued by anything yet (CodeAnt round 10 on #699). | Backend: the email sweep queues D4 once per failed invoice, the day before Stripe's last scheduled retry (Stripe's `next_payment_attempt` on the fetched invoice, when it is the last of the schedule), only when the subscription's collection is automatic; key `email:D4:{invoice}:1`; never after the invoice is paid; SMS copy as D1. Tests. |
 | G-43 | High | Part A and Part B disagreed on the early bill's `invoice.paid`: A7.2 opens the plan period from it (billing reason `manual`), while §16.5 mapped `manual` only to the final pay-as-you-go invoice and quarantined the rest, so a paid early bill could leave the owner stopped (CodeAnt round 11 on #689). | Docs: §16.5 now routes `manual` to the early bill too (bound to `prepaid_bills` and amount) and routes the renewal's `invoice.finalized` with our credit line (A7.2 wins). Build: #703's webhook routing follows A7.2, with a test that a paid early bill after the renewal opens the period and is never quarantined. Also (CodeAnt round 13): `subscription_cycle` with our credit line grants nothing while the early bill is unpaid, though Stripe marks the $0 invoice paid; §16.5 and A7.2 say so, and #703 tests an unpaid early bill followed by the $0 renewal's events. |
+| G-44 | High | D-201 ("New period, never overage", owner, 5 Dec 2026) is not built: the early-bill period opens only from Stripe's renewal invoice, about an hour after the renewal moment, and with automatic payment on the renewal hour's usage can land in the old period or as pay-as-you-go. | Backend: the scheduler opens the new period at the renewal moment when the early bill is verified paid (Stripe's renewal events then only confirm and record, alerting on a mismatch); with automatic payment on, usage timestamped in the renewal hour is moved into the new period when Stripe's paid event opens it (a re-bucketing step, idempotent), never charged as pay-as-you-go. Boundary tests: a call one second after the renewal moment in both modes; a failed auto-pay charge (usage waits, stop applies). Go-live blocker. |
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
 | G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
 | G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
@@ -1453,6 +1465,12 @@ is offered a paid plan instead.
 > **Replaced in part (5 Dec 2026):** the 5-day pause below is replaced by the payment stop at once (D-63, D-123,
 > #671 to #683, in review) and, for auto-debit off, by D-137 and D-138 (A7, A8). The text is kept as the record of
 > what is built today.
+>
+> **The renewal hour (D-201, owner, 5 Dec 2026: "New period, never overage"):** with automatic payment on, Stripe
+> charges about an hour after the renewal moment and the new period opens on its paid event. Usage in that hour is
+> counted and, when the period opens, moved into the new period (its allowances, never the old period's, never
+> pay-as-you-go). Usage timestamped after the renewal moment is never charged as pay-as-you-go. If the charge fails,
+> the stop applies as usual (D-142) and that usage waits with the period. Not built: G-44.
 
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
