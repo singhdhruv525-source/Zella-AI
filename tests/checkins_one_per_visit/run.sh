@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # sql/zella_checkins_one_per_visit.sql (D-104) on an isolated copy of production's schema before it (never production):
-# the behavior checks fail without the file and pass with it (applied twice); the rollback (twice) restores the three
+# the behavior checks fail without the file and pass with it (applied twice); two check-ins for one visit written at
+# the same moment leave the second held back; the rollback (twice) restores the three
 # functions, their grants and production's structure exactly; both files refuse a function that drifted; both refuse
 # to run outside read committed and take the schema change lock; the file applies again after the rollback.
 set -euo pipefail
@@ -29,6 +30,32 @@ if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}"
 [ "$(fns)" = "$after_fns" ] && [ "$after_fns" != "$before_fns" ] || { echo "FAIL the first apply changed nothing or a second apply changed the functions"; exit 1; }
 echo "PASS refuses outside read committed; applies, and a second run changes nothing"
 "${P[@]}" -f "$T" | grep -o 'PASS .*'
+# two check-ins for one visit written at the same moment by two sessions: the second waits for the first and is held
+# back (DB-8: a lock per customer, never a bare check then insert). Its own fake business, removed afterwards.
+"${P[@]}" -c "insert into public.businesses (id, name, timezone, is_active, onboarding_status)
+    values ('c2000000-0000-0000-0000-000000000010', 'Check-ins race', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, phone)
+    values ('c2000000-0000-0000-0000-000000000011', 'c2000000-0000-0000-0000-000000000010', 'Bo', '+15555550102');
+  insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status)
+    values ('c2000000-0000-0000-0000-000000000012', 'c2000000-0000-0000-0000-000000000010', 'c2000000-0000-0000-0000-000000000011',
+            'Visit', now() - interval '2 hours', now() - interval '1 hour', 'completed')" > /dev/null
+checkin() { # id, kind
+  echo "insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+    values ('$1', 'c2000000-0000-0000-0000-000000000010', 'c2000000-0000-0000-0000-000000000011',
+            'c2000000-0000-0000-0000-000000000012', '$2', 'sms', now());"; }
+{ echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request; echo "select pg_sleep(2); commit;"; } | "${P[@]}" -f - > /dev/null &
+first=$!; sleep 0.5
+checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | "${P[@]}" -f - > /dev/null
+wait "$first"
+got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010'
+  and kind in ('feedback_request', 'post_appointment_follow_up')")
+"${P[@]}" -c "delete from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010';
+  delete from public.appointments where business_id = 'c2000000-0000-0000-0000-000000000010';
+  delete from public.customers where business_id = 'c2000000-0000-0000-0000-000000000010';
+  delete from public.businesses where id = 'c2000000-0000-0000-0000-000000000010'" > /dev/null
+[ "$got" = "feedback_request=pending,post_appointment_follow_up=skipped" ] \
+  || { echo "FAIL two check-ins for one visit at the same moment: expected the second held back, got $got"; exit 1; }
+echo "PASS two check-ins for one visit at the same moment: the second waits for the first and is held back"
 rollback > /dev/null; rollback > /dev/null
 [ "$(fns)" = "$before_fns" ] || { echo "FAIL the rollback did not restore the three functions and their grants exactly"; exit 1; }
 [ "$(fp)" = "$before" ] || { echo "FAIL the rollback did not restore production's structure exactly"; exit 1; }

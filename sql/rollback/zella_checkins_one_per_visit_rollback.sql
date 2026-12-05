@@ -16,7 +16,7 @@ declare a record;
   mine constant jsonb := jsonb_build_object(
     'public.zella_set_message_policy(uuid,jsonb)', '40f96c7d75ab54dfadfbe4fa12adad40',
     'public.zella_message_policy_for(uuid)', '7d18a3a1bf6afe61bb55a30cf6adcffa',
-    'public.zella_message_policy_trg()', '603c936f467af7243a6e520d6640c37b');
+    'public.zella_message_policy_trg()', 'caa9a0d8645599515d3955600369e130');
 begin
   if to_regclass('public.zella_function_archive') is null
      or not exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit') then
