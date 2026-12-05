@@ -675,6 +675,12 @@ line. First case: F-03, a booking's suggested record (`sql/zella_record_suggesti
 This section is the required design. Tenant isolation is **accepted only when** the automated tests in §6.12 prove
 two things: cross-business access is rejected, and legitimate independent operations still work.
 
+**Status against this design (audit of 5 Dec 2026, `docs/TENANT_ISOLATION_AUDIT.md`).** Production's structure does
+not yet meet §6.4 and §6.9 in full: 4 tenant links use composite foreign keys and 119 use a single column key, 135
+links have no database guard, and work items are completed by ID without a claim token or envelope. The audit lists
+every finding (1 Sev1, 8 Sev2, 14 Sev3), a diagram of each scenario as built, the fix groups, and the proof cases
+(`tests/tenant_isolation/run.sh`, isolated Postgres only, known failures until each group lands).
+
 | Acceptance criterion | Proven by |
 |---|---|
 | Row security on every table, with a membership policy on every tenant table | CI schema test |
