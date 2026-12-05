@@ -93,6 +93,8 @@ zella_location_close_choices
 zella_location_numbers
 zella_contact_window
 zella_business_clock
+zella_tool_policy_shared
+zella_emergency_alert_email
 zella_location_emails
 zella_location_number_billing
 zella_email_intents_one_queue
@@ -114,6 +116,7 @@ zella_email_safety_lines
 zella_email_texting_registration
 zella_owner_dates
 zella_date_cosmetics
+zella_invitation_resend_authorization
 zella_display_timezone
 zella_ownership_transfer
 zella_support_access
