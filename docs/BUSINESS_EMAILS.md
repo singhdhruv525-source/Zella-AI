@@ -61,6 +61,8 @@ Every button and link opens a real page of the app, on any host: a business app 
 `/app/settings/<section>/<page>` from the business Settings registry), the owner journey (`/welcome`,
 `/welcome/setup`), Pay now (`/pay`), or a public page (`/privacy`, `/status`, `/terms`, `/documents`). Never a bare
 `/settings/...` (that is the admin dashboard) or `/` (the admin dashboard on any host but `app.`).
+Receipts, invoices, their PDFs, billing history and "Add a card" open Settings > Billing > Invoices and payments
+(`/app/settings/billing/invoices`); plan, pack and price buttons open Current plan (`/app/settings/billing/plan`).
 `web/tests/emailLinks.test.mjs` collects every link from every email, the notification links (`appPath`) and the
 app links the edge functions build, and checks each against the app's own route table.
 
