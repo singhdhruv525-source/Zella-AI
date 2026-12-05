@@ -193,6 +193,7 @@
     "call_insight.accept": "Accepted call insight",
     "call_insight.dismiss": "Dismissed call insight",
     "call_recording_viewed": "Viewed call recording",
+    "callback.new_sequence": "Callback restarted with new AI attempts",
     "calls.sample_reviewed": "Reviewed a sampled call",
     "calls.sample_transcript_opened": "Opened a sampled call transcript, with a reason",
     "calls.searched": "Searched calls across businesses, with a reason",
