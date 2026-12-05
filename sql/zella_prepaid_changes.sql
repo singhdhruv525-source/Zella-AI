@@ -79,12 +79,12 @@ declare s text; d text;
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": ["9c569e3284c13cd3c2df0f028e9d57c3", "be6de238f4b1e77a2ee487b05685ef6e"],
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
-    "public.zella_prepaid_bill_advance(uuid)": ["08710fd1bf6bb68683b720b55f32aa6b", "aa4673078ae6eb399c5002341a5d7b73"],
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["6b4d9047213e94917950edde16285a4e", "9d804220ad6d20e0a7975bb02364cbf7"],
-    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["3f98846e10ad99e70f752490a51c69e9", "b8ec8eed36fd775ac514ecd09e8657f6"],
+    "public.zella_prepaid_bill_advance(uuid)": ["8b42aa1536525b4555eb2b382e8c8200", "aa4673078ae6eb399c5002341a5d7b73"],
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "af2d1a003b0012d80a24aba02bdca9fc"],
+    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8dfda04ec43272776492f455ae1c5a94", "b11546f489443d9d430f41752bf664c9"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
-    "public.zella_prepaid_failed(billing_outbox)": ["6dc9973118c9c72b9dfb66d81af191b3", "1268b2a1d2c9d4debcf8881670f0f2ba"],
+    "public.zella_prepaid_failed(billing_outbox)": ["27e6de5f0597b9f83173d24a54e9f759", "10580ce6e59dde8a5e073d1de328223d"],
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "d0490061a830f97559f4d3662a5f8b1e"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
@@ -305,10 +305,15 @@ begin
     elsif b.invoice_state = 'open' then
       perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.stripe_invoice_id, 'POST',
         '/v1/invoices/' || b.stripe_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+    elsif b.invoice_state = 'deleted' and b.stripe_item_id is not null and b.item_deleted_at is null then
+      -- Stripe may put a deleted draft's item back to pending, where a later invoice (the renewal) would charge it (G-03)
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_item_delete', 'prepay_item_delete:' || b.stripe_item_id, 'DELETE',
+        '/v1/invoiceitems/' || b.stripe_item_id, '{}'::jsonb, 'prepaid_bill', b.id);
     end if;
     select * into b from public.prepaid_bills where id = b.id;
     if b.status = 'failed' then return 'failed'; end if;
     if b.credit_status in ('none', 'deleted') and b.invoice_state in ('none', 'void', 'deleted')
+       and (b.invoice_state <> 'deleted' or b.stripe_item_id is null or b.item_deleted_at is not null)
        and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending') then
       update public.prepaid_bills set status = 'void', updated_at = now() where id = b.id;
       return 'void';
@@ -593,13 +598,22 @@ declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
 begin
   if r.kind = 'prepay_credit_delete' then
     update public.prepaid_bills set credit_status = 'applied', updated_at = now() where id = b.id and credit_status = 'deleting';
-    if b.status = 'failed' then perform public.zella_prepaid_credit_no_bill(b); end if;
+    if public.zella_prepaid_bills_nothing(b) then perform public.zella_prepaid_credit_no_bill(b); end if;
     if b.status = 'replacing' then perform public.zella_prepaid_bill_advance(b.id); end if;   -- the change goes at once (G-23)
   elsif r.kind = 'prepay_finalize' then
     perform public.zella_prepaid_fail(b.id, 'finalize_refused');
   elsif r.kind = 'prepay_credit_r' then   -- the paid bill has no credit: the renewal would bill the full price
     perform public.zella_platform_alert('prepaid_paid_full_renewal', 'Paid early bill, full renewal invoice: refund or void the renewal invoice',
       'the credit could not be re-created', 'urgent', b.business_id, 'prepaid_paid_full_renewal:' || b.id);
+  elsif r.kind = 'prepay_item_delete' then
+    if r.error like '%resource_missing%' then   -- Stripe deleted it with its draft: gone
+      update public.prepaid_bills set item_deleted_at = coalesce(item_deleted_at, now()), updated_at = now()
+       where id = b.id and r.path = '/v1/invoiceitems/' || b.stripe_item_id;
+      perform public.zella_prepaid_bill_advance(b.id);
+    else
+      perform public.zella_platform_alert('prepaid_item_pending', 'An early bill item may still be pending at Stripe: a person deletes it',
+        'the item of a deleted early bill draft could not be deleted', 'urgent', b.business_id, 'prepaid_item_pending:' || b.id);
+    end if;
   elsif r.kind = 'prepay_draft_delete' then
     if b.status = 'failed' and b.invoice_state = 'draft' then
       update public.prepaid_bills set invoice_state = 'open', updated_at = now() where id = b.id;
@@ -679,7 +693,7 @@ begin
   end if;
   update public.prepaid_bills set credit_status = 'applied', renewal_invoice_id = o ->> 'id', renewal_period_end = p_end, correct_due = false,
          renewal_plan_version_id = (v ->> 'plan_version_id')::uuid, updated_at = now() where id = b.id returning * into b;
-  if b.status = 'failed' then perform public.zella_prepaid_credit_no_bill(b); return false; end if;   -- nothing billed: a person checks
+  if public.zella_prepaid_bills_nothing(b) then perform public.zella_prepaid_credit_no_bill(b); return false; end if;   -- nothing billed: a person checks
   if public.zella_prepaid_fully_paid(b) then
     update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id;
     return true;
@@ -736,6 +750,16 @@ begin
     perform public.zella_prepaid_bill_advance(p.id);
     perform public.zella_prepaid_open_held(p.id);
     return;
+  end if;
+  if p.status = 'voiding' and p.void_reason = 'autopay_on' and p.credit_status = 'deleting' then
+    -- paid while the credit delete waits (auto pay turned on, G-03): the paid bill keeps its credit; a delete already on
+    -- its way is left to the alert below
+    update public.billing_outbox set status = 'cancelled', updated_at = now()
+     where local_kind = 'prepaid_bill' and local_id = p.id and status in ('pending', 'retry_wait') and kind = 'prepay_credit_delete';
+    if found then
+      update public.prepaid_bills set credit_status = 'placed', updated_at = now() where id = p.id and credit_status = 'deleting';
+      p.credit_status := 'placed';
+    end if;
   end if;
   update public.prepaid_bills set paid_at = now(), status = case when status in ('void', 'replacing') then status else 'paid' end, updated_at = now() where id = p.id;
   insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
@@ -975,9 +999,9 @@ declare s text; m text; v_bad text := '';
     "public.zella_stripe_after_extra_update(billing_outbox)": "96c78e629ae9c7717690a76eb661d150", "public.zella_stripe_after_schedule(billing_outbox)": "675e06b67e26065c14c59f84b143b310",
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": "be6de238f4b1e77a2ee487b05685ef6e", "public.zella_owner_invoice_pay_status(uuid)": "9a66003cc47536b27576b997fe35a408",
     "public.zella_owner_invoices(uuid)": "b6d9c93f7d0eaee7598c8dbf0aa8fd6b", "public.zella_prepaid_bill_advance(uuid)": "aa4673078ae6eb399c5002341a5d7b73",
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "9d804220ad6d20e0a7975bb02364cbf7",
-    "public.zella_stripe_grant_manual(jsonb,jsonb)": "b8ec8eed36fd775ac514ecd09e8657f6", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
-    "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "1268b2a1d2c9d4debcf8881670f0f2ba",
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "af2d1a003b0012d80a24aba02bdca9fc",
+    "public.zella_stripe_grant_manual(jsonb,jsonb)": "b11546f489443d9d430f41752bf664c9", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
+    "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "10580ce6e59dde8a5e073d1de328223d",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "d0490061a830f97559f4d3662a5f8b1e",
     "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "bd91e74d54e274f5037aa13b32dc45ec",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "f041dcf23687f155bdfe53f79ef151e4"

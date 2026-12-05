@@ -600,9 +600,11 @@ most often needed:
   `sql/zella_prepaid_bills.sql`. The bill covers the whole recurring renewal (plan + active extra lines). Step order
   invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The lead's condition
   for that order: a finalize that Stripe refuses or that is lost makes the bill `failed` (urgent alert), deletes the
-  credit (`prepay_credit_delete:<item>`) and the draft (a void if Stripe did finalize it), and Stripe's normal
-  owner-paid renewal invoice becomes the bill; a renewal that used the credit first raises the urgent alert "A renewal
-  was covered by a credit with no bill". A failed bill paid before its void (lead review): paid again, its credit kept
+  credit (`prepay_credit_delete:<item>`) and the draft (a void if Stripe did finalize it), then the deleted draft's item
+  (`prepay_item_delete:<item>`: Stripe may put it back to pending, where the renewal would charge it), and Stripe's
+  normal owner-paid renewal invoice becomes the bill; a renewal that used the credit of an unpaid bill that bills
+  nothing (failed, being withdrawn, withdrawn or held) raises the urgent alert "A renewal was covered by a credit with
+  no bill". Paid while its credit delete waits after auto pay was turned on: the delete is cancelled, the credit stays. A failed bill paid before its void (lead review): paid again, its credit kept
   or re-created (`credit_r1`) so the renewal is $0; paid after the renewal moment: an urgent alert to refund or void
   the full renewal invoice. The renewal grant opens
   a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
