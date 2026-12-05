@@ -184,6 +184,28 @@ test('Telnyx success records the external id and completes ok', () => { const a 
 test('Telnyx 200 without an id is not trusted', () => assert.equal(afterSend(200, {}).update.p_status, 'failed'));
 test('Telnyx rejection fails the message and lets the database retry', () => { const a = afterSend(422, { errors: [{ code: '40310', detail: 'PRIVATE DETAIL' }] }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /422 \(code 40310\)/); assert.equal(JSON.stringify(a).includes('PRIVATE DETAIL'), false); });
 test('Telnyx rate limit is a failure the database retries', () => assert.equal(afterSend(429, {}).finish.body.p_ok, false));
+// D-129, extended to texts (owner, 5 Dec 2026): reminder texts name a rate limit or a timeout like follow-up texts do,
+// and wait 30 minutes after a 429 (zella_complete_reminder's p_retry_in_minutes, sql/zella_reminder_retry_wait.sql);
+// other failures keep the database's 10 minute wait and the same request as before.
+const taskTextAfter = (statusCode, body) => runCode('sms-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: 't', message_id: 'm1' } } }).json;
+test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () => {
+  const a = afterSend(429, { errors: [{ code: '10011' }] });
+  assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429); trying again later.');
+  assert.deepEqual(a.finish, { rpc: 'zella_complete_reminder', body: { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Rate limited (429); trying again later.', p_retry_in_minutes: 30 } });
+});
+test('reminder text: no answer from Telnyx is named as a timeout, with the usual wait', () => {
+  const a = afterSend(undefined, undefined);
+  assert.equal(a.update.p_error, 'No answer from the provider (timed out); trying again later.');
+  assert.deepEqual(a.finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'No answer from the provider (timed out); trying again later.' });
+});
+test('reminder text: any other refusal sends the same request as before (no wait given)', () => {
+  assert.deepEqual(afterSend(500, { errors: [{ code: '10007' }] }).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Telnyx returned 500 (code 10007).' });
+});
+test('reminder and follow-up texts word a rate limit, a timeout and a refusal the same way', () => {
+  for (const [st, b] of [[429, {}], [undefined, undefined], [503, { errors: [{ code: '1' }] }], [422, {}]]) {
+    assert.equal(afterSend(st, b).update.p_error, taskTextAfter(st, b).update.p_error, String(st));
+  }
+});
 
 // ---------------- sms workflow shape
 const smsFile = JSON.parse(readFileSync(new URL('./workflows/zella-sms-sender.json', import.meta.url), 'utf8'));

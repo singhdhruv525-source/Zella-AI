@@ -1,17 +1,18 @@
--- Zella Voice: a reminder email refused for a rate limit (429) waits 30 minutes before its next try (owner decision
--- D-129, 5 Dec 2026: reminder emails match follow-up emails; ARC-4, AUT-5, VEN-4).
+-- Zella Voice: a reminder email or text refused for a rate limit (429) waits 30 minutes before its next try (owner
+-- decision D-129, 5 Dec 2026, extended to texts the same day: reminders match follow ups; ARC-4, AUT-5, VEN-4).
 --
--- WHY: the Email Sender worker can only finish a failed reminder with zella_complete_reminder(uuid, boolean, text),
--- which always waits 10 minutes before the next try. Follow-up emails already tell the database how long to wait
--- (zella_complete_followup_task's p_retry_in_minutes: 30 after a 429). Reminders had no way to.
+-- WHY: the Email Sender and SMS Sender workers can only finish a failed reminder with zella_complete_reminder(uuid,
+-- boolean, text), which always waits 10 minutes before the next try. Follow-up emails and texts already tell the
+-- database how long to wait (zella_complete_followup_task's p_retry_in_minutes: 30 after a 429). Reminders had no way to.
 --
 -- WHAT:
 --   - new zella_complete_reminder(uuid, boolean, text, integer): the same rules, with the wait before the next try
 --     given in minutes (null means the usual 10; kept between 1 and 60). Server only.
 --   - zella_complete_reminder(uuid, boolean, text) keeps its signature and grants and now calls the new one with 10,
---     so every existing caller (texts, email prepare failures, mailbox failures) behaves exactly as before.
---   The rule lives once, in the four argument version (ARC-7). The Email Sender worker (n8n/src/email-after-send.js)
---   sends p_retry_in_minutes: 30 only after a 429; every other request is unchanged.
+--     so every existing caller (prepare failures, mailbox failures, any other refusal) behaves exactly as before.
+--   The rule lives once, in the four argument version (ARC-7). The Email Sender and SMS Sender workers
+--   (n8n/src/email-after-send.js, n8n/src/sms-after-send.js) send p_retry_in_minutes: 30 only after a 429; every other
+--   request is unchanged.
 --
 -- VERSION GUARD (DB-3): zella_complete_reminder(uuid, boolean, text) must be production's version,
 -- md5(pg_get_functiondef) = d94c4eaa8b17c5d9320d98a8711efd98 (sql/zella_workflows.sql, read from the isolated copy of
@@ -26,7 +27,7 @@
 -- TESTS: tests/reminder_retry_wait/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_reminder_retry_wait_rollback.sql restores the three argument version
 -- exactly and drops the new one. No rows change either way.
--- DEPLOY ORDER: apply this file before the Email Sender workflow that sends p_retry_in_minutes; until then a 429
+-- DEPLOY ORDER: apply this file before the Email Sender and SMS Sender workflows that send p_retry_in_minutes; until then a 429
 -- would ask for a function that doesn't exist yet. Needs the owner's approval before it is applied (NN-4).
 -- Rules: ARC-4, ARC-7, AUT-5, VEN-4, SEC-5, SEC-7, SEC-13, DB-1, DB-2, DB-3, DB-4, DB-7, NN-4, NN-10, QA-1.
 begin;
