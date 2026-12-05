@@ -434,3 +434,12 @@ test("page states words (UX writer, 5 Dec 2026): one 'Confirming your payment', 
   assert.ok(src.includes(`label: "Checking your payment…", body: "We couldn't confirm your payment yet. Don't pay again: this page updates on its own."`), "unknown: the status box's words");
   assert.doesNotMatch(src, /Please don't pay again; we'll update this page/);
 });
+
+// UX writer, 5 Dec 2026: a pack purchase whose reply was lost. The button sends the SAME purchase again with the same key
+// (no second charge, BIL-3), so it is "Check again" and the words never say "Don't pay again" next to it (UX-1, BRD-5).
+test("pack purchase, network lost: 'We couldn't confirm your purchase yet' with Check again (UX writer)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.ok(src.includes(`network: { label: "We couldn't confirm your purchase yet", body: "Don't start a new purchase. Check again to see whether it went through. If it didn't, this finishes the same purchase.", action: "Check again" }`));
+  assert.doesNotMatch(src, /check Billing and subscription in a moment/);
+});
