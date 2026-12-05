@@ -217,7 +217,7 @@ function CodeSwitch({ offerId, code, on, isOwner, canManage, onSwitched }) {
       <p className="po-muted po-mb">{on === null ? `Whether ${code} is on isn't shown by this server yet. The server checks it each time a business uses it.` : on ? `${code} works for businesses who qualify. Codes ignore upper and lower case.` : `${code} is off. Businesses can't use it.`}</p>
       {said && <p role="status" className="po-m0">{said}</p>}
       {may && !ask && <button type="button" className="owner-secondary-button" onClick={() => { setAsk(true); setSaid(""); }}>{on ? "Turn this code off" : "Turn this code back on"}</button>}
-      {!may && on === false && <p className="po-muted po-m0">Only the owner can turn it back on.</p>}
+      {!may && on === false && <p className="po-muted po-m0">Only a Zella Voice owner can turn it back on.</p>}
       {ask && (
         <div className="bd-confirm" role="group" aria-labelledby="po-code-title">
           <h3 id="po-code-title">{on ? `Turn ${code} off?` : `Turn ${code} back on?`}</h3>
@@ -353,7 +353,7 @@ export function NewOffer({ taken, start: startWith, onCancel, onCreated }) {
   }
   return (
     <div className="po-stack">
-      <div className="po-top"><h2>New offer</h2><span className="po-sub po-muted">Only the owner can create offers. Nothing goes live until it's submitted.</span><button type="button" className="po-link" onClick={cancel}>Cancel</button></div>
+      <div className="po-top"><h2>New offer</h2><span className="po-sub po-muted">Only a Zella Voice owner can create offers. Nothing goes live until it's submitted.</span><button type="button" className="po-link" onClick={cancel}>Cancel</button></div>
       <p className="po-note"><b>Two rules apply.</b> A business with a setup discount can't use a code or claim an offer. No offer is taken off any charge yet.</p>
       <section className="po-card"><div className="po-fgrid">{field("Name", "name", { autoComplete: "off", maxLength: 120 })}
         <div className="po-field"><span>Shown to businesses as</span><span className="po-muted po-mt">{f.name.trim() || "The name you type"}</span></div></div></section>

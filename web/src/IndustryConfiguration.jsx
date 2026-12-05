@@ -15,6 +15,7 @@ import { ReasonConfirm } from "./ui/ConfirmPopup";
 import TopTabs from "./ui/TopTabs";
 import IndustryArt from "./admin/spaces/IndustryArt.jsx";
 import { identityOf } from "./admin/spaces/identity.js";
+import { isPlatformOwner } from "./lib/platformOwner.js";
 
 // CFG-05: how each industry books (industries.booking_model), in words.
 const BOOKING_LABELS = {
@@ -565,7 +566,7 @@ export default function IndustryConfiguration() {
                     </div>
                     <div className="ic-module-side">
                       <Pill tone={selected.sensitive ? "warning" : "neutral"}>{selected.sensitive ? "Sensitive" : "Not sensitive"}</Pill>
-                      {me?.role === "zella_owner" ? (
+                      {isPlatformOwner(me) ? (
                         <button type="button" className="owner-secondary-button op-small" disabled={saving || dirty}
                           title={dirty ? "Save or discard your changes first" : undefined}
                           onClick={() => { setNotice(""); setError(""); setConfirm({ kind: "sensitive", sensitive: !selected.sensitive }); }}>
