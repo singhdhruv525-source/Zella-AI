@@ -1347,13 +1347,14 @@ most often needed:
   purchase with no work started (was 14 days). Recorded in `docs/PAYMENTS_ARCHITECTURE.md` (the `pack_purchases` row).
   Not built yet: refund eligibility in `sql/zella_stripe_refunds.sql` still uses 14 days.
 
-- **D-129, reminder emails retry like follow-up emails (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
-  (CodeAnt issue #334). A reminder email the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
+- **D-129, reminder emails and texts retry like follow ups (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
+  (CodeAnt issue #334). A reminder email or text the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
   trying again later." and waits 30 minutes before its next try; no answer is recorded as "No answer from the provider
   (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. Built in
-  `n8n/src/email-after-send.js` and `sql/zella_reminder_retry_wait.sql` (`zella_complete_reminder` with a wait in minutes,
-  1 to 60), built, not applied; the file goes first, then the Email Sender workflow (`docs/admin/DEPLOY_ORDER.md`).
-  Text reminders are not changed.
+  `n8n/src/email-after-send.js`, `n8n/src/sms-after-send.js` and `sql/zella_reminder_retry_wait.sql` (`zella_complete_reminder` with a wait in minutes,
+  1 to 60), built, not applied; the file goes first, then the Email Sender and SMS Sender workflows
+  (`docs/admin/DEPLOY_ORDER.md`). Extended to text reminders the same day (main session, relaying the owner's standing
+  "fix what CodeAnt finds"), so reminder texts match follow-up texts.
 Waiting on the owner:
 
 - whether suspended businesses keep read-only access (L-5);

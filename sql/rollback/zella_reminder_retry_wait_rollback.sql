@@ -2,7 +2,8 @@
 -- production's version (md5(pg_get_functiondef) d94c4eaa8b17c5d9320d98a8711efd98, sql/zella_workflows.sql) with its
 -- grants, and zella_complete_reminder(uuid, boolean, text, integer) is dropped. No rows change. Every failed reminder
 -- then waits 10 minutes again.
--- Roll the Email Sender workflow back first (to the version without p_retry_in_minutes): after this file, a request
+-- Roll the Email Sender and SMS Sender workflows back first (to the versions without p_retry_in_minutes): after this
+-- file, a request
 -- that sends it would find no function.
 -- Both functions must be exactly the migration's versions, or already production's, otherwise ROLLBACK_DRIFT and
 -- nothing changes. Runs at read committed under the zella_schema_change lock. Safe to run twice. Run with
