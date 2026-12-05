@@ -73,7 +73,7 @@ test("Needs attention: owed bills, card, disputes, a Stripe price that differs, 
   // a declined bill offers the "update your card" reminder; the card itself is brand and last 4 only (NN-9), no expiry
   assert.deepEqual(a.problems.map((p) => Boolean(p.reminder)), [true, false]);
   assert.deepEqual(a.decide.map((d) => [d.title, d.canDecide, d.who]), [["Extra location: Riverside: $39.00 a month", true, ""],
-    ["Extra number for Main: $15.00 a month", false, "Only the owner or the partner decides this."]]);
+    ["Extra number for Main: $15.00 a month", false, "Only a Zella Voice owner decides this."]]);
   assert.deepEqual(a.waiting.map((w) => w.title), ["Extra location: Southside, $37.74 to confirm"]);
   assert.equal(a.count, 5);
   const b2 = { ...bill, card: { has_card: false, words: "No card on file" }, stripe_price: { stripe_minor: 49900, expected_minor: 44910, match: false }, extras_open: { total: 0, items: [] } };
@@ -226,6 +226,6 @@ test("a requested extra on a later page can be decided where it shows: beyond th
   assert.equal(r25.decide.canDecide, true);
   assert.deepEqual(r25.decide.row, { kind: "number", raw: { ...later[5], status: "requested" }, view: { what: "Extra number 25" } });
   assert.equal(r105.decide.canDecide, false);
-  assert.equal(r105.decide.who, "Only the owner or the partner decides this.");
+  assert.equal(r105.decide.who, "Only a Zella Voice owner decides this.");
   assert.equal(open.find((r) => r.key === "l3").decide, null);
 });

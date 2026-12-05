@@ -21,7 +21,7 @@ function db(answer: (fn: string) => { data?: unknown; error?: { message: string 
   } as unknown as SupabaseClient;
   return { admin, calls };
 }
-const ctx = { userId: "signed-in-admin", role: "billing_admin", aal: "aal2", mfa: true };
+const ctx = { userId: "signed-in-admin", role: "billing_admin", platformOwner: false, aal: "aal2", mfa: true };
 
 Deno.test("rates: any admin may ask; the database decides (owner or partner)", () => {
   assertEquals(PERMISSIONS.voice_pricing_list, "businesses.view");

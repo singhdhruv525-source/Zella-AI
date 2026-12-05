@@ -66,7 +66,7 @@ export function providerConfig(env: ProviderDeps["env"]) {
 // Database refusals in words, with the status the admin gets.
 const REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
-  OWNER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can approve a number order, never the person who asked.", 403],
+  OWNER_REQUIRED: ["Only a Zella Voice owner can approve a number order, never the person who asked.", 403],
   SECOND_PERSON_REQUIRED: ["Someone else has to approve this: the person who asked can't approve their own order.", 403],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   KEY_REQUIRED: ["Something went wrong preparing the order. Close the dialog and try again.", 400],

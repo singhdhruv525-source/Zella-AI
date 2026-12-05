@@ -12,13 +12,13 @@
 // Retention periods start at the architecture's values, "pending legal review". The dry run lists what is past its
 // period and deletes nothing. No job is scheduled.
 //
-// A purge run (sql/zella_retention_purge.sql) needs a legally approved period, two different people (one a Zella Voice
-// owner), retention_purge_enabled switched on by an owner, and the typed confirmation "PURGE <rows>". The database
-// checks every one of these. For verification documents the database hands back the file paths and this server
-// removes them from storage, then records exactly which ones went. If that stops part way (storage refused, or the
-// record failed after the files went), an approver retries, one attempt at a time: the database checks the switch and
-// the legal approval again and hands back only the files still listed and still due (never those of a business placed
-// on hold), and a file storage no longer has counts as removed.
+// A purge run (sql/zella_retention_purge.sql) needs a legally approved period, one approval from a Zella Voice owner who
+// didn't ask for it (owner decision, 4 Dec 2026), retention_purge_enabled switched on by an owner, and the typed
+// confirmation "PURGE <rows>". The database checks every one of these. For verification documents the database hands
+// back the file paths and this server removes them from storage, then records exactly which ones went. If that stops
+// part way (storage refused, or the record failed after the files went), an approver retries, one attempt at a time:
+// the database checks the switch and the legal approval again and hands back only the files still listed and still
+// due (never those of a business placed on hold), and a file storage no longer has counts as removed.
 //
 // A whole cancelled business (sql/zella_business_purge.sql, BIZ-13d) is purged the same way, approved by the same two
 // people, once its final export offer is recorded and 14 days old, with its name typed. It is refused while its audit
@@ -81,10 +81,12 @@ export const REFUSALS: Record<string, [string, number]> = {
   RUN_OPEN: ["There is already an open purge run for this kind of data.", 409],
   NOTHING_TO_PURGE: ["Nothing is past its period.", 409],
   NOT_PENDING: ["This run has already been decided.", 409],
-  ALREADY_APPROVED: ["You've already approved this run. A second person has to approve it.", 409],
-  APPROVER_REQUIRED: ["Only one of the two people who approved this run can run it.", 403],
+  ALREADY_APPROVED: ["You've already approved this run.", 409],
+  // owner decision, 4 Dec 2026: one Zella Voice owner who didn't ask approves a purge run
+  OWN_REQUEST: ["You asked for this run, so a Zella Voice owner who didn't ask approves it. Nothing was changed.", 403],
+  APPROVER_REQUIRED: ["Only a person who approved this run can run it.", 403],
   PURGE_SWITCHED_OFF: ["Purges are switched off. A Zella Voice owner switches them on in Data retention.", 409],
-  NOT_APPROVED: ["This run isn't approved by two people yet, or has already run.", 409],
+  NOT_APPROVED: ["This run isn't approved yet, or has already run. It needs one Zella Voice owner who didn't ask for it to approve it.", 409],
   CONFIRM_MISMATCH: ["What you typed doesn't match. Type exactly what the dialog asks for (PURGE and the number of rows, or the business's name).", 400],
   NOT_RUNNING: ["This run isn't waiting for files.", 409],
   REMOVAL_IN_PROGRESS: ["The files are being removed right now. Try again in 10 minutes if it doesn't finish.", 409],

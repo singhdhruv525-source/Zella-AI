@@ -72,10 +72,10 @@ test("a waiting card says what changes, who asked and who approves (AA1, AA2, AA
   assert.equal(sw.word, "ON");
   const mine = waitingCard(today.waiting.items[2], { me: "owner", now: NOW });
   assert.equal(mine.canDecide, false);
-  assert.equal(mine.note, "You asked for this, so the other one approves.");
+  assert.equal(mine.note, "You asked for this, so the other Zella Voice owner approves.");
   assert.equal(mine.title, "Switch on Texts for every business");
   const admin = waitingCard({ ...today.waiting.items[0], can_decide: false }, { me: null, now: NOW });
-  assert.equal(admin.note, "Only the owner and the partner approve.");
+  assert.equal(admin.note, "Only the two Zella Voice owners approve.");
   const ai = waitingCard(today.waiting.items[3], { me: "partner", now: NOW });
   assert.equal(ai.open, "receptionists");
   assert.equal(ai.decide, null);
@@ -87,7 +87,7 @@ test("a waiting card says what changes, who asked and who approves (AA1, AA2, AA
   const move = waitingCard(today.waiting.items[5], { me: "owner", now: NOW });
   assert.equal(move.decide, "number_move_decide");
   assert.equal(move.title, "Move the number ending 0196 from Glow Studio to Blue Fern Salon");
-  assert.equal(move.note, "You approved this or can't decide it. The other one decides.");
+  assert.equal(move.note, "You approved this or can't decide it. The other Zella Voice owner decides.");
   const stop = waitingCard({ kind: "stop_ask", id: "x", what: "switch off calls_live", asked_by_email: "sam@example.com", can_decide: true, created_at: "2026-12-02T15:00:00Z" }, { me: "owner", now: NOW });
   assert.equal(stop.title, "Asked to stop: Outbound AI calls");
   assert.equal(stop.open, "switches");
@@ -96,8 +96,8 @@ test("a waiting card says what changes, who asked and who approves (AA1, AA2, AA
 
 test("approver note in words for the person looking", () => {
   assert.equal(approverNote({ can_decide: true }, "owner"), "");
-  assert.equal(approverNote({ mine: true }, "partner"), "You asked for this, so the other one approves.");
-  assert.equal(approverNote({}, null), "Only the owner and the partner approve.");
+  assert.equal(approverNote({ mine: true }, "partner"), "You asked for this, so the other Zella Voice owner approves.");
+  assert.equal(approverNote({}, null), "Only the two Zella Voice owners approve.");
 });
 
 test("hero numbers: honest minimums, comparisons that say what they compare, nothing invented (NN-11)", () => {
@@ -266,7 +266,7 @@ test("a call's result in words; failure reasons read as words, never codes", () 
 
 test("a platform AI change as steps: evaluation, owner, one pilot, 5% for 48 h, owner again, every business (AA4)", () => {
   const steps = (status) => rolloutSteps({ status }).map((s) => s.state);
-  assert.deepEqual(rolloutSteps({ status: "proposed" }).map((s) => s.label), ["Evaluation passes", "Owner or partner approves", "One pilot business", "5% for 48 h", "Approved again", "Every business"]);
+  assert.deepEqual(rolloutSteps({ status: "proposed" }).map((s) => s.label), ["Evaluation passes", "Either owner approves", "One pilot business", "5% for 48 h", "Approved again", "Every business"]);
   assert.deepEqual(steps("proposed"), ["now", "todo", "todo", "todo", "todo", "todo"]);
   assert.deepEqual(rolloutSteps({ status: "proposed", evaluation: { passed: true } }).map((s) => s.state), ["ok", "now", "todo", "todo", "todo", "todo"]);
   assert.deepEqual(steps("approved_for_pilot"), ["ok", "ok", "now", "todo", "todo", "todo"]);
@@ -449,9 +449,9 @@ test("an ask-only admin sees Ask to stop, and an asked switch shows Asked to sto
 
 test("a decision says what the server did: a first yes waits, an unknown answer is never called done (decideOutcome)", () => {
   assert.equal(switchDecideWords({ status: "applied" }, true), "Approved and on.");
-  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "partner" }, true), "Your yes is saved. It switches on once the partner says yes too.");
-  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "owner" }, true), "Your yes is saved. It switches on once the owner says yes too.");
-  assert.equal(switchDecideWords({ status: "waiting" }, true), "Your yes is saved. It switches on once the other approver says yes too.");
+  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "partner" }, true), "Your yes is saved. It switches on once the other Zella Voice owner says yes too.");
+  assert.equal(switchDecideWords({ status: "waiting", waiting_for: "owner" }, true), "Your yes is saved. It switches on once the other Zella Voice owner says yes too.");
+  assert.equal(switchDecideWords({ status: "waiting" }, true), "Your yes is saved. It switches on once the other Zella Voice owner says yes too.");
   assert.equal(switchDecideWords({ status: "expired" }, true), "That request had expired. Nothing was changed.");
   assert.equal(switchDecideWords({ status: "rejected" }, false), "Declined. Nothing was changed.");
   assert.equal(switchDecideWords(null, true), "Sent. Refresh the page to see where the request stands.");
@@ -460,7 +460,7 @@ test("a decision says what the server did: a first yes waits, an unknown answer 
 });
 
 test("an ask to stop says when someone had already asked; nothing has stopped either way", () => {
-  assert.equal(askStopWords({ id: "a1" }), "Sent to the owner and the partner. Nothing has stopped yet.");
+  assert.equal(askStopWords({ id: "a1" }), "Sent to the two Zella Voice owners. Nothing has stopped yet.");
   assert.match(askStopWords({ id: "a1", repeated: true }), /^Someone had already asked\. .*alerted again\. Nothing has stopped yet\.$/);
   assert.match(askStopWords(null), /Nothing has stopped yet/);
 });

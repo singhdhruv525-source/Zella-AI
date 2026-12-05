@@ -36,6 +36,12 @@ export function trapTab(event, box, list, doc = document) {
   all[(at + (event.shiftKey ? all.length - 1 : 1)) % all.length].focus();
 }
 
+// For the shared sheet and the CRM's centred dialog (owner, 4 Dec 2026; UX-17): focus goes to the dialog itself, not
+// its first control (a sheet's drag handle, a Close button). Focus moved by code shows the browser's focus ring, so a tap
+// or a click would otherwise open the dialog with a ring on that control. An element marked data-autofocus still wins;
+// keyboard users Tab from the dialog to its controls, which show their ring as usual.
+export const dialogBoxFocus = (box) => box?.querySelector?.("[data-autofocus]") ?? box ?? null;
+
 // `initial(box, items)` may choose the control that takes focus when it opens (Popup: the safe button of a danger
 // dialog, else the first field); without it, the element marked data-autofocus, else the first control.
 export function useDialogFocus(onClose, busy = false, { initial = null } = {}) {
