@@ -14,7 +14,7 @@ begin
   if (select count(*) from public.zella_function_archive where migration = 'zella_emergency_alert_email') <> 2 then
     raise exception 'ROLLBACK_DRIFT: an archived original is missing';
   end if;
-  for f in select * from (values ('public.zella_ai_voice(text,uuid,text,jsonb)', array['a76b6e97adb50b33f4e63971acad3126']),
+  for f in select * from (values ('public.zella_ai_voice(text,uuid,text,jsonb)', array['1e2176ba3a7f0d4f1b6fcadeba49e341']),
                                  ('public.zella_claim_notification_emails(integer)', array['664bb90d45239496daa337f69442cb4e', '63175688b3275ae6aeb5fa321e2915f4'])) t(sig, mine) loop
     if to_regprocedure(f.sig) is null or not md5(pg_get_functiondef(to_regprocedure(f.sig))) = any (f.mine) then
       raise exception 'ROLLBACK_DRIFT: % has changed since this migration', f.sig;
