@@ -594,9 +594,13 @@ sequenceDiagram
   N->>DB: enveloped claim (batch limit, SKIP LOCKED)
   DB-->>N: items with an envelope: business_id, work_item_id, kind, subject_id, idempotency_key, claim_token, claim_expires_at
   Note over DB: stores only the sha256 of the token, the claim expires after 15 minutes
-  N->>P: send to the destination the database returned (dry run when the switch is off)
-  P-->>N: result
-  N->>DB: complete (business_id, item, claim_token, result)
+  alt the channel's live switch is off
+    Note over N,DB: no provider is contacted, the result is a dry run
+  else the live switch is on
+    N->>P: send to the destination the database returned
+    P-->>N: result
+  end
+  N->>DB: complete (business_id, item, claim_token, result or dry run)
   alt the item is another business's
     DB-->>N: TENANT_MISMATCH, nothing changes
     N->>DB: last step raises one urgent platform alert
@@ -1744,12 +1748,12 @@ flowchart TD
   ch -- text --> kw{"STOP, START or HELP?"}
   kw -- STOP --> o["Opted out of this business's texts at once"]
   kw -- START --> st["Opted back in"]
-  kw -- HELP --> h["Help text sent"]
+  kw -- HELP --> h["Help text sent<br/>(dry run while texting is off)"]
   kw -- "anything else" --> inbox["CRM inbox; related sequences pause"]
   ch -- email --> from{"From is exactly one<br/>readable mailbox?"}
   from -- no --> ign["Ignored"]
   from -- yes --> inbox
-  inbox --> staff["Staff reply: a service message, sent at once"]
+  inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
 ```
 
 The email sender check is built, not applied (`sql/zella_inbound_email_sender.sql`).
@@ -2180,7 +2184,7 @@ flowchart TD
   j(["Customer joins by phone (AI), link or staff,<br/>with preferences"]) --> e["Waitlist entry"]
   f(["A slot frees up"]) --> rank["Rank matching entries (rule open, D-29)"]
   e --> rank
-  rank --> off["Offer to one entry, with an expiry<br/>(service message: suppression and contact hours apply)"]
+  rank --> off["Offer to one entry, with an expiry<br/>(service message: suppression, contact hours<br/>and the channel's live switch apply)"]
   off --> acc{"Accepted before it expires?"}
   acc -- no --> nxt["Offer the next entry"] --> off
   acc -- yes --> lock["Booking lock: re-check availability,<br/>external busy times included"]
@@ -2732,7 +2736,7 @@ flowchart TD
   ch -- stop --> fb["New calls go to the fallback number"]
   fb --> fin["A call already in progress is never cut (BIL-5);<br/>its minutes after the stop are not charged"]
   ch -- "auto reload" --> cap{"Within the monthly spend cap?"}
-  cap -- yes --> pack["The chosen pack is bought,<br/>charged and receipted"]
+  cap -- yes --> pack["The chosen pack is bought,<br/>charged and receipted<br/>(only once payments are switched on)"]
   cap -- no --> fb
   ch -- "pay as you go" --> pg["The AI keeps answering; each minute is billed<br/>at the business's rate at the end of the cycle,<br/>within the monthly spending limit"]
 ```
@@ -2768,7 +2772,9 @@ stateDiagram-v2
   cancelling --> Cancelled: end of the paid period
   note right of stopped
     The AI receptionist, automations, texts, emails
-    and add-ons stop. Calls go to the fallback number.
+    and add-ons stop. What callers hear is still open
+    (D-76): forwarded to the business's own number,
+    or unanswered.
     Stripe retries on days 2, 3 and 4, with an email
     and an in-app notice each time.
   end note
