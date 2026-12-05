@@ -3,11 +3,18 @@
 # (tests/lib/build_live.sh), never production. Prints PASS or KNOWN FAIL per finding; exits 1 while any finding is
 # open. KNOWN FAILURES: not part of green CI until every finding is fixed.
 #   tests/tenant_isolation/run.sh            ZTI_DB (default zti_proof_<pid>, one per run) is built, used and dropped by
-#                                            exact name, also when the run stops early.
+#                                            exact name, also when the run stops early; runs given the same ZTI_DB take
+#                                            turns (a lock held for the whole run). tests/tenant_isolation/run_lock_test.sh
+#                                            proves it.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTI_DB:-zti_proof_$$}   # one database per run, so two runs never share or drop each other's
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+# one run at a time per database, held from before the build until after the drop: a second run given the same ZTI_DB
+# waits, so it never rebuilds the database under the first, and the first's cleanup never drops the second's (CodeAnt
+# on #709). Its own lock file next to build_live's ($DB.run.lock), which build_live then takes as usual.
+LOCKS=${ZPG_LOCK_DIR:-/tmp/zella-build-live-locks}; mkdir -p "$LOCKS" || exit 1
+exec {run_lock}> "$LOCKS/$DB.run.lock" && flock "$run_lock" || { echo "FAIL could not lock $DB for this run"; exit 1; }
 # never a shared template: build_live builds a template in place and this script drops its database at the end
 [ "$DB" = "${ZPG_TEMPLATE:-zlive}" ] && { echo "FAIL ZTI_DB must not be the build template ($DB)"; exit 1; }
 [[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]] \

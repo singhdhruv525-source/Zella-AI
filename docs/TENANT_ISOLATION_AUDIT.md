@@ -12,7 +12,7 @@ catalog; the 21 edge functions in `web/supabase/functions`; the n8n sources in `
 workflows (read only). Production itself was not read or changed. Files that are built but not applied (249 files in
 `sql/` that are not in `sql/MANIFEST`) are not production; where one of them fixes a finding, the finding says so.
 
-**Proof.** `tests/tenant_isolation/proof_test.sql` (run with `tests/tenant_isolation/run.sh`, isolated Postgres only)
+**Proof.** `tests/tenant_isolation/proof_test.sql` (run with `tests/tenant_isolation/run.sh`, isolated Postgres only; each run uses its own database, and runs given the same `ZTI_DB` take turns, proved by `tests/tenant_isolation/run_lock_test.sh`)
 holds a case for every finding that can be shown on the isolated copy: F-01 to F-11, F-15, F-16, F-18 to F-20 and F-23.
 F-12 has none (it needs two businesses sharing one provider call ID, which the schema forbids today), F-13 and F-14 are
 shown by the design and the catalog counts, F-17's case is in PR #710, and F-21 and F-22 are in files that are built
