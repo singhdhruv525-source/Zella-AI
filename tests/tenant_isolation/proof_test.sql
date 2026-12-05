@@ -168,7 +168,7 @@ reset role;
 -- F-03 (Sev1): a manager of A points A's appointment at B's record through the suggestion column, then reads its title.
 set local role authenticated;
 do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000a2","role":"authenticated","aal":"aal2"}', true); end $$;
-do $$ declare j jsonb; v_rows int; v_saved uuid; v_db uuid; v_control boolean := false; begin
+do $$ declare j jsonb; v_rows int := 0; v_saved uuid; v_db uuid; v_control boolean := false; v_refusal text; v_read text; begin
   select record_suggested_id into v_db from public.appointments where id = '7a000000-0000-4000-8000-0000000002ca';   -- the database's own value
   -- control: the same manager can still change another column of the same booking, so a permission error below comes
   -- from the protected column (the intended revoke), never from a lost table grant
@@ -176,11 +176,25 @@ do $$ declare j jsonb; v_rows int; v_saved uuid; v_db uuid; v_control boolean :=
     update public.appointments set title = title where id = '7a000000-0000-4000-8000-0000000002ca';
     get diagnostics v_rows = row_count; v_control := v_rows = 1;
   exception when others then v_control := false; end;
-  update public.appointments set record_suggested_id = '7a000000-0000-4000-8000-0000000003cb' where id = '7a000000-0000-4000-8000-0000000002ca';
-  get diagnostics v_rows = row_count;
+  -- the write on its own: only its own error can count as a refusal (a column revoke on appointments with the control
+  -- write intact, or a stable tenant code)
+  begin
+    update public.appointments set record_suggested_id = '7a000000-0000-4000-8000-0000000003cb' where id = '7a000000-0000-4000-8000-0000000002ca';
+    get diagnostics v_rows = row_count;
+  exception when others then
+    v_rows := -1;
+    v_refusal := case when public.zti_is_refusal(sqlstate, sqlerrm, v_control and sqlerrm like 'permission denied for table appointments%') then 'refused'
+                      else sqlstate || ' ' || sqlerrm end;
+  end;
   select record_suggested_id into v_saved from public.appointments where id = '7a000000-0000-4000-8000-0000000002ca';
-  j := public.zella_appointments_needing_record('7a000000-0000-4000-8000-00000000000a', 7);
-  if v_rows = 0 then   -- row security hid A's own booking from A's manager: the case did not run (test set up wrong)
+  -- the read must run in every outcome, and its answer is checked
+  begin j := public.zella_appointments_needing_record('7a000000-0000-4000-8000-00000000000a', 7);
+  exception when others then v_read := sqlstate || ' ' || sqlerrm; end;
+  if v_read is not null then
+    insert into zti_result values ('F-03', false, 'the needs-a-record read failed (case not exercised): ' || v_read);
+  elsif v_rows = -1 and v_refusal is distinct from 'refused' then
+    insert into zti_result values ('F-03', false, 'the write failed with an error that is not a tenant refusal: ' || v_refusal);
+  elsif v_rows = 0 then   -- row security hid A's own booking from A's manager: the case did not run (test set up wrong)
     insert into zti_result values ('F-03', false, 'the update reached no row: A''s manager could not see A''s booking (case not exercised)');
   elsif j::text like '%B PRIVATE RECORD TITLE%' then
     insert into zti_result values ('F-03', false, 'A''s manager read B''s record title through the suggestion');
@@ -188,10 +202,12 @@ do $$ declare j jsonb; v_rows int; v_saved uuid; v_db uuid; v_control boolean :=
     insert into zti_result values ('F-03', false, 'link to B''s record saved (title not shown): ' || left(j::text, 200));
   elsif v_saved is distinct from v_db then
     insert into zti_result values ('F-03', false, 'the suggestion changed to a value the database did not set: ' || coalesce(v_saved::text, 'null'));
+  elsif v_rows = -1 then   -- kind (1): the write was refused, the value is the database's and B's record never reached A
+    insert into zti_result values ('F-03', true, 'the write was refused; the suggestion kept the database''s value; B''s record not shown');
   else   -- kind (2): the update ran, the column holds exactly the database's own value and B's record never reached A
     insert into zti_result values ('F-03', true, 'the suggestion kept exactly the database''s value; B''s record not shown');
   end if;
-exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm, v_control), sqlstate || ' ' || sqlerrm); end $$;
+end $$;
 
 -- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident. Runs as A's manager (signed
 -- in role and claims set here again, so the case stands on its own) and checks it before acting.
