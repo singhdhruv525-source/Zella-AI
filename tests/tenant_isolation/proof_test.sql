@@ -196,12 +196,13 @@ select set_config('zti.f11', public.zella_receive_inbound_email('test-secret', j
          'from', 'someone@example.com', 'to', 'zzzzzzzzzzzz@inbound.example.com', 'subject', 'zti', 'text', 'zti'))::text, true);
 reset role;
 do $$ declare r jsonb := current_setting('zti.f11')::jsonb; n_alerts int; n_q int := 0; begin
+  -- only a row for this very email counts: it must carry the test message's ID (the table's layout is G6's to choose)
   if to_regclass('public.quarantined_events') is not null then
-    execute 'select count(*) from public.quarantined_events' into n_q;
+    execute 'select count(*) from public.quarantined_events q where to_jsonb(q)::text like ''%zti-unmapped-1%''' into n_q;
   end if;
   select count(*) - current_setting('zti.alerts_before')::int into n_alerts from public.platform_alerts;
   insert into zti_result values ('F-11', n_q > 0 and n_alerts > 0,
-    'unmapped inbound email answered ' || coalesce(r ->> 'result', r::text) || '; quarantined rows ' || n_q
+    'unmapped inbound email answered ' || coalesce(r ->> 'result', r::text) || '; quarantined rows for this email ' || n_q
     || case when to_regclass('public.quarantined_events') is null then ' (no quarantined_events table)' else '' end
     || '; new alerts ' || n_alerts);
 end $$;
