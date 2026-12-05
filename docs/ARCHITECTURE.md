@@ -541,7 +541,15 @@ dropped once every queue has moved. Queue status:
 | Queue | Claim | Completions | State |
 |---|---|---|---|
 | Appointment reminders (SMS Sender, Email Sender) | `zella_claim_reminders_enveloped` | `zella_complete_reminder(uuid,uuid,text,boolean,text)`, `zella_skip_reminder(uuid,uuid,text,text)` | built (`sql/zella_envelope_reminders.sql`), not applied |
-| Follow-up texts, callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
+| Follow-up texts (Follow-up Texts) | `zella_claim_followup_texts_enveloped` | `zella_complete_followup_task(uuid,uuid,text,text,text,integer)`, `zella_skip_followup_task(uuid,uuid,text,text)`, which check the envelope and then run the old completions; trigger `zella_followup_envelope_guard` | built (`sql/zella_envelope_followup_texts.sql`), not applied |
+| Follow-up emails and calls (same `followup_tasks` table), callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
+
+A shared table moves one worker at a time: `followup_tasks` also feeds the follow-up emails and calls, so the old
+completions stay granted, and the trigger `zella_followup_envelope_guard` refuses a status change without the envelope
+only on a task that holds a claim hash. A move to `cancelled` is always allowed (an opt-out, an erasure or a booking
+change wins at once), and so is a move after `claim_expires_at` (the 30 minute reapers `zella_check_engine_health` and
+`zella_recover_orphaned_work` take an expired claim over); both clear the hash, so the late worker gets `CLAIM_LOST`.
+Deleting a row is never blocked.
 
 Known gaps: a `TENANT_MISMATCH` is raised but not yet written to the shared refusal log (group REC, not merged); a
 reminder left in `sending` by a worker that stopped is never returned to the queue or marked unknown (`ARC-4`, its own
