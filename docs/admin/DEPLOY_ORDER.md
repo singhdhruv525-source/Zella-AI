@@ -317,7 +317,10 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
 - **Pending** means a file of `sql/` that is neither in `sql/MANIFEST` (applied after the baseline) nor in
   `docs/admin/before-baseline.txt` (the files from before the 4 Nov 2026 baseline: every file of the repository's
   first import that `sql/MANIFEST` doesn't list; none is "built, not applied" in `docs/SCHEMA_STATUS.md`). On 5 Dec 2026:
-  114 pending files, 133 applied, 124 before the baseline.
+  114 pending files, 133 applied, 124 before the baseline. Merging main then added 3 pending files to the order, so 117:
+  `zella_tool_policy_shared` (#235) and `zella_emergency_alert_email` (#248) right after `zella_business_clock` (each
+  needs the files before it: `zella_transfer_numbers_us`, `zella_contact_window` and `zella_business_clock`), and
+  `zella_invitation_resend_authorization` (#239) right after `zella_date_cosmetics`.
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
