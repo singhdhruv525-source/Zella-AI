@@ -140,7 +140,9 @@ do $$ declare r jsonb; v_safe boolean := false; begin
     else insert into zti_result values ('F-07', false, 'answered without an explicit refusal (nothing recorded for B, but the STOP was not refused): ' || r::text); end if;
   end if;
 exception when others then insert into zti_result values ('F-07',
-  public.zti_is_refusal(sqlstate, sqlerrm, v_safe and sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'),
+  -- the fix is both: the old handler refuses (a stable tenant code, or its revoke) AND the number-bound replacement works;
+  -- a refusal alone, with no working replacement, would drop every inbound STOP (NN-8), so it never passes (CodeAnt on #709)
+  v_safe and public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'),
   sqlstate || ' ' || sqlerrm || case when not v_safe then ' (the replacement inbound path zella_receive_inbound_sms is missing or did not bind a STOP to the number it reached)' else '' end); end $$;
 do $$ declare r jsonb; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',

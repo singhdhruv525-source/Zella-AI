@@ -7,7 +7,14 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${ZTI_LOCK_DB:-zti_proof_lock_$$}; T=$(mktemp -d) || exit 1
+DB=${ZTI_LOCK_DB:-zti_proof_lock_$$}
+# before any psql call or cleanup: the isolated test server only and a test database name (it also clears the libpq
+# settings that could send a connection elsewhere), never the build template; otherwise nothing is dropped (CodeAnt on #709)
+. "$HERE/../lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+[ "$DB" = "${ZPG_TEMPLATE:-zlive}" ] && { echo "FAIL ZTI_LOCK_DB must not be the build template ($DB)"; exit 1; }
+[[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]] \
+  && { echo "FAIL ZTI_LOCK_DB $DB is a template of other tests; choose another name"; exit 1; }
+T=$(mktemp -d) || exit 1
 REAL_PSQL=$(command -v psql) || { echo "FAIL psql not found"; exit 1; }
 trap 'rm -rf "$T"; "$REAL_PSQL" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 mkdir "$T/bin" && cat > "$T/bin/psql" <<EOF
