@@ -36,7 +36,7 @@ begin
     raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
   end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> '369ccff1d21db88965c7a3dd20eb7207' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'd8fbc9ecb04a9723a88c4cddb33d2630' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
   end if;
 end $$;
@@ -68,7 +68,9 @@ begin
   if r.fix_requested_at is not null and r.fix_requested_at >= r.rejected_at then
     return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', false);
   end if;
-  update public.texting_registrations set fix_requested_at = now(), fix_requested_by = v_uid, fix_note = v_note
+  -- the time once the row lock is held (clock_timestamp, not the transaction's start), so a request that waited behind a
+  -- rejection is recorded after it and stays open
+  update public.texting_registrations set fix_requested_at = clock_timestamp(), fix_requested_by = v_uid, fix_note = v_note
    where business_id = p_business returning * into r;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, v_uid, 'comms.texting_registration_send_again', 'texting_registration', p_business, null,

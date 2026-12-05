@@ -42,3 +42,14 @@ test("a failed load is never 'not started'", () => {
   assert.equal(registrationLoadProblem({ message: "boom" }).kind, "error");
   assert.match(registrationLoadProblem({ message: "boom" }).text, /can't say where your texting registration is/);
 });
+
+// CodeAnt (PR #276): the database keeps microseconds; JavaScript dates keep milliseconds. A request a few microseconds
+// before the rejection, in the same millisecond, is not an answer to it, so Send it again stays offered.
+test("a request is open only when it is at or after the rejection, to the microsecond", () => {
+  const view = (fix, rej) => registrationView({ status: "rejected", rejection_reason: "x", rejected_at: rej, fix_requested_at: fix }).requestOpen;
+  assert.equal(view("2026-12-05T10:00:00.123400+00:00", "2026-12-05T10:00:00.123456+00:00"), false);
+  assert.equal(view("2026-12-05T10:00:00.123456+00:00", "2026-12-05T10:00:00.123456+00:00"), true);
+  assert.equal(view("2026-12-05T10:00:00.1235+00:00", "2026-12-05T10:00:00.123456+00:00"), true);
+  assert.equal(view("2026-12-05T11:00:00+01:00", "2026-12-05T10:00:00.000001+00:00"), false, "time zones are compared as instants");
+  assert.equal(view(null, "2026-12-05T10:00:00Z"), false);
+});

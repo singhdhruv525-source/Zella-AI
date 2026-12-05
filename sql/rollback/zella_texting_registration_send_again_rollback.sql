@@ -22,7 +22,7 @@ begin
   end if;
   if asked then raise exception 'ROLLBACK_BLOCKED: a business has asked to send its registration again; roll forward instead'; end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> '369ccff1d21db88965c7a3dd20eb7207' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'd8fbc9ecb04a9723a88c4cddb33d2630' then
     raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_send_again(uuid,text) is not the version this file made';
   end if;
 end $$;

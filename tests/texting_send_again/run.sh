@@ -68,6 +68,18 @@ q "insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_r
 [ "$("${P[@]}" -c "set role anon" -c "select public.zella_texting_registration_send_again('$BA', null)" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't run it" || bad "anon"
 ! grep -qiE "http|net\.|pg_net|telnyx|provider_call" "$REPO/sql/$M.sql" && ok "nothing in the file calls a provider (D-93: resubmitted by hand)" || bad "provider"
 
+# ---- a request that waited behind a rejection is recorded after it (CodeAnt, PR #276): the time is taken once the row
+# lock is held, never the request's start, so it stays open (not hidden as older than the rejection it answers)
+member "$BC" "${U}13" admin > /dev/null
+q "update public.texting_registrations set status = 'submitted', rejected_at = null, rejection_reason = null, fix_requested_at = null, fix_requested_by = null, fix_note = null where business_id = '$BC'" > /dev/null
+( "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','${U}12','role','authenticated','aal','aal1')::text, true) is null; set local role authenticated; select pg_sleep(0.6); select public.zella_texting_registration_send_again('$BC', null) ->> 'changed'; commit;" > "$ZLOG/race_req" 2>&1 ) &
+REQ=$!
+sleep 0.2
+"${P[@]}" -c "begin; select 1 from public.texting_registrations where business_id = '$BC' for update; select pg_sleep(1); update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'Late rejection in the race test' where business_id = '$BC'; commit;" > /dev/null 2>&1
+wait $REQ
+[ "$(grep -cx 'true' "$ZLOG/race_req")/$(q "select (fix_requested_at >= rejected_at)::text from public.texting_registrations where business_id = '$BC'")" = "1/true" ] \
+  && ok "a request that waited behind the rejection is recorded after it, so it is open" || bad "race: $(tr '\n' ' ' < "$ZLOG/race_req") / $(q "select fix_requested_at, rejected_at from public.texting_registrations where business_id = '$BC'")"
+
 # ---- the rollback keeps the record
 rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a request is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"
 loc_done

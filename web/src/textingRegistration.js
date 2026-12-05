@@ -5,12 +5,23 @@
 
 export const canSendAgain = (role) => role === "owner" || role === "admin";
 
+// a database time to microseconds since 1970 (BigInt): JavaScript dates keep only milliseconds, the database keeps
+// microseconds, so the fraction beyond milliseconds is read from the text; null when it can't be read
+function micros(ts) {
+  if (typeof ts !== "string") return null;
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return null;
+  const frac = (/\.(\d+)/.exec(ts)?.[1] ?? "").padEnd(6, "0").slice(3, 6);
+  return BigInt(ms) * 1000n + BigInt(frac);
+}
+
 const LABELS = { not_started: "Not started", submitted: "Waiting for the carriers", approved: "Approved", rejected: "Needs a change" };
 export function registrationView(row) {
   const status = row?.status ?? "not_started";
   const label = LABELS[status] ?? "Unknown";
   if (status !== "rejected") return { status, label, carriersSaid: null, requestOpen: false };
-  const requestOpen = Boolean(row.fix_requested_at && row.rejected_at && new Date(row.fix_requested_at) >= new Date(row.rejected_at));
+  const fix = micros(row.fix_requested_at), rejected = micros(row.rejected_at);
+  const requestOpen = fix !== null && rejected !== null && fix >= rejected;
   return { status, label, carriersSaid: row.rejection_reason ?? null, requestOpen };
 }
 

@@ -26,7 +26,7 @@ async function context(browser, width) {
 function rejected() {
   k.sql(`insert into public.texting_registrations (business_id, status, submitted_at, rejected_at, rejection_reason, updated_at)
          values ('${BIZ}', 'rejected', now() - interval '3 days', now() - interval '1 hour', 'The sample messages must show how people opt out, for example Reply STOP to opt out.', now())
-         on conflict (business_id) do update set status = 'rejected', rejected_at = now() - interval '1 hour', fix_requested_at = null, fix_requested_by = null, fix_note = null`);
+         on conflict (business_id) do update set status = 'rejected', rejected_at = now() - interval '1 hour', rejection_reason = excluded.rejection_reason, fix_requested_at = null, fix_requested_by = null, fix_note = null`);
 }
 
 (async () => {
