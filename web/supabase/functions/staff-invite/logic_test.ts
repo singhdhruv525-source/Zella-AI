@@ -172,6 +172,14 @@ Deno.test("no app address, emails off: the gate is asked and the answer is saved
   assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-owner"]]);
 });
 
+// CodeAnt on #704 (P2): with emails on and no app address nothing can be sent, so no send limit is counted either
+Deno.test("no app address, emails on: refused before the send limits are counted", async () => {
+  const counted: string[] = [];
+  const { deps, calls } = fake({ appUrlSet: () => false, rateLimit: async (key) => { counted.push(key); return true; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, r.body.code, calls, counted], [503, "APP_URL_MISSING", ["gate:u-owner"], []]);
+});
+
 Deno.test("no app address, emails on: refused before any email, nothing written", async () => {
   const { deps, calls } = fake({ appUrlSet: () => false });
   const r = await sendInvitation(deps, OWNER, "i1");

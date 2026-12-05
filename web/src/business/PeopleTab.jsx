@@ -8,10 +8,8 @@ import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
 import { Icon } from "../BusinessUI";
-import { INVITATIONS_OFF_NOTE, emailsOffPopup, invitationStatusWord } from "../copy/inviteOutcome";
-import { CloseButton, Popup } from "../ui/Popup";
-import { navigate } from "../router";
-import { keepBrand } from "../ui/popupLogic";
+import { INVITATIONS_OFF_NOTE, invitationStatusWord } from "../copy/inviteOutcome";
+import EmailsOffPopup from "./EmailsOffPopup";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
@@ -59,21 +57,11 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
   // the page holds it, so a held answer from the server can open it too (D-187)
   const offPopup = emailsOffOpen, setOffPopup = setEmailsOffOpen;
-  const off = offPopup && emailsOffPopup(switchOwner ? "owner" : "admin", invitation?.expires_at ? formatDate(invitation.expires_at) : "");
   return (
     <div className="op-stack">
       {/* D-187: Send again while invitation emails are off. Nothing is sent or changed; owners can go to Switches, the
           switch is never turned on from here (NN-3) */}
-      {off && (
-        <Popup size="dialog" tint="calm" icon="info" title={off.title} onClose={() => setOffPopup(false)}
-          footer={<>
-            <CloseButton>{off.close}</CloseButton>
-            <span className="zp-sp" />
-            {off.open && <button type="button" className="zp-btn" onClick={() => { setOffPopup(false); navigate("/ai-phone/switches"); }}>{off.open}</button>}
-          </>}>
-          <p className="zp-p">{keepBrand(off.body)}</p>
-        </Popup>
-      )}
+      {offPopup && <EmailsOffPopup owner={switchOwner} expires={invitation?.expires_at ? formatDate(invitation.expires_at) : ""} onClose={() => setOffPopup(false)} />}
       {notice && <div className="ic-notice" role="status">{notice}</div>}
       {canManage && data.contactsMasked && (
         <div className="bd-reveal">

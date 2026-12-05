@@ -156,3 +156,16 @@ test("D-187: a held answer from the server opens the off pop-up; any other answe
   assert.deepEqual(ownerResendNext({ invitationStatus: "sent", email: "o@example.com" }), { notice: "Invitation emailed to o@example.com again." });
   assert.deepEqual(ownerResendNext({ invitationStatus: "failed", invitationError: "Refused." }), { notice: "The invitation wasn't emailed. Refused." });
 });
+
+// CodeAnt on #704 (P2): Settings > Business onboarding's Send owner invite takes the same path as the business page:
+// a held answer opens the one shared "Invitation emails are off" pop-up (D-187, ARC-7), never a banner
+test("D-187: Business onboarding opens the shared off pop-up for a held answer", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const onboarding = read("settings/panels/Onboarding.jsx");
+  assert.match(onboarding, /ownerResendNext\(r\)/);
+  assert.match(onboarding, /<EmailsOffPopup /);
+  assert.doesNotMatch(onboarding, /r\?\.emailsOff === true \|\|/, "a held answer is no longer a success banner");
+  assert.match(read("business/PeopleTab.jsx"), /<EmailsOffPopup /);
+  assert.match(read("business/EmailsOffPopup.jsx"), /emailsOffPopup\(/);
+});

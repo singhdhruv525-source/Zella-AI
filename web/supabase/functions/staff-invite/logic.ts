@@ -75,6 +75,9 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
   if (!gate.live) return { status: 200, body: { sent: false, emailsOff: true } };
+  // only an email needs the app address: refused here, after the switch (an off switch still records its dry run) and
+  // before the send limits, so a refusal counts nothing against them (CodeAnt on #704)
+  if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
   for (const [scope, max, seconds] of SEND_LIMITS) {
     const key = `invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`;
     let allowed = false;
@@ -85,9 +88,6 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(429, scope === "invitation" && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
     }
   }
-
-  // only an email needs the app address: refused here, before anything is sent or written
-  if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
 
   const email = String(invitation.email).trim().toLowerCase();
   let target: AuthUser | null;

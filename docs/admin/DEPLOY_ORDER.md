@@ -514,7 +514,9 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 
-1. `sql/zella_live_switches.sql` first (Admin safety step 2), then `sql/zella_invite_email_gate.sql`. Approval needed
+1. `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql` first (Admin safety steps 2 and 2a: the second
+   makes turning a switch on take the two Zella Voice owners, D-113; without it the file refuses), then
+   `sql/zella_invite_email_gate.sql`. Approval needed
    (`NN-4`). The switch `auth_invite_emails_live` is added off; the senders still in production keep emailing until
    step 2. The file also changes `zella_resend_invitation` in place (D-187: while off, Send again is refused with
    `INVITE_EMAILS_OFF` and changes nothing). It accepts production's version and the versions `zella_date_cosmetics.sql`
