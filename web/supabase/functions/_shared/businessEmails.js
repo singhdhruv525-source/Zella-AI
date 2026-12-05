@@ -763,8 +763,9 @@ export const EMAILS = [
     summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
   // owner decision D-197 (5 Dec 2026): D4 and its SMS exist only with automatic payment on; off or unknown, it is never
-  // rendered, so a queued D4 is held and nothing is sent
-  e("D4", "billing_d", "Final notice", "the day before Stripe's last automatic retry on the card, only with automatic payment on (D-197)", M, (d) => {
+  // rendered, so a queued D4 is held and nothing is sent. Nothing queues a D4 yet: the producer is G-42 (CodeAnt round 10
+  // on #699), so this template renders but no owner receives it until G-42 is built
+  e("D4", "billing_d", "Final notice", "not queued by anything yet (G-42); when built: the day before Stripe's last automatic retry on the card, only with automatic payment on (D-197)", M, (d) => {
     if (!autoPay(d)) throw new Error("MISSING_FIELD:D4:autoPayOn");
     return {
       tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",

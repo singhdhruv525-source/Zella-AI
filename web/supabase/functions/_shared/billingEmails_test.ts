@@ -181,6 +181,13 @@ Deno.test("D4 is sent only with automatic payment on (owner decision D-197): off
   assert(/one last time tomorrow/.test(String(q[0].args.p_text)) && !/please pay today/i.test(String(q[0].args.p_text)), String(q[0].args.p_text));
 });
 
+Deno.test("D4 says it is not queued by anything yet (CodeAnt round 10 on #699, G-42, NN-11): the admin page shows this 'Sent when'", () => {
+  // the test above inserts a D4 intent by hand: it proves rendering and the hold, not that production makes one. Until
+  // G-42 builds the producer, the catalogue must not describe D4 as a notice that is sent.
+  const d4 = catalogue.EMAILS.find((x: { code: string }) => x.code === "D4") as { when: string };
+  assert(/not queued by anything yet/i.test(d4.when) && /G-42/.test(d4.when), d4.when);
+});
+
 Deno.test("D2 says the same stop fact as D1: stopped until the payment is confirmed, only when the database says so (CodeAnt on #699; D-63, D-142, NN-11)", () => {
   const f = { total: "$299.00", fallbackPhone: "(512) 555-0100" };
   const s = render("D2", { ...f, stopped: true, callsForwarded: true }).text;
