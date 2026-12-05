@@ -34,6 +34,15 @@ wait "$holder"
 "${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] && ok "applies once appointments are free" || bad "apply after lock"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback restores both functions and the trigger exactly" || bad "rollback: $(md5s)"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback is safe to run twice" || bad "second rollback"
+# a long read still open on appointments: the trigger change needs a lock no reader may hold, so each file waits at most
+# 10 s for it and stops (LOCK_BUSY), never holding up booking writes for longer (CodeAnt on #711)
+reader() { ( "${P[@]}" -d "$DB" -c "begin; select count(*) from public.appointments; select pg_sleep(14); commit;" > /dev/null 2>&1 ) & holder=$!; sleep 1; }
+reader; t0=$(date +%s); out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); t1=$(date +%s); wait "$holder"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(md5s)" = "$before" ] && [ $((t1 - t0)) -le 13 ] && ok "an open read on appointments stops the file within 10 s (LOCK_BUSY) and nothing changes" || bad "read lock, apply ($((t1 - t0)) s): $out"
+"${P[@]}" -d "$DB" -f "$M" > /dev/null || bad "apply after the read"
+reader; t0=$(date +%s); out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1); t1=$(date +%s); wait "$holder"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(md5s)" = "$after" ] && [ $((t1 - t0)) -le 13 ] && ok "an open read on appointments stops the rollback within 10 s (LOCK_BUSY) and nothing changes" || bad "read lock, rollback ($((t1 - t0)) s): $out"
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] || bad "rollback after the read"
 # an existing mismatch stops the file and changes nothing
 "${P[@]}" -d "$DB" -c "insert into public.industries (id, name, slug) values ('7c000000-0000-4000-8000-000000000001', 'T', 'zti-mm') on conflict do nothing;
   insert into public.businesses (id, name, onboarding_status, industry_id) values ('7c000000-0000-4000-8000-00000000000a', 'A', 'active', '7c000000-0000-4000-8000-000000000001'), ('7c000000-0000-4000-8000-00000000000b', 'B', 'active', '7c000000-0000-4000-8000-000000000001');

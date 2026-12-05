@@ -108,6 +108,25 @@ begin
 end $function$
 $def$;
 end $$;
+-- The trigger change itself needs a lock no reader may hold (access exclusive). Taken the same way, NOWAIT in a loop,
+-- so a long read never leaves the file waiting while it holds booking writes; after 10 s it stops (LOCK_BUSY) and,
+-- as the whole file is one transaction, nothing changes.
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.appointments in access exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: appointments stayed in use for 10 seconds. Nothing was changed; run the rollback again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
 drop trigger if exists zella_appointment_record on public.appointments;
 create trigger zella_appointment_record before insert or update of record_id, customer_id on public.appointments
   for each row execute function public.zella_appointment_record_trg();

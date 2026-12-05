@@ -30,7 +30,8 @@
 -- or exactly this file's (already applied, see VERIFY). Otherwise VERSION_MISMATCH and nothing changes.
 -- SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock (docs/admin/DEPLOY_ORDER.md), then
 -- appointments is locked against writes until commit (reads go on), so no booking change lands between the mismatch
--- check and the new trigger; after 10 s busy it stops with LOCK_BUSY and changes nothing.
+-- check and the new trigger; after 10 s busy it stops with LOCK_BUSY and changes nothing. The trigger change then takes
+-- the lock no reader may hold, the same way: at most 10 s more, else LOCK_BUSY and nothing changes.
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
@@ -125,6 +126,25 @@ begin
     new.record_suggested_id := case when v_n = 1 then v_only end;
   end if;
   return new;
+end $$;
+-- The trigger change itself needs a lock no reader may hold (access exclusive). Taken the same way, NOWAIT in a loop,
+-- so a long read never leaves the file waiting while it holds booking writes; after 10 s it stops (LOCK_BUSY) and,
+-- as the whole file is one transaction, nothing changes.
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.appointments in access exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: appointments stayed in use for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
 end $$;
 drop trigger if exists zella_appointment_record on public.appointments;
 create trigger zella_appointment_record before insert or update of record_id, customer_id, record_suggested_id, business_id on public.appointments
