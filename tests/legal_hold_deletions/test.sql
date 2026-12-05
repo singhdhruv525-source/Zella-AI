@@ -27,7 +27,7 @@ insert into public.provider_deletions (id, provider, object_kind, external_id, b
 update public.provider_deletions set next_attempt_at = now() - interval '2 days' where id = 'd3000000-0000-0000-0000-0000000000a5';
 -- a3, a5 and b2 were let go by the worker's dispatch step (stamped: they may have been sent); a7 was claimed by the
 -- worker but never let go (no stamp; review on #232: a claimed row is not a sent row)
-update public.provider_deletions set dispatched_at = now() - interval '1 minute'
+update public.provider_deletions set dispatched_at = now() - interval '1 minute', dispatched_attempt = attempts
  where id in ('d3000000-0000-0000-0000-0000000000a3', 'd3000000-0000-0000-0000-0000000000a5', 'd3000000-0000-0000-0000-0000000000b2');
 insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
   ('d3000000-0000-0000-0000-0000000000a7', 'vapi', 'call', 'zt-a7', 'd2000000-0000-0000-0000-00000000000a', 'retention', 'sending', 1);
@@ -110,5 +110,81 @@ begin
   perform public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-00000000000c', 'Counsel asked');
   assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000c'), 'alert with nothing sent';
 end $$;
-select 'PASS legal hold wins: queued, failed and unstamped sending cancelled at once, stamped ones alerted as may have been sent and recorded, the dispatch step refuses a business on hold, never blocks the hold, other business untouched, roles, release keeps them cancelled';
+select 'PASS legal hold wins: queued, failed and sending never let go on their current attempt cancelled at once, ones let go alerted as may have been sent and recorded, the dispatch step refuses a business on hold, never blocks the hold, other business untouched, roles, release keeps them cancelled';
+
+-- review 6201847052 on #232: attempts count only requests to Vapi; a retry's stamp is its own; a hold is remembered on
+-- a row it left in flight, also after the release; a late answer from an earlier request is recorded truthfully
+insert into public.businesses (id, name) values
+  ('d2000000-0000-0000-0000-00000000000e', 'Attempts E'), ('d2000000-0000-0000-0000-00000000000f', 'Reclaim F'),
+  ('d2000000-0000-0000-0000-000000000010', 'Released G');
+do $$
+declare v jsonb; h uuid; i int; st text;
+begin
+  -- 1. a claim that ends before any request to Vapi (the dispatch step down) uses no attempt, however often
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts, next_attempt_at) values
+    ('d3000000-0000-0000-0000-0000000000e1', 'vapi', 'call', 'zt-e1', 'd2000000-0000-0000-0000-00000000000e', 'retention', 'queued', 0, now() - interval '1 minute');
+  for i in 1..12 loop
+    perform public.zella_provider_deletions_claim(100);
+    update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where id = 'd3000000-0000-0000-0000-0000000000e1';
+  end loop;
+  select status || '/' || attempts into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1';
+  assert st = 'sending/1', 'claims that never reached Vapi used up attempts: ' || st;
+  -- its own request counts: let go, answered failed (nothing outstanding then), the next claim is attempt 2
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1') = 'go', 'e1 not let go';
+  perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-0000000000e1', 'failed', 'vapi 503');
+  assert (select status = 'failed' and dispatched_attempt is null from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1'),
+    'a recorded failed answer leaves an outstanding request';
+  update public.provider_deletions set next_attempt_at = now() - interval '1 minute' where id = 'd3000000-0000-0000-0000-0000000000e1';
+  perform public.zella_provider_deletions_claim(100);
+  assert (select attempts from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1') = 2, 'the retry is attempt 2';
+
+  -- 2. that retry, claimed but never let go, then a hold: cancelled, not alerted (its last answer was recorded); the
+  --    worker reaching its dispatch step only after the release is refused
+  v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-00000000000e', 'Counsel asked');
+  h := (v ->> 'id')::uuid;
+  assert (select status from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1') = 'cancelled', 'a retry never let go was not cancelled';
+  assert (select new_data ->> 'deletions_cancelled' = '1' and new_data ->> 'deletions_may_have_been_sent' = '0' from public.audit_logs
+           where action = 'business.legal_hold_placed' and business_id = 'd2000000-0000-0000-0000-00000000000e'), 'E counts';
+  assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000e'), 'E alerted';
+  perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', h, 'Counsel released it');
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1') = 'not_sending', 'a cancelled retry was let go after the release';
+
+  -- 3. a reclaim after a lost answer, then a hold: cancelled and alerted as may have been sent (the earlier request is
+  --    still out); its late answer is recorded truthfully: done stays done, failed stays cancelled
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+    ('d3000000-0000-0000-0000-0000000000f1', 'vapi', 'call', 'zt-f1', 'd2000000-0000-0000-0000-00000000000f', 'retention', 'sending', 1),
+    ('d3000000-0000-0000-0000-0000000000f2', 'vapi', 'call', 'zt-f2', 'd2000000-0000-0000-0000-00000000000f', 'retention', 'sending', 1);
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f1') || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f2') = 'gogo', 'f not let go';
+  update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where business_id = 'd2000000-0000-0000-0000-00000000000f';
+  perform public.zella_provider_deletions_claim(100);
+  select string_agg(external_id || '=' || attempts || '/' || dispatched_attempt, ',' order by external_id) into st
+    from public.provider_deletions where business_id = 'd2000000-0000-0000-0000-00000000000f';
+  assert st = 'zt-f1=2/1,zt-f2=2/1', 'reclaim after a lost answer: ' || st;
+  perform public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-00000000000f', 'Counsel asked');
+  assert (select count(*) from public.provider_deletions where business_id = 'd2000000-0000-0000-0000-00000000000f' and status = 'cancelled') = 2, 'F reclaims not cancelled';
+  assert (select new_data ->> 'deletions_may_have_been_sent' = '2' from public.audit_logs
+           where action = 'business.legal_hold_placed' and business_id = 'd2000000-0000-0000-0000-00000000000f'), 'F not counted as may have been sent';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-0000000000f1', 'done', null) = 'done', 'the late done was refused';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-0000000000f2', 'failed', 'vapi 503') = 'cancelled', 'the late failed answer';
+  select string_agg(external_id || '=' || status, ',' order by external_id) into st from public.provider_deletions where business_id = 'd2000000-0000-0000-0000-00000000000f';
+  assert st = 'zt-f1=done,zt-f2=cancelled', 'F after the late answers: ' || st;
+
+  -- 4. a row let go before a hold stays in flight and is remembered as held: its answer after the release is recorded
+  --    (done), but a failed one is cancelled and never retried without a person
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+    ('d3000000-0000-0000-0000-000000000101', 'vapi', 'call', 'zt-g1', 'd2000000-0000-0000-0000-000000000010', 'retention', 'sending', 1),
+    ('d3000000-0000-0000-0000-000000000102', 'vapi', 'call', 'zt-g2', 'd2000000-0000-0000-0000-000000000010', 'retention', 'sending', 1);
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000101'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000102');
+  v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000010', 'Counsel asked');
+  assert (select bool_and(status = 'sending' and held_at is not null) from public.provider_deletions where business_id = 'd2000000-0000-0000-0000-000000000010'), 'G not left in flight and marked held';
+  perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000101', 'done', null) = 'done', 'g1 done after the release';
+  perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000102', 'failed', 'vapi 503');
+  select status || '/' || last_error into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000102';
+  assert st = 'cancelled/legal_hold: vapi 503', 'a failed answer after the release would be retried: ' || st;
+  update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where business_id = 'd2000000-0000-0000-0000-000000000010';
+  assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-g%'), 'g claimed again';
+end $$;
+select 'PASS attempts count only requests to Vapi; a retry never let go is cancelled by a hold, not alerted, refused after the release; a reclaim after a lost answer is cancelled and alerted, its late answer recorded truthfully; a row left in flight is remembered as held after the release';
+
 rollback;

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Two sessions at once against sql/zella_legal_hold_deletions.sql (review on #232). Never production: the caller
-# (run.sh) passes its own isolated test database, already checked by tests/lib/isolated_guard.sh.
+# (run.sh) passes its own isolated test database, already checked by tests/lib/isolated_guard.sh, and switches
+# vapi_deletion_live on in it; this script only checks that setting. Each race is gated, never timed: session A stops at
+# a gate this script holds, session B must be seen waiting on a lock before the gate opens (run_gated).
 #   1. a dispatch in flight, then a hold: the hold waits; the row was let go, so it counts as "may have been sent",
 #      not cancelled
 #   2. a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out
 #   3. a deletion queued in flight, then a hold: the hold waits and cancels it (it never survives the release)
 #   4. a hold in flight, then a deletion queued: the queue waits, sees the hold and stores it cancelled
-#   5. the worker paused after "go", before its request, and a hold placed then (review on #232): the row counts as
-#      "may have been sent" (never "already sent"); its result is recorded (done stays done, failed is cancelled and
-#      never retried after the release)
+#   5. the worker paused after "go", before its request, and a hold placed then: the row counts as "may have been
+#      sent" (never "already sent"); its result is recorded (done stays done, failed is cancelled and never retried
+#      after the release)
 #   6. a failed result racing a hold on a row never let go: the result takes the hold lock before the row, so the two
 #      queue instead of deadlocking; the hold cancels the row and the late result changes nothing
 # Usage: race.sh <db>     Prints PASS/FAIL lines; exits 1 on any failure.
@@ -24,7 +26,6 @@ B() { echo "e2000000-0000-0000-0000-00000000000$1"; }
 insert into auth.users (id, email, invited_at) values ('$SEC', 'race-sec@example.com', now()) on conflict do nothing;
 insert into auth.users (id, email, invited_at) values ('$OWN', 'race-owner@example.com', now()) on conflict do nothing;
 insert into public.platform_admins (user_id, role) values ('$SEC', 'security_admin'), ('$OWN', 'zella_owner') on conflict do nothing;
-insert into public.platform_settings (key, value) values ('vapi_deletion_live', 'true'::jsonb) on conflict (key) do update set value = excluded.value;
 insert into public.platform_role_permissions (role, permission) values ('security_admin', 'security.manage') on conflict do nothing;
 insert into public.businesses (id, name) values ('$(B 1)', 'Race 1'), ('$(B 2)', 'Race 2'), ('$(B 3)', 'Race 3'), ('$(B 4)', 'Race 4'),
   ('$(B 5)', 'Race 5'), ('$(B 6)', 'Race 6')
@@ -37,37 +38,56 @@ insert into public.provider_deletions (id, provider, object_kind, external_id, b
   ('e3000000-0000-0000-0000-000000000006', 'vapi', 'call', 'zr-6', '$(B 6)', 'retention', 'sending', 1)
   on conflict do nothing;
 SQL
-# background session: begin, one statement, hold the transaction open for 2 seconds, commit
-bg() { { printf 'begin;\n%s;\nselect pg_sleep(2);\ncommit;\n' "$1" | "${P[@]}" > /dev/null 2>&1; } & BGPID=$!; sleep 0.6; }
 hold() { echo "select public.zella_legal_hold_place('$SEC', '$(B "$1")', 'Counsel asked')"; }
 q() { "${P[@]}" -c "$1" 2>&1; }
+# the claim hands out rows only while vapi_deletion_live is on; run.sh switches it on in its own database. Only checked here.
+[ "$(q "select value from public.platform_settings where key = 'vapi_deletion_live'")" = true ] \
+  || { echo "FAIL vapi_deletion_live is not on in this test database (run.sh sets it)"; exit 1; }
+
+# Two sessions in a known order, no timing: a gate session this script controls holds an advisory lock. Session A runs
+# its first statements, then waits at the gate with its transaction open (seen in pg_stat_activity), then runs the rest
+# and commits. Session B then starts; the script waits until B is blocked on a lock (WAITED=1) before it opens the gate.
+# run_gated <A before the gate> <A after the gate> <B>; sets WAITED, OUTB (B's answer) and OUTA (A's output).
+GK=232000002
+until_t() { local i; for i in $(seq 1 150); do [ "$(q "$1")" = t ] && return 0; sleep 0.1; done; return 1; }
+run_gated() {
+  local G=zr_gate_$$ A=zr_a_$$ Bn=zr_b_$$ out="${TMPDIR:-/tmp}/zr_race.$$" gp ap bp
+  PGAPPNAME=$G "${P[@]}" -c "select pg_advisory_lock($GK); select pg_sleep(60)" > /dev/null 2>&1 & gp=$!
+  until_t "select exists (select 1 from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$G' and l.locktype = 'advisory' and l.granted)" \
+    || { echo "FAIL the gate session never took its lock"; exit 1; }
+  { printf 'begin;\n%s;\nselect pg_advisory_xact_lock_shared(%s);\n%s\ncommit;\n' "$1" "$GK" "$2" | PGAPPNAME=$A "${P[@]}" > "$out.a" 2>&1; } & ap=$!
+  until_t "select exists (select 1 from pg_stat_activity where application_name = '$A' and wait_event_type = 'Lock')" \
+    || { q "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$G'" > /dev/null; echo "FAIL session A never reached the gate: $(cat "$out.a")"; exit 1; }
+  { PGAPPNAME=$Bn "${P[@]}" -c "$3" > "$out" 2>&1; } & bp=$!
+  WAITED=0
+  until_t "select exists (select 1 from pg_stat_activity where application_name = '$Bn' and wait_event_type = 'Lock')" && WAITED=1
+  q "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$G'" > /dev/null
+  wait $ap || true; wait $bp || true; wait $gp 2> /dev/null || true
+  OUTA=$(cat "$out.a"); OUTB=$(cat "$out"); rm -f "$out" "$out.a"
+}
 
 # 1. dispatch in flight, then the hold
-bg "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000001')"
-q "$(hold 1)" > /dev/null; wait $BGPID
+run_gated "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000001')" "" "$(hold 1)"
 r=$(q "select status || '/' || (dispatched_at is not null) from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000001'")
 a=$(q "select new_data ->> 'deletions_may_have_been_sent' from public.audit_logs where action = 'business.legal_hold_placed' and business_id = '$(B 1)'")
-[ "$r" = "sending/true" ] && [ "$a" = 1 ] && ok "a dispatch in flight, then a hold: the hold waits and counts the row as may have been sent (alerted), never cancels it" \
-  || bad "dispatch then hold: row $r, counted as may have been sent: $a"
+[ $WAITED = 1 ] && [ "$r" = "sending/true" ] && [ "$a" = 1 ] && ok "a dispatch in flight, then a hold: the hold waits and counts the row as may have been sent (alerted), never cancels it" \
+  || bad "dispatch then hold: waited=$WAITED row $r, counted as may have been sent: $a"
 
 # 2. hold in flight, then the dispatch
-bg "$(hold 2)"
-d=$(q "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000002')"); wait $BGPID
+run_gated "$(hold 2)" "" "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000002')"; d=$OUTB
 r=$(q "select status || '/' || coalesce(last_error, '') || '/' || (dispatched_at is null) from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000002'")
-[ "$d" = not_sending ] && [ "$r" = "cancelled/legal_hold/true" ] && ok "a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out" \
-  || bad "hold then dispatch: answer $d, row $r"
+[ $WAITED = 1 ] && [ "$d" = not_sending ] && [ "$r" = "cancelled/legal_hold/true" ] && ok "a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out" \
+  || bad "hold then dispatch: waited=$WAITED answer $d, row $r"
 
 # 3. a deletion queued in flight, then the hold
-bg "select public.zella_queue_provider_deletion('$(B 3)', 'zr-3', 'retention')"
-q "$(hold 3)" > /dev/null; wait $BGPID
+run_gated "select public.zella_queue_provider_deletion('$(B 3)', 'zr-3', 'retention')" "" "$(hold 3)"
 r=$(q "select status from public.provider_deletions where external_id = 'zr-3'")
-[ "$r" = cancelled ] && ok "a deletion queued in flight, then a hold: the hold waits and cancels it" || bad "queue then hold: the row is $r"
+[ $WAITED = 1 ] && [ "$r" = cancelled ] && ok "a deletion queued in flight, then a hold: the hold waits and cancels it" || bad "queue then hold: waited=$WAITED the row is $r"
 
 # 4. hold in flight, then a deletion queued
-bg "$(hold 4)"
-q "select public.zella_queue_provider_deletion('$(B 4)', 'zr-4', 'retention')" > /dev/null; wait $BGPID
+run_gated "$(hold 4)" "" "select public.zella_queue_provider_deletion('$(B 4)', 'zr-4', 'retention')"
 r=$(q "select status from public.provider_deletions where external_id = 'zr-4'")
-[ "$r" = cancelled ] && ok "a hold in flight, then a deletion queued: it waits, sees the hold and is stored cancelled" || bad "hold then queue: the row is $r"
+[ $WAITED = 1 ] && [ "$r" = cancelled ] && ok "a hold in flight, then a deletion queued: it waits, sees the hold and is stored cancelled" || bad "hold then queue: waited=$WAITED the row is $r"
 
 # 5. the worker paused between "go" and its request; a hold is placed in that pause
 g=$(q "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000051') || public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000052')")
@@ -87,14 +107,15 @@ f=$(q "select string_agg(external_id || '=' || status || '/' || coalesce(last_er
   || bad "pause after go: go=$g rows=$r audit=$a alert=$t results=$d1/$d2 claimed=$c final=$f"
 
 # 6. a failed result racing a hold on a row never let go (the lock order that could deadlock)
-{ printf "begin;\nselect pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));\nselect pg_sleep(1.5);\n%s;\nselect pg_sleep(0.5);\ncommit;\n" "$(hold 6)" \
-    | "${P[@]}" > "${TMPDIR:-/tmp}/zr6.$$" 2>&1; } & BGPID=$!; sleep 0.5
-res=$(q "select public.zella_provider_deletion_result('e3000000-0000-0000-0000-000000000006', 'failed', 'unsupported')"); wait $BGPID
-bgout=$(cat "${TMPDIR:-/tmp}/zr6.$$"); rm -f "${TMPDIR:-/tmp}/zr6.$$"
+# session A holds the legal hold lock at the gate, then places the hold; B records a failed result meanwhile and must
+# wait for that lock before it touches the row (the old order deadlocked)
+run_gated "select pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0))" "$(hold 6);" \
+  "select public.zella_provider_deletion_result('e3000000-0000-0000-0000-000000000006', 'failed', 'unsupported')"
+res=$OUTB; bgout=$OUTA
 r=$(q "select status from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000006'")
 h=$(q "select count(*) from public.legal_holds where business_id = '$(B 6)' and released_at is null")
-[[ "$res$bgout" != *deadlock* ]] && [ "$res" = not_sending ] && [ "$h" = 1 ] && [ "$r" = cancelled ] \
+[ $WAITED = 1 ] && [[ "$res$bgout" != *deadlock* ]] && [ "$res" = not_sending ] && [ "$h" = 1 ] && [ "$r" = cancelled ] \
   && ok "a failed result racing a hold on a row never let go: no deadlock; the hold cancels it and the late result changes nothing" \
-  || bad "result vs hold: result=$res hold=$h row=$r session: $(echo "$bgout" | grep -m1 -E 'ERROR|deadlock')"
+  || bad "result vs hold: waited=$WAITED result=$res hold=$h row=$r session: $(echo "$bgout$res" | grep -m1 -E 'ERROR|deadlock')"
 
 [ $FAILS = 0 ] || exit 1

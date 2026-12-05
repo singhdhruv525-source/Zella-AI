@@ -70,6 +70,10 @@ r=$("${P[@]}" -c "select string_agg(external_id || '=' || status || '/' || (disp
 echo "PASS a hold placed before the file: its queued and failed deletions are cancelled on apply, a claimed one counts as may have been sent, other businesses untouched"
 echo "PASS a release in progress while the file applies: the file waits for it, and the released business's deletion stays queued"
 "${P[@]}" -f "$HERE/test.sql"
+# the worker's claim hands out rows only while vapi_deletion_live is on: switched on here, in this run's own throwaway
+# database (created above by build_live.sh, dropped on exit; .coderabbit.yaml exception); race.sh only checks it
+"${P[@]}" -c "insert into public.platform_settings (key, value) values ('vapi_deletion_live', 'true'::jsonb)
+  on conflict (key) do update set value = excluded.value" > /dev/null
 bash "$HERE/race.sh" "$DB" || exit 1
 # a cancelled deletion blocks the rollback, and nothing changes
 "${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status) values ('vapi', 'call', 'zt-kept', 'retention', 'cancelled')"
@@ -78,6 +82,14 @@ out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran with a cancelled
 [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(fp)" = "$applied" ] || { echo "FAIL rollback guard: $out"; exit 1; }
 echo "PASS the rollback refuses while a deletion is cancelled, changing nothing"
 "${P[@]}" -c "delete from public.provider_deletions where external_id = 'zt-kept' or external_id like 'zp-%' or external_id like 'zr-%'"
+# a row a hold left in flight (held_at, still sending) blocks the rollback too: without held_at a failed answer after the
+# release would be retried (review 6201847052 on #232)
+"${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status, held_at) values ('vapi', 'call', 'zt-held', 'retention', 'sending', now())"
+applied=$(fp)
+out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran with a held deletion in flight"; exit 1; }
+[[ "$out" == *ROLLBACK_BLOCKED*"in flight"* ]] && [ "$(fp)" = "$applied" ] || { echo "FAIL rollback guard (held in flight): $out"; exit 1; }
+echo "PASS the rollback refuses while a deletion a hold left in flight is still sending, changing nothing"
+"${P[@]}" -c "delete from public.provider_deletions where external_id = 'zt-held'"
 # the rollback checks the trigger and the status check themselves, not only the functions (review on #232)
 "${P[@]}" -c "drop trigger zella_provider_deletion_hold on public.provider_deletions;
   create trigger zella_provider_deletion_hold before insert or update of status on public.provider_deletions
