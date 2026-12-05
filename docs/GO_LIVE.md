@@ -144,9 +144,11 @@ Builds on the steps above (same SQL list; `zella_settings_system.sql` goes last)
 
 ## Admin dashboard review (2026-11-30, PRs #155 to #159)
 
-1. **Apply `sql/zella_stripe_plan_guard.sql` before deploying the web app** that comes with these PRs (the Plan &
-   pricing step reads its `stripe_managed` answer; without it the step is read only for every business). Rollback:
-   roll the web app back first, then `sql/rollback/zella_stripe_plan_guard_rollback.sql`.
+1. ~~Apply `sql/zella_stripe_plan_guard.sql`~~ **Superseded (4 Dec 2026): never apply it.** It and
+   `sql/zella_plan_catalog_lock.sql` refuse each other in either order. Its Stripe check and the `stripe_managed` answer
+   are in `sql/zella_plan_step_guard.sql` (step 9a of the Plans and offers order, `docs/admin/DEPLOY_ORDER.md`), which
+   is applied before the web app that reads `stripe_managed`. Rollback: the web app first, then
+   `sql/rollback/zella_plan_step_guard_rollback.sql`.
 2. **Apply `sql/zella_business_staff_notes.sql`** (private staff notes on a business's page). Its rollback runs before
    any re-run of `sql/zella_business_export.sql` or that file's rollback.
 3. **Switch on the daily scheduled jobs** once you approve them.
