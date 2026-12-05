@@ -496,7 +496,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 Dec 2026, D-164 to D-191 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 Dec 2026, D-164 to D-193 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, not built yet); tenant isolation in every request, automation, job and webhook, tested
@@ -515,7 +515,8 @@ most often needed:
   off, "Send again" changes nothing and says where they are turned on; no backlog feature for invitations saved
   before launch; CodeAnt's chat answer after the latest push counts as its final review; no refund is ever
   automatic (retention call first, a Zella Voice owner processes every refund); applied migrations that name an AI
-  model stay as history, new files and live code name none.
+  model stay as history, new files and live code name none; a staff reschedule of a used-up callback gives the AI
+  2 more calls; the export file purge stays off until go-live (on the go-live switch list).
 - **Code review moves to CodeAnt AI (owner, 5 Dec 2026, D-122):** the owner deleted the CodeRabbit organization and
   bought CodeAnt AI as the pull request reviewer. The rules from `.coderabbit.yaml` (path instructions, the
   `BACKEND_SCHEMA.md` rule, the test-database exception for live flags from #237, the legal-hold guarantees D-111 and

@@ -3541,6 +3541,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-189 | CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push; its findings are fixed or answered like review findings. | process |
 | D-190 | No refund is ever automatic: Zella Voice first calls the business to try to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund (G-08's 24-hour automatic refunds). | §17 |
 | D-191 | Applied migration files that mention an AI model stay unchanged as history (`DB-7`); new files and live code name no model (#717). | §21, `REL-11` |
+| D-192 | When staff reschedule a callback whose 2 AI attempts are used up, a new sequence starts: attempts reset and the AI gets up to 2 more calls; only an explicit, audited staff reschedule does this (#286). | §12, `COM-4` |
+| D-193 | The export file purge (`export_file_purge_live`) stays off until go-live, then is turned on (`docs/GO_LIVE.md`); until then an export link made before a customer erasure works to its 7-day expiry (#700). | §20, `PRV-4` |
 
 ### 23.3 Rulebook alignment
 

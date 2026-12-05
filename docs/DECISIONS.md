@@ -210,6 +210,8 @@ Not found (no record anywhere).
 | [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
 | [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet |
 | [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
+| [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
 
 ## Each decision
 
@@ -976,6 +978,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-191
 
 **AI model names in old migrations stay as history.** Applied migration files that mention an AI model stay unchanged as history (DB-7). New files and live code name no model; the model always comes from settings. Goes with D-96 and D-186. _(5 Dec 2026; Decided; rules: REL-11, DB-7, AI-19; [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open))_
+
+### D-192
+
+**A staff reschedule gives the AI a new callback sequence.** When staff reschedule a callback whose 2 AI attempts are used up, it starts a new sequence: the attempts reset and the AI gets up to 2 more calls. Only an explicit staff reschedule does this, and it is audited. Goes with D-103. _(5 Dec 2026; Decided; rules: COM-4, COM-13, DB-13; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_ Owner's words: "AI tries again" (5 Dec 2026).
+
+### D-193
+
+**Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
 
 ## Needs a number or conflicts
 
