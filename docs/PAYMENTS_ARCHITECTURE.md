@@ -91,6 +91,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-160 (5 Dec 2026)** | downgrades start only from the business's own app, effective at the next period | A11.2 | not built (G-35) |
 | **D-161 (5 Dec 2026)** | an admin-started upgrade only when the business asked; the prorated bill is paid at once by the business owner on the confirm screen (D-159); the plan changes only when paid; unpaid, the pending upgrade ends within the preview window | A11.1 | not built (G-33) |
 | **D-162 (5 Dec 2026)** | a downgrade over the new plan's limits shows the lost benefits and the price to keep the extras; accepted extras are added to the bill | A11.2 | not built (G-34) |
+| **D-200 (5 Dec 2026)** | unpaid pay-as-you-go usage alone never stops service; only an unpaid plan bill does (D-137); usage gets the normal unpaid-invoice reminders | A7.2 | the stop rule already follows it (#691); #703's grant is being aligned |
 | **D-197 (5 Dec 2026)** | keep the D4 final notice: sent the day before Stripe's last automatic card retry, only when automatic payment is on, with its SMS; only D5 (the old day 5 pause) is retired | `docs/BILLING_EMAILS.md` | in review (#699) |
 | **D-153 (5 Dec 2026)** | turning automatic payment back on while stopped charges the open plan bill at once (idempotent); service resumes when it is paid | A9 | not built (G-28) |
 | **D-154 (5 Dec 2026)** | grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | A8 | not built (G-29) |
@@ -350,9 +351,8 @@ Rules that make it safe:
   `invoice.paid` (billing reason `manual`, bound to the `prepaid_bills` row and amount) opens the period at once when the
   renewal has already passed. A renewal invoice that is $0 is paid by Stripe at once; its `invoice.paid` finds the period
   already open and changes nothing.
-- **Unpaid usage is not the plan bill.** Whether unpaid pay-as-you-go usage on the renewal invoice should stop service
-  is an owner question (Q-8, A17). D-137 stops service for an unpaid plan bill. Until the owner answers, usage alone
-  never stops service; it follows the usual unpaid-invoice reminders.
+- **Unpaid usage is not the plan bill (D-200, owner, 5 Dec 2026).** Unpaid pay-as-you-go usage alone never stops
+  service; only an unpaid plan bill does (D-137). Usage gets the normal unpaid-invoice reminders.
 - **No stop in the gap.** Between the renewal moment and Stripe's $0 renewal invoice (about an hour) the period has not
   moved yet: the stop check treats "early bill for the next period paid" as not stopped.
 - **The credit item never lands anywhere else.** Before any other invoice for the subscription can be created (a plan
@@ -915,7 +915,7 @@ the PR.
 | Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **decided:** yes, 1 hour |
 | Q-6 | A plan change or extra line while a prepaid credit waits? | **D-144:** allowed, paid with the change, the credit never absorbed (G-23, A7.3) |
 | Q-7 | A paid early bill when the owner cancels at period end before the renewal (no service given for that period): refund in full outside the 24-hour plan-fee rule? | **answered 5 Dec 2026, wider:** a retention call first; every refund is processed by a Zella Voice owner from the admin dashboard; no automatic refunds anywhere (G-08, G-39) |
-| Q-8 | With automatic payment off and the early bill paid, the renewal invoice can still carry pay-as-you-go usage. If that usage stays unpaid, should service stop? | **waiting for the owner**; recommendation: no stop for usage alone (D-137 is about the plan bill); reminders as for any unpaid invoice |
+| Q-8 | With automatic payment off and the early bill paid, the renewal invoice can still carry pay-as-you-go usage. If that usage stays unpaid, should service stop? | **D-200 (5 Dec 2026):** no. Usage alone never stops service; only an unpaid plan bill does (D-137); usage gets the normal unpaid-invoice reminders |
 
 ---
 
