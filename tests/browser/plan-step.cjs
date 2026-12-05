@@ -97,6 +97,9 @@ const S = {
   // server refuses them (PRICE_LOCKED); the step shows the banner and reads the new list
   pricechanged: { info: BASE, after: { ...BASE, options: NEW_LIST }, save: ["PRICE_LOCKED"] },
   withdraw: { info: { ...BASE, custom_request: REQ, pending_request: PENDING } },
+  // CodeRabbit on #227: the page showed no waiting request, but another admin sent one meanwhile. The server refuses
+  // the save (PENDING_REQUEST_EXISTS, that request's id); the page reads again, asks, and sends exactly that id
+  withdrawmeanwhile: { info: BASE, after: { ...BASE, custom_request: REQ_B, pending_request: PENDING_B }, save: [{ code: "PENDING_REQUEST_EXISTS", details: REQ_B.id }, "saved"] },
   nolist: { info: { ...BASE, options: { catalog_version: null, currency: "USD", plans: [], custom: null } } },
   compare: { info: BASE },
   addons: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) } },
@@ -224,7 +227,7 @@ async function open(browser, name, phone) {
 async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
-  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "classic", "wizard", "checkoutrefused",
+  if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "withdrawmeanwhile", "classic", "wizard", "checkoutrefused",
     "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft"].includes(name)) await pickTier("Nova");
   if (name === "wizarddraft") { await page.getByRole("radio", { name: /Yearly/ }).click(); await page.waitForTimeout(300); }
   if (name === "yearly") {
@@ -252,7 +255,7 @@ async function act(page, name, phone) {
     await page.getByRole("button", { name: "Change the request" }).click();
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
-  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom"].includes(name)
+  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "withdrawmeanwhile", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom"].includes(name)
     || name === "replace" || name === "replacechanged") {
     await page.waitForTimeout(450);
     const label = ["replace", "replacechanged", "wizarddraftcustom"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
@@ -542,6 +545,22 @@ async function finish(ctx, errors, label) {
           await page.getByRole("button", { name: /withdraw it/ }).click();
           await page.waitForTimeout(700);
           check(`${label}: confirmed, then saved`, log.saves.length === 1 && (await page.evaluate(() => document.body.dataset.continued)) === "saved");
+          check(`${label}: the save names the request it withdraws (the server withdraws only that one)`,
+            log.saves[0]?.p_acknowledgements?.replace_pending_request === PENDING.id, JSON.stringify(log.saves[0]?.p_acknowledgements));
+          await finish(ctx, errors, label);
+          continue;
+        }
+        if (name === "withdrawmeanwhile") {
+          check(`${label}: a request sent meanwhile is never withdrawn unasked: the server refused, nothing saved, the page asks`,
+            log.saves.length === 1 && !log.saves[0]?.p_acknowledgements?.replace_pending_request
+            && /This withdraws the Custom request waiting for approval\. Nothing has been saved yet\./.test(text), `${log.saves.length} saves; ${text.slice(0, 160)}`);
+          await settled(page);
+          await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
+          await page.getByRole("button", { name: /withdraw it/ }).click();
+          await page.waitForTimeout(700);
+          check(`${label}: confirmed, the save names the request the server named, then saved`,
+            log.saves.length === 2 && log.saves[1]?.p_acknowledgements?.replace_pending_request === REQ_B.id
+            && (await page.evaluate(() => document.body.dataset.continued)) === "saved", JSON.stringify(log.saves[1]?.p_acknowledgements));
           await finish(ctx, errors, label);
           continue;
         }

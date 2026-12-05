@@ -51,6 +51,17 @@ S1=$(snap "${DB}_wv")
 build "${DB}_rb"
 PROD=$(fp "${DB}_rb")
 chain "${DB}_rb"
+# before step 9a: the read only check lists the waiting Custom requests that lack what 9a requires (the business's size
+# and "Why Custom"), so a person decides about each before 9a is applied (CodeRabbit on #227); one with all of it is not
+# listed. The check changes nothing.
+"${PP[@]}" -d "${DB}_rb" -qc "insert into public.businesses (id, name, onboarding_status) values ('0a227000-0000-0000-0000-00000000000a', 'Test Pre 9a', 'active');
+  insert into public.custom_plan_requests (id, business_id, plan_values, idempotency_key, values_hash, requested_by) values
+   ('0a227000-0000-0000-0000-0000000000a1', '0a227000-0000-0000-0000-00000000000a', '{\"tier\": \"custom\", \"price_cents\": 290000}', 'key-pre9a-old', 'h1', gen_random_uuid()),
+   ('0a227000-0000-0000-0000-0000000000a2', '0a227000-0000-0000-0000-00000000000a', '{\"tier\": \"custom\", \"price_cents\": 290000, \"business_users\": 8, \"business_locations\": 3, \"business_minutes_per_month\": 2500, \"custom_reason\": \"Fake: three clinics\"}', 'key-pre9a-new', 'h2', gen_random_uuid())" > /dev/null
+PRE=$("${PP[@]}" -d "${DB}_rb" -qtAX -f "$REPO/tests/plan_step_guard/pre_apply_check.sql" 2>&1)
+[ "$PRE" = "0a227000-0000-0000-0000-0000000000a1|0a227000-0000-0000-0000-00000000000a|business_users,business_locations,business_minutes_per_month,custom_reason" ] \
+  && ok "pre-apply check: lists the waiting Custom request without the size and the reason (and what it lacks), not the complete one" || bad "pre-apply check: $PRE"
+"${PP[@]}" -d "${DB}_rb" -qc "delete from public.custom_plan_requests where business_id = '0a227000-0000-0000-0000-00000000000a'; delete from public.businesses where id = '0a227000-0000-0000-0000-00000000000a'" > /dev/null
 "${PP[@]}" -d "${DB}_rb" -f "$F" > /dev/null 2>&1 || bad "apply on the chain: $(err "${DB}_rb" "$F")"
 rbok=1
 for f in zella_plan_step_guard $(printf '%s\n' "${CHAIN[@]}" | tac); do
@@ -360,9 +371,16 @@ RA_BEFORE=$(q "select status from custom_plan_requests where id = '$RA'")
   && [ "$(q "select (public.zella_billing_plan_current('$BB')).tier")" = custom ] && ok "approving B's request changes B only; A keeps Core" || bad "cross business approve"
 [ "$(q "select count(*) from business_plans where business_id = '$BB' and acknowledged_warnings @> '[{\"code\": \"custom_below_minimum\"}]'")" = 1 ] && ok "the approved version keeps the reason" || bad "reason on version"
 
-# a ready plan saved after a request withdraws it
-[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{}', 'key-nova-0001') ->> 'withdrawn_request_id'")" = "$RA" ] \
-  && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = withdrawn ] && ok "saving Nova withdraws the waiting Custom request" || bad "withdraw"
+# a ready plan saved after a request withdraws it, but only the request the admin confirmed (CodeRabbit on #227: the
+# confirmation is bound to the request in the save itself, never to the page's last read)
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{}', 'key-nova-0000')")" = PENDING_REQUEST_EXISTS ] \
+  && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = pending ] && [ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] \
+  && ok "saving Nova while a Custom request waits, without confirming it: PENDING_REQUEST_EXISTS, nothing saved, still pending" || bad "silent withdraw"
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{\"replace_pending_request\": \"$RB_ID\"}', 'key-nova-000b')")" = PENDING_REQUEST_EXISTS ] \
+  && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = pending ] && [ "$(q "select count(*) from business_plans where business_id = '$BA'")" = 1 ] \
+  && ok "saving Nova confirming another request (one the page didn't show): PENDING_REQUEST_EXISTS, nothing saved" || bad "withdraw with another id"
+[ "$(as 3 "select public.zella_admin_plan_save('$BA', '$NOVA', '{\"replace_pending_request\": \"$RA\"}', 'key-nova-0001') ->> 'withdrawn_request_id'")" = "$RA" ] \
+  && [ "$(q "select status from custom_plan_requests where id = '$RA'")" = withdrawn ] && ok "saving Nova confirming the waiting request withdraws exactly that one" || bad "withdraw"
 [ "$(as 1 "select public.zella_admin_custom_plan_decide('$RA','approve',null)")" = NOT_PENDING ] && ok "the withdrawn request can't be approved later" || bad "approve withdrawn"
 [ "$(as 3 "select public.zella_admin_plan_get('$BA') -> 'custom_request' ->> 'status'")" = withdrawn ] && ok "the read shows the newest request as withdrawn" || bad "withdrawn read"
 
