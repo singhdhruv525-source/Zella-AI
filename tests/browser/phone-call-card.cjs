@@ -2,7 +2,7 @@
 // in a real browser against the local stand in over an ISOLATED test database:
 //   1. a hand over says why in words: an emergency says "Emergency reported" with a next step, in the danger tone, at
 //      the top of the card; other reasons come from one label map; a code is never shown raw;
-//   2. under 640 wide "Call back" is one full width primary button pinned to the bottom of the sheet (44px or more),
+//   2. under 640 wide "Call back" is one full width primary button pinned to the bottom of the sheet (48px or more),
 //      with Create lead and Schedule callback as secondary actions in the card; from 640 up nothing moves;
 //   3. the call's facts carry visible labels (Result, Handled by, Length, Outcome);
 //   4. Settings: when the server can't say how emergencies are handled, a notice box says so, that nothing changed,
@@ -91,7 +91,7 @@ async function callChecks(browser, ids) {
         k.check(`${tag}: Call back is pinned to the bottom of the sheet`, pinned);
         k.check(`${tag}: Call back is the primary button`, primary);
         k.check(`${tag}: Call back is full width (16px sides)`, box && box.width >= 360 - 32 - 2, JSON.stringify(box));
-        k.check(`${tag}: Call back is at least 44px tall`, box && box.height >= 44, JSON.stringify(box));
+        k.check(`${tag}: Call back is at least 48px tall (--zella-tap-primary)`, box && box.height >= 48, JSON.stringify(box));
         k.check(`${tag}: Call back is within thumb reach without scrolling (bottom of the screen)`, box && box.y + box.height <= 900 && box.y >= 900 - 140, JSON.stringify(box));
         for (const name of ["Create lead", "Schedule callback"]) {
           const b = await p.locator(CARD).getByRole("button", { name }).first().boundingBox();
