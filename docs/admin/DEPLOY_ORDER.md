@@ -669,6 +669,51 @@ the From address. Each step needs the owner's approval on its own, with a backup
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
 
+## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
+
+`sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
+`tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
+`tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
+`zella_tenant_mismatch_clean(jsonb)` and `zella_tenant_mismatches_fingerprint()` (the one table fingerprint the checks below use). It changes no existing function or table. It comes **before** any file
+that calls these functions (the tenant isolation groups G1, G3 and G6 that adopt it). Each step needs the owner's
+approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: the check below must answer `t|t|t|t` (the dependencies are there, and nothing of this
+   file exists yet or it is this file's version; the file checks the same itself and stops with `VERSION_MISMATCH`).
+
+   <!-- tenant-mismatch-log-check -->
+   ```sql
+   select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
+          to_regprocedure('public.zella_mfa_satisfied()') is not null,
+          -- the table absent, or exactly this file's (its one fingerprint function; run only when it exists)
+          case when to_regclass('public.tenant_mismatches') is null then true
+               when to_regprocedure('public.zella_tenant_mismatches_fingerprint()') is null then false
+               else (xpath('/row/f/text()', query_to_xml('select public.zella_tenant_mismatches_fingerprint() as f', false, true, '')))[1]::text
+                    = 'b597dc272cfffb53384cf2cd4d34ae4b' end,
+          -- each of the five functions absent, or this file's definition with this file's grants
+          not exists (select 1 from (values
+              ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_refuse_tenant_mismatch(jsonb)', '106987c74600ecb691f319af8b36d172', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false'),
+              ('public.zella_tenant_mismatches_fingerprint()', '974317ff96bac6cfbae331650f3bf821', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants)
+            where to_regprocedure(sig) is not null and (md5(pg_get_functiondef(to_regprocedure(sig))) <> want
+              or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(sig), 'execute'), ',' order by r)
+                    from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> grants));
+   ```
+2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
+   the new table is empty and nothing calls the functions yet. Verify:
+   `select to_regclass('public.tenant_mismatches'), to_regprocedure('public.zella_record_tenant_mismatch(jsonb)');`
+   returns both names.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_mismatch_log_rollback.sql ...`. It refuses
+   while another function still calls the log (`IN_USE`: roll those back first), while the log holds records
+   (`ROWS_PRESENT`: export them first; then the owner may discard them with `set zella.discard_tenant_mismatches = 'yes'`
+   in the same session), and when anything it added changed since (`ROLLBACK_DRIFT`; for the table: columns, constraints, indexes, policies,
+   grants, trigger and row security). It waits at most 5 seconds for the table and otherwise stops (`LOCK_BUSY`). Alerts
+   already raised stay.
+
+Tests: `tests/tenant_mismatch_log/run.sh`, `tests/security/tenant_mismatch_test.sql` (in `tests/security/run.sh`).
+
 ## Change a member's role from the admin business page (#169 rebuild R7, D-115)
 
 1. `sql/zella_admin_member_role.sql` (no other file needed). Approval needed (`NN-4`).
@@ -777,3 +822,67 @@ before and proof after (`NN-4`, `DEC-1`):
    anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
+
+## Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169)
+
+`sql/zella_record_suggestion_tenant.sql` is built, not applied. It changes `zella_appointment_record_trg`, its trigger,
+and `zella_appointments_needing_record` (`TEN-3`, `TEN-5`); no rows change. It does not depend on any other pending
+file. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: both must answer as shown, otherwise stop and show the owner.
+
+   ```sql
+   select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
+          md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
+   -- a460bac212eae3a416891bea9425171a, 9d4945b4fc2e810fbf648e8f9f1e2224
+   select count(*) from public.appointments a join public.crm_records x on x.id = a.record_suggested_id
+    where x.business_id <> a.business_id;
+   -- 0 (any other number: list those bookings for the owner; the file stops with SUGGESTION_MISMATCH and changes nothing)
+   select tgenabled, pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record';
+   -- O, CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id ON public.appointments ...
+   -- (anything else: stop and show the owner; the file stops with VERSION_MISMATCH and changes nothing)
+   ```
+2. Back up both function definitions (`pg_get_functiondef`) and the trigger definition (`pg_get_triggerdef`).
+3. Apply `sql/zella_record_suggestion_tenant.sql` (read committed; it takes the schema change lock, then locks `appointments` against writes until it commits, so no booking change lands between its check and the new trigger; reads go on. If bookings stay busy for 10 seconds it stops with `LOCK_BUSY` and changes nothing: run it again. The trigger change then needs a moment with no reader on `appointments`; it waits at most 10 seconds more for one, else `LOCK_BUSY` and nothing changes. The rollback does the same). Verify: the two
+   md5 values are `8c0e127268fba489c45c58d337893f17` and `0b630e56097e73191fceffdd1cf86cf4`.
+4. Rollback if needed: `sql/rollback/zella_record_suggestion_tenant_rollback.sql` (refuses drift; restores both functions
+   and the trigger exactly).
+
+Tests: `tests/record_suggestion_tenant/run.sh`, `tests/tenant_isolation/suite.sh`.
+
+## Stop a number move: the business (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_business_number_moves.sql` lets an owner or admin of the business stop a move of its own number until
+Zella Voice completes it (M8 "Stop the move"), and makes a new move need consent given after the stop. Each step needs
+the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_platform_approvers.sql`, then `sql/zella_number_moves.sql`, applied first. If the M8 email file
+   (`sql/zella_email_number_moves.sql`) is applied, it goes before this one: this file then changes its consent note
+   check to the same rule the business page uses (CodeAnt on #275, TEN-8; `zella_email_number_move_trg` md5 becomes
+   `15bad7b4802312397485e53d1ae23b36`, the old version archived). Applied after this file, the M8 file refuses.
+2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
+   `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
+   is `9f0f4947233cd6f0a726b47f093e3455`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
+   Phone numbers).
+4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
+   (exact; refused once a business has stopped a move: roll forward; it puts M8's trigger function back as archived).
+   Roll this file back before `sql/zella_number_moves.sql` and before `sql/zella_email_number_moves.sql`.
+
+## Voice model list from settings (owner order, 5 Dec 2026; `REL-11`, `AI-19`)
+
+`sql/zella_voice_model_list.sql` is built, not applied. It changes only where `zella_assistant_config` reads the list of
+models the voice provider offers: from the platform setting `voice_llm_vapi_models` instead of its own body. Each step
+needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. The owner adds the platform setting `voice_llm_vapi_models`: a JSON array of the model ids the function lists today
+   (read from production; configuration data, so the ids are not written in the repository). It is read by nothing
+   until step 3.
+2. Read only: run `tests/voice_model_list/pre_apply_check.sql`. Every column must be true (the list exists, is a
+   non-empty array of strings that are model ids, holds the `voice_llm_model` in use, which must be set and not blank, and the function is the expected version).
+   Any false: stop and report (the file refuses anyway: `SETTING_MISSING`, `SETTING_MISMATCH` or `VERSION_MISMATCH`).
+3. Apply `sql/zella_voice_model_list.sql`. Verify: `md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure))`
+   is `6e2b144629b2d5b9adae64d2f0700e98`, and `zella_assistant_config` shows no new problem for a few businesses.
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_voice_model_list_rollback.sql ...` restores production's definition exactly
+   from `zella_function_archive` (that definition writes the model ids in its body again). It refuses if the function
+   changed since.
