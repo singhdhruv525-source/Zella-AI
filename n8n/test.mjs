@@ -55,10 +55,11 @@ test('database failure is 502 with no details', () => {
 // ---------------- router: route
 const ev = (type, payload = {}) => ({ id: 'ev-1', business_id: BIZ, event_type: type, correlation_id: 'c-1', payload });
 const route = (e) => runCode('router-route.js', { json: e }).json;
-test('inbound sms goes to the keyword handler', () => {
-  const r = route(ev('message.received', { channel: 'sms', from: '+14155550123', body: 'STOP' }));
-  assert.equal(r.plan.rpc, 'zella_handle_inbound_sms_keyword');
-  assert.deepEqual(r.plan.body, { p_business_id: BIZ, p_from: '+14155550123', p_body: 'STOP' });
+test('inbound sms goes to the database router by the stored event id only', () => {
+  const r = route(ev('message.received', { channel: 'sms', from: '+14155550123', to: '+15555550100', body: 'STOP' }));
+  assert.equal(r.plan.rpc, 'zella_route_inbound_sms_event');
+  assert.deepEqual(r.plan.body, { p_event_id: 'ev-1' });
+  assert.equal(r.plan.handler, 'inbound_sms_keywords');
 });
 test('inbound sms without a body is invalid input', () => assert.equal(route(ev('message.received', { channel: 'sms', from: '+1' })).problem.category, 'invalid_input'));
 test('inbound email has no handler yet', () => assert.equal(route(ev('message.received', { channel: 'email', from: 'a@b.c', body: 'hi' })).problem.category, 'missing_configuration'));
