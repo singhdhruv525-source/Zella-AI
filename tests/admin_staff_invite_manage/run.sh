@@ -181,6 +181,18 @@ H2=$!; sleep 1
 wait "$H1" "$H2"
 [ "$(st "$INV2")" = pending ] && ok "Send again then finishes once the invitation is free" || bad "resend after wait: $(st "$INV2")"
 
+# the counters in one order for every invitation writer, hour then day (zella_invite_staff, and zella_staff_invite_resend
+# after #722): while another request holds the hour counter, Send again waits for it without holding the day counter
+INV3=$(mk "$A" lockorder3@staffmanage.test failed staff)
+"${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 1000, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+H1=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$INV3', '$REASON')" > /dev/null 2>&1 &
+H2=$!; sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+  && ok "Send again counts the hour before the day, as every invitation writer does, so none can deadlock on the counters" || bad "counter order: Send again holds the day counter while waiting for the hour"
+wait "$H1" "$H2"
+[ "$(st "$INV3")" = pending ] && ok "Send again then finishes once the hour counter is free" || bad "after counter wait: $(st "$INV3")"
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'
