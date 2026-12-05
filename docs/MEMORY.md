@@ -240,6 +240,16 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **AI model names left in the repository (5 Dec 2026, owner order "remove where the name exist, where ever";
+  `REL-11`, `AI-19`):** the n8n steps, docs and test fixtures no longer name a model, and `.claude/settings.json` turns off
+  the automatic attribution line. Still holding model ids: `sql/baseline/*` (production's snapshot, kept exact); the
+  applied migration files `sql/zella_brain.sql`, `sql/zella_call_intelligence.sql`, `sql/zella_knowledge_automation.sql`,
+  `sql/zella_reviews.sql`, `sql/zella_spam_protection.sql` and `sql/zella_voice_assistant.sql` (never edited once
+  applied, `DB-7`; `tests/voice-reliability` rebuilds production's bodies from them); the regex of
+  `web/supabase/functions/owner-provision-business/safety_test.ts`, which checks that no model name appears; and old
+  commit messages (a history rewrite needs the owner's separate approval). Production's last written list,
+  `zella_assistant_config`'s voice model list, moves to the setting `voice_llm_vapi_models` with
+  `sql/zella_voice_model_list.sql`: built, **not applied**, needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`).
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order

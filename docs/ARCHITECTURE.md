@@ -2804,6 +2804,16 @@ straight to the tables are refused by guards; the functions below run as the dat
 | Turn a live switch **on**, or return a business to full service | **The two owners, both** (AA2, AA13). One asks and the other approves; when another admin asks (`platform.configure`), both approve. Until both have said yes the request is half approved (`waiting_for` names who is missing) and nothing changes. Nobody approves their own request or approves twice. A yes counts only while its giver holds the role they gave it in, and a partner's only from their current appointment: a former partner's yes, or one from before being named again, no longer counts, and that person may say yes again in their new role. Asking is the asker's yes only if they were an owner (either of the two owners) when asking. With no partner named nothing can be switched on (`PARTNER_NOT_SET`). A decision locks `platform_partner` (shared) and the voters' admin rows, so a partner or role change can't slip between the count and the switch. Typed word ON; 2 days to decide. | `live_switch_requests`, `live_switch_approvals`, `zella_platform_vote_counts`, `zella_platform_partner_named`, `zella_live_switch_request_on`, `zella_live_switch_decide`, `zella_live_switch_cancel`, `zella_live_switches` |
 | Change an AI model setting | A value from the owner kept allowed list (`ai_model_choices`, starting with the stored values), asked for with `ai.configure`; applied only when a Zella Voice owner who did not ask approves **and** the latest recorded evaluation run for that value passed (`NEEDS_PASSING_EVAL` otherwise). No evaluation runner exists yet, so no change can apply. | `ai_model_eval_runs` (written only by `zella_ai_model_eval_record`, for the future runner), `ai_model_change_requests`, `zella_ai_model_request`, `zella_ai_model_decide` (`sql/zella_ai_model_gate.sql`) |
 
+**Model names live in settings, never in code (`AI-19`, `REL-11`).** Every AI model id is configuration data in
+`platform_settings`: `voice_llm_model` for the phone assistant, and `call_intel_model`, `knowledge_ai_model`,
+`review_ai_model` and `spam_ai_model` for the background AI steps. No function, workflow, test or document writes a model
+id. Without the setting the database claims no AI work (`sql/zella_model_defaults.sql`), and the n8n draft and summary
+steps stop with a clear error that the Failure Alert turns into a platform alert; nothing guesses a model. The list of
+models the voice provider offers is the setting `voice_llm_vapi_models` once `sql/zella_voice_model_list.sql` is applied
+(not applied yet; until then production's `zella_assistant_config` writes that list in its body). A missing, empty or
+malformed list stops the assistant with a problem; it never lets any model through. The repository setting
+`.claude/settings.json` turns off Claude Code's automatic attribution line, which named a model.
+
 **Message only** (`zella_message_only`): the receptionist answers and takes messages, emergencies and transfers work;
 `zella_setup_disabled_tools` adds the booking, appointment change, caller update and follow up tools; `zella_prepare_sms`
 and `zella_prepare_email` refuse with reason `message_only`; a due automatic callback goes to `needs_review` (a person
