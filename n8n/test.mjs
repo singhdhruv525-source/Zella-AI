@@ -960,7 +960,8 @@ test('outlook: a new booking is created in the default calendar in UTC, marked a
   const c = csPlan(OSI); assert.equal(c.provider, 'outlook'); assert.equal(c.google.method, 'POST'); assert.equal(c.google.url, 'https://graph.microsoft.com/v1.0/me/events');
   assert.deepEqual(c.google.body.start, { dateTime: '2026-11-02T15:00:00', timeZone: 'UTC' }); assert.equal(c.google.body.subject, 'Haircut - Ana');
   assert.deepEqual(c.google.body.singleValueExtendedProperties, [{ id: MS_PROP, value: 'ap1' }]);
-  const u = csPlan({ ...OSI, event_id: 'AAMk=/x' }); assert.equal(u.google.method, 'PATCH'); assert.equal(u.google.url, 'https://graph.microsoft.com/v1.0/me/events/AAMk%3D%2Fx');
+  // D-120: a stored event is addressed inside the connected calendar (the default one here), never mailbox-wide
+  const u = csPlan({ ...OSI, event_id: 'AAMk=/x' }); assert.equal(u.google.method, 'PATCH'); assert.equal(u.google.url, 'https://graph.microsoft.com/v1.0/me/calendar/events/AAMk%3D%2Fx');
   const d = csPlan({ ...OSI, action: 'delete', event_id: 'AAMk' }); assert.equal(d.google.method, 'DELETE');
   assert.ok(csPlan({ ...OSI, calendar_id: 'AQMk group' }).google.url.startsWith('https://graph.microsoft.com/v1.0/me/calendars/AQMk%20group/events'));
 });
@@ -2388,6 +2389,95 @@ test('calendar reconciliation patches existing events and refuses uncertain look
     assert.equal(workflow.connections['Lookup succeeded'].main[1][0].node, 'Read result');
     assert.equal(workflow.connections['Lookup succeeded'].main[0][0].node, 'Reconciled call');
   }
+});
+// D-120: before an existing calendar event is changed or deleted, the worker reads it back from the business's own
+// connected calendar and checks it is that booking's event (same id, Zella Voice's marker for that appointment).
+// Anything it can't verify is refused with a visible error and no change.
+const verifyPlan = (provider, over = {}) => csPlan({ ...CSI, provider, event_id: 'ev1', ...over });
+const cvVerify = (plan, res) => runCode('calendar-sync-verify.js', { json: res, nodes: { 'Plan sync': plan } }).json;
+const storedEvent = (provider, over = {}) => provider === 'outlook'
+  ? { id: 'ev1', singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap1' }], ...over }
+  : { id: 'ev1', status: 'confirmed', extendedProperties: { private: { zella_appointment_id: 'ap1' } }, ...over };
+test('calendar verify (D-120): an update or delete of a stored event first reads it from the connected calendar only', () => {
+  const g = verifyPlan('google');
+  assert.equal(g.verify_url, 'https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1');
+  assert.equal(verifyPlan('google', { action: 'delete' }).verify_url, g.verify_url);
+  const o = verifyPlan('outlook');
+  assert.ok(o.verify_url.startsWith('https://graph.microsoft.com/v1.0/me/calendar/events/ev1?'), o.verify_url);
+  assert.ok(decodeURIComponent(o.verify_url).includes("$expand=singleValueExtendedProperties($filter=id eq '" + MS_PROP + "')"));
+  const oc = verifyPlan('outlook', { calendar_id: 'AQMk group' });
+  assert.ok(oc.verify_url.startsWith('https://graph.microsoft.com/v1.0/me/calendars/AQMk%20group/events/ev1?'), oc.verify_url);
+  // the change itself is addressed inside the same calendar, never mailbox-wide
+  assert.equal(o.google.url, 'https://graph.microsoft.com/v1.0/me/calendar/events/ev1');
+  assert.equal(verifyPlan('outlook', { action: 'delete' }).google.url, 'https://graph.microsoft.com/v1.0/me/calendar/events/ev1');
+  assert.equal(oc.google.url, 'https://graph.microsoft.com/v1.0/me/calendars/AQMk%20group/events/ev1');
+  // a new event has nothing stored to verify; a delete of nothing calls nobody
+  assert.equal(csPlan({ ...CSI }).verify_url, null);
+  assert.equal(csPlan({ ...CSI, provider: 'outlook' }).verify_url, null);
+  assert.equal(csPlan({ ...CSI, action: 'delete' }).verify_url, null);
+});
+test('calendar verify (D-120): only the same event with this booking\'s marker is changed', () => {
+  for (const provider of ['google', 'outlook']) for (const action of ['upsert', 'delete']) {
+    const plan = verifyPlan(provider, { action });
+    assert.deepEqual(cvVerify(plan, { statusCode: 200, body: storedEvent(provider) }), { verify: 'ok' }, provider + ' ' + action);
+    const refused = [
+      [{ statusCode: 200, body: storedEvent(provider, { id: 'other' }) }, 'another event'],
+      [{ statusCode: 200, body: storedEvent(provider, provider === 'outlook' ? { singleValueExtendedProperties: [{ id: MS_PROP, value: 'ap2' }] } : { extendedProperties: { private: { zella_appointment_id: 'ap2' } } }) }, 'another booking'],
+      [{ statusCode: 200, body: storedEvent(provider, provider === 'outlook' ? { singleValueExtendedProperties: [] } : { extendedProperties: {} }) }, 'no marker'],
+      [{ statusCode: 200, body: storedEvent(provider, provider === 'outlook' ? { singleValueExtendedProperties: [{ id: 'String {00000000-0000-0000-0000-000000000000} Name zella_appointment_id', value: 'ap1' }] } : { extendedProperties: { shared: { zella_appointment_id: 'ap1' } } }) }, 'marker from elsewhere'],
+      [{ statusCode: 401, body: {} }, '401'], [{ statusCode: 403, body: {} }, '403'], [{ statusCode: 500, body: {} }, '500'],
+      [{ statusCode: 0, body: '' }, 'no answer'], [{}, 'nothing'], [{ statusCode: 200, body: 'x' }, 'not json'], [{ statusCode: 200, body: null }, 'null'],
+    ];
+    for (const [res, why] of refused) assert.deepEqual(cvVerify(plan, res), { verify: 'refused' }, provider + ' ' + action + ': ' + why);
+  }
+});
+test('calendar verify (D-120): a stored event that is already gone is a finished delete, and a refused update', () => {
+  for (const provider of ['google', 'outlook']) for (const s of [404, 410]) {
+    assert.deepEqual(cvVerify(verifyPlan(provider, { action: 'delete' }), { statusCode: s, body: {} }), { verify: 'gone' }, provider + ' ' + s);
+    assert.deepEqual(cvVerify(verifyPlan(provider), { statusCode: s, body: {} }), { verify: 'refused' }, provider + ' ' + s);
+  }
+  // Google still returns a deleted event, marked cancelled: gone for a delete (if it is ours), refused for an update
+  const cancelled = { statusCode: 200, body: storedEvent('google', { status: 'cancelled' }) };
+  assert.deepEqual(cvVerify(verifyPlan('google', { action: 'delete' }), cancelled), { verify: 'gone' });
+  assert.deepEqual(cvVerify(verifyPlan('google'), cancelled), { verify: 'refused' });
+  assert.deepEqual(cvVerify(verifyPlan('google', { action: 'delete' }), { statusCode: 200, body: storedEvent('google', { status: 'cancelled', id: 'other' }) }), { verify: 'refused' });
+});
+test('calendar verify (D-120): a refusal finishes the item as failed with a short visible code, and nothing leaks', () => {
+  for (const provider of ['google', 'outlook']) for (const action of ['upsert', 'delete']) {
+    const plan = verifyPlan(provider, { action });
+    const r = runCode('calendar-sync-after.js', { json: { verify: 'refused' }, nodes: { 'Plan sync': plan } }).json.record;
+    assert.deepEqual(r, { p_queue_id: 'q1', p_ok: false, p_event_id: null, p_error: 'calendar_event_not_verified' });
+  }
+  const gone = runCode('calendar-sync-after.js', { json: { verify: 'gone' }, nodes: { 'Plan sync': verifyPlan('google', { action: 'delete' }) } }).json.record;
+  assert.deepEqual(gone, { p_queue_id: 'q1', p_ok: true, p_event_id: null, p_error: null });
+  // a "gone" answer never finishes an update as done
+  const notDone = runCode('calendar-sync-after.js', { json: { verify: 'gone' }, nodes: { 'Plan sync': verifyPlan('google') } }).json.record;
+  assert.equal(notDone.p_ok, false); assert.equal(notDone.p_error, 'calendar_event_not_verified');
+  const leak = cvVerify(verifyPlan('google'), { statusCode: 200, body: storedEvent('google', { id: 'other', summary: 'PRIVATE' }) });
+  assert.equal(JSON.stringify(leak).includes('PRIVATE'), false);
+});
+test('calendar workflow (D-120): every update or delete of a stored event passes the verification first', () => {
+  const w = wfJson('zella-calendar-sync.json');
+  const byName = (n) => w.nodes.find((x) => x.name === n);
+  const get = byName('Get stored event');
+  assert.equal(get.parameters.method, 'GET'); assert.equal(get.onError, 'continueRegularOutput');
+  assert.equal(get.parameters.url, "={{ $('Plan sync').item.json.verify_url }}");
+  assert.equal(byName('Needs verify').parameters.conditions.conditions[0].leftValue, "={{ !!$('Plan sync').item.json.verify_url }}");
+  const to = (n, i) => (w.connections[n].main[i] || []).map((l) => l.node);
+  assert.deepEqual(to('Token ok', 0), ['Needs verify']);
+  assert.deepEqual(to('Needs verify', 0), ['Get stored event']); assert.deepEqual(to('Needs verify', 1), ['Is delete']);
+  assert.deepEqual(to('Get stored event', 0), ['Verify event']); assert.deepEqual(to('Verify event', 0), ['Verified']);
+  assert.deepEqual(to('Verified', 0), ['Is delete']); assert.deepEqual(to('Verified', 1), ['Read result']);
+  // nothing else leads to the calls that change an event
+  const into = (target) => Object.entries(w.connections).flatMap(([from, c]) => c.main.flatMap((out, i) => out.filter((l) => l.node === target).map(() => from + '#' + i)));
+  assert.deepEqual(into('Is delete').sort(), ['Needs verify#1', 'Verified#0']);
+  assert.deepEqual(into('Google delete'), ['Is delete#0']); assert.deepEqual(into('Google call'), ['Needs lookup#1']);
+  // the calls after the check still carry the access token from the token step, not from the check's answer
+  for (const n of ['Google call', 'Google delete', 'Get stored event']) {
+    assert.deepEqual(byName(n).parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Token ok').item.json.body.access_token }}" }], n);
+  }
+  // a plan with a stored event always has something to verify, so "Needs verify" false is only ever a new event
+  for (const provider of ['google', 'outlook']) for (const action of ['upsert', 'delete']) assert.ok(verifyPlan(provider, { action }).verify_url, provider + action);
 });
 test('calendar unhandled failures use the imported sanitized error workflow', () => {
   const alert = wfJson('zella-failure-alert.json');
