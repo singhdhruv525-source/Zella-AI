@@ -133,7 +133,7 @@ Not found (no record anywhere).
 | [D-112](#d-112) | 5 Dec 2026 | Decided | No read-only stage for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (plan; built as R12) |
 | [D-113](#d-113) | 5 Dec 2026 | Decided | Invitation emails switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-114](#d-114) | 5 Dec 2026 | Decided | When a number release request expires | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-115](#d-115) | 5 Dec 2026 | Decided | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
+| [D-115](#d-115) | 5 Dec 2026 | Decided (admin path superseded by D-173) | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-116](#d-116) | 5 Dec 2026 | Decided | Changing plan from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-117](#d-117) | 5 Dec 2026 | Decided (narrowed by D-163) | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-118](#d-118) | 5 Dec 2026 | Decided | Who retries a stuck call deletion | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open) |
@@ -188,6 +188,10 @@ Not found (no record anywhere).
 | [D-167](#d-167) | 5 Dec 2026 | Decided | Tenant isolation everywhere | audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`) |
 | [D-168](#d-168) | 5 Dec 2026 | Decided | Resend wording | design system word table (main); sweep as needed |
 | [D-169](#d-169) | 5 Dec 2026 | Decided | A dedicated tenant isolation specialist | working process; audit PR coming |
+| [D-170](#d-170) | 5 Dec 2026 | Decided | Build business export delivery now | being built by the screen team; no PR yet |
+| [D-171](#d-171) | 5 Dec 2026 | Decided | Main asks CodeAnt to review every changed head | working process |
+| [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
+| [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
 
 ## Each decision
 
@@ -649,7 +653,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-115
 
-**Role changes from the admin business page.** Admin, manager, staff and viewer only; making or removing a business owner waits for the ownership transfer feature. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Role changes from the admin business page.** Admin, manager, staff and viewer only; making or removing a business owner waits for the ownership transfer feature. For Zella Voice admins this is superseded by D-173: they set roles up to Manager only, and only the business owner makes someone an Admin. _(5 Dec 2026; Decided (admin path superseded by D-173); rules: TEN-9, SEC-18; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
 
 ### D-116
 
@@ -867,6 +871,22 @@ This number was never given to a decision. _(Not used; none)_
 
 **A dedicated tenant isolation specialist.** A standing tenant isolation specialist owns the isolation audit, every tenant isolation fix, a pass or fail review of every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeping the three-business suite complete. Goes with D-109 and D-167. _(5 Dec 2026; Decided; rules: NN-1, TEN-7, TEN-15, AGT-1; working process; audit PR coming)_ Owner's words: "a deicated tenanant isolation specialist should handle these things" (5 Dec 2026).
 
+### D-170
+
+**Build business export delivery now.** The business export delivery of D-88 and D-92 (only the business owner asks for and receives it, by a one-click expiring link; Zella Voice staff never open it) is to be built now. The screen team has started with the owner-controls reviewer's brief (D-149). _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-18; being built by the screen team; no PR yet)_ Owner's words: "build that as well with your team" (5 Dec 2026, relayed by the main session).
+
+### D-171
+
+**Main asks CodeAnt to review every changed head.** The main session posts `@codeant-ai: review` on any pull request whose head changed after CodeAnt's last completed review, so every head gets reviewed before the owner merges. Changes the earlier working rule that only the owner posts that command. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-4; working process)_ Owner's words: "Yes, always" (5 Dec 2026, relayed by the main session).
+
+### D-172
+
+**Owner told when a Zella Voice admin changes a member's role.** The business owner is always told when a Zella Voice admin changes a member's role in their business. _(5 Dec 2026; Decided; rules: TEN-6, TEN-9, SUP-1, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+
+### D-173
+
+**Zella Voice admins set roles up to Manager only.** Zella Voice admins may set a member's role up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path and keeps ARCHITECTURE REQ-LC-06 (only owners invite admins) as written. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18, TEN-6; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -891,17 +911,9 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
   after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
   when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
-- D-115 and ARCHITECTURE REQ-LC-06: REQ-LC-06 (§10.6) says invitations are "role-limited (admins invite at most
-  staff/manager; only owners invite admins)". D-115 (5 Dec 2026, the later decision) lets a Zella Voice admin set a
-  business member's role to admin, manager, staff or viewer from the admin business page; only making or removing a
-  business owner waits for the ownership transfer feature. D-115 wins; the R8 pull request of the #169 rebuild
-  ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) changes ARCHITECTURE. Proposed REQ-LC-06 wording: "bound to email, role-limited: a
-  business's admins invite at most staff and managers, and only the business's owners invite admins; a Zella Voice
-  admin may also invite or set admin, manager, staff or viewer from the admin business page (D-115), audited, with
-  the business owner always told (D-151) and never while the business is paused for payment (D-150); making or
-  removing a business owner waits for ownership transfer; expiring, revocable, resendable; accepted only from a
-  session proven to own the email." No rulebook change is needed: `TEN-6`, `TEN-9` and `SEC-19` already allow it
-  through audited admin functions.
+- D-115 and ARCHITECTURE REQ-LC-06: resolved by D-173 (5 Dec 2026). REQ-LC-06 says only owners invite admins; D-115
+  had let Zella Voice admins set the Admin role. D-173 limits Zella Voice admins to Manager and keeps REQ-LC-06 as
+  written, so ARCHITECTURE needs no change for this; #697 builds it.
 - D-87 has two different rows: [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) says the Google sign-in "is to be built now, as its own
   pull request, with a plan first for the owner's approval. Reviews stay off (`reviews_live`) until it is done";
   [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) says the profile "is linked only by the business's owner signing in to Google; the location

@@ -3449,6 +3449,10 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-167 | Tenant isolation everywhere: every request, automation, workflow, scheduled job, webhook and background task takes its business from trusted records, never a business ID in the payload; every related record and action must belong to that business; mismatches are refused and recorded; least privilege; service-role code checks explicitly; each scenario tested with two businesses' mixed records and drawn in `docs/TENANT_ISOLATION_AUDIT.md` (audit PR coming). Extends D-109 (`TEN-3`, `TEN-4`, `TEN-11`, `TEN-13`). | §6.9 |
 | D-168 | Resend buttons say "Send again"; "Cancel" closes a dialog (word table). | `docs/DESIGN_SYSTEM.md` |
 | D-169 | A dedicated tenant isolation specialist owns the isolation audit, every isolation fix, a pass or fail review of every change touching tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeps the three-business suite complete (`TEN-7`, `TEN-15`). | §6.12 |
+| D-170 | Business export delivery (D-88, D-92) is built now by the screen team. | §10.20, §20 |
+| D-171 | The main session posts `@codeant-ai: review` on any pull request whose head changed after CodeAnt's last completed review. | process |
+| D-172 | The business owner is always told when a Zella Voice admin changes a member's role. | REQ-LC-06, §28 |
+| D-173 | Zella Voice admins set roles up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path; REQ-LC-06 stays as written. | REQ-LC-06 |
 
 ### 23.3 Rulebook alignment
 
