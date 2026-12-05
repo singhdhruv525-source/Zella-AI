@@ -58,7 +58,7 @@ if [ "${BEFORE:-}" != 1 ]; then
 fi
 # this branch's later pending migrations (owner decisions AA20-AA22, 2 Dec 2026): reminders keep 07:00-21:00 on the
 # business's clock with the customer's night check on top, and a time that can't fit is kept as skipped
-for f in zella_usage_month zella_contact_window zella_business_clock; do
+for f in zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
   run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql: $("${P[@]}" -f "$REPO/sql/$f.sql" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
 done
 "${P[@]}" -f "$REPO/tests/timezones/fixture.sql" > /dev/null 2>&1 || { bad "fixture"; echo "$passes passed, $fails failed"; exit 1; }
