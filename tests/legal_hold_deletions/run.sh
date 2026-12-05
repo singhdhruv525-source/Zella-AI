@@ -16,25 +16,36 @@ echo "PASS the test fails without the migration"
 # a business already on hold when the file is applied (review on #232): its queued and failed deletions are cancelled by
 # the file itself, and a deletion the old worker had claimed counts as possibly sent (the old worker sent right away)
 H=f1000000-0000-0000-0000-000000000001; HB=f2000000-0000-0000-0000-00000000000a; OB=f2000000-0000-0000-0000-00000000000b
+HO=f1000000-0000-0000-0000-000000000002; RLB=f2000000-0000-0000-0000-00000000000c
 "${P[@]}" > /dev/null <<SQL
 insert into auth.users (id, email, invited_at) values ('$H', 'pre-sec@example.com', now());
-insert into public.platform_admins (user_id, role) values ('$H', 'security_admin');
+insert into auth.users (id, email, invited_at) values ('$HO', 'pre-owner@example.com', now());
+insert into public.platform_admins (user_id, role) values ('$H', 'security_admin'), ('$HO', 'zella_owner');
 insert into public.platform_role_permissions (role, permission) values ('security_admin', 'security.manage') on conflict do nothing;
-insert into public.businesses (id, name) values ('$HB', 'On hold before'), ('$OB', 'No hold before');
+insert into public.businesses (id, name) values ('$HB', 'On hold before'), ('$OB', 'No hold before'), ('$RLB', 'Released while the file applies');
 select public.zella_legal_hold_place('$H', '$HB', 'Counsel asked before the file');
+select public.zella_legal_hold_place('$H', '$RLB', 'Counsel asked before the file');
 insert into public.provider_deletions (provider, object_kind, external_id, business_id, reason, status, attempts) values
   ('vapi', 'call', 'zp-q', '$HB', 'retention', 'queued', 0), ('vapi', 'call', 'zp-f', '$HB', 'retention', 'failed', 2),
-  ('vapi', 'call', 'zp-s', '$HB', 'retention', 'sending', 1), ('vapi', 'call', 'zp-o', '$OB', 'retention', 'queued', 0);
+  ('vapi', 'call', 'zp-s', '$HB', 'retention', 'sending', 1), ('vapi', 'call', 'zp-o', '$OB', 'retention', 'queued', 0),
+  ('vapi', 'call', 'zp-r', '$RLB', 'retention', 'queued', 0);
 SQL
 # read committed only: at repeatable read the file refuses and changes nothing
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F"; } | "${P[@]}" -f - 2>&1) && { echo "FAIL the file ran at repeatable read"; exit 1; }
 [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL isolation: $out"; exit 1; }
 echo "PASS the file refuses at any isolation but read committed (ISOLATION_REQUIRED)"
 before=$(fp)
-"${P[@]}" -f "$F"; "${P[@]}" -f "$F"
+# a release of RB in progress while the file applies (review on #232): the file waits for it (it locks legal_holds before
+# it reconciles), so RB's deletion, released, stays queued; never cancelled under a hold that no longer exists
+RH=$("${P[@]}" -c "select id from public.legal_holds where business_id = '$RLB'")
+{ printf "begin;\nselect public.zella_legal_hold_release('$HO', '$RH', 'Counsel released it');\nselect pg_sleep(2);\ncommit;\n" | "${P[@]}" > /dev/null 2>&1; } & RPID=$!
+sleep 0.6
+"${P[@]}" -f "$F"; wait $RPID
+"${P[@]}" -f "$F"
 r=$("${P[@]}" -c "select string_agg(external_id || '=' || status || '/' || (dispatched_at is not null), ',' order by external_id) from public.provider_deletions where external_id like 'zp-%'")
-[ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-s=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
-echo "PASS a hold placed before the file: its queued and failed deletions are cancelled on apply, a claimed one counts as sent, other businesses untouched"
+[ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
+echo "PASS a hold placed before the file: its queued and failed deletions are cancelled on apply, a claimed one counts as may have been sent, other businesses untouched"
+echo "PASS a release in progress while the file applies: the file waits for it, and the released business's deletion stays queued"
 "${P[@]}" -f "$HERE/test.sql"
 bash "$HERE/race.sh" "$DB" || exit 1
 # a cancelled deletion blocks the rollback, and nothing changes

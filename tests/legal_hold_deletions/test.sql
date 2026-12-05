@@ -55,9 +55,12 @@ begin
   assert r = 'zt-b1=queued,zt-b2=sending', 'B was touched: ' || r;
   -- one urgent alert for A naming the count, none for B
   assert (select count(*) from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000a'
-            and severity = 'urgent' and (meta ->> 'sent')::int = 2) = 1, 'no alert for the deletions already sent';
+            and severity = 'urgent' and (meta ->> 'may_have_been_sent')::int = 2
+            and title = 'A call deletion may have been sent when a legal hold was placed'
+            and detail like '2 call deletion(s) at Vapi may have been sent%' and detail not like '%already sent%') = 1,
+    'no alert, or an alert that claims more than we know, for the deletions that may have gone out (NN-11)';
   assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id <> 'd2000000-0000-0000-0000-00000000000a'), 'alert for another business';
-  assert (select new_data -> 'deletions_cancelled' = '3'::jsonb and new_data -> 'deletions_already_sent' = '2'::jsonb from public.audit_logs
+  assert (select new_data -> 'deletions_cancelled' = '3'::jsonb and new_data -> 'deletions_may_have_been_sent' = '2'::jsonb and not new_data ? 'deletions_already_sent' from public.audit_logs
             where action = 'business.legal_hold_placed' and business_id = 'd2000000-0000-0000-0000-00000000000a'), 'the audit has the counts';
 
   -- the worker only gets B's queued row; nothing of A, also not the stale sending one
