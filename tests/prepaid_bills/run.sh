@@ -362,6 +362,19 @@ evt invoice.paid "$(inv in_K1 paid manual cus_K '' 109900 109900 "$EK" item:ii_K
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"
 [[ "$(as "${U}01" "select count(*) from public.prepaid_bills")" == *"permission denied"* ]] && ok "a signed in person can't read the bills" || bad "auth read"
+# TEN-7 (lead review of #703): no client grants on the table, row security on, no policy, and every function server only
+[ "$(q "select bool_or(has_table_privilege(r, 'public.prepaid_bills', p)) from unnest(array['anon', 'authenticated']) r, unnest(array['select', 'insert', 'update', 'delete']) p")" = f ] \
+  && [ "$(q "select relrowsecurity from pg_class where oid = 'public.prepaid_bills'::regclass")/$(q "select count(*) from pg_policies where tablename = 'prepaid_bills'")" = "t/0" ] \
+  && ok "prepaid_bills: no grant to anon or authenticated, row security on, no policy (TEN-2, SEC-8)" || bad "table grants"
+[[ "$(as "${U}06" "select count(*) from public.prepaid_bills where business_id = '$BA'")" == *"permission denied"* ]] \
+  && [[ "$(as "${U}06" "update public.prepaid_bills set status = 'paid' where business_id = '$BA'")" == *"permission denied"* ]] \
+  && [[ "$(as "${U}01" "insert into public.prepaid_bills (business_id, subscription_id, stripe_subscription_id, stripe_customer_id, period_start, amount_minor, lines) select '$BB', subscription_id, 'sub_x', 'cus_x', now(), 1, '[]' from public.prepaid_bills limit 1")" == *"permission denied"* ]] \
+  && ok "another business's owner can't read or change a bill, and an owner can't write one for any business (TEN-7)" || bad "cross tenant"
+NF=0; while read -r f; do
+  [ "$(q "select has_function_privilege('authenticated', '$f', 'execute') or has_function_privilege('anon', '$f', 'execute')")" = f ] || { bad "callable by a person: $f"; NF=1; }
+done < <(q "select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'zella_prepaid_%' or p.proname like 'zella_stripe_after_prepay_%'
+             or p.proname like 'zella_stripe_failed_prepay_%' or p.proname = 'zella_stripe_grant_manual')")
+[ "$NF" = 0 ] && ok "every early bill function is revoked from anon and authenticated (SEC-7)"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses while bills exist (DB-4)" || bad "rollback blocked: $(rollback_err $M)"
 PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift
 "${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
