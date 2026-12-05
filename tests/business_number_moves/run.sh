@@ -40,6 +40,24 @@ M0=$(prep "$NA1" "$BB")
   && ok "before: the losing business's prepare audit row names the receiving business (the gap this file closes)" || bad "before audit"
 srv "select public.zella_number_move_cancel('${U}09', '$M0', 'Test set up')" > /dev/null
 
+# ---- M8, the losing business's "move approved" email (sql/zella_email_number_moves.sql, on main, built, not applied):
+# its trigger function exactly as main makes it, with stand-ins for the email calls it makes, which record what would
+# be queued (nothing is emailed). CodeAnt on #275 (P1): its consent note check must match this file's helper.
+q "create table public.zr_m8 (kind text, move text, data jsonb);
+   create function public.zella_business_email(p_business uuid, p_kind text, p_key text, p_facts jsonb, p_people jsonb) returns uuid
+     language sql as \$\$ insert into public.zr_m8 values ('email', p_key, p_facts) returning null::uuid \$\$;
+   create function public.zella_email_people(p_business uuid, p_roles text[], p_location uuid default null) returns jsonb language sql as \$\$ select '[]'::jsonb \$\$;
+   create function public.zella_email_failed(p_business uuid, p_kind text) returns void language sql as \$\$ insert into public.zr_m8 values ('failed', p_kind, null) \$\$;
+   create function public.zella_location_phone_text(p text) returns text language sql as \$\$ select p \$\$;
+   create or replace function public.zella_business_time_text(p_business uuid, p_at timestamptz, p_zone boolean) returns text language sql as \$\$ select p_at::text \$\$" > /dev/null \
+  || bad "M8 stand-ins"
+sed -n '/^create or replace function public.zella_email_number_move_trg/,/^end \$\$;/p' "$REPO/sql/zella_email_number_moves.sql" | "${P[@]}" -f - > /dev/null \
+  && q "create trigger zella_email_number_move after update of status on public.number_moves for each row execute function public.zella_email_number_move_trg()" > /dev/null \
+  || bad "M8 trigger as main makes it"
+[ "$(q "select md5(pg_get_functiondef('public.zella_email_number_move_trg()'::regprocedure))")" = b44d9626b5121b205e43232d6f5b4a0a ] \
+  && ok "M8's trigger function is main's version (b44d9626)" || bad "M8 version"
+m8() { q "select count(*) from public.zr_m8 where kind = 'email' and move = '$1'"; }
+
 # ---- read committed only, then the standard cycle
 e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
 [ "$e" = ISOLATION_REQUIRED ] && ok "refuses to run at repeatable read" || bad "isolation: $e"
@@ -89,6 +107,11 @@ BD=$(mkbiz 'Test Hart & Bloom' 'America/Chicago'); NA5=$(num "$BA" +15555550106)
 M6=$(prep "$NA5" "$BD" "'Test Hart and Bloom agreed on a call'"); M7=$(prep "$NA6" "$BB" "'Approved by BIRCHWOOD  DINER.'")
 [ "$(list "${U}01" "$BA" | jq -r --arg a "$M6" --arg b "$M7" '[.[] | select(.id == $a or .id == $b) | .consent_note] | map(tostring) | join("/")')" = "null/null" ] \
   && ok "a note naming the receiver with \"and\" for \"&\", or other spacing and case, is held back too" || bad "note spelled another way: $(list "${U}01" "$BA" | jq -c '[.[] | .consent_note]')"
+# CodeAnt on #275 (P1): the M8 email uses the same rule, so neither move's note is emailed to the losing business's
+# owners (the email is held and a person is alerted); a note that doesn't name the receiver is queued as before
+approve "$M6"; approve "$M7"
+[ "$(m8 "$M6")/$(m8 "$M7")" = "0/0" ] && [ "$(q "select count(*) from public.zr_m8 where data::text ilike '%hart%' or data::text ilike '%birchwood%'")" = 0 ] \
+  && ok "M8: a consent note naming the receiver another way (\"and\" for \"&\", spacing, case) is never emailed (TEN-8)" || bad "M8 held: $(m8 "$M6")/$(m8 "$M7")"
 
 # ---- every open move is listed (CodeAnt, PR #275): one open move per number, so the list is bounded by the business's
 # numbers and none is cut off; the server says whether the 24 hour hold is still on (never the device's clock)
@@ -98,6 +121,7 @@ for i in $(seq 10 34); do
   [ "$i" = 11 ] && { approve "$mv"; q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$mv'" > /dev/null; FREE=$mv; }
 done
 L=$(list "${U}01" "$BA")
+[ "$(m8 "$HELD")" = 1 ] && ok "M8: a note that doesn't name the receiver is queued once, as before" || bad "M8 queued: $(m8 "$HELD")"
 [ "$(jq -r 'length' <<< "$L")" = "$(q "select count(*) from public.number_moves where from_business = '$BA' and status in ('prepared', 'approved')")" ] \
   && [ "$(jq -r 'length' <<< "$L")" -gt 20 ] && ok "every open move is listed, more than 20 too ($(jq -r 'length' <<< "$L"))" || bad "open moves cut off: $(jq -r 'length' <<< "$L")"
 [ "$(jq -r --arg m "$HELD" '.[] | select(.id == $m) | .on_hold' <<< "$L")/$(jq -r --arg m "$FREE" '.[] | select(.id == $m) | .on_hold' <<< "$L")/$(jq -r --arg m "$M1" '.[] | select(.id == $m) | .on_hold' <<< "$L")" = "true/false/false" ] \
@@ -147,6 +171,12 @@ M5=$(q "select id from public.number_moves where phone_number_id = '$NA3' and st
 q "insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), '${U}01', 'totp', 'verified')" > /dev/null
 [ "$(stop "${U}01" "$M5" null changed aal1)/$(list "${U}01" "$BA" aal1)/$(stop "${U}01" "$M5" null changed aal2)" = "MFA_REQUIRED/MFA_REQUIRED/true" ] && ok "an owner with two step sign in set up must use it (SEC-17)" || bad "mfa"
 [ "$("${P[@]}" -c "set role anon" -c "select public.zella_business_number_moves('$BA')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't run it" || bad "anon"
+
+# M8's own file can't be applied after this one (it would bring back the narrower note check): it refuses, nothing changes
+q "alter function public.zella_email_number_move_trg() rename to zr_m8_hidden" > /dev/null
+OUT=$("${P[@]}" -f "$REPO/sql/zella_email_number_moves.sql" 2>&1)
+q "alter function public.zr_m8_hidden() rename to zella_email_number_move_trg" > /dev/null
+[[ "$OUT" == *"apply this file before sql/zella_business_number_moves.sql"* ]] && ok "M8's file applied after this one refuses (it would undo the wider note rule)" || bad "M8 order: $OUT"
 
 # ---- the rollback keeps the record; a different prepare stops the file
 rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a stop is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"

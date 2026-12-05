@@ -26,6 +26,8 @@
 --      row keeps the reason only when it doesn't name the losing business, and the full record (both businesses, the
 --      whole note and reason) is a platform audit row with no business_id. Nothing else changes.
 -- Dependencies: sql/zella_number_moves.sql (built, not applied). Absent or a different version: VERSION_MISMATCH.
+--   When sql/zella_email_number_moves.sql (M8) is applied, its trigger function's consent note check becomes the helper
+--   below (CodeAnt on #275, TEN-8); apply that file first (applied after this one it refuses).
 -- Who can do what after it: owners and admins of the business that holds the number see and stop its open moves;
 --   managers, staff, viewers, the receiving business and everyone else get NOT_ALLOWED. Zella Voice's own rights are
 --   unchanged.
@@ -144,6 +146,47 @@ begin
 end $$;
 
 revoke all on function public.zella_number_move_note_names_receiver(text, uuid) from public, anon, authenticated;
+
+-- M8, the losing business's "move approved" email (sql/zella_email_number_moves.sql): its consent note check becomes
+-- the helper above, so the email and the business page hide the same notes (CodeAnt on #275, TEN-8). Changed only
+-- when that file is applied and its function is main's version (b44d9626); the version replaced is archived for the
+-- rollback. Not applied yet: nothing here, and that file then refuses until it is rebuilt on this rule
+-- (docs/admin/DEPLOY_ORDER.md).
+do $do$
+declare sig constant text := 'public.zella_email_number_move_trg()'; cur text;
+begin
+  if to_regprocedure(sig) is null then return; end if;
+  cur := md5(pg_get_functiondef(sig::regprocedure));
+  if cur = '15bad7b4802312397485e53d1ae23b36' then return; end if;
+  if cur <> 'b44d9626b5121b205e43232d6f5b4a0a' then
+    raise exception 'VERSION_MISMATCH: % is not the version sql/zella_email_number_moves.sql makes (md5 %)', sig, cur;
+  end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_business_number_moves', sig, pg_get_functiondef(sig::regprocedure), cur) on conflict (migration, signature) do nothing;
+  execute $m8$create or replace function public.zella_email_number_move_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status is distinct from 'approved' or old.status is distinct from 'prepared' then return null; end if;
+  begin
+    -- the receiving business named in the note, by the one rule the business page uses (zella_number_move_note_names_receiver:
+    -- "&" as "and", spacing, case and punctuation ignored, its id too; CodeAnt on #275, TEN-8)
+    if public.zella_number_move_note_names_receiver(new.consent_note, new.to_business) then
+      perform public.zella_platform_alert('business_email_held', 'A number move email was not sent',
+        'M8: the recorded consent names the receiving business, so the losing business was not emailed. Tell its owner in another way.',
+        'warning', new.from_business, 'm8:' || new.id::text, jsonb_build_object('move', new.id));
+      return null;
+    end if;
+    perform public.zella_business_email(new.from_business, 'M8', new.id::text, jsonb_build_object(
+      'phone', public.zella_location_phone_text(new.e164),
+      'moveAt', public.zella_business_time_text(new.from_business, new.hold_until, true),
+      'consentBy', new.consent_note,
+      'consentAt', public.zella_business_time_text(new.from_business, new.consent_at, true)),
+      public.zella_email_people(new.from_business, array['owner']));
+  exception when others then perform public.zella_email_failed(new.from_business, 'M8');
+  end;
+  return null;
+end $$;$m8$;
+end $do$;
 grant execute on function public.zella_number_move_note_names_receiver(text, uuid) to service_role;
 revoke all on function public.zella_business_number_moves(uuid), public.zella_business_number_move_stop(uuid, text) from public, anon;
 grant execute on function public.zella_business_number_moves(uuid), public.zella_business_number_move_stop(uuid, text) to authenticated, service_role;

@@ -1,6 +1,6 @@
 -- Exact rollback of sql/zella_business_number_moves.sql: drops the business's list and stop functions and the note
 -- helper, puts zella_number_move_prepare back to the version of sql/zella_number_moves.sql, and removes stopped_at,
--- stopped_by and their check. Refuses (ROLLBACK_BLOCKED) once any move was stopped by its business: those columns are
+-- stopped_by and their check, and puts M8's trigger function (zella_email_number_move_trg) back as archived. Refuses (ROLLBACK_BLOCKED) once any move was stopped by its business: those columns are
 -- the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function neither file made. Safe to run twice.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
@@ -34,6 +34,25 @@ begin
     end if;
   end loop;
 end $$;
+
+-- M8's trigger function back to the version this file archived (sql/zella_email_number_moves.sql's), before the helper
+-- it calls is dropped; a version neither file made is refused (CodeAnt on #275)
+do $do$
+declare sig constant text := 'public.zella_email_number_move_trg()'; a record; cur text;
+begin
+  if to_regprocedure(sig) is null or to_regclass('public.zella_function_archive') is null then return; end if;
+  select definition, definition_md5 into a from public.zella_function_archive where migration = 'zella_business_number_moves' and signature = sig;
+  cur := md5(pg_get_functiondef(sig::regprocedure));
+  if a.definition is null then
+    if cur = '15bad7b4802312397485e53d1ae23b36' then raise exception 'ROLLBACK_DRIFT: % has no archived version to put back', sig; end if;
+    return;
+  end if;
+  if cur not in ('15bad7b4802312397485e53d1ae23b36', a.definition_md5) then
+    raise exception 'ROLLBACK_DRIFT: % is not the version zella_business_number_moves.sql made', sig;
+  end if;
+  execute a.definition;
+  delete from public.zella_function_archive where migration = 'zella_business_number_moves' and signature = sig;
+end $do$;
 
 drop function if exists public.zella_business_number_move_stop(uuid, text);
 drop function if exists public.zella_business_number_moves(uuid);
