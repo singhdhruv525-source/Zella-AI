@@ -289,6 +289,11 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    `zella_stripe_payment_problem` `27fa5c9c…` to `0dec71e2…`) and production's `zella_billing_nonpayment_sweep`
    (`3c0ff387…` to `07c64fb3…`); before step 1 it refuses with `VERSION_MISMATCH`. Apply it with the payment stop
    (#671 to #691), before payments are switched on. Its rollback goes before step 1's (which refuses while it is applied).
+   **It also changes data (DB-5):** every queued D5 intent (pending, or claimed more than 10 minutes ago), across every
+   business, becomes held with error `RETIRED:D5`. Before applying, run this read-only count and show it to the owner
+   with the apply request; the owner approves the data change explicitly:
+   `select count(*), count(distinct business_id) from public.billing_email_intents where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));`
+   The rollback puts those rows back to pending (a stale claim comes back as pending, not claimed).
 
 `sql/zella_email_must.sql` (after step 1) already builds on step 1's `zella_billing_usage_email_trg`. Then the
 `billing-api` edge function and the web app, as in `docs/PAYMENTS_ARCHITECTURE.md` (apply order, review 5).
