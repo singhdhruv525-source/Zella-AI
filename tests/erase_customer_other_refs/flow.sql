@@ -1,0 +1,95 @@
+-- Zella Voice: erasing a customer also ends other customers' links to them (D-139 follow up 4, PRV-5), without changing
+-- the other customer's own data: an approval they gave loses its approver, another customer's appointment, charge or
+-- plan loses its link to the erased customer's record, and a relationship naming them as the related person is revoked
+-- (related_customer_id is NOT NULL, so it can't be emptied; it points at the erased, empty customer row). A consent
+-- they gave for someone else stays valid and keeps its pointer to the emptied row (owner decision, 5 Dec 2026).
+-- Isolated test database only (QA-1); fake values.
+begin;
+do $$
+declare
+  owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
+  biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
+  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; appt uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
+  child_before jsonb; other_rows jsonb; cons_before jsonb;
+begin
+  insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries limit 1 returning id into biz;
+  insert into public.businesses (name, industry_id, is_active) select 'Other refs other', id, true from public.industries limit 1 returning id into other_biz;
+  insert into public.crm_record_types (business_id, key, singular, plural, statuses, appointment_link)
+    select b, 'vehicle', 'Vehicle', 'Vehicles', '["open", "closed"]'::jsonb, true from unnest(array[biz, other_biz]) b;
+  insert into auth.users (id, email, email_confirmed_at) values (owner_id, 'owner@example.com', now()), (staff_id, 'staff@example.com', now());
+  insert into public.business_members (business_id, user_id, role, status) values (biz, owner_id, 'owner', 'active'), (biz, staff_id, 'staff', 'active');
+  insert into public.customers (business_id, first_name, phone) values (biz, 'TARGETSECRET', '+15555550100') returning id into target;
+  insert into public.customers (business_id, first_name, phone, notes) values (biz, 'Child', '+15555550103', 'Child notes') returning id into child;
+  insert into public.customers (business_id, first_name, phone) values (biz, 'NEIGHBOURSECRET', '+15555550101') returning id into neighbour;
+  insert into public.customers (business_id, first_name, phone) values (other_biz, 'OTHERSECRET', '+15555550102') returning id into elsewhere;
+  insert into public.customers (business_id, first_name) values (other_biz, 'Other child') returning id into elsewhere_child;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status) values (biz, target, 'vehicle', 'Target car', 'open') returning id into t_rec;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status) values (biz, child, 'vehicle', 'Child car', 'open') returning id into c_rec;
+  insert into public.crm_records (business_id, customer_id, type_key, title, status) values (other_biz, elsewhere_child, 'vehicle', 'Other car', 'open') returning id into o_rec;
+  -- the child's rows that point to the target
+  insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
+    values (biz, child, target, 'parent', '{pickup}', 'Parent, call first') returning id into rel;
+  insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id, given_at, evidence)
+    values (biz, child, 'treatment', 'granted', target, now(), 'Signed form') returning id into cons;
+  insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
+    values (biz, c_rec, 'estimate', 'Brake work', 'approved', target, 'phone', now()) returning id into appr;
+  set local session_replication_role = replica;   -- an older link: the child's appointment, charge and plan on the target's car
+  insert into public.appointments (business_id, customer_id, title, start_time, end_time, record_id, record_suggested_id)
+    values (biz, child, 'Child visit', now() + interval '2 days', now() + interval '2 days' + interval '1 hour', t_rec, t_rec) returning id into appt;
+  insert into public.customer_charges (business_id, customer_id, kind, amount_minor, currency, status, record_id)
+    values (biz, child, 'invoice', 5000, 'USD', 'open', t_rec) returning id into chg;
+  insert into public.recurring_plans (business_id, customer_id, record_id, title, frequency, weekday, start_at, starts_on)
+    values (biz, child, t_rec, 'Weekly wash', 'weekly', 2, '10:00', current_date) returning id into plan;
+  set local session_replication_role = origin;
+  -- the same shapes in the other business, pointing at its own customer
+  insert into public.customer_relationships (business_id, customer_id, related_customer_id, kind, permissions, note)
+    values (other_biz, elsewhere_child, elsewhere, 'parent', '{pickup}', 'Other parent') returning id into o_rel;
+  insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
+    values (other_biz, o_rec, 'estimate', 'Other work', 'approved', elsewhere, 'phone', now()) returning id into o_appr;
+  select to_jsonb(c) into child_before from public.customers c where id = child;
+  select to_jsonb(c) into cons_before from public.customer_consents c where id = cons;
+  select jsonb_build_array((select to_jsonb(x) from public.customer_relationships x where id = o_rel), (select to_jsonb(x) from public.record_approvals x where id = o_appr),
+                           (select to_jsonb(x) from public.customers x where id = elsewhere)) into other_rows;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', staff_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  begin
+    perform public.zella_erase_customer(biz, target);
+    raise exception 'TEST_FAIL: staff erased a customer';
+  exception when others then if sqlerrm <> 'NOT_ALLOWED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  begin
+    perform public.zella_erase_customer(biz, elsewhere);
+    raise exception 'TEST_FAIL: an owner erased another business''s customer';
+  exception when others then if sqlerrm <> 'NOT_FOUND' then raise; end if;
+  end;
+  if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
+
+  if (select approver_customer_id from public.record_approvals where id = appr) is not null then raise exception 'TEST_FAIL: the approval still names the erased customer'; end if;
+  if not exists (select 1 from public.record_approvals where id = appr and status = 'approved' and title = 'Brake work' and method = 'phone') then
+    raise exception 'TEST_FAIL: the child''s approval itself changed';
+  end if;
+  if exists (select 1 from public.appointments where id = appt and (record_id is not null or record_suggested_id is not null))
+     or exists (select 1 from public.customer_charges where id = chg and record_id is not null)
+     or exists (select 1 from public.recurring_plans where id = plan and record_id is not null) then
+    raise exception 'TEST_FAIL: another customer''s appointment, charge or plan still links to the erased customer''s record';
+  end if;
+  if not exists (select 1 from public.appointments where id = appt and customer_id = child and title = 'Child visit')
+     or not exists (select 1 from public.customer_charges where id = chg and customer_id = child and amount_minor = 5000)
+     or not exists (select 1 from public.recurring_plans where id = plan and customer_id = child and title = 'Weekly wash') then
+    raise exception 'TEST_FAIL: the other customer''s appointment, charge or plan changed';
+  end if;
+  if not exists (select 1 from public.customer_relationships where id = rel and revoked_at is not null and note is null
+                   and revoke_reason = 'The related person was erased.' and customer_id = child and kind = 'parent') then
+    raise exception 'TEST_FAIL: the relationship naming the erased customer is still active';
+  end if;
+  if (select to_jsonb(c) from public.customer_consents c where id = cons) is distinct from cons_before then
+    raise exception 'TEST_FAIL: the consent the erased customer gave changed';
+  end if;
+  if (select to_jsonb(c) from public.customers c where id = child) is distinct from child_before then raise exception 'TEST_FAIL: the child''s own row changed'; end if;
+  if jsonb_build_array((select to_jsonb(x) from public.customer_relationships x where id = o_rel), (select to_jsonb(x) from public.record_approvals x where id = o_appr),
+                       (select to_jsonb(x) from public.customers x where id = elsewhere)) is distinct from other_rows then
+    raise exception 'TEST_FAIL: another business''s rows changed';
+  end if;
+end $$;
+rollback;
