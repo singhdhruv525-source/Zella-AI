@@ -44,8 +44,10 @@ do $$ declare m public.tenant_mismatches; begin
      or m.actor_kind <> 'worker' or m.function_name <> 'zt6_entry' or m.reason <> 'customer_other_business' then
     raise exception 'FAIL wrong record: %', row_to_json(m);
   end if;
-  if m.ids <> '{"count": "redacted", "customer_id": "6a000000-0000-4000-8000-0000000000cb", "dashed": "redacted", "digits": "redacted", "dotted": "redacted", "email": "redacted",
-                "note": "redacted", "phone": "redacted", "provider_message_id": "msg_zt6.ab-1"}'::jsonb then
+  -- known ID keys keep their name; any other key is stored as other_<n> (in key order), its value sanitized the same way
+  if m.ids <> '{"customer_id": "6a000000-0000-4000-8000-0000000000cb", "provider_message_id": "msg_zt6.ab-1", "other_1": "redacted",
+                "other_2": "redacted", "other_3": "redacted", "other_4": "redacted", "other_5": "redacted", "other_6": "redacted",
+                "other_7": "redacted"}'::jsonb then
     raise exception 'FAIL ids not sanitized: %', m.ids;
   end if;
   if m.alert_id is null or not exists (select 1 from public.platform_alerts a where a.id = m.alert_id and a.kind = 'tenant_mismatch'
@@ -97,6 +99,20 @@ do $$ begin
   end if;
 end $$;
 select 'PASS junk input is stored as unknown, unspecified, service, platform with no IDs; a switched off rule does not silence the alert';
+
+-- Personal data in a key name never reaches the log: only known ID keys keep their name (PRV-7).
+set role service_role;
+select public.zella_record_tenant_mismatch('{"function": "zt6_keys", "reason": "call_other_business",
+  "ids": {"email_ann_example_com": "k1", "john_smith": "k2", "call_id": "6a000000-0000-4000-8000-0000000001cb"}}') is not null as r3 \gset
+reset role;
+do $$ declare m public.tenant_mismatches; begin
+  select * into strict m from public.tenant_mismatches where function_name = 'zt6_keys';
+  if m.ids::text ~* 'ann|example|john|smith' then raise exception 'FAIL personal data in a key reached the log: %', m.ids; end if;
+  if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "k1", "other_2": "k2"}'::jsonb then
+    raise exception 'FAIL unknown keys not renamed: %', m.ids;
+  end if;
+end $$;
+select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log';
 
 -- Who may do what (SEC-6, SEC-7).
 do $$ begin

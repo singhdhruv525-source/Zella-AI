@@ -84,6 +84,22 @@ if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then
 [ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
 ok "the rollback refuses a drifted function and changes nothing (ROLLBACK_DRIFT)"
 
+# a changed table (a column, its append only trigger or its row security) is never dropped by the rollback
+for change in "alter table public.tenant_mismatches add column zt6_extra text" \
+              "alter table public.tenant_mismatches disable trigger zella_tenant_mismatches_append_only" \
+              "alter table public.tenant_mismatches disable row level security"; do
+  "${P[@]}" -c "$change" > /dev/null
+  if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback dropped a changed table ($change)"; fi
+  [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is not null")" = t ] || fail "table drift refusal ($change): $out"
+  case "$change" in
+    *add\ column*) "${P[@]}" -c "alter table public.tenant_mismatches drop column zt6_extra" > /dev/null ;;
+    *trigger*) "${P[@]}" -c "alter table public.tenant_mismatches enable trigger zella_tenant_mismatches_append_only" > /dev/null ;;
+    *) "${P[@]}" -c "alter table public.tenant_mismatches enable row level security" > /dev/null ;;
+  esac
+done
+[ "$(state)" = "$after" ] || fail "could not restore after the table drift checks"
+ok "the rollback refuses a changed table (a column, its append only trigger, its row security) and keeps it (ROLLBACK_DRIFT)"
+
 PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback > /dev/null 2>&1; rollback > /dev/null 2>&1
 [ "$(state)" = "$before" ] || fail "the rollback did not restore production's catalog exactly"
 ok "the rollback (run twice, records discarded only with the explicit setting) restores production exactly"

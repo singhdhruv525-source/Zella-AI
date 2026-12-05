@@ -20,7 +20,8 @@
 --      zella_export_tables, TEN-8) never pick it up and give one business rows naming another. The trusted business is
 --      trusted_business_id (input key business_id); scope is 'business' when it is known, else 'platform'. Holds the function, the reason code, the actor kind, the trusted business, the business that owns
 --      the foreign record, and record or provider IDs only. No phone numbers, emails, names or message text (PRV-7):
---      any ID value that is not a UUID or a short opaque token is stored as "redacted". No foreign key to businesses on
+--      any ID value that is not a UUID or a short opaque token is stored as "redacted", and any key that is not a known
+--      ID name (customer_id, call_id, ...) is stored as other_<n>, so a key can't carry personal data either. No foreign key to businesses on
 --      purpose: a security record outlives a deleted business (PRV-4). Row security on, no policies for signed in
 --      people (the two step sign in policy zella_mfa_required is there too, like every table); the service role reads.
 --   2. zella_tenant_mismatch_clean(jsonb): the one sanitizer (ARC-7), used by both functions below.
@@ -61,7 +62,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', 'c5bc92aa36edbd74517da88a9ced1dd5'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', '71898580f780e2fc9c6746578482b296'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -119,18 +120,25 @@ drop trigger if exists zella_tenant_mismatches_append_only on public.tenant_mism
 create trigger zella_tenant_mismatches_append_only before update or delete on public.tenant_mismatches
   for each row execute function public.zella_tenant_mismatches_append_only();
 
--- The one sanitizer: known keys only, codes as plain identifiers, IDs only (PRV-7).
+-- The one sanitizer: known top level keys only, known ID key names only (others become other_<n>), codes as plain
+-- identifiers, IDs only (PRV-7).
 create or replace function public.zella_tenant_mismatch_clean(p jsonb)
 returns jsonb language plpgsql immutable set search_path = '' as $$
 declare
   u constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
   v_in jsonb := case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end;
-  v_ids jsonb := '{}'::jsonb; k text; v jsonb; s text; n int := 0;
+  v_ids jsonb := '{}'::jsonb; k text; v jsonb; s text; n int := 0; o int := 0;
+  -- the ID names a key may keep; any other key is stored as other_<n>, so a key can never carry personal data
+  known constant text[] := array['appointment_id', 'automation_id', 'booking_id', 'call_id', 'callback_id', 'conversation_id',
+    'customer_id', 'event_id', 'external_call_id', 'file_id', 'followup_task_id', 'invitation_id', 'lead_id', 'location_id',
+    'message_id', 'phone_number_id', 'provider_call_id', 'provider_event_id', 'provider_message_id', 'record_id', 'resource_id',
+    'service_id', 'staff_id', 'task_id', 'template_id', 'user_id', 'work_item_id'];
 begin
   if jsonb_typeof(v_in -> 'ids') = 'object' then
     for k, v in select key, value from jsonb_each(v_in -> 'ids') order by key loop
       exit when n >= 10;
       continue when k !~ '^[a-z][a-z0-9_]{0,40}$';
+      if not (k = any (known)) then o := o + 1; k := 'other_' || o; end if;
       s := case when jsonb_typeof(v) = 'string' then v #>> '{}' end;
       v_ids := v_ids || jsonb_build_object(k, case
         when s ~ u then lower(s)
