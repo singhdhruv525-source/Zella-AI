@@ -81,6 +81,13 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
 5. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
    and the rest of the date and time zone list. None of them changes `zella_prepare_sms`, so step 4 and step 5 don't
    depend on each other.
+   After `sql/zella_business_clock.sql`: `sql/zella_check_renewals_stripe.sql` (G-02, G-24: the old daily
+   `zella_check_renewals` leaves Stripe subscriptions to Stripe's events and the one payment stop check). It replaces
+   business clock's `zella_check_renewals` (`358640b7…` to `7aa2d213…`) and refuses with `VERSION_MISMATCH` before it.
+   Apply it before Stripe payments are switched on. Before applying, count the Stripe rows the old job already moved
+   (`select count(*) from public.subscriptions where provider = 'stripe' and status = 'renewal_due'`); this file
+   doesn't rewrite them (`DB-5`), so any found are reported to the owner (B1 can be skipped once for each). Its
+   rollback goes before business clock's (which refuses while it is applied, `ROLLBACK_DRIFT`).
 
 Why live switches first: three other chains already stack on it unchanged (`sql/zella_platform_approvers.sql`, the AI
 and phone files, the locations files), while only contact window's own tests and the date and time zone tests apply
@@ -375,6 +382,53 @@ makes waits: nobody approves their own request (R1).
 Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
+## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)
+
+`sql/zella_call_attempts_cap.sql` is built, not applied. It depends only on production (md5 checked). Each step needs
+the owner's approval (`NN-4`).
+
+**Data change approved (owner, 5 Dec 2026, `DB-5`):** on apply, saved callback settings, open callbacks and industry
+defaults above 2 are set to 2, with the old values backed up for an exact rollback and one audit row per business.
+The same approval also covers turning automatic AI calls off (`auto_call`) on open callbacks that have already used
+all their attempts (the fourth count in step 2; owner decision D-195, 5 Dec 2026), backed up and audited the same way.
+This approves that data change as part of applying the file. Applying the file itself still needs its own approval
+(step 3).
+
+1. Deploy `owner-provision-business` and the web app from this pull request: they offer 1 or 2 tries for missed-call
+   and new-lead callbacks. An older app that still sends 3 keeps working after step 3 (3 is saved as 2).
+2. Read only, before applying. Four counts, nothing else:
+   ```sql
+   select count(*) as call_automations_above_2 from public.automations
+    where trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(trigger_config -> 'max_attempts') = 'number'
+      and (trigger_config ->> 'max_attempts')::numeric > 2;
+   select count(*) as open_callbacks_above_2 from public.callbacks
+    where max_attempts > 2 and status not in ('completed', 'cancelled', 'contacted', 'needs_review');
+   select count(*) as waiting_for_a_third_try from public.callbacks
+    where max_attempts > 2 and attempts >= 2 and auto_call
+      and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
+   select count(*) as at_limit_with_ai_on from public.callbacks
+    where auto_call and attempts >= max_attempts and max_attempts <= 2
+      and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
+   ```
+   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The fourth
+   (callbacks already at their limit with the AI still on, for example one staff reopened) get `auto_call` off in
+   step 3, recorded the same way: staff call them, never a third AI call. The third
+   must be zero: those callbacks were already promised a third try, and the claim doesn't read `max_attempts`, so the
+   file refuses while any exist (`WAITING_FOR_A_THIRD_TRY`, nothing changes). AI callback calls aren't switched on
+   today, so it is expected to be zero; otherwise staff close those first.
+3. Apply `sql/zella_call_attempts_cap.sql`. Verify: the file's VERIFY lines, and the first, second and fourth counts above read 0.
+4. Rollback if needed: `sql/rollback/zella_call_attempts_cap_rollback.sql` (refuses on drift, `ROLLBACK_DRIFT`; puts
+   back every lowered value that still reads 2, and `auto_call` on a callback it turned off that is still open and
+   off; the audit rows stay).
+
+Step 3 also sets the industries' starting choice for these two automations to at most 2
+(`industry_configurations.automation_defaults`, seeded with 3 for some industries by `sql/zella_industry_data.sql`, and
+`industry_automation_defaults`), kept in `zella_call_attempts_cap_industry_backup` for the rollback: setup then offers
+what the app offers (`BIZ-10`; `web/tests/industryDefaultsSeed.test.mjs` checks the two agree). Read only count:
+`select count(*) from public.industry_configurations c, unnest(array['missed_call_follow_up', 'new_lead_callback']) t
+where (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2;` (12 in a copy built from the
+repository).
+
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
 
 `sql/zella_calendar_link_guard.sql` stops signed in members from setting an appointment's calendar event id or
@@ -585,6 +639,16 @@ the From address. Each step needs the owner's approval on its own, with a backup
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
 
+## Change a member's role from the admin business page (#169 rebuild R7, D-115)
+
+1. `sql/zella_admin_member_role.sql` (no other file needed). Approval needed (`NN-4`).
+2. Deploy `owner-provision-business` (`detail.ts` `member_set_role`). Deployed before step 1, Change role answers that it
+   needs the database update and changes nothing.
+3. The web build (People tab: Change role).
+
+Rollback: the previous web build and edge function, then `sql/rollback/zella_admin_member_role_rollback.sql` (roles
+already changed stay as they are).
+
 ## Work envelope: reminders (tenant isolation F-06, queue 1)
 
 `sql/zella_envelope_reminders.sql` is built, not applied. The database change and the two workflow imports go
@@ -617,3 +681,43 @@ the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
 
 `sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
 enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).
+
+## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
+
+`sql/zella_callback_call_tenant_fk.sql` is built, not applied. A callback can link only to a call of its own business
+(`TEN-5`): a composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` and a table trigger
+that refuses any other call with `TENANT_MISMATCH`. It changes no function, so it does not depend on the order of
+`sql/zella_contact_window.sql` or `sql/zella_tool_policy_shared.sql` (its version check accepts `zella_create_callback`
+as production has it or as either of them leaves it). Each step needs the owner's approval on its own, with a backup
+before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: run the check below. It answers two numbers: callbacks linked to another business's
+   call, and callbacks linked to a call that does not exist. Both must be 0. Any other answer: stop and show the owner
+   the rows (the second query); they are reviewed by a person and never rewritten by the migration (`DB-5`). The
+   migration runs the same check itself and stops with `REVIEW_NEEDED`, changing nothing.
+
+   <!-- callback-call-links-check -->
+   ```sql
+   select count(*) filter (where c.id is not null and c.business_id <> cb.business_id) as other_business,
+          count(*) filter (where c.id is null) as missing_call
+     from public.callbacks cb left join public.calls c on c.id = cb.call_id
+    where cb.call_id is not null;
+   ```
+
+   ```sql
+   select cb.id, cb.business_id, cb.call_id, c.business_id as call_business_id, cb.status, cb.created_at
+     from public.callbacks cb left join public.calls c on c.id = cb.call_id
+    where cb.call_id is not null and (c.id is null or c.business_id <> cb.business_id)
+    order by cb.created_at limit 100;
+   ```
+2. Apply `sql/zella_callback_call_tenant_fk.sql` (read committed; it takes the schema change lock), outside busy
+   calling hours. It locks `calls` and `callbacks` against writes for its whole transaction (reads are never blocked),
+   so call and callback writes, the live call path included, wait while the new unique index on `calls` is built,
+   which takes longer the more calls there are: check `select count(*) from public.calls;` read only first. It takes
+   those locks without waiting while holding either, so it can't deadlock with a call in progress; if they stay busy
+   for 10 seconds it stops with `LOCK_BUSY`, changes nothing, and is run again. Verify: `select convalidated from pg_constraint where
+   conname = 'callbacks_business_call_fkey';` returns `true`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
+   anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
+
+Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
