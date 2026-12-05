@@ -1,6 +1,6 @@
 -- Exact rollback of sql/zella_callback_call_tenant_fk.sql (DB-4, NN-10): drops the trigger zz_tenant_call_link, the
 -- function zella_callback_call_guard, the foreign key callbacks_business_call_fkey, the index callbacks_business_call_idx
--- and the unique key calls_business_id_id_key, which production did not have. No rows are changed. After it, a callback
+-- and the unique index calls_business_id_id_key, which production did not have. No rows are changed. After it, a callback
 -- can again be linked to another business's call (the F-01 gap is back).
 -- Refuses (ROLLBACK_DRIFT) and changes nothing when one of them differs from what the file adds, or when something
 -- added later depends on calls_business_id_id_key. Safe to run twice. Run with sql/rollback/run.sh, with the owner's
@@ -18,8 +18,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 set local search_path = public, pg_catalog;
 
 do $$ begin
-  if exists (select 1 from pg_constraint where conname = 'calls_business_id_id_key' and conrelid = 'public.calls'::regclass
-               and pg_get_constraintdef(oid) <> 'UNIQUE (business_id, id)')
+  if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'calls_business_id_id_key'
+               and indexdef <> 'CREATE UNIQUE INDEX calls_business_id_id_key ON public.calls USING btree (business_id, id)')
      or exists (select 1 from pg_constraint where conname = 'callbacks_business_call_fkey' and conrelid = 'public.callbacks'::regclass
                and pg_get_constraintdef(oid) <> 'FOREIGN KEY (business_id, call_id) REFERENCES calls(business_id, id) ON DELETE SET NULL (call_id)')
      or exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'callbacks_business_call_idx'
@@ -29,9 +29,8 @@ do $$ begin
      or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_call_guard()'))) <> '0b6f431f15db2f05d0bdd0a0505cb5e0' then
     raise exception 'ROLLBACK_DRIFT: an object sql/zella_callback_call_tenant_fk.sql adds has changed since it was applied';
   end if;
-  if exists (select 1 from pg_constraint f join pg_constraint u on u.conindid = f.conindid
-              where u.conname = 'calls_business_id_id_key' and u.conrelid = 'public.calls'::regclass
-                and f.contype = 'f' and f.conname <> 'callbacks_business_call_fkey') then
+  if exists (select 1 from pg_constraint f where f.contype = 'f' and f.conname <> 'callbacks_business_call_fkey'
+                and f.conindid = to_regclass('public.calls_business_id_id_key')) then
     raise exception 'ROLLBACK_DRIFT: another foreign key now uses calls_business_id_id_key; roll that change back first';
   end if;
 end $$;
@@ -40,6 +39,6 @@ drop trigger if exists zz_tenant_call_link on public.callbacks;
 drop function if exists public.zella_callback_call_guard();
 alter table public.callbacks drop constraint if exists callbacks_business_call_fkey;
 drop index if exists public.callbacks_business_call_idx;
-alter table public.calls drop constraint if exists calls_business_id_id_key;
+drop index if exists public.calls_business_id_id_key;
 
 commit;

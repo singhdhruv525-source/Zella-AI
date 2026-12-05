@@ -6,7 +6,8 @@
 -- database takes the business from the call row, except zella_report_call_failure(p_business_id, p_call_id, ...),
 -- which takes both from its caller.
 -- WHAT:
---   1. calls gets unique (business_id, id) (calls_business_id_id_key), the key a composite foreign key needs.
+--   1. calls gets the unique index calls_business_id_id_key on (business_id, id), the key a composite foreign key
+--      needs (an index, not a constraint: adding a constraint would need an access exclusive lock on calls).
 --   2. callbacks gets the composite foreign key (business_id, call_id) -> calls (business_id, id)
 --      (callbacks_business_call_fkey), ON DELETE SET NULL (call_id): deleting a call clears only the callback's call,
 --      as before (no foreign key used to leave the callback). Added NOT VALID, then VALIDATE in this same file, and only
@@ -21,8 +22,12 @@
 -- PRE-APPLY CHECK (DB-5): counts callbacks whose call_id names a call of another business or a call that does not exist.
 -- If any exist, this file stops with REVIEW_NEEDED and changes nothing; it never rewrites customer data. The same query,
 -- read only, is in docs/admin/DEPLOY_ORDER.md ("Callback call links").
--- LOCKS: callbacks is locked against writes (share row exclusive) and calls against writes while its unique index is
--- built (longer with more calls; apply outside busy calling hours). Callback and call writes wait; nothing is refused.
+-- LOCKS: calls and callbacks are both locked against writes (share row exclusive) before the pre-apply check, until
+-- the end of this transaction, so no call is deleted and no callback written between the check and the foreign key.
+-- The locks are taken together and never waited for (NOWAIT, retried every 0.1 s for up to 10 s): while it holds
+-- nothing it can't be part of a deadlock with a call or callback write in progress. If they stay busy it stops with
+-- LOCK_BUSY and changes nothing; run it again. Every later step needs no other lock on them. Reads are never blocked.
+-- Call and callback writes wait while the unique index is built (longer with more calls): apply outside busy hours.
 -- VERSION GUARD (DB-3): zella_create_callback must be a version main's files produce (production's, or after
 -- sql/zella_contact_window.sql, or after sql/zella_tool_policy_shared.sql): all insert the callback with business_id =
 -- p_business_id and call_id = p_call_id. The objects this file adds must be absent or exactly this file's.
@@ -58,8 +63,8 @@ begin
                             '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403') then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, h;
   end if;
-  if exists (select 1 from pg_constraint where conname = 'calls_business_id_id_key' and conrelid = 'public.calls'::regclass
-               and pg_get_constraintdef(oid) <> 'UNIQUE (business_id, id)')
+  if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'calls_business_id_id_key'
+               and indexdef <> 'CREATE UNIQUE INDEX calls_business_id_id_key ON public.calls USING btree (business_id, id)')
      or exists (select 1 from pg_constraint where conname = 'callbacks_business_call_fkey' and conrelid = 'public.callbacks'::regclass
                and pg_get_constraintdef(oid) <> 'FOREIGN KEY (business_id, call_id) REFERENCES calls(business_id, id) ON DELETE SET NULL (call_id)')
      or exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'callbacks_business_call_idx'
@@ -72,8 +77,24 @@ begin
   end if;
 end $$;
 
--- the pre-apply check, with callback writes held until this transaction ends so no row slips in after it
-lock table public.callbacks in share row exclusive mode;
+-- calls and callbacks locked against writes until this transaction ends, so nothing changes after the check; taken
+-- together without waiting while holding either (NOWAIT in a subtransaction, which lets go of a partial lock)
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.calls, public.callbacks in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: calls or callbacks stayed busy for 10 seconds. Nothing was changed; run this file again, outside busy calling hours.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
 do $$
 declare v_other bigint; v_missing bigint;
 begin
@@ -103,13 +124,11 @@ begin
 end $function$;
 revoke all on function public.zella_callback_call_guard() from public, anon, authenticated, service_role;
 
+create unique index if not exists calls_business_id_id_key on public.calls (business_id, id);
 do $$ begin
   if not exists (select 1 from pg_trigger where tgname = 'zz_tenant_call_link' and tgrelid = 'public.callbacks'::regclass) then
     create trigger zz_tenant_call_link before insert or update of business_id, call_id on public.callbacks
       for each row execute function public.zella_callback_call_guard();
-  end if;
-  if not exists (select 1 from pg_constraint where conname = 'calls_business_id_id_key' and conrelid = 'public.calls'::regclass) then
-    alter table public.calls add constraint calls_business_id_id_key unique (business_id, id);
   end if;
   if not exists (select 1 from pg_constraint where conname = 'callbacks_business_call_fkey' and conrelid = 'public.callbacks'::regclass) then
     alter table public.callbacks add constraint callbacks_business_call_fkey foreign key (business_id, call_id)

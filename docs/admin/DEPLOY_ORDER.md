@@ -584,11 +584,13 @@ before and proof after (`NN-4`, `DEC-1`):
     order by cb.created_at limit 100;
    ```
 2. Apply `sql/zella_callback_call_tenant_fk.sql` (read committed; it takes the schema change lock), outside busy
-   calling hours. Callback writes wait for its whole transaction, and call writes (the live call path) wait while the
-   new unique index on `calls` is built, which takes longer the more calls there are: check
-   `select count(*) from public.calls;` read only first. Nothing is refused; writes only wait. Verify: `select convalidated from pg_constraint where
+   calling hours. It locks `calls` and `callbacks` against writes for its whole transaction (reads are never blocked),
+   so call and callback writes, the live call path included, wait while the new unique index on `calls` is built,
+   which takes longer the more calls there are: check `select count(*) from public.calls;` read only first. It takes
+   those locks without waiting while holding either, so it can't deadlock with a call in progress; if they stay busy
+   for 10 seconds it stops with `LOCK_BUSY`, changes nothing, and is run again. Verify: `select convalidated from pg_constraint where
    conname = 'callbacks_business_call_fkey';` returns `true`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_call_tenant_fk_rollback.sql ...` (refuses if
-   anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls key).
+   anything it added changed since; drops the trigger, its function, the foreign key, its index and the calls unique index).
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).

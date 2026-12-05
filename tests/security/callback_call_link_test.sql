@@ -100,8 +100,9 @@ begin
   assert exists (select 1 from pg_constraint where conname = 'callbacks_business_call_fkey' and conrelid = 'public.callbacks'::regclass
                    and convalidated and pg_get_constraintdef(oid) = 'FOREIGN KEY (business_id, call_id) REFERENCES calls(business_id, id) ON DELETE SET NULL (call_id)'),
     'validated composite foreign key callbacks (business_id, call_id) -> calls (business_id, id)';
-  assert exists (select 1 from pg_constraint where conname = 'calls_business_id_id_key' and conrelid = 'public.calls'::regclass and contype = 'u'),
-    'calls has unique (business_id, id)';
+  assert exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'calls_business_id_id_key'
+                   and indexdef = 'CREATE UNIQUE INDEX calls_business_id_id_key ON public.calls USING btree (business_id, id)'),
+    'calls has the unique index (business_id, id) the foreign key uses';
   assert exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'callbacks_business_call_idx'), 'the foreign key has its index';
   -- deleting a call keeps the callback and only clears its call, as before (no foreign key used to leave it)
   select id into v_cb from public.callbacks where call_id = 'cf000000-0000-0000-0000-0000000000a1';

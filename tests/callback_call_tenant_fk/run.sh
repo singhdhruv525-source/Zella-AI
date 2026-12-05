@@ -75,6 +75,26 @@ build
 d=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
 [ $? -ne 0 ] && [ "$(echo "$out" | err)" = VERSION_MISMATCH ] && [ "$(fp)" = "$d" ] && ok "the migration refuses a zella_create_callback it was not written for (VERSION_MISMATCH), changing nothing" || bad "create_callback drift: $out"
 
+# ---- locks: taken without waiting while holding either table, so a call write in progress is never deadlocked
+build
+"${P[@]}" -c "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('cf200000-0000-0000-0000-00000000000a', 'Lock A', 'UTC', true, 'active');
+  insert into public.calls (id, business_id, direction, status, from_number) values ('cf200000-0000-0000-0000-0000000000a1', 'cf200000-0000-0000-0000-00000000000a', 'inbound', 'completed', '+15555550151')" > /dev/null
+# a call write in progress: it updates the call (holding calls), waits 2 s, then writes a callback (needing callbacks),
+# the order the calls trigger uses; the migration starts in between and must neither deadlock it nor be refused
+"${P[@]}" -c "begin; update public.calls set updated_at = now() where id = 'cf200000-0000-0000-0000-0000000000a1'; select pg_sleep(2);
+  insert into public.callbacks (business_id, call_id, reason, priority, status, contact_number) values
+  ('cf200000-0000-0000-0000-00000000000a', 'cf200000-0000-0000-0000-0000000000a1', 'other', 'normal', 'scheduled', '+15555550152'); commit;" > /dev/null 2>&1 & w=$!
+sleep 0.5; "${P[@]}" -f "$F" > /dev/null 2>&1; mig=$?; wait $w; app=$?
+[ $mig = 0 ] && [ $app = 0 ] && [ "$("${P[@]}" -c "select convalidated from pg_constraint where conname = 'callbacks_business_call_fkey'")" = t ] \
+  && ok "a call write in progress (calls, then callbacks) is not deadlocked: it commits, then the migration applies" || bad "call write in progress: migration $mig, app $app"
+rollback > /dev/null 2>&1
+fp_l=$(fp)
+"${P[@]}" -c "begin; lock table public.callbacks in row exclusive mode; select pg_sleep(13); commit;" > /dev/null 2>&1 & w=$!
+sleep 0.5; out=$("${P[@]}" -f "$F" 2>&1); code=$?; wait $w
+[ $code -ne 0 ] && [ "$(echo "$out" | err)" = LOCK_BUSY ] && [ "$(fp)" = "$fp_l" ] \
+  && ok "callbacks busy for longer than 10 s: the migration stops (LOCK_BUSY) and changes nothing" || bad "busy callbacks: code $code, $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies once the tables are free" || bad "apply after busy"
+
 # ---- read committed and the schema change lock
 build
 for f in "$F" "$RB"; do
