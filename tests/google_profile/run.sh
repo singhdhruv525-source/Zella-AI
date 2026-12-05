@@ -60,7 +60,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
 NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
-zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable"
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin"
 
 # ------------------------------------------------------------------ the file's own guards (copies of production)
 build $MM
@@ -114,8 +114,10 @@ check "one audit row per old link, not doubled by the second apply" \
   "$(q "select count(*) from public.audit_logs where action = 'google_profile.legacy_unverified'")" "2"
 check "one owner alert per business with an old link" \
   "$(q "select count(*) from public.staff_notifications where kind = 'google_profile_unverified'")" "2"
-check "Google reviews remember their location (filled from the old link)" \
-  "$(q "select string_agg(external_id || ':' || coalesce(google_location_id, '-'), ',' order by external_id) from public.reviews")" "ga1:500,gc1:900,m1:-"
+# an old typed-in link can have been changed since a review came in, and a review keeps only Google's review id, so the
+# file never guesses: old Google reviews keep an unknown origin (D-90.3, owner, 5 Dec 2026)
+check "old Google reviews keep an unknown origin: never filled from the old link" \
+  "$(q "select string_agg(external_id || ':' || coalesce(google_location_id, '-'), ',' order by external_id) from public.reviews")" "ga1:-,gc1:-,m1:-"
 live true
 check "old links are inert: nothing to fetch" "$(svc "select public.zella_review_claim_fetch(10)::text")" "[]"
 check "old links are inert: nothing to post" "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
@@ -241,9 +243,10 @@ has "once its fetch is reported, A's worker no longer gets the token" "$(svc "se
 check "with A's location" "$(q "select string_agg(google_location_id, ',' order by external_id) from public.reviews where external_id in ('ga2', 'ga3', 'ga4')")" "500,500,500"
 check "an old typed-in link can't ingest" "$(svc "select public.zella_review_ingest('$C', 200, '[{\"external_id\":\"gc2\",\"rating\":5}]'::jsonb) ->> 'reason'")" "not_verified"
 check "nothing came in for C" "$(q "select count(*) from public.reviews where business_id = '$C'")" "1"
-check "the reply approved before the apply now posts to the same profile, naming its business for the worker's token" \
-  "$(svc "select string_agg((e ->> 'external_id') || ':' || (e ->> 'location_id') || ':' || ((e ->> 'business_id') = '$A'), ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga1:500:true"
-svc "select public.zella_review_post_result((select id from public.reviews where external_id = 'ga1'), 200)" > /dev/null
+check "a reply approved before the apply is never posted, even to the profile linked now: its origin is unknown (D-90.3)" \
+  "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
+check "linking did not mark it as for another profile; it waits" \
+  "$(q "select status || ':' || coalesce(post_error, '-') from public.reviews where external_id = 'ga1'")" "approved:-"
 GA2=$(q "select id from public.reviews where external_id = 'ga2'"); GA3=$(q "select id from public.reviews where external_id = 'ga3'"); GA4=$(q "select id from public.reviews where external_id = 'ga4'")
 check "approving says it will post" "$(as $MA "select public.zella_review_decide('$GA2', 'approve', 'Thanks so much')")" "will_post"
 
@@ -269,7 +272,22 @@ cands $OA $A "$ITEMS" > /dev/null
 link $OA "$(cid $A 500)" > /dev/null
 check "the same profile again: the waiting replies post" \
   "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2,ga3"
+# the final check just before the worker calls Google (the dispatch boundary, ARC-4)
+check "the final check lets a claimed reply go to Google" "$(svc "select public.zella_review_post_begin('$GA2') ->> 'go'")" "true"
+check "and the other one" "$(svc "select public.zella_review_post_begin('$GA3') ->> 'go'")" "true"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2')::text")" "permission denied"
+check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4')::text")" '{"go": false, "reason": "not_claimed"}'
+check "the final check takes the connection row before the review, as disconnect does, so the two never deadlock" \
+  "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'from public.reviews r where r.id = p_review_id for update'))::text
+        from pg_get_functiondef('public.zella_review_post_begin(uuid)'::regprocedure) d")" "true"
 svc "select public.zella_review_post_result('$GA2', 200)" > /dev/null; svc "select public.zella_review_post_result('$GA3', 200)" > /dev/null
+# two more approved replies for the disconnect below: one past the final check, one not yet
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
+   ('$A', 'google', 'ga5', 5, 'Lovely', 'approved', 'Thanks again', now(), '500'), ('$A', 'google', 'ga6', 4, 'Nice', 'approved', 'Thank you kindly', now(), '500')" > /dev/null
+GA5=$(q "select id from public.reviews where external_id = 'ga5'"); GA6=$(q "select id from public.reviews where external_id = 'ga6'")
+ATT6=$(q "select post_attempts from public.reviews where id = '$GA6'")   # before the claim
+check "the worker claims both" "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga5,ga6"
+check "one passes the final check before the owner disconnects" "$(svc "select public.zella_review_post_begin('$GA5') ->> 'go'")" "true"
 
 # ------------------------------------------------------------------ disconnect
 dis() { svc "select public.zella_google_profile_disconnect('$1', '$2')::text"; }
@@ -286,7 +304,12 @@ check "the token is gone from Vault" "$(q "select count(*) from vault.secrets wh
 check "the connection is disconnected and the link unverified, waiting from now" \
   "$(q "select c.status || ':' || (c.disconnected_at is not null) || ':' || s.verification || ':' || (s.connection_id is null) || ':' || (s.waiting_since > now() - interval '1 minute') from public.google_profile_connections c join public.review_sources s using (business_id) where business_id = '$A'")" \
   "disconnected:true:unverified:true:true"
-check "reviews are kept" "$(q "select count(*) from public.reviews where business_id = '$A'")" "5"
+check "reviews are kept" "$(q "select count(*) from public.reviews where business_id = '$A'")" "7"
+check "disconnect voids a claim that has not passed the final check: back to approved, its attempt given back (D-90.3)" \
+  "$(q "select status || ':' || (post_attempts = $ATT6) || ':' || (post_claimed_at is null) from public.reviews where id = '$GA6'")" "approved:true:true"
+check "so the worker holding it never calls Google" "$(svc "select public.zella_review_post_begin('$GA6')::text")" '{"go": false, "reason": "not_claimed"}'
+check "a request already sent to Google keeps its claim" "$(q "select status from public.reviews where id = '$GA5'")" "posting"
+check "and its result is recorded as it is (ARC-4, NN-11)" "$(svc "select public.zella_review_post_result('$GA5', 200)")" "posted"
 check "a second disconnect has nothing to hand back" "$(svc "select coalesce(public.zella_google_profile_disconnect('$OA', '$A') ->> 'token', 'none')")" "none"
 check "disconnect is audited once" "$(q "select count(*) from public.audit_logs where action = 'google_profile.disconnected' and business_id = '$A'")" "1"
 check "a failed revoke at Google raises a team alert" "$(svc "select public.zella_google_profile_revoke_result('$A', false)")" "recorded"
@@ -302,13 +325,18 @@ check "Not posted: Google was disconnected, approved words kept" \
   "$(q "select status || ':' || post_error || ':' || reply from public.reviews where external_id = 'gc1'")" "failed:google_disconnected:Thanks a lot"
 check "a second run changes nothing" "$(exp)" "0"
 check "A's reply, approved after the disconnect, still waits" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
+q "update public.reviews set decided_at = now() - interval '8 days' where external_id = 'ga1'" > /dev/null
+check "a reply of unknown origin is marked once it has waited 7 days" "$(exp)" "1"
+check "Not posted: Google was disconnected, for the reply of unknown origin (D-90.3)" \
+  "$(q "select status || ':' || post_error || ':' || reply from public.reviews where external_id = 'ga1'")" "failed:google_disconnected:Thank you"
 
 # ------------------------------------------------------------------ a different profile (D-90.3)
 save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a3 > /dev/null
 cands $OA $A "$ITEMS" sub-a2 > /dev/null
-has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 1'
+has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 2'
 check "the waiting reply is never posted to it" \
   "$(q "select status || ':' || post_error || ':' || reply from public.reviews where id = '$GA4'")" "failed:other_profile:Sorry to hear that"
+check "nor the one disconnect sent back to wait" "$(q "select status || ':' || post_error from public.reviews where id = '$GA6'")" "failed:other_profile"
 check "nothing is claimed for the new profile" "$(svc "select public.zella_review_claim_posts(10)::text")" "[]"
 as $MA "select public.zella_review_decide('$GA4', 'approve', 'Sorry to hear that')" > /dev/null
 check "re-approving a reply for the old profile waits" "$(q "select status from public.reviews where id = '$GA4'")" "approved"
