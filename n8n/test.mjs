@@ -2138,12 +2138,19 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
     assert.ok(n(key).parameters.jsonBody.includes('p_business_id: $json.business_id'), key);
     assert.equal(n(tok).parameters.url, 'https://oauth2.googleapis.com/token', tok);
     assert.deepEqual(n(tok).credentials, { httpCustomAuth: { id: '', name: 'Zella Google profile client' } }, tok);
-    assert.ok(JSON.stringify(n(tok).parameters.bodyParameters).includes('grant_type') && JSON.stringify(n(tok).parameters.bodyParameters).includes('refresh_token'), tok);
+    // exactly the refresh grant, with the refresh token of this branch's own plan (CodeAnt nitpick on #270)
+    assert.deepEqual(n(tok).parameters.bodyParameters.parameters, [
+      { name: 'grant_type', value: 'refresh_token' },
+      { name: 'refresh_token', value: `={{ $('Plan ${p} token').item.json.token_form.refresh_token }}` },
+    ], tok);
   }
   assert.deepEqual(n('Get Google reviews').parameters.headerParameters.parameters, [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }]);
   // the post runs after the final check, so it reads the token from the node that read it (the check's answer has none)
   assert.deepEqual(n('Post reply on Google').parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }]);
-  for (const name of ['Get Google reviews', 'Post reply on Google']) assert.equal(n(name).parameters.authentication, 'none', name);
+  for (const name of ['Get Google reviews', 'Post reply on Google']) {
+    assert.equal(n(name).parameters.authentication, 'none', name);
+    assert.equal(n(name).parameters.sendHeaders, true, name);   // the header above is really sent
+  }
   assert.ok(!JSON.stringify(w).includes('googleOAuth2Api'), 'no shared Google OAuth2 credential anywhere');
   // the order: claim -> plan -> key -> token -> Google; failures go to the database, a refused sign-in is reported
   assert.deepEqual(next('Can fetch'), ['Get fetch key']); assert.deepEqual(next('Fetch key ok'), ['Get fetch token']); assert.deepEqual(next('Fetch key ok', 1), ['Read reviews']);
