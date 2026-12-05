@@ -9,7 +9,7 @@
 # requeues its failed social message: the gaps); refuses repeatable read; applies, twice; while on: the stopped
 # business's social reply is cancelled with the reason payment_stopped and its approved review reply skipped with the
 # reason payment_stopped (the reply text kept; it stays skipped after payment and the owner approves it again), never sent, at
-# most 200 a claim (SCL-2); Send again is
+# most 200 a claim in fair batches, reached even behind over 200 other businesses (SCL-2); Send again is
 # refused PAYMENT_REQUIRED and changes nothing; another business's reply, review and Send again go as before (B
 # unaffected, TEN-3); paying ends it; while off: nothing changes (D-125). Member paths, already covered by the members'
 # write guard: an inbox reply from a stopped business is refused PAYMENT_REQUIRED and queues nothing, another business's
@@ -94,6 +94,20 @@ N1=$(q "select count(*) from public.reviews where external_id like 'bulk_%' and 
 claim_rev > /dev/null
 [ "$N1/$(q "select count(*) from public.reviews where external_id like 'bulk_%' and status = 'approved'")" = "1/0" ] \
   && ok "the skip works in batches of 200 a claim (SCL-2): 201 waiting replies are all skipped over two claims" || bad "batch $N1"
+# fair batches: 1000 other businesses (not stopped, no review source, so their approved replies are never claimed and stay;
+# their ids sort before the stopped one, so an unordered or id-ordered pick of 200 businesses would never reach it)
+# hold older approved replies than the stopped business's new one; it is still reached and skipped at the next claim
+q "insert into public.businesses (id, name, industry_id, onboarding_status, timezone)
+   select ('0b000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'Bulk Test Salon ' || g, (select id from public.industries where slug = 'beauty-salon'), 'active', 'America/Chicago'
+     from generate_series(1, 1000) g;
+   insert into public.reviews (business_id, provider, external_id, status, reply, decided_at)
+   select ('0b000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, 'google', 'other_' || g, 'approved', 'Thanks', now() - interval '1 day' - interval '1 minute' * g
+     from generate_series(1, 1000) g;
+   insert into public.reviews (business_id, provider, external_id, status, reply, decided_at) values ('$A', 'google', 'rev_fair', 'approved', 'Thank you fair', now())" > /dev/null || bad "fair setup"
+claim_rev > /dev/null
+[ "$(review fair)/$(q "select count(*) from public.reviews where external_id like 'other_%' and status = 'approved'")" = "skipped|payment_stopped/1000" ] \
+  && ok "fair batches: with over 200 other businesses holding older approved replies, the stopped business's reply is still reached and skipped (SCL-2)" \
+  || bad "fair $(review fair)"
 FA=$(failed_social "$A" f1); FB=$(failed_social "$B" f2)
 [ "$(mem "$MA" "select public.zella_retry_failed('$A', 'social', '$FA')")/$(outbox f1)" = "PAYMENT_REQUIRED/failed|graph_error" ] \
   && ok "while on: Send again on a stopped business's failed social message is refused PAYMENT_REQUIRED and changes nothing (never told queued)" || bad "retry A $(outbox f1)"

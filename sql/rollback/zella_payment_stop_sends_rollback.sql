@@ -30,7 +30,7 @@ declare s text; d text;
   -- each function: [the live version, this file's]
   known constant jsonb := '{
     "public.zella_meta_claim_outbox(integer)": ["bcf30b4611a6c8d6ce487d96f44c5105", "fdacfd8900136bf224b172d82ee1e97f"],
-    "public.zella_review_claim_posts(integer)": ["80818e861c1ade88bfd03d448946d2bd", "71ff70b2d983d63eaf0111cf8660d896"],
+    "public.zella_review_claim_posts(integer)": ["80818e861c1ade88bfd03d448946d2bd", "cf902679ce839cffc5ea888b39aa769f"],
     "public.zella_retry_failed(uuid,text,uuid)": ["40a628f33e7d8ba50a66170625b6e7fb", "c561eae947474b14b90463d3898353ad"]
   }';
 begin
