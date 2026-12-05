@@ -419,7 +419,7 @@ Every business has independent:
 | ID | Requirement |
 |---|---|
 | REQ-COM-ISO-01 | A provider event that maps to no business, or to more than one, is **quarantined** (`quarantined_events`) and alerted. It is never guessed. |
-| REQ-COM-ISO-02 | Outbound messages are sent only from the sender identities (numbers, email domains or addresses) registered to that business. Each send re-checks that the customer, destination and sender belong to the same business. |
+| REQ-COM-ISO-02 | Outbound messages are sent only from the sender identities (numbers, email domains or addresses) registered to that business. Each send re-checks that the customer, destination and sender belong to the same business. Destination (tenant isolation finding F-05, built, not applied: `sql/zella_dispatch_destination.sql`): the guard `zella_dispatch_destination` on `sms_messages` and `email_messages` refuses (`DESTINATION_MISMATCH`) any outgoing row whose number or address is not the named customer's own (same business, one +E.164 rule `zella_sms_destination`; an email must be exactly one valid address, `zella_valid_email`, compared lower case and trimmed) or, with no customer, an active member's of that business. Sender: REQ-COM-ISO-06. |
 | REQ-COM-ISO-03 | Opt-outs and consent are recorded **per business**: a STOP to Business A does not opt the person out of Business B. Platform-level legal blocks are a separate, explicit list. |
 | REQ-COM-ISO-04 | Changing A's missed-call template never changes B's; templates resolve platform → industry → **A's own override**. |
 | REQ-COM-ISO-05 | Platform-wide spam intelligence may use counts across businesses (e.g. "seen at 3 businesses") but never exposes another business's data or customer identity. |
@@ -536,7 +536,11 @@ n8n never runs an automation without a verified tenant context. Every execution 
   destination (phone, email, transfer number) and sender all belong together. Any mismatch → refuse, dead-letter,
   alert.
 - **REQ-AUT-ISO-02** Workers never choose destinations; the database `prepare` step returns them from the verified
-  records.
+  records. At the dispatch boundary the database refuses any other destination the worker passes to
+  `zella_log_outbound_sms` or `zella_log_outbound_email` (F-05, built, not applied: `sql/zella_dispatch_destination.sql`,
+  a table guard that holds under every version of those functions). Not done there yet: the consent row lock of
+  REQ-AUT-06, and a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
+  10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed.
 - **REQ-AUT-ISO-03** Retries re-use the same envelope and are re-verified; a retry can never run another business's
   work.
 - **REQ-AUT-ISO-04** Supabase stays the authority for rules and data; n8n only orchestrates.
