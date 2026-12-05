@@ -200,7 +200,7 @@ function RolloutDialog({ dialog, models, onClose, done }) {
         onConfirm={async ({ reason }) => {
           if (!key || !value) throw new Error("Choose a setting and a value from the allowed list.");
           await callOwnerFunction("ai_rollout_propose", { key, value, reason });
-          done("Proposed. It needs a passing evaluation, then the owner or the partner, before it reaches one pilot business.");
+          done("Proposed. It needs a passing evaluation, then either Zella Voice owner, before it reaches one pilot business.");
         }}>
         {settings.length ? (
           <div className="ap-dlg-fields">
