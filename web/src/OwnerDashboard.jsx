@@ -46,6 +46,7 @@ import { useSheetEnhancer } from "./navigation/BottomSheet";
 import { PhoneUi } from "./navigation/phoneContext";
 import { BusinessSheet, useAdminSignals } from "./navigation/AdminPhone";
 import { AdminPopups } from "./ui/popupContext.js";
+import { adminRoleLabel } from "./lib/platformOwner.js";
 
 loadBusinessFonts();
 
@@ -403,7 +404,7 @@ export default function OwnerDashboard({ onSignOut }) {
           <div className="owner-workspace-icon">Z</div>
           <div className="owner-workspace-copy">
             <strong>Zella Voice Platform</strong>
-            <span>{me?.roleLabel ?? (access.state === ACCESS.LOADING ? "Loading role…" : "Role not loaded")}</span>
+            <span>{adminRoleLabel(me) ?? (access.state === ACCESS.LOADING ? "Loading role…" : "Role not loaded")}</span>
           </div>
         </div>
 
@@ -424,7 +425,7 @@ export default function OwnerDashboard({ onSignOut }) {
         <SidePanel open={panelOpen} onClose={() => setNavOpenAt(null)} head={<SidebarBrand caption="Platform control" />}>
           <div className="pn-card-btn" role="group" aria-label="Platform">
             <span className="owner-workspace-icon" aria-hidden="true">Z</span>
-            <span><strong>Zella Voice Platform</strong><small>{me?.roleLabel ?? (access.state === ACCESS.LOADING ? "Loading role…" : "Role not loaded")}</small></span>
+            <span><strong>Zella Voice Platform</strong><small>{adminRoleLabel(me) ?? (access.state === ACCESS.LOADING ? "Loading role…" : "Role not loaded")}</small></span>
           </div>
           {authorized && navList((label) => { setNavOpenAt(null); goTo(label); })}
           {can("businesses.view") && <button type="button" className="owner-sidebar-bottom op-status-link" onClick={() => { setNavOpenAt(null); goTo("Platform operations"); }}
@@ -432,7 +433,7 @@ export default function OwnerDashboard({ onSignOut }) {
             <div className="owner-status-dot" />
             <div><strong>Platform status</strong><span>View system health</span></div>
           </button>}
-          <PanelAccount name={email || "Platform admin"} detail={me?.roleLabel} initials={(email || "A").slice(0, 1).toUpperCase()}
+          <PanelAccount name={email || "Platform admin"} detail={adminRoleLabel(me)} initials={(email || "A").slice(0, 1).toUpperCase()}
             rows={[
               { label: "My profile", icon: "person", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/me"); } },
               { label: "Password and security", icon: "lock", onClick: () => { setNavOpenAt(null); navigate("/settings/profile/security"); } },
@@ -503,7 +504,7 @@ export default function OwnerDashboard({ onSignOut }) {
               onClick={() => navigate("/settings/profile/appearance")}>
               <Icon name="palette" />
             </button>
-            <div className="owner-avatar" title={[email, me?.roleLabel].filter(Boolean).join(", ") || "Platform admin"}>
+            <div className="owner-avatar" title={[email, adminRoleLabel(me)].filter(Boolean).join(", ") || "Platform admin"}>
               {(email || "A").slice(0, 1).toUpperCase()}
             </div>
             <button className="owner-signout" type="button" onClick={signOut}>
@@ -544,7 +545,7 @@ export default function OwnerDashboard({ onSignOut }) {
           ) : blocked ? (
             <div className="owner-empty-state" role="status" data-access="denied">
               <strong>This page isn't available</strong>
-              <p>Your admin role ({me?.roleLabel ?? "restricted"}) doesn't include it. Ask a Zella Voice owner if you need access.</p>
+              <p>Your admin role ({adminRoleLabel(me) ?? "restricted"}) doesn't include it. Ask a Zella Voice owner if you need access.</p>
             </div>
           ) : wizard && !industriesLoaded ? (
             // The wizard fills industry defaults (automations, booking length) from this list when it loads a saved

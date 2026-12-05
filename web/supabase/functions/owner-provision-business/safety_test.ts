@@ -183,3 +183,48 @@ Deno.test("an ask to stop sent while the database change is being undone says so
   const e = await assertRejects(() => run(db(() => ({ error: "NOT_INSTALLED: gone" })), "live_switch_ask_stop", { key: "sms_live", reason: "Wrong texts" }), InputError);
   assertEquals([e.message, (e as InputError).status], SAFETY_REFUSALS.NOT_INSTALLED);
 });
+
+// D-80: removing or demoting either Zella Voice owner needs both owners (sql/zella_partner_equal_owner.sql)
+Deno.test("asking to remove or change an owner: one database request, either owner asks, a fresh code", async () => {
+  assertEquals(SAFETY_PERMISSIONS.admin_owner_change_request, "admins.manage");
+  assertEquals(FRESH_CODE_ACTIONS.includes("admin_owner_change_request"), true);
+  for (const change of ["deactivate", "clear_partner", "super_admin", "billing_admin"]) {
+    const d = db(() => ({ data: ID }));
+    assertEquals(await run(d, "admin_owner_change_request", { userId: ID, change, reason: "The partner leaves", actor: "someone-else" }), { id: ID, status: "requested", change });
+    assertEquals(d.calls, [["zella_access_request", { p_actor: "signed-in-admin", p_kind: "owner_change", p_target: ID, p_role: change, p_permissions: null, p_reason: "The partner leaves" }]]);
+  }
+  for (const fields of [{ userId: ID, change: "zella_owner", reason: "Make owner" }, { userId: ID, change: "", reason: "Nothing" }, { userId: ID, change: "deactivate", reason: "" }, { change: "deactivate", reason: "No one" }]) {
+    const d = db();
+    await assertRejects(() => run(d, "admin_owner_change_request", fields) as Promise<unknown>, InputError);
+    assertEquals(d.calls.length, 0, JSON.stringify(fields));
+  }
+});
+
+Deno.test("an owner change the other owner confirmed signs the person out everywhere, unless only the partner place was cleared", async () => {
+  for (const [change, ends] of [["deactivate", true], ["super_admin", true], ["clear_partner", false]] as const) {
+    const d = db((fn) => fn === "zella_access_decide"
+      ? { data: { id: ID, status: "applied", kind: "owner_change", target_user: BIZ, role: change } }
+      : { data: 3 });
+    const r = await run(d, "access_request_decide", { id: ID, approve: true }) as Json;
+    assertEquals(d.calls.map(([fn]) => fn), ends ? ["zella_access_decide", "zella_end_user_sessions"] : ["zella_access_decide"], change);
+    if (ends) assertEquals([d.calls[1][1], r.sessionsEnded], [{ p_user_id: BIZ }, 3]);
+  }
+  // signing out failed: the change stands, and the answer says so
+  const d = db((fn) => fn === "zella_access_decide" ? { data: { id: ID, status: "applied", kind: "owner_change", target_user: BIZ, role: "deactivate" } } : { error: "down" });
+  const r = await run(d, "access_request_decide", { id: ID, approve: true }) as Json;
+  assertEquals([r.status, typeof r.sessionsWarning], ["applied", "string"]);
+  // other requests and rejections sign nobody out
+  for (const answer of [{ id: ID, status: "applied", kind: "owner_role", target_user: BIZ }, { id: ID, status: "rejected", kind: "owner_change" }]) {
+    const d2 = db((fn) => fn === "zella_access_decide" ? { data: answer } : { data: 1 });
+    await run(d2, "access_request_decide", { id: ID, approve: answer.status === "applied", reason: "Not now" });
+    assertEquals(d2.calls.map(([fn]) => fn), ["zella_access_decide"]);
+  }
+});
+
+Deno.test("the owner change refusals have words", async () => {
+  for (const code of ["OWNER_CHANGE_NEEDS_REQUEST", "NOT_AN_OWNER", "INVALID_OWNER_CHANGE", "LAST_OWNER"]) {
+    const d = db(() => ({ error: `${code}: from the database` }));
+    const e = await assertRejects(() => run(d, "admin_owner_change_request", { userId: ID, change: "deactivate", reason: "Leaving now" }) as Promise<unknown>, InputError) as InputError;
+    assertEquals(e.message, SAFETY_REFUSALS[code][0], code);
+  }
+});
