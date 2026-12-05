@@ -397,3 +397,22 @@ test("review round 3: the stand in's bank preview keeps focus inside, gives it b
   assert.deepEqual([paid, completed], [0, 0], "nothing paid after the form was taken down");
   void buttons;
 });
+
+// The "expired" state on the Pay step (A15): billing-api refuses a session Stripe already expired with CHECKOUT_EXPIRED,
+// records the expiry, and the next start opens a new session. The stand in shows it with scenario payexpired.
+test("onboarding stand in payexpired: the first Pay is refused as expired, the next opens a new session; the words say nothing was charged", async () => {
+  const api = createFakeApi({ scenario: "payexpired", storage: memory(), delay: 0 });
+  const id = (await api.listBusinesses()).businesses[0].business_id;
+  api.approveIdentity();
+  const agree = { consentHash: await consentHash(planConsent({ todayMinor: 89800, autopay: true, renewalMinor: 24900 })) };
+  await assert.rejects(api.startCheckout(id, "a-good-key-1", agree), (e) => e.code === "CHECKOUT_EXPIRED" && e.status === 409);
+  const again = await api.startCheckout(id, "a-good-key-2", agree);
+  assert.equal(again.status, "open", "Start again gets a new session");
+  const err = await api.startCheckout(id, "a-good-key-3", agree).then(() => null, (e) => e);
+  assert.equal(err, null, "only the first start is refused");
+  const { failureKind } = await import("../src/billing/checkoutMachine.js");
+  const s = reduce({ state: "submitting" }, { type: "FAIL", kind: failureKind({ code: "CHECKOUT_EXPIRED" }) });
+  assert.deepEqual([s.state, s.kind], ["error", "expired"]);
+  assert.equal(ERROR_WORDS.expired.label, "This card form expired");
+  assert.match(ERROR_WORDS.expired.body, /You weren't charged/);
+});

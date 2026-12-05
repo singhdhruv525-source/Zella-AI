@@ -85,11 +85,12 @@
 .zgc-form .zob-muted strong { color: var(--zella-text); }
 .zgc-details-note { margin: 0; padding: var(--zella-space-3); border-radius: var(--zella-radius-md); background: var(--zella-subtle); color: var(--zella-text-2); font-size: var(--zella-text-sm); }
 .zgc-pay-foot { display: flex; flex-direction: column; gap: var(--zella-space-2); margin-top: auto; }
-.zgc-pay-btn { justify-content: center; gap: var(--zella-space-2); width: 100%; min-height: calc(var(--zella-space-8) + var(--zella-space-3)); }
+/* 44 px (UX-19): ".zgc" raises it above the shared button rule's 36 px minimum, which otherwise wins on equal weight */
+.zgc .zgc-pay-btn { justify-content: center; gap: var(--zella-space-2); width: 100%; min-height: calc(var(--zella-space-8) + var(--zella-space-3)); }
 
 /* Stripe's hosted page, offered only when Stripe's form can't load */
 .zgc-fallback { margin: 0; text-align: center; font-size: var(--zella-text-sm); }
-.zgc-fallback .ba-link { display: inline-flex; align-items: center; gap: var(--zella-space-1); }
+.zgc-fallback .ba-link { display: inline-flex; align-items: center; gap: var(--zella-space-1); min-height: calc(var(--zella-space-8) + var(--zella-space-3)); }
 /* the trust row at the foot of the payment panel */
 .zgc-trust {
   display: flex;
@@ -412,6 +413,9 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-cb-stripe { background: linear
   backdrop-filter: blur(14px) saturate(120%);
   animation: zgc-fade 600ms var(--zgc-ease) both;
 }
+/* phone and tablet: the panels stack, so the layer is tall; the card lifts to its top, right under the status, instead of
+   the middle of an empty panel with the card under the phone's tab bar (lead's screenshot pass, 5 Dec 2026) */
+@media (max-width: 1099px) { .zgc-stage { justify-content: flex-start; } }
 /* no backdrop blur in this browser: a plain surface instead, so the caption still reads */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .zgc-stage { background: var(--zella-card); }

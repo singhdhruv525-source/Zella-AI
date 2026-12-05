@@ -31,6 +31,9 @@ const SHOTS = process.env.SHOTS ?? path.join(process.cwd(), "crm-pay-shots");
 if (!["localhost", "127.0.0.1"].includes(new URL(APP).hostname)) { console.error("APP_URL must be a local preview"); process.exit(2); }
 fs.mkdirSync(SHOTS, { recursive: true });
 let fails = 0, passes = 0;
+// every button and link of the checkout is at least 44 px tall (UX-19)
+const smallTargets = (page) => page.evaluate(() => [...document.querySelectorAll(".zgc button, .zgc a")].filter((e) => e.offsetParent && !e.closest(".zgc-bank-preview, .zgc-mock"))
+  .map((e) => [e.textContent.trim().slice(0, 24), Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44));
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (ok) passes++; else fails++; };
 const BIZ = "00000000-0000-4000-8000-0000000000b1", OPEN = "00000000-0000-4000-8000-0000000000e2";
 const WIDTHS = [{ name: "1440", viewport: { width: 1440, height: 900 } }, { name: "390", viewport: { width: 390, height: 844 } }, { name: "320", viewport: { width: 320, height: 700 } }];
@@ -170,12 +173,23 @@ async function shot(page, look, width, state, axeSource) {
       check(`${tag}: paying: the card filled from Stripe's preview, nothing more`, (await a.page.locator(".zgc-cardcol .zgc-card-front .zgc-cf-number").innerText()) === "•••• •••• •••• 4242" && onlyLast4AndExpiry(await cardText(a.page)));
       check(`${tag}: Stripe.js is never loaded by the stand in`, await a.page.evaluate(() => ![...document.scripts].some((s) => s.src.includes("stripe.com"))));
       await shot(a.page, look, width, "paying", axeSource);
+      const smallPay = await smallTargets(a.page);
+      check(`${tag}: paying: every button and link is at least 44 px tall`, smallPay.length === 0, JSON.stringify(smallPay));
       await a.page.click(".zgc-pay-foot button:has-text('Pay $278')");
       await a.page.waitForSelector(".zgc.is-confirming", { timeout: 8000 }).catch(() => {});
       await a.page.waitForTimeout(250);
       check(`${tag}: processing: confirming, nothing says paid`, await a.page.isVisible(".zgc-stage") && !(await a.page.isVisible("#zgc-status:has-text('Payment confirmed')")));
       check(`${tag}: processing: still only the last 4 and the expiry`, onlyLast4AndExpiry(await cardText(a.page)));
       await shot(a.page, look, width, "processing", axeSource);
+      // the lifted card sits at the top of the confirming layer, right under the status, never in the middle of a tall
+      // empty panel with the card under a phone's tab bar (lead's screenshot pass, 5 Dec 2026)
+      await a.page.waitForTimeout(1000);   // the card's lift
+      const fit = await a.page.evaluate(() => {
+        window.scrollTo(0, 0);
+        const r = document.querySelector(".zgc-stage .zgc-stage-card")?.getBoundingClientRect(), sw = document.querySelector(".zgc-stage")?.getBoundingClientRect();
+        return r && sw ? { gap: Math.round(r.top - sw.top) } : { gap: null };
+      });
+      check(`${tag}: processing: the lifted card is at the top of the confirming layer`, fit.gap !== null && fit.gap <= 32, JSON.stringify(fit));
       await a.page.waitForSelector(".zgc.is-confirmed", { timeout: 15000 }).catch(() => {});
       await a.page.waitForTimeout(4200);
       check(`${tag}: confirmed only after the server's later look`, (await a.page.locator("#zgc-status").innerText()) === "Payment confirmed");
@@ -340,6 +354,8 @@ async function shot(page, look, width, state, axeSource) {
     check(`${look.name} stripefail: the form didn't load, and Stripe's secure page is offered as the fallback`, (await f.page.locator("#zgc-status").innerText().catch(() => "")) === "The card form didn't load"
       && (await fb.count()) === 1 && (await fb.getAttribute("href")) === "https://invoice.stripe.example/ZV-0042" && /noopener/.test(await fb.getAttribute("rel")));
     await shot(f.page, look, { name: "1440" }, "stripe-load-fallback", loadAxe());
+    const smallFail = await smallTargets(f.page);
+    check(`${look.name} stripefail: Try again and Stripe's page are at least 44 px tall`, smallFail.length === 0, JSON.stringify(smallFail));
     await f.ctx.close();
   }
 

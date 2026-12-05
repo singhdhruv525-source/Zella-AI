@@ -100,7 +100,7 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
   // look (as the webhook would, a few seconds later), so "Confirming your payment" is seen first
   // paydeclined, paybank, payunknown: Pay's first card is declined (another card then pays), the bank's own check (a
   // labelled preview), or Stripe doesn't answer (the server is asked)
-  const paying = () => ["pay", "payhtml", "payjsfail", "paydeclined", "paybank", "payunknown"].includes(st.scenario);
+  const paying = () => ["pay", "payhtml", "payjsfail", "paydeclined", "paybank", "payunknown", "payexpired"].includes(st.scenario);
   // due_now_minor in every state, as zella_onboarding_payment computes it from the plan whatever the state
   const paymentOut = () => (st.payment_confirmed ? { status: "confirmed", reason: null, checkout_available: false, due_now_minor: 89800, confirmed_at: now() }
     : st.identity.status !== "verified" ? { status: "locked", reason: "identity_first", checkout_available: false, due_now_minor: 89800, confirmed_at: null }
@@ -237,6 +237,9 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
       if (!/^[A-Za-z0-9_-]{8,100}$/.test(String(key))) throw dbError("INVALID_INPUT");
       if (st.payment_confirmed) throw Object.assign(new Error("Your payment is already confirmed."), { code: "ALREADY_PAID", status: 400 });
       if (st.checkout_completed) return { status: "processing" };
+      // payexpired: Stripe already expired the open session; billing-api records the expiry and refuses once, so the
+      // next start opens a new session (CHECKOUT_EXPIRED, billing-api checkout_start)
+      if (st.scenario === "payexpired" && !st.expiry_shown) { st.expiry_shown = true; save(); throw Object.assign(new Error("This payment form expired. You weren't charged. Start again to get a new one."), { code: "CHECKOUT_EXPIRED", status: 409 }); }
       if (!Number.isFinite(sum)) throw dbError("UNKNOWN_PACK");
       if (!/^[0-9a-f]{64}$/.test(String(opts.consentHash ?? ""))) throw Object.assign(new Error("Please tick the box to continue."), { code: "CONSENT_REQUIRED", status: 400 });
       if (opts.consentHash !== expected) throw Object.assign(new Error("The total changed. Please tick the box again."), { code: "CONSENT_MISMATCH", status: 409 });
