@@ -10,7 +10,7 @@ Use one Supabase credential in n8n (service role, stored in n8n credentials, nev
 |---|------|-------|-----|-------------|
 | 1 | Callbacks | `zella_claim_callbacks(p_limit)` | Start Vapi outbound call (or SMS fallback) | `zella_record_callback_attempt` |
 | 2 | Reminders and confirmations | `zella_claim_reminders_enveloped(p_limit, p_channel)` | Send SMS / email | `zella_complete_reminder(id, business, claim token, ok, error)`, `zella_skip_reminder(id, business, claim token, reason)` |
-| 3 | Follow-up tasks (no-show, quote, reactivation, waitlist offer, post-visit) | `zella_claim_followup_tasks` | Send SMS / email / call | `zella_complete_followup_task` |
+| 3 | Follow-up tasks (no-show, quote, reactivation, waitlist offer, post-visit) | texts: `zella_claim_followup_texts_enveloped`; emails and calls: `zella_claim_followup_emails`, `zella_claim_followup_calls` | Send SMS / email / call | texts: `zella_complete_followup_task(id, business, claim token, outcome, ...)`, `zella_skip_followup_task(id, business, claim token, reason)`; emails and calls: `zella_complete_followup_task(id, outcome, ...)` |
 | 4 | Staff notifications | `zella_claim_notifications(p_limit)` | Send email / SMS to staff | `zella_fail_notification(id, error)` on failure |
 | 5 | Knowledge updates | `zella_claim_knowledge_updates` | Push approved answers to the Vapi assistant | `zella_complete_knowledge_update` |
 | 6 | Knowledge drafts | `zella_claim_gaps_for_suggestion` | Ask the model to draft an answer | store the draft for the person to check and submit |
