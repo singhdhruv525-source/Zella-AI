@@ -45,10 +45,15 @@
 -- Inbound rows, consent and opt-out are untouched: an opt-out is still recorded and still stops every later message
 -- (NN-8); this guard only ever refuses, it never lets a message through that another check refused.
 --
--- EXISTING ROWS (DB-5): never checked or rewritten. The file counts outgoing rows that would not pass and reports the
--- number (NOTICE); the read only query is in docs/admin/DEPLOY_ORDER.md under this file.
+-- EXISTING ROWS (DB-5): never checked or rewritten. The file reports how many outgoing rows would not pass (NOTICE,
+-- before any table lock; the read only query in docs/admin/DEPLOY_ORDER.md under this file gives the same numbers).
+-- If any outgoing row already queued (the one status a worker sends) would not pass, it stops (QUEUED_MISMATCH with
+-- the count) and changes nothing; the owner reviews those rows (read only listing in DEPLOY_ORDER).
 -- VERSION GUARD (DB-3): the three functions absent or exactly this file's (see VERIFY). Otherwise VERSION_MISMATCH and
--- nothing changes. SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock.
+-- nothing changes. SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock. Then sms_messages
+-- and email_messages are locked against writes until commit (reads go on), so no message lands between the queued
+-- check and the new triggers; the triggers then take the lock no reader may hold. Each lock is waited for at most
+-- 10 s (NOWAIT in a loop), else LOCK_BUSY and nothing changes.
 -- DEPENDENCIES: production's sms_messages, email_messages, customers, business_members, profiles, auth.users,
 -- zella_valid_email.
 -- WHO CAN DO WHAT AFTER: unchanged. The functions are server only (no grant to anyone; the triggers run them).
@@ -178,7 +183,9 @@ revoke all on function public.zella_dispatch_destination_ok(uuid, uuid, text, te
 revoke all on function public.zella_dispatch_destination_guard() from public, anon, authenticated;
 
 -- Existing rows are never checked or changed; report how many outgoing rows would not pass today (DB-5). Counted
--- before the triggers are created, so the scan never holds the trigger locks that block writes to the two tables.
+-- before any table lock is taken, so this full scan blocks no writes. It is a report only: a row written after it
+-- cannot be sent without a check (a queued one is caught by the check below, under the write lock; any other row is
+-- checked by the guard when it moves to queued).
 do $$
 declare n_sms bigint; n_email bigint;
 begin
@@ -187,6 +194,62 @@ begin
   select count(*) into n_email from public.email_messages m
    where m.direction = 'outbound' and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'email', m.to_email);
   raise notice 'zella_dispatch_destination: existing outgoing rows that would not pass today (not changed): % texts, % emails', n_sms, n_email;
+end $$;
+
+-- From here to commit no message write may land: the two tables are locked against writes (reads go on). NOWAIT in a
+-- loop, so the file never waits holding a lock; after 10 s busy it stops (LOCK_BUSY) and, as the whole file is one
+-- transaction, nothing changes.
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.sms_messages, public.email_messages in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: sms_messages or email_messages stayed busy for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
+
+-- An old row already queued (the one status a worker sends) whose destination would not pass: the file stops and
+-- changes nothing (QUEUED_MISMATCH with the count). Such rows are never rewritten here (DB-5); the owner reviews them
+-- with the read only listing in docs/admin/DEPLOY_ORDER.md under this file. Checked under the write lock, so no row
+-- written after the history count above escapes it. The scan reads only outgoing queued rows' destinations.
+do $$
+declare n bigint;
+begin
+  select (select count(*) from public.sms_messages m where m.direction = 'outbound' and m.status = 'queued'
+            and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number))
+       + (select count(*) from public.email_messages m where m.direction = 'outbound' and m.status = 'queued'
+            and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'email', m.to_email))
+    into n;
+  if n > 0 then
+    raise exception 'QUEUED_MISMATCH: % outgoing queued message(s) go to a destination that would not pass; nothing was changed. Review them first (docs/admin/DEPLOY_ORDER.md).', n;
+  end if;
+end $$;
+
+-- The trigger change itself needs a lock no reader may hold (access exclusive). Taken the same way, NOWAIT in a loop,
+-- so a long read never leaves the file waiting while it holds message writes; after 10 s it stops (LOCK_BUSY).
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.sms_messages, public.email_messages in access exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: sms_messages or email_messages stayed in use for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
 end $$;
 
 drop trigger if exists zella_dispatch_destination on public.sms_messages;

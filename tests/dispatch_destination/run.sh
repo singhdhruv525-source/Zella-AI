@@ -45,6 +45,23 @@ check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g
 cl=$(grep -n "existing outgoing rows that would not pass today" "$M" | head -1 | cut -d: -f1); tl=$(grep -n "^create trigger zella_dispatch_destination" "$M" | head -1 | cut -d: -f1)
 [ -n "$cl" ] && [ -n "$tl" ] && [ "$cl" -lt "$tl" ] && ok "the history counts run before the triggers are created" || bad "the counts run after the trigger DDL (count line $cl, trigger line $tl)"
 apply "$HERE/cases.sql" > /dev/null && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-05 is open)"
+# an old row already queued (sendable) with a destination that would not pass: the file refuses (QUEUED_MISMATCH with
+# the count) and changes nothing; the DEPLOY_ORDER listing shows it to the owner; it is never rewritten (DB-5)
+"${P[@]}" -d "$DB" -c "insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
+  ('7f000000-0000-4000-8000-0000000000ab', '7f000000-0000-4000-8000-00000000000a', 'outbound', 'queued', '+15555550179', 'old, queued')" > /dev/null
+out=$(apply "$M"); [[ "$out" == *"QUEUED_MISMATCH: 1"* ]] && [ "$(state)" = "$before" ] && ok "an old mismatched queued row stops the file (QUEUED_MISMATCH: 1) and nothing changes" || bad "queued mismatch: $out"
+listing=$(awk '/<!-- dispatch-destination-queued -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+[ -n "$listing" ] && [ "$("${P[@]}" -d "$DB" -c "$listing" | cut -d'|' -f1-2)" = "sms|7f000000-0000-4000-8000-0000000000ab" ] \
+  && ok "the DEPLOY_ORDER listing shows that queued row" || bad "queued listing: $("${P[@]}" -d "$DB" -c "$listing" 2>&1 | tr '\n' ' ')"
+"${P[@]}" -d "$DB" -c "delete from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000ab'" > /dev/null
+# an open write on a message table: the file waits at most 10 s for its write lock, then stops (LOCK_BUSY), nothing changed
+( "${P[@]}" -d "$DB" -c "begin; lock table public.sms_messages in row exclusive mode; select pg_sleep(14); commit;" > /dev/null 2>&1 ) &
+holder=$!; sleep 1; t0=$(date +%s); out=$(apply "$M"); t1=$(date +%s); wait "$holder"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(state)" = "$before" ] && [ $((t1 - t0)) -le 13 ] && ok "an open write stops the file within 10 s (LOCK_BUSY) and nothing changes" || bad "write lock ($((t1 - t0)) s): $out"
+# an open read: the trigger step needs a lock no reader may hold; at most 10 s more, then LOCK_BUSY, nothing changed
+( "${P[@]}" -d "$DB" -c "begin; select count(*) from public.email_messages; select pg_sleep(14); commit;" > /dev/null 2>&1 ) &
+holder=$!; sleep 1; t0=$(date +%s); out=$(apply "$M"); t1=$(date +%s); wait "$holder"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(state)" = "$before" ] && [ $((t1 - t0)) -le 13 ] && ok "an open read stops the trigger step within 10 s (LOCK_BUSY) and nothing changes" || bad "read lock ($((t1 - t0)) s): $out"
 out=$(apply "$M") && ok "applies" || bad "apply: $out"
 echo "$out" | grep -q "would not pass today (not changed): 1 texts, 2 emails" && ok "existing rows counted (1 text, 2 emails), the same as the DEPLOY_ORDER check" || bad "count: $out"
 [ "$("${P[@]}" -d "$DB" -c "select to_number || status from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000aa'")" = "+15555550177sent" ] \
@@ -71,6 +88,10 @@ out=$(apply "$M"); [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(state)" = "$drift"
 out=$(rb); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "$drift" ] && ok "another version stops the rollback" || bad "rollback guard: $out"
 "${P[@]}" -d "$DB" -c "drop function public.zella_sms_destination(text) cascade" > /dev/null 2>&1
 apply "$M" > /dev/null && [ "$(state)" = "$after" ] && ok "applies again over the removed function" || bad "repair: $(state)"
+# an open read: the rollback's trigger drop waits at most 10 s, then stops (LOCK_BUSY) and nothing changes
+( "${P[@]}" -d "$DB" -c "begin; select count(*) from public.sms_messages; select pg_sleep(14); commit;" > /dev/null 2>&1 ) &
+holder=$!; sleep 1; t0=$(date +%s); out=$(rb); t1=$(date +%s); wait "$holder"
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(state)" = "$after" ] && [ $((t1 - t0)) -le 13 ] && ok "an open read stops the rollback within 10 s (LOCK_BUSY) and nothing changes" || bad "rollback read lock ($((t1 - t0)) s): $out"
 rb > /dev/null && [ "$(state)" = "$before" ] && ok "rollback removes exactly what the file made" || bad "rollback: $(state)"
 rb > /dev/null && [ "$(state)" = "$before" ] && ok "rollback is safe to run twice" || bad "second rollback"
 apply "$HERE/cases.sql" > /dev/null && bad "cases pass after the rollback" || ok "after the rollback F-05 is open again"

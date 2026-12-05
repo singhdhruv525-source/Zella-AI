@@ -1,8 +1,9 @@
 -- Rollback of sql/zella_dispatch_destination.sql (tenant isolation audit F-05): drops the guard zella_dispatch_destination
 -- on sms_messages and email_messages and the three functions that file made, exactly. Changes no rows. After it, the
 -- log functions record the destination the worker passes in again (F-05 open). Refuses (ROLLBACK_DRIFT) and changes
--- nothing if a function that file made has changed since. Read committed, under the zella_schema_change lock. Safe to
--- run twice. Needs the owner's approval in production (NN-4).
+-- nothing if a function that file made has changed since. Read committed, under the zella_schema_change lock; the
+-- trigger drop waits at most 10 s for its lock (LOCK_BUSY, nothing changes). Safe to run twice. Needs the owner's
+-- approval in production (NN-4).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -22,6 +23,24 @@ begin
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
       raise exception 'ROLLBACK_DRIFT: % is not the version zella_dispatch_destination.sql made; nothing changed', s;
     end if;
+  end loop;
+end $$;
+-- Dropping the triggers needs a lock no reader may hold (access exclusive). NOWAIT in a loop, so a long read never
+-- leaves this file waiting while it blocks message writes; after 10 s it stops (LOCK_BUSY) and nothing changes.
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.sms_messages, public.email_messages in access exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: sms_messages or email_messages stayed in use for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
   end loop;
 end $$;
 drop trigger if exists zella_dispatch_destination on public.sms_messages;

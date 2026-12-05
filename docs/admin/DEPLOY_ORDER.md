@@ -774,12 +774,62 @@ Each step needs the owner's approval on its own, with a backup before and proof 
                  and lower(trim(u.email)) = lower(trim(m.to_email)))));
    ```
 
+   Also read only: list the outgoing rows already `queued` (the one status a worker sends) whose destination would
+   not pass. Step 2 refuses to apply (`QUEUED_MISMATCH` with the count, nothing changed) while any exists; the owner
+   decides about each one (the migration never rewrites them, `DB-5`). Every column is a rule of the guard, written
+   out as above:
+
+   <!-- dispatch-destination-queued -->
+   ```sql
+   with e as (
+     select m.id, m.business_id, m.customer_id, m.to_number, m.created_at,
+            case when coalesce(m.to_number, '') like '+%' and length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') end as dest
+       from public.sms_messages m where m.direction = 'outbound' and m.status = 'queued')
+   select 'sms' as channel, e.id, e.business_id, e.customer_id, right(coalesce(e.to_number, ''), 4) as to_last4, e.created_at
+     from e
+    where e.dest is null or not exists (
+      select 1 from public.customers c
+       where e.customer_id is not null and c.id = e.customer_id and c.business_id = e.business_id
+         and case when coalesce(c.phone, '') like '+%' and length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g') end = e.dest
+      union all
+      select 1 from public.business_members bm join public.profiles pr on pr.id = bm.user_id
+       where e.customer_id is null and bm.business_id = e.business_id and bm.status = 'active'
+         and case when coalesce(pr.phone, '') like '+%' and length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g') end = e.dest)
+   union all
+   select 'email', m.id, m.business_id, m.customer_id, null, m.created_at
+     from public.email_messages m
+    where m.direction = 'outbound' and m.status = 'queued' and (not public.zella_valid_email(m.to_email) or not exists (
+      select 1 from public.customers c where m.customer_id is not null and c.id = m.customer_id
+         and c.business_id = m.business_id and lower(trim(c.email)) = lower(trim(m.to_email))
+      union all
+      select 1 from public.business_members bm join auth.users u on u.id = bm.user_id
+       where m.customer_id is null and bm.business_id = m.business_id and bm.status = 'active'
+         and lower(trim(u.email)) = lower(trim(m.to_email))))
+    order by 1, 6;
+   ```
+   (The same rules as the guard, written out because its functions don't exist yet; the number of rows equals the
+   count `QUEUED_MISMATCH` reports.)
+
    After step 2 the same count is `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
    public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
    `email_messages` and `to_email`).
-2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock). It counts the
-   history (the NOTICE) before it creates the triggers, so the scan blocks no writes; writes to the two tables wait
-   only for the two trigger statements at the end of its transaction. Verify: the three md5 values in the file's VERIFY line, and
+2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock), outside busy
+   texting hours. It counts the history (the NOTICE) before taking any table lock, so that scan blocks no writes. Then
+   it locks both message tables against writes (reads go on) while it checks the outgoing queued rows and creates the
+   triggers; writes wait for that part only. Each lock is waited for at most 10 s, else it stops with `LOCK_BUSY` and
+   changes nothing: run it again. `QUEUED_MISMATCH`: see step 1. Verify: the three md5 values in the file's VERIFY line, and
    `select tgrelid::regclass from pg_trigger where tgname = 'zella_dispatch_destination';` returns both tables.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_dispatch_destination_rollback.sql ...` (refuses if a
    function it made changed since; drops the two triggers and three functions; changes no rows).
