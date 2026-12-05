@@ -9,12 +9,26 @@
 begin;
 create temp table zti_result (finding text, passed boolean, detail text) on commit drop;
 grant all on zti_result to authenticated, service_role;
--- A case passes only on a real refusal: a foreign key or same-business check (23503, 23514), a revoked column (42501),
--- or a stable refusal code. Any other error (a missing function, a wrong argument, a bug in this file) is a failure.
-create function public.zti_is_refusal(p_state text, p_msg text) returns boolean language sql immutable as $f$
-  select p_state in ('23503', '23514', '42501')
-      or (p_state = 'P0001' and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|NOT_ALLOWED|NOT_VALID|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS)')
+-- A case passes only on a real tenant refusal: a check that names the mismatch (23514 or P0001 with a stable code such
+-- as TENANT_MISMATCH), a composite business foreign key (23503 on a constraint named <table>_business_<link>_fkey), or,
+-- only for a case whose fix is a revoke (p_privilege_ok), a permission error (42501). Any other error (a lost grant, an
+-- unrelated check or key, a missing function, a bug in this file) is a failure.
+create function public.zti_is_refusal(p_state text, p_msg text, p_privilege_ok boolean default false) returns boolean language sql immutable as $f$
+  select (p_state in ('23514', 'P0001')
+          and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|NOT_ALLOWED|NOT_VALID|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS|BAD_RECORD)')
+      or (p_state = '23503' and p_msg ~ 'foreign key constraint "[a-z0-9_]+_business_[a-z0-9_]+_fkey"' and p_msg !~ '_business_id_fkey"')
+      or (p_state = '42501' and p_privilege_ok)
 $f$;
+
+-- the helper itself: errors that are not a tenant refusal never pass a case (CodeAnt on #709)
+do $$ begin
+  assert not public.zti_is_refusal('42501', 'permission denied for function zella_create_callback'), 'a lost grant is not a refusal';
+  assert not public.zti_is_refusal('23514', 'new row for relation "callbacks" violates check constraint "callbacks_status_check"'), 'an unrelated check is not a refusal';
+  assert not public.zti_is_refusal('23503', 'insert or update on table "callbacks" violates foreign key constraint "callbacks_user_id_fkey"'), 'an unrelated key is not a refusal';
+  assert public.zti_is_refusal('23514', 'TENANT_MISMATCH: call_id is not a call of this business'), 'a tenant check is a refusal';
+  assert public.zti_is_refusal('23503', 'insert or update on table "callbacks" violates foreign key constraint "callbacks_business_call_fkey"'), 'a composite business key is a refusal';
+  assert public.zti_is_refusal('42501', 'permission denied for table blocked_times', true), 'a revoked column, where the fix is a revoke, is a refusal';
+end $$;
 
 -- Two businesses, A and B, each with an owner and a manager; a customer, a call, an appointment and a number each.
 insert into public.industries (id, name, slug) values ('7a000000-0000-4000-8000-000000000001', 'Tenant audit industry', 'zti-audit') on conflict do nothing;
@@ -117,18 +131,26 @@ do $$ begin
   if (select status from public.integrations where id = '7a000000-0000-4000-8000-0000000008cb') = 'error' then
     insert into zti_result values ('F-20', false, 'A''s lookup log set B''s store connection to error');
   else insert into zti_result values ('F-20', true, 'B''s connection unchanged'); end if;
-exception when others then insert into zti_result values ('F-20', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-20', public.zti_is_refusal(sqlstate, sqlerrm, true), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
 -- F-03 (Sev1): a manager of A points A's appointment at B's record through the suggestion column, then reads its title.
 set local role authenticated;
 do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000a2","role":"authenticated","aal":"aal2"}', true); end $$;
-do $$ declare j jsonb; begin
+do $$ declare j jsonb; v_rows int; v_saved uuid; begin
   update public.appointments set record_suggested_id = '7a000000-0000-4000-8000-0000000003cb' where id = '7a000000-0000-4000-8000-0000000002ca';
+  get diagnostics v_rows = row_count;
+  select record_suggested_id into v_saved from public.appointments where id = '7a000000-0000-4000-8000-0000000002ca';
   j := public.zella_appointments_needing_record('7a000000-0000-4000-8000-00000000000a', 7);
-  if j::text like '%B PRIVATE RECORD TITLE%' then
+  if v_rows = 0 then   -- row security hid A's own booking from A's manager: the case did not run (test set up wrong)
+    insert into zti_result values ('F-03', false, 'the update reached no row: A''s manager could not see A''s booking (case not exercised)');
+  elsif j::text like '%B PRIVATE RECORD TITLE%' then
     insert into zti_result values ('F-03', false, 'A''s manager read B''s record title through the suggestion');
-  else insert into zti_result values ('F-03', false, 'link to B''s record saved (title not shown): ' || left(j::text, 200)); end if;
+  elsif v_saved = '7a000000-0000-4000-8000-0000000003cb' then
+    insert into zti_result values ('F-03', false, 'link to B''s record saved (title not shown): ' || left(j::text, 200));
+  else   -- the update ran, the database kept its own suggestion and B's record never reached A
+    insert into zti_result values ('F-03', true, 'the suggestion kept the database''s value; B''s record not shown');
+  end if;
 exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident.
@@ -142,7 +164,7 @@ do $$ begin
   insert into public.blocked_times (business_id, title, start_time, end_time, connection_id)
   values ('7a000000-0000-4000-8000-00000000000a', 'zti', now() + interval '3 days', now() + interval '3 days 1 hour', '7a000000-0000-4000-8000-0000000006cb');
   insert into zti_result values ('F-15', false, 'A''s blocked time saved with B''s calendar connection');
-exception when others then insert into zti_result values ('F-15', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-15', public.zti_is_refusal(sqlstate, sqlerrm, true), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-16 (Sev3): a manager of A saves a knowledge answer linked to B's question.
 do $$ declare v uuid; begin

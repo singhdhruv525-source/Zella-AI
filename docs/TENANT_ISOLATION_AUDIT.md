@@ -17,8 +17,9 @@ holds a case for every finding that can be shown on the isolated copy: F-01 to F
 F-12 has none (it needs two businesses sharing one provider call ID, which the schema forbids today), F-13 and F-14 are
 shown by the design and the catalog counts, F-17's case is in PR #710, and F-21 and F-22 are in files that are built
 but not applied (F-21 was shown on the isolated copy with those files applied; see its row). Each case asserts the **target** behavior:
-Business A's actor or event with Business B's record is refused. A case passes only on a real refusal (a foreign key
-or same business check, a revoked column, or a stable refusal code); any other error fails it. Today 17 checks print
+Business A's actor or event with Business B's record is refused. A case passes only on a real tenant refusal (a
+composite business foreign key, a check that names the mismatch with a stable code such as `TENANT_MISMATCH`, or a
+revoked column only where the fix is a revoke); a lost grant, an unrelated check or any other error fails it. Today 17 checks print
 `KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
 group turns its cases into `PASS` and moves them into its own test and the three business suite (`TEN-15`).
 

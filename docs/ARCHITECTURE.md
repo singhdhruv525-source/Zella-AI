@@ -604,7 +604,7 @@ two things: cross-business access is rejected, and legitimate independent operat
 **Status against this design (audit of 5 Dec 2026, `docs/TENANT_ISOLATION_AUDIT.md`).** Production's structure does
 not yet meet §6.4 and §6.9 in full: 4 tenant links use composite foreign keys and 119 use a single column key, 135
 links have no database guard, and work items are completed by ID without a claim token or envelope. The audit lists
-every finding (1 Sev1, 7 Sev2, 8 Sev3), a diagram of each scenario as built, the fix groups, and the proof cases
+every finding (1 Sev1, 7 Sev2, 14 Sev3), a diagram of each scenario as built, the fix groups, and the proof cases
 (`tests/tenant_isolation/run.sh`, isolated Postgres only, known failures until each group lands).
 
 | Acceptance criterion | Proven by |
