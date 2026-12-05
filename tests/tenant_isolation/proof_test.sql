@@ -250,15 +250,16 @@ reset role;
 
 -- F-10 (schema, TEN-5, REQ-DB-ISO-03): every link between two tenant tables is a composite foreign key that pairs
 -- business_id with the parent's business_id. Three counts must all be zero: single column foreign keys, composite keys
--- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key and no
--- same-business guard trigger (zella_tenant_link_guard naming the column); and uuid[] link columns with no same-business
--- guard. A uuid[] column on appointments (resource_ids, crew_staff_ids, table_ids) is probed by behavior: an appointment
+-- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key (the target,
+-- REQ-DB-ISO-03, is a composite foreign key; a link that only a trigger checks, such as appointments.record_id through
+-- zella_appointment_record_trg, is still counted, and the message says how many of them have such a trigger); and uuid[]
+-- link columns with no same-business guard. A uuid[] column on appointments (resource_ids, crew_staff_ids, table_ids) is probed by behavior: an appointment
 -- of A naming B's resource, staff member or table must be refused with a tenant code. Any other uuid[] column needs an
 -- enabled trigger whose function reads both that column and business_id (it has no behavior probe yet, so a column with
 -- no such trigger is counted). Not counted: business_id itself, user and
 -- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
 -- causation_id; see the audit's appendix A).
-do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; begin
+do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
   insert into public.staff_members (id, business_id, name) values ('7a000000-0000-4000-8000-0000000009db', '7a000000-0000-4000-8000-00000000000b', 'zti B staff');
@@ -291,10 +292,16 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; n_probe int :=
            where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
              and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
              and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
+             and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))),
+         -- of those, how many have some enabled trigger whose function reads the column (a specialized guard such as
+         -- zella_appointment_record_trg on appointments.record_id): reported, but a trigger alone does not meet the target
+         (select count(*) from pg_attribute a
+           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid'::regtype
+             and a.attname ~ '_id$' and a.attname <> 'business_id' and a.attname !~ '(^|_)user_id$'
+             and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
              and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))
-             and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A') and p.proname = 'zella_tenant_link_guard'
-                                and pg_get_triggerdef(t.oid) ~ ('''' || a.attname || ':'))),
+             and exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                          where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A') and p.prosrc ~ ('\m' || a.attname || '\M'))),
          -- uuid[] links (resource_ids, crew_staff_ids, table_ids ...) can't have a foreign key: each needs a same-business
          -- guard trigger on its table whose function reads that column (CodeAnt on #709)
          (select count(*) from pg_attribute a
@@ -303,10 +310,10 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; n_probe int :=
              and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                               where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A')
                                 and p.prosrc ~ ('\m' || a.attname || '\M') and p.prosrc ~ '\mbusiness_id\M'))
-    into n_single, n_badcomp, n_nofk, n_arr;
+    into n_single, n_badcomp, n_nofk, n_trig, n_arr;
   n_arr := n_arr + n_probe;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
-    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK and no guard, '
+    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
     || n_arr || ' uuid[] link columns with no guard' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end);
 end $$;
 
