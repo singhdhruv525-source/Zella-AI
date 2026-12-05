@@ -27,4 +27,15 @@ if "${P[@]}" -f "$HERE/cases.sql" > /dev/null 2>&1; then fail "the test missed a
 "${P[@]}" -c "drop policy zella_test_leak on storage.objects" > /dev/null
 "${P[@]}" -f "$HERE/cases.sql" > /dev/null || fail "the copy was not put back"
 ok "the test fails when a read path is opened on purpose (copied rows, then the export bucket), and passes again once closed"
+# docs/admin/DEPLOY_ORDER.md (#258, step 1), run exactly as written: it counts the exports that could still have a
+# link the old export_download signed (ready and not expired), and nothing else. A fixture, rolled back.
+CQ=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' \
+  | grep -o '`select count(\*) from public.business_export_jobs [^`]*`' | sed -e 's/^`//' -e 's/`$//' -e 's/  */ /g') || true
+[ -n "$CQ" ] || fail "no read-only count of exports with live links in docs/admin/DEPLOY_ORDER.md"
+c=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_name, status, requested_by, request_reason, expires_at) values
+  ('Live', 'ready', gen_random_uuid(), 'test only', now() + interval '6 days'), ('Old', 'ready', gen_random_uuid(), 'test only', now() - interval '1 day'),
+  ('Asked', 'requested', gen_random_uuid(), 'test only', null), ('Gone', 'expired', gen_random_uuid(), 'test only', now() - interval '1 day')" \
+  -c "$CQ" -c "rollback" 2>&1) || fail "the deploy order's count fails: $c"
+[ "$(tail -n1 <<< "$c")" = "1" ] || fail "the deploy order's count is not 1 for one live ready export: $c"
+ok "the deploy order's count of exports with links still live runs as written (1 of 4: ready and not expired)"
 echo "ALL PASSED ($pass checks)"

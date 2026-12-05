@@ -26,3 +26,12 @@ test("the card names both transcripts and summaries as left out for now, never a
   assert.match(panel, /in sensitive industries, call transcripts and call summaries are left out for now/);
   assert.doesNotMatch(panel, /call transcripts are never included/);
 });
+
+// Delivery to the business's owner (D-88) isn't built, and the database gives the business's own people no way in
+// either, so the card must say plainly that nobody can download an export yet and a ready one expires unopened
+// (UX-1; CodeAnt design review, PR #258). The code comment claims only the audit rows the database writes.
+test("the card says nobody can download an export until delivery to the owner is built, and a ready one expires unopened", () => {
+  assert.match(panel, /Delivery to the business's owner isn't built yet, so for now nobody can download an export and a ready one expires unopened after 7 days\./);
+  assert.doesNotMatch(panel, /Every step is audited/);
+  assert.match(panel, /The request, the decision and the result \(ready or failed\) are audited\./);
+});

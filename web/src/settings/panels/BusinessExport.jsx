@@ -7,7 +7,8 @@ import { exportState } from "../../businessLifecycle";
 // Settings > Data lifecycle > Whole business export (SET-DL-EXPORT). An admin requests an export of one business, a
 // Zella Voice owner other than the requester approves it, and the worker writes it to a private bucket for 7 days.
 // The export is the business's own: Zella Voice staff never open or download it (owner decision, 4 Dec 2026), so this
-// panel has no download and the server has no download action. Every step is audited.
+// panel has no download and the server has no download action.
+// The request, the decision and the result (ready or failed) are audited.
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 
@@ -36,7 +37,7 @@ export default function BusinessExport({ me }) {
   const searchReady = !found.loading && !found.error && Array.isArray(current?.rows);
   const oops = (err) => setNotice({ text: "", error: err.message });
   return (
-    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. An admin asks for it, a Zella Voice owner other than the person who asked approves it, and it is kept for 7 days. The export belongs to the business: Zella Voice can't open or download it. Secret keys and recording links are never included, and in sensitive industries, call transcripts and call summaries are left out for now.">
+    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. An admin asks for it, a Zella Voice owner other than the person who asked approves it, and it is kept for 7 days. The export belongs to the business: Zella Voice can't open or download it. Secret keys and recording links are never included, and in sensitive industries, call transcripts and call summaries are left out for now. Delivery to the business's owner isn't built yet, so for now nobody can download an export and a ready one expires unopened after 7 days.">
       <Banner tone="success">{notice.text}</Banner>
       <Banner tone="error">{notice.error}</Banner>
       <LoadState state={state}>{(s) => !s.available ? <p className="zs-muted">Business exports aren't installed on this database yet.</p> : (
