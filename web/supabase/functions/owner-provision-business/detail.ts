@@ -102,7 +102,8 @@ export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
 // sql/zella_admin_staff_invite_manage.sql). Each says nothing was saved or changed (UX-10).
 export const STAFF_INVITE_ERRORS: Record<string, [string, number]> = {
   OWNER_NOT_HERE: ["Owners can't be invited here. The owner joins through the owner invitation. Nothing was saved.", 409],
-  BAD_ROLE: ["Choose Admin, Manager, Staff or Viewer. Nothing was saved.", 400],
+  ADMIN_OWNER_ONLY: ["Only the business owner can invite someone as an Admin. Nothing was saved.", 403],
+  BAD_ROLE: ["Choose Manager, Staff or Viewer. Nothing was saved.", 400],
   BAD_EMAIL: ["Enter a full email address, like name@example.com. Nothing was saved.", 400],
   REASON_REQUIRED: ["Give a reason of 10 to 300 characters. Nothing was saved.", 400],
   ALREADY_A_MEMBER: ["This email is already a member of this business. Nothing was saved.", 409],
@@ -305,11 +306,15 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     // asks staff-invite, which sends only through the invitation emails switch, D-113, D-145).
     member_invite: async () => {
       const businessId = k.requireId(fields.businessId);
-      const email = k.text(fields.email, 254);
+      // one character past the limit is kept, so a longer address is refused, never cut and saved as a different one
+      const email = k.text(fields.email, 255);
+      if (email.length > 254) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_EMAIL);
       const name = k.text(fields.name, 100);
       const role = k.text(fields.role, 20);
       const reason = k.text(fields.reason, 301);
       if (role === "owner") throw new k.InputError(...STAFF_INVITE_ERRORS.OWNER_NOT_HERE);
+      // D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
+      if (role === "admin") throw new k.InputError(...STAFF_INVITE_ERRORS.ADMIN_OWNER_ONLY);
       if (!(MEMBER_ROLES as readonly string[]).includes(role)) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_ROLE);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new k.InputError(...STAFF_INVITE_ERRORS.BAD_EMAIL);
       const bad = reasonProblem(reason);

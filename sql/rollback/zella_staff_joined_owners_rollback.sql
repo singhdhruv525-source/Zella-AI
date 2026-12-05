@@ -13,7 +13,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'ab2c88ca66ee40566ef2dc32b61e5528') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'd0b55eb2d7b242ab4b60267d9c42eadd') then
     raise exception 'ROLLBACK_DRIFT: zella_accept_staff_invitations_v2 is not the version sql/zella_staff_joined_owners.sql installed (%)', v;
   end if;
 end $$;

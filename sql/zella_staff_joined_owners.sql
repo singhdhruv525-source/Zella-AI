@@ -3,9 +3,11 @@
 -- Before this file zella_accept_staff_invitations_v2 (sql/zella_invitation_hardening.sql, applied) told only the
 -- person who invited. For an invitation from the admin business page (sql/zella_admin_staff_invite.sql) that is a
 -- Zella Voice admin, who is not on the business's team, so the business's owners were never told someone joined.
--- Now: the inviter is told when they are an active member of that business (the business app's invitations, as
--- before); otherwise (a Zella Voice admin, or a member who has since left) each active owner of the business is told,
--- one notification each, never the person who just joined. The words are unchanged.
+-- Now: the inviter is told when they are an active member of that business and the invitation came from the business
+-- app (as before); otherwise each active owner of the business is told, one notification each, never the person who
+-- just joined. An invitation from the admin business page is known by its staff_invited audit row (by platform_admin,
+-- written in the same transaction as the invitation), never guessed from membership: a Zella Voice admin who is also
+-- on the business's team still has the owners told. The words are unchanged.
 -- Nothing else changes; zella_accept_staff_invitations (the old entry point) calls this function, so it follows.
 -- Who can do what after it: unchanged (signed in people accept their own invitations).
 -- Dependencies: sql/zella_invitation_hardening.sql (applied). Deploy with sql/zella_admin_staff_invite.sql.
@@ -24,7 +26,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'ab2c88ca66ee40566ef2dc32b61e5528') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'd0b55eb2d7b242ab4b60267d9c42eadd') then
     raise exception 'VERSION_MISMATCH: zella_accept_staff_invitations_v2 is not the version this file was written against (%)', v;
   end if;
 end $$;
@@ -66,10 +68,14 @@ begin
       update public.business_invitations set status = 'accepted', accepted_at = now(), updated_at = now() where id = i.id;
       insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
       values (i.business_id, v_user, 'invitation.accepted', 'business_invitation', i.id, jsonb_build_object('email', i.email, 'role', i.role));
-      -- the inviter is told when they are on this business's team; an invitation from a Zella Voice admin (never a
+      -- the inviter is told when they are on this business's team and invited from the business app; an invitation
+      -- from the admin business page (its staff_invited audit row says by platform_admin, never guessed from who is a
       -- member) or from someone who has left tells each active owner instead (#169 rebuild R8, D-151)
-      if i.invited_by is not null and exists (select 1 from public.business_members m where m.business_id = i.business_id
-                                                and m.user_id = i.invited_by and m.status = 'active') then
+      if i.invited_by is not null
+         and not exists (select 1 from public.audit_logs a where a.entity_type = 'business_invitation' and a.entity_id = i.id
+                           and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin')
+         and exists (select 1 from public.business_members m where m.business_id = i.business_id
+                       and m.user_id = i.invited_by and m.status = 'active') then
         perform public.zella_notify(i.business_id, 'staff_joined', i.owner_name || ' joined your team', 'They signed in as ' || i.role || '.', 'info', 'settings', null, i.invited_by);
       elsif i.invited_by is not null then
         perform public.zella_notify(i.business_id, 'staff_joined', i.owner_name || ' joined your team', 'They signed in as ' || i.role || '.', 'info', 'settings', null, m.user_id)
@@ -90,7 +96,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'ab2c88ca66ee40566ef2dc32b61e5528' then
+  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'd0b55eb2d7b242ab4b60267d9c42eadd' then
     raise exception 'VERSION_MISMATCH: the function after the change is not this file''s version';
   end if;
 end $$;

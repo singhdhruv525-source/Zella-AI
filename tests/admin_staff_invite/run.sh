@@ -8,7 +8,7 @@
 # invitation per business and email held by a unique index, for the business app's write too (DB-8); the invitation
 # and its audit row (no email address) in one transaction; the finalizer (server only, the admin checked again, only
 # an open invitation of the right account, never an owner invitation); rollback exact and twice, keeping every row;
-# drift refused.
+# drift refused. D-173: never an admin from here (ADMIN_OWNER_ONLY).
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffinvite}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
@@ -80,12 +80,15 @@ ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)
   && ok "the business's owner is told in the app, once (D-151)" || bad "owner notice: $(q "select count(*) from public.staff_notifications where kind = 'staff_invited_by_zella_voice'")"
 [ "$(q "select count(*) from public.staff_notifications where kind = 'staff_invited_by_zella_voice' and (title || coalesce(body, '')) ~* '(staffinvite|@|new person)'")" = 0 ] \
   && ok "the notice names no person and no email address (UX-24)" || bad "notice personal data"
-[ "$(q "select body from public.staff_notifications where business_id = '$A' and kind = 'staff_invited_by_zella_voice'")" = "A Zella Voice admin invited a new manager. Open Team access to see who and why." ] \
-  && ok "the notice says what happened in the business's words" || bad "notice words"
+[ "$(q "select body from public.staff_notifications where business_id = '$A' and kind = 'staff_invited_by_zella_voice'")" = "A Zella Voice admin invited a new manager. Open Team access to see who." ] \
+  && ok "the notice says what happened in the business's words, never \"why\" (owners can't read the reason, R8 words K)" || bad "notice words: $(q "select body from public.staff_notifications where business_id = '$A' and kind = 'staff_invited_by_zella_voice'")"
 [ "$(invite "${U}3" "$A" new.person@staffinvite.test staff)" = ALREADY_INVITED ] && ok "one open invitation per email (ALREADY_INVITED)" || bad "already invited"
 [ "$(invite "${U}3" "$A" o@staffinvite.test staff)" = ALREADY_A_MEMBER ] && ok "an active member isn't invited again (ALREADY_A_MEMBER)" || bad "already member"
 [ "$(invite "${U}3" "$B" new.person@staffinvite.test viewer)" = pending ] && ok "the same email may be invited to another business" || bad "other business"
-[ "$(invite "${U}1" "$A" admin.person@staffinvite.test admin)" = pending ] && ok "a Zella Voice owner can invite, an admin role included" || bad "owner admin"
+# D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
+[ "$(invite "${U}3" "$A" admin.person@staffinvite.test admin)/$(invite "${U}1" "$A" admin.person@staffinvite.test admin)/$(invs admin.person@staffinvite.test)" = "ADMIN_OWNER_ONLY/ADMIN_OWNER_ONLY/0" ] \
+  && ok "no Zella Voice admin, a Zella Voice owner included, invites someone as an Admin; nothing is saved (D-173)" || bad "admin role: $(invite "${U}1" "$A" admin.person@staffinvite.test admin)"
+[ "$(invite "${U}1" "$A" admin.person@staffinvite.test manager)" = pending ] && ok "a Zella Voice owner can invite, up to Manager" || bad "owner manager"
 [ "$(q "select count(*) from public.staff_notifications where business_id = '$B' and kind = 'staff_invited_by_zella_voice' and user_id = '$OB'")/$(q "select count(*) from public.staff_notifications where business_id = '$C' and kind = 'staff_invited_by_zella_voice'")" = "1/0" ] \
   && ok "each business's own owner is told about its own invitations only (TEN-1)" || bad "notice per business"
 

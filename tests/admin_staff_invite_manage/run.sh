@@ -73,6 +73,20 @@ q "insert into public.rate_limits (key, window_start, hits) values ('invite:busi
 q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/null
 [ "$(resend "${U}3" "$A" "$SENT")" = pending ] && ok "a sent one over 10 minutes old is sent again" || bad "resend sent"
 
+# the plan's seats: reopening a failed or expired invitation takes a seat again, so it is checked like a new one
+# (zella_team_capacity_trg checks inserts only); an open one already holds its seat
+CM=${U}c
+q "insert into auth.users (id, email, invited_at) values ('$CM','cm@staffmanage.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$C','$CM','owner','active')" > /dev/null
+CSENT=$(mk "$C" seat.sent@staffmanage.test sent staff); CEXP=$(mk "$C" seat.expired@staffmanage.test expired staff); CFAIL=$(mk "$C" seat.failed@staffmanage.test failed viewer)
+PL=$(q "insert into public.plans (name, slug, limits) values ('Seats test', 'seats-test-r8m', '{\"team_members\": 2}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end) values ('$C', '$PL', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+[ "$(resend "${U}3" "$C" "$CEXP")/$(resend "${U}3" "$C" "$CFAIL")/$(st "$CEXP")/$(st "$CFAIL")" = "TEAM_LIMIT_REACHED/TEAM_LIMIT_REACHED/expired/failed" ] \
+  && ok "every seat taken: an expired or failed invitation isn't reopened past the plan's seats, nothing changes" || bad "seats: $(resend "${U}3" "$C" "$CEXP")/$(st "$CEXP")"
+[ "$(resend "${U}3" "$C" "$CSENT")" = pending ] && ok "every seat taken: an open invitation, which already holds its seat, is sent again" || bad "seat held"
+q "update public.business_invitations set status = 'revoked' where id = '$CSENT'" > /dev/null
+[ "$(resend "${U}3" "$C" "$CEXP")" = pending ] && ok "a seat freed: the expired invitation is reopened" || bad "seat freed"
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'
@@ -84,6 +98,7 @@ ACC=$(mk "$A" accepted@staffmanage.test accepted staff)
 [ "$(cancel "${U}3" "$A" "$EXPD")" = revoked ] && ok "an expired one can be cancelled" || bad "cancel expired"
 q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/null
 [ "$(resend "${U}3" "$A" "$FAILED")" = BUSINESS_CLOSED ] && ok "a closed business's invitations aren't sent again" || bad "business closed"
+[ "$(cancel "${U}3" "$A" "$FAILED")" = BUSINESS_CLOSED ] && [ "$(st "$FAILED")" = pending ] && ok "a closed business's invitations aren't changed by cancel either (BUSINESS_CLOSED, as documented)" || bad "cancel business closed: $(cancel "${U}3" "$A" "$FAILED")"
 q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 
 ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")

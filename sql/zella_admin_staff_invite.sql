@@ -1,11 +1,12 @@
 -- Zella Voice: invite a staff member from the admin business page (#169 rebuild R8, docs/admin/PR169_REBUILD_PLAN.md
--- item 7; owner decisions D-113, D-115 and D-145 of 5 Dec 2026; rules TEN-3, TEN-7, TEN-9, SEC-7, SEC-19, DB-8, DB-13,
--- NN-3).
+-- item 7; owner decisions D-113, D-115, D-145, D-151 and D-173 of 5 Dec 2026; rules TEN-3, TEN-7, TEN-9, SEC-7, SEC-19,
+-- DB-8, DB-13, NN-3).
 -- Before this file only the business app invited staff (zella_invite_staff); the admin business page could not.
 --   1. zella_admin_staff_invite(actor, business, email, name, role, reason): server only (the edge action member_invite,
 --      which checked the admin's session and two step sign in; the database checks the admin again: businesses.manage,
---      NOT_ALLOWED). Admin, manager, staff or viewer: an owner is never invited here (D-115; the owner invitation has its
---      own flow), OWNER_NOT_HERE. A reason of 10 to 300 characters (REASON_REQUIRED). The business app's rules and
+--      NOT_ALLOWED). Manager, staff or viewer: an owner is never invited here (D-115; the owner invitation has its
+--      own flow), OWNER_NOT_HERE; an admin neither, since only the business owner makes someone an Admin (D-173),
+--      ADMIN_OWNER_ONLY. A reason of 10 to 300 characters (REASON_REQUIRED). The business app's rules and
 --      limits (zella_invite_staff, sql/zella_invitation_limits.sql): the email in lower case is the only one that can
 --      accept (SEC-19, BAD_EMAIL), not an active member (ALREADY_A_MEMBER), one open invitation per email
 --      (ALREADY_INVITED), the same shared counters of 20 an hour and 60 a day per business (TOO_MANY_INVITES), the
@@ -15,7 +16,8 @@
 --      Nothing is emailed here: the staff-invite function sends next, and only through zella_invite_email_gate (R6,
 --      D-113, D-145: while invitation emails are off the invitation is saved and not emailed).
 --      Every active owner of the business is told in the app, one notification each (owner decision D-151; no name or
---      email address in it, UX-24). Answer { id, business_id, role, status, expires_at }.
+--      email address in it, UX-24; it says "Open Team access to see who.", never why: the reason is kept in the audit
+--      log, which the business's own Security log doesn't show). Answer { id, business_id, role, status, expires_at }.
 --   2. zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): server only. staff-invite
 --      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
 --      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,
@@ -46,7 +48,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "d70ecfbcf939b51d5edd4ca6093f554d",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "7a5fa495975e75211e411f54ea3188c6",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "b485796df023818de861249a7062f0f7"
   }';
 begin
@@ -76,7 +78,9 @@ begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   -- D-115: an owner is invited only by the owner invitation
   if p_role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
-  if p_role is null or p_role not in ('admin', 'manager', 'staff', 'viewer') then raise exception 'BAD_ROLE'; end if;
+  -- D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
+  if p_role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
+  if p_role is null or p_role not in ('manager', 'staff', 'viewer') then raise exception 'BAD_ROLE'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 254 then raise exception 'BAD_EMAIL'; end if;
   -- one admin invitation to this business at a time
@@ -109,7 +113,7 @@ begin
   -- D-151: the business's owners are always told, in the app, by one notification each (no name or email address in
   -- it, so a push carries no personal data, UX-24)
   perform public.zella_notify(p_business, 'staff_invited_by_zella_voice', 'Zella Voice invited someone to your team',
-                              'A Zella Voice admin invited a new ' || case p_role when 'staff' then 'staff member' else p_role end || '. Open Team access to see who and why.',
+                              'A Zella Voice admin invited a new ' || case p_role when 'staff' then 'staff member' else p_role end || '. Open Team access to see who.',
                               'info', 'settings', i.id, m.user_id)
      from public.business_members m where m.business_id = p_business and m.role = 'owner' and m.status = 'active';
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'role', i.role, 'status', i.status, 'expires_at', i.expires_at);
@@ -148,7 +152,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'd70ecfbcf939b51d5edd4ca6093f554d'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '7a5fa495975e75211e411f54ea3188c6'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b485796df023818de861249a7062f0f7' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

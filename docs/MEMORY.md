@@ -1202,14 +1202,19 @@ most often needed:
   staff and viewer only; owners are made and changed only by ownership transfer (G4). `zella_admin_member_set_role`
   (server only, `businesses.manage` checked again, a reason, from the role the page showed, audited
   `member.role_changed`; `sql/zella_admin_member_role.sql`, built, not applied).
-- **Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-145, D-150, D-151, owner, 5 Dec
-  2026):** `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
+- **Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-145, D-150, D-151, D-173, owner,
+  5 Dec 2026):** manager, staff or viewer only (D-173: only the business owner makes someone an Admin,
+  `ADMIN_OWNER_ONLY`); `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
   finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
-  without the email address); the business app's limits; the unique index `business_invitations_one_open_staff` (one
+  without the email address); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
+  Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
   open staff invitation per business and email, for the business app's writes too); staff-invite's
   `asPlatformAdmin` mode sends only through `zella_invite_email_gate`; each active owner gets one in-app notice
-  (D-151), and "joined your team" goes to each active owner when the inviter isn't on the team
-  (`sql/zella_staff_joined_owners.sql`; before, it went to the Zella Voice admin). One name for the action:
+  (D-151: "A Zella Voice admin invited a new {role}. Open Team access to see who.", no "why": owners can't read the
+  reason), and "joined your team" goes to each active owner when the invitation came from the admin page (its
+  `staff_invited` audit row, by `platform_admin`) or the inviter isn't on the team (`sql/zella_staff_joined_owners.sql`;
+  before, it went to the Zella Voice admin). The CRM's Team page reads the unique index's refusal as "already has an
+  invitation waiting", never as SQL (`SEC-14`). One name for the action:
   "Send again" (docs/DESIGN_SYSTEM.md). D-150 (refused while stopped for non-payment) is built after R12b merges. The seat line in the invite
   pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each

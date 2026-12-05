@@ -89,3 +89,25 @@ Deno.test("one name for the action: Send again, as docs/DESIGN_SYSTEM.md says fo
   assertEquals(STAFF_INVITE_ERRORS.ALREADY_INVITED[0], "This email already has an open invitation. Use Send again on it instead. Nothing was saved.");
   for (const [words] of Object.values(STAFF_INVITE_ERRORS)) assertEquals(/resend/i.test(words), false, words);
 });
+
+Deno.test("D-173: Zella Voice admins invite up to Manager only; Admin is refused before the database", async () => {
+  const { c, calls } = client({ data: {} });
+  await assertRejects(() => h(c, { role: "admin" }).member_invite(), InputError, STAFF_INVITE_ERRORS.ADMIN_OWNER_ONLY[0]);
+  assertEquals(calls, []);
+  assertEquals(STAFF_INVITE_ERRORS.ADMIN_OWNER_ONLY, ["Only the business owner can invite someone as an Admin. Nothing was saved.", 403]);
+  assertEquals(STAFF_INVITE_ERRORS.BAD_ROLE[0], "Choose Manager, Staff or Viewer. Nothing was saved.");
+  for (const role of ["manager", "staff", "viewer"]) {
+    const ok = client({ data: { id: INV, role, status: "pending" } });
+    await h(ok.c, { role }).member_invite();
+    assertEquals(ok.calls.length, 1, role);
+  }
+});
+
+Deno.test("an email over 254 characters is refused, never cut short and saved as another address (CodeAnt on #705)", async () => {
+  const { c, calls } = client({ data: {} });
+  await assertRejects(() => h(c, { email: `pat@example.co${"m".repeat(250)}` }).member_invite(), InputError, STAFF_INVITE_ERRORS.BAD_EMAIL[0]);
+  assertEquals(calls, []);
+  const ok = client({ data: { id: INV, status: "pending" } });
+  await h(ok.c, { email: `  ${"a".repeat(242)}@example.com  ` }).member_invite();
+  assertEquals((ok.calls[0] as [string, Record<string, unknown>])[1].p_email, `${"a".repeat(242)}@example.com`);
+});

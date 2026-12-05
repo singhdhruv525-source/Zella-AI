@@ -7,7 +7,8 @@
 --   zella_admin_staff_invite_resend(actor, business, invitation, reason): reopens it the way the business app's resend
 --     does (pending, error and reminders cleared, invited now, 14 days to accept). The same limits: RESEND_TOO_SOON
 --     within 10 minutes of an email that went out, and the business's shared counters of 20 an hour and 60 a day
---     (TOO_MANY_INVITES). Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
+--     (TOO_MANY_INVITES). A failed or expired one takes a seat again, so the plan's seats are checked as for a new
+--     invitation (TEAM_LIMIT_REACHED; zella_team_capacity_trg checks inserts only). Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
 --     sql/zella_admin_staff_invite.sql holds it for requests at the same moment). Audit
 --     staff_invitation.resend_requested (status before and after, role, reason, by platform_admin). Nothing is emailed
 --     here: staff-invite sends next, only through zella_invite_email_gate (R6, D-113: while invitation emails are off it
@@ -40,12 +41,13 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "7dac894e970a5d78fee09d3d6401f13c",
-    "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "24865d27986c47d4448ac6a2f5485156"
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "e2ecbeea2e982ed8ac0009bfa27904a2",
+    "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
   if to_regclass('public.business_invitations_one_open_staff') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
-     or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null then
+     or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
+     or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
   end if;
   for s in select jsonb_object_keys(owned) loop
@@ -72,6 +74,10 @@ begin
   if i.status in ('failed', 'expired') and exists (select 1 from public.business_invitations o where o.business_id = i.business_id
        and lower(o.email) = lower(i.email) and o.id <> i.id and o.status in ('pending', 'sent')) then
     raise exception 'ALREADY_INVITED';
+  end if;
+  -- reopening takes a seat again (only open invitations count); zella_team_capacity_trg checks inserts only
+  if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
+    raise exception 'TEAM_LIMIT_REACHED';
   end if;
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
      or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
@@ -100,6 +106,7 @@ begin
   select * into i from public.business_invitations where id = p_invitation for update;
   if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
   update public.business_invitations set status = 'revoked', updated_at = now() where id = i.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
@@ -115,8 +122,8 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '7dac894e970a5d78fee09d3d6401f13c'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> '24865d27986c47d4448ac6a2f5485156' then
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'e2ecbeea2e982ed8ac0009bfa27904a2'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

@@ -57,6 +57,19 @@ clear
 p=$(invite "$TA" viewer); accept "$p"
 [ "$(member "$p")/$(told)" = "1/TA:1" ] && ok "the business app's invitation by a team member tells that member only, as before" || bad "member invite: $(told)"
 clear
+# a Zella Voice admin who is also on this business's team: the invitation's origin is what its audit row recorded
+# (staff_invited by platform_admin, sql/zella_admin_staff_invite.sql), never guessed from who is a member (CodeAnt on #705)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$A','${U}3','staff','active')" > /dev/null
+p=$(invite "${U}3" staff)
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
+     from public.business_invitations where auth_user_id = '$p'" > /dev/null
+accept "$p"
+[ "$(member "$p")/$(told)" = "1/O1:1,O2:1" ] && ok "an admin page invitation by a Zella Voice admin who is also a team member: the owners are told, not the admin" || bad "admin also member: $(told)"
+clear
+p=$(invite "${U}3" viewer); accept "$p"
+[ "$(told)" = "ADMIN:1" ] && ok "the same person's own business app invitation (no admin page audit row) tells them, as before" || bad "member own invite: $(told)"
+q "delete from public.business_members where business_id = '$A' and user_id = '${U}3'" > /dev/null; clear
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"
 [ "$(told)" = "O1:1,O2:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"

@@ -35,3 +35,10 @@ test("owner resend: sent, existing account, failed, and an unclear answer", () =
   assert.equal(ownerResendOutcome({ invitationStatus: "failed", invitationError: "Mailbox full." }), "The invitation wasn't sent. Mailbox full.");
   for (const r of [undefined, {}, { invitationStatus: "closed" }]) assert.equal(ownerResendOutcome(r), `The invitation wasn't sent. ${r?.invitationError ?? "Try again."}`);
 });
+
+test("a second open invitation refused by the database's unique index reads as already invited, never as SQL (#705, SEC-14)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
+  const errors = src.slice(src.indexOf("const ERRORS = {"), src.indexOf("};", src.indexOf("const ERRORS = {")));
+  assert.match(errors, /business_invitations_one_open_staff: "That person already has an invitation waiting\.",/);
+});
