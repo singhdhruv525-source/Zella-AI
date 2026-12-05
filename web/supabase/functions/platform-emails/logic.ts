@@ -1,8 +1,8 @@
 // platform-emails: the one path for emails from Zella Voice to businesses. Pure logic (no network of its own), tested
 // in logic_test.ts. One run:
 //   1. notifications that go by email (zella_claim_notification_emails) are written from the shared catalogue
-//      (email N1, strict: a missing fact stops that email) and queued in the outbox (zella_queue_platform_email),
-//      keyed email:N1:<notification>:<person>, so a retry never queues twice
+//      (email N1, or N2 for an emergency; strict: a missing fact stops that email) and queued in the outbox
+//      (zella_queue_platform_email), keyed email:<code>:<notification>:<person>, so a retry never queues twice
 //   1b. every email intent (zella_billing_email_claim: billing codes A to I, location and number codes P and S7) is
 //      written by the one shared worker (_shared/billingEmails.ts), strict, one copy per person, keyed
 //      email:<code>:<object>:<person>; a missing fact holds the intent
@@ -45,8 +45,30 @@ export function replyTo(supportEmail: string | null): string | null {
 const arr = (v: unknown): Json[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Json[] : []);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// An emergency (owner decisions, 4 Dec 2026): email N2, always sent to the owners and admins, with the time the
+// database wrote on the business's clock (reported_at) and a link that opens the call (call_id, a plain id only);
+// without a call of its own it opens the calls list. Never the notification's title or text (PRV-3, COM-5).
+function emergencyEmail(n: Json, appUrl: string | null, supportEmail: string | null, legalAddress: string | null) {
+  const list = appPath("calls", str(n.business_id));
+  const call = UUID.test(str(n.call_id)) ? str(n.call_id).toLowerCase() : "";
+  const data: Json = { business: str(n.business_name), role: str(n.role), reportedAt: n.reported_at,
+    callPath: call ? `${list}${list.includes("?") ? "&" : "?"}call=${call}` : list, mandatory: true };
+  if (appUrl) data.appUrl = appUrl;
+  if (supportEmail) data.supportEmail = supportEmail;
+  if (legalAddress) data.legalAddress = legalAddress;
+  return { ...renderEmail("N2", data as never, { strict: true }), code: "N2" };
+}
+
 // the email for one notification and one person
 export function notificationEmail(n: Json, appUrl: string | null, supportEmail: string | null, legalAddress: string | null = null) {
+  // N2 only when the database named it (email_code) and gave its time: the claim of the version before
+  // sql/zella_emergency_alert_email.sql (this worker deployed first, or that file rolled back) and a copy already queued
+  // as N1 by an earlier worker both stay N1, under N1's key, so an emergency email always goes out, once.
+  if (n.kind === "emergency_call" && n.email_code === "N2" && typeof n.reported_at === "string" && n.reported_at !== "") {
+    return emergencyEmail(n, appUrl, supportEmail, legalAddress);
+  }
   // only the kind and severity: never the notification's own title or text, which can hold a customer's name or words
   // (COM-5, PRV-3). The email says what kind of thing needs the reader, in neutral words, and links into the app.
   const data: Json = { business: str(n.business_name), role: str(n.role), kind: str(n.kind), severity: str(n.severity),
@@ -54,7 +76,7 @@ export function notificationEmail(n: Json, appUrl: string | null, supportEmail: 
   if (appUrl) data.appUrl = appUrl;
   if (supportEmail) data.supportEmail = supportEmail;
   if (legalAddress) data.legalAddress = legalAddress;
-  return renderEmail("N1", data as never, { strict: true });
+  return { ...renderEmail("N1", data as never, { strict: true }), code: "N1" };
 }
 
 // A failure as a fixed code: our own codes (MISSING_FIELD:M18:date) as they are, anything else (a provider's or the
@@ -101,7 +123,7 @@ export async function runOnce(d: Deps): Promise<Stats> {
       try {
         const m = notificationEmail(it, d.appUrl, d.supportEmail, d.legalAddress ?? null);
         const q = await d.rpc("zella_queue_platform_email", {
-          p_business: it.business_id, p_code: "N1", p_dedupe_key: `email:N1:${noteId}:${str(it.user_id)}`, p_to: it.to,
+          p_business: it.business_id, p_code: m.code, p_dedupe_key: `email:${m.code}:${noteId}:${str(it.user_id)}`, p_to: it.to,
           p_subject: m.subject, p_html: m.html, p_text: m.text, p_mandatory: m.mandatory, p_user: it.user_id, p_cc: [],
         });
         if (q.error) throw new Error("queue failed");

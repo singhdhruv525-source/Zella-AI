@@ -5,6 +5,12 @@
   "text": "Zella Voice, Harbor Hair Studio\nNeeds you\n\nA caller needs you\n\nOpen Zella Voice to see the details.\n\nDetails stay in the app: Names, numbers and messages are never in email, for every business.\n\nOpen in Zella Voice: https://app.example.com/callbacks\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you get notifications by email.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
   "html": "311c6f9af8b5cc45ae972c3127ce926acf235c01536faa8d5a6b314bb4e4dba1"
  },
+ "N2": {
+  "subject": "Emergency reported on a call",
+  "preheader": "Reported Dec 6, 2026 at 2:14 AM, Chicago time. Open the CRM to see it.",
+  "text": "Zella Voice, Harbor Hair Studio\nEmergency\n\nEmergency reported on a call\nReported Dec 6, 2026 at 2:14 AM, Chicago time\n\nEmergency reported on a call at Dec 6, 2026 at 2:14 AM, Chicago time. Open the CRM to see it.\n\nDetails stay in the app: Names, numbers and messages are never in email, for every business.\n\nOpen the call: https://app.example.com/app/calls\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're an owner or admin of this business.\nChange who gets it: Emergency emails are always sent to owners and admins.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "c4203d8b32671560ea5defe22ff28a9aff00461f20b963770e3f4340ef72d83f"
+ },
  "S1": {
   "subject": "Welcome to Zella Voice, Harbor Hair Studio",
   "preheader": "A few steps and your AI receptionist starts answering calls.",
