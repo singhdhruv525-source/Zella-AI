@@ -14,7 +14,12 @@ applied in this order, each with its own rollback (newest first to undo):
 | 3 | `sql/zella_texting_range_guard.sql` | the per-range burst counter, holds, alert, admin read and audited lift |
 | 4 | `sql/zella_texting_inbound.sql` | `zella_receive_inbound_sms`: an inbound text tied to a business by the number it was sent to |
 
-Tests: `tests/texting_sender/run.sh` (58 checks, isolated database only). No n8n source or edge function changed.
+Order: `sql/zella_texting_sender.sql` goes on top of `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`
+(messaging safety order, `docs/admin/DEPLOY_ORDER.md`): its `zella_prepare_sms` is contact window's version with only
+the sender changed, and it refuses (`VERSION_MISMATCH`, naming the file to apply first) on any earlier version.
+
+Tests: `tests/texting_sender/run.sh` (70 checks, isolated database only) and `tests/messaging_safety_order/run.sh`.
+No n8n source or edge function changed.
 
 ## 1. The send path today (production, read from the rebuilt production schema)
 
