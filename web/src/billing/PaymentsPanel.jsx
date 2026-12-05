@@ -136,9 +136,9 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   // paused: one alert for every reason the server's stop gives, whatever Auto pay shows (lead's review of #702, NN-6)
   // a bill listed but not payable here (payments not live) is neither "will appear" nor "pay" (CodeAnt review chat on #702)
   const bill = openBillState(invoices);
-  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" });
+  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible", billUncollectible: bill === "uncollectible" });
   // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
-  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" })
+  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" || bill === "uncollectible" })
     : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
   const nextLine = active && bill === "none" && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"

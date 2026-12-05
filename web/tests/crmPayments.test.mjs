@@ -312,7 +312,7 @@ test("the Payments panel reads the server's stop and shows one alert: paused, or
   assert.match(src, /className="zpay-alert is-danger" role="status"/, "paused: the alert pattern, danger tone");
   assert.match(src, /Your card payment didn't go through\. Pay the bill below, or update your card\./);
   assert.match(src, /past_due" && !paused && !\(apKnown && !apOn\)/, "nothing was charged with Auto pay off: no 'payment didn't go through'");
-  assert.match(src, /const paused = stopAlert\(stop, \{ hasOpenBill: openInvoices\.length > 0, billListed: bill === "listed" \}\)/, "the paused alert for every server reason, Auto pay on, off or not known (lead's review)");
+  assert.match(src, /const paused = stopAlert\(stop, \{ hasOpenBill: openInvoices\.length > 0, billListed: bill === "listed" \|\| bill === "uncollectible", billUncollectible: bill === "uncollectible" \}\)/, "the paused alert for every server reason, Auto pay on, off or not known (lead's review)");
   // CodeAnt review chat on #702: "Pay ... below" only when Pay now is there; otherwise the failed charge, said once
   assert.match(src, /bill === "payable" \? \(apOn\s*\? "Your card payment didn't go through\. Pay the bill below, or update your card\."/);
   assert.match(src, /: apOn \? "Your card payment didn't go through\." : "A payment didn't go through\."/);
@@ -383,13 +383,14 @@ test("a listed bill that can't be paid here: never 'will appear' and never 'pay'
 // payments_live is off (payable needs zella_payments_live(), zella_stripe_owner_pay.sql).
 test("paused alert: a next step in every state an owner reaches while payments are live", async () => {
   const { stopAlert, openBillState } = await import("../src/billing/payState.js");
-  const live = [[{ status: "open", amount_due_minor: 23900, payable: true }], [{ status: "payment_failed", amount_due_minor: 23900, payable: true }], [], [{ status: "paid", amount_due_minor: 0, payable: false }]];
+  const live = [[{ status: "open", amount_due_minor: 23900, payable: true }], [{ status: "payment_failed", amount_due_minor: 23900, payable: true }], [], [{ status: "paid", amount_due_minor: 0, payable: false }],
+    [{ status: "uncollectible", amount_due_minor: 23900, payable: false }]];   // CodeAnt round 12: never payable, support is the next step
   for (const invoices of live) {
     const bill = openBillState(invoices);
     assert.notEqual(bill, "listed", "with payments live, an open bill with an amount due is payable");
     for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
-      const w = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: bill === "payable", billListed: bill === "listed" });
-      assert.match(w, /(Pay the bill|appear under Invoices)/, `${reason} with ${bill}: a next step`);
+      const w = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: bill === "payable", billListed: bill === "listed" || bill === "uncollectible", billUncollectible: bill === "uncollectible" });
+      assert.match(w, /(Pay the bill|appear under Invoices|Contact Zella Voice support)/, `${reason} with ${bill}: a next step`);
     }
   }
 });
@@ -421,4 +422,25 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   // the stale line sits right under the paused alert it qualifies; with no alert, under the lead (designer's recheck)
   assert.match(src, /\{paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" \/> \{paused\}<\/p>\}\s*\{paused && staleLine\}/);
   assert.match(src, /\{!paused && staleLine\}\s*<div className="zpay-autopay">/);
+});
+
+// CodeAnt round 12 on #702 (payState.js:46): zella_owner_invoices lists uncollectible bills (the "Unpaid" chip) and never
+// makes them payable. With an amount due, that bill is listed: never "will appear" (it's there), never "pay" here (UX-1).
+test("an uncollectible bill with an amount due is listed, never 'will appear'", async () => {
+  const { openBillState, stopAlert } = await import("../src/billing/payState.js");
+  assert.equal(openBillState([{ status: "uncollectible", amount_due_minor: 23900, payable: false }]), "uncollectible");
+  assert.equal(openBillState([{ status: "uncollectible", amount_due_minor: 0, payable: false }]), "none", "nothing due: nothing listed to pay");
+  assert.equal(openBillState([{ status: "uncollectible", amount_due_minor: 23900, payable: false }, { status: "open", amount_due_minor: 23900, payable: true }]), "payable", "a payable bill wins");
+  assert.equal(openBillState([{ status: "uncollectible", amount_due_minor: 23900, payable: false }, { status: "open", amount_due_minor: 23900, payable: false }]), "listed", "payments not live");
+  const w = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" }, { hasOpenBill: false, billListed: true });
+  assert.doesNotMatch(w, /appear under Invoices|Pay the bill/);
+  // the UX writer's next step for it (item 14): it can't be paid on screen, so support
+  const SUPPORT = "This bill can't be paid here. Contact Zella Voice support to pay it and turn your AI receptionist and automations back on.";
+  for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
+    const u = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: false, billListed: true, billUncollectible: true });
+    assert.ok(u.endsWith(`Calls go to your own phone. ${SUPPORT}`), `${reason}: ${u}`);
+  }
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /billListed: bill === "listed" \|\| bill === "uncollectible"/);
 });

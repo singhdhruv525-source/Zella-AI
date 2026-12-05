@@ -27,9 +27,12 @@ export function autopayOffRule() {
 // bill (UX-10). stop: the server's answer, or null when not known (then nothing is claimed).
 // billListed (CodeAnt review chat on #702): a bill is listed under Invoices but can't be paid here (payments not live), so
 // the sentence about the bill is left out: never "will appear" (it's there), never "pay" (no Pay now).
-export function stopAlert(stop, { hasOpenBill, billListed = false }) {
+// billUncollectible (CodeAnt round 12): the listed bill is uncollectible, so it can't be paid on screen; the UX writer's
+// next step (item 14) says so and names support.
+const UNCOLLECTIBLE = `This bill can't be paid here. Contact Zella Voice support to pay it and turn ${KEEP_ON} back on.`;
+export function stopAlert(stop, { hasOpenBill, billListed = false, billUncollectible = false }) {
   if (stop?.paused !== true) return null;
-  const tail = (pay) => (hasOpenBill ? ` ${pay}` : billListed ? "" : ` ${NO_BILL}`);
+  const tail = (pay) => (hasOpenBill ? ` ${pay}` : billUncollectible ? ` ${UNCOLLECTIBLE}` : billListed ? "" : ` ${NO_BILL}`);
   if (stop.reason === "renewal_unpaid") {
     return `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${CALLS}${tail("Pay the bill under Invoices to turn them back on.")}`;
   }
@@ -41,11 +44,15 @@ export function stopAlert(stop, { hasOpenBill, billListed = false }) {
 }
 
 // The open plan bill as the Invoices list shows it: "payable" (Pay now is there), "listed" (open or failed with an amount
-// due, but not payable here, e.g. payments not live), or "none" (CodeAnt review chat on #702).
+// due, but not payable here, e.g. payments not live), "uncollectible" (below) or "none" (CodeAnt review chat on #702).
+// "uncollectible" (CodeAnt round 12): Stripe marked the bill uncollectible; it is listed ("Unpaid") with an amount due,
+// but zella_owner_invoices never makes it payable.
 export function openBillState(invoices) {
-  const open = (invoices ?? []).filter((i) => ["open", "payment_failed"].includes(i?.status) && Number(i?.amount_due_minor) > 0);
+  const due = (invoices ?? []).filter((i) => Number(i?.amount_due_minor) > 0);
+  const open = due.filter((i) => ["open", "payment_failed"].includes(i?.status));
   if (open.some((i) => i.payable === true)) return "payable";
-  return open.length ? "listed" : "none";
+  if (open.length) return "listed";
+  return due.some((i) => i?.status === "uncollectible") ? "uncollectible" : "none";
 }
 
 // "How you pay" with Auto pay off (main's ruling on #702, 5 Dec 2026). kind: paused (the alert, any server reason),
