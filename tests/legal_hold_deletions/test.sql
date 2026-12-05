@@ -25,6 +25,12 @@ insert into public.provider_deletions (id, provider, object_kind, external_id, b
   ('d3000000-0000-0000-0000-0000000000b2', 'vapi', 'call', 'zt-b2', 'd2000000-0000-0000-0000-00000000000b', 'retention', 'sending', 1);
 -- a5: a deletion whose answer from Vapi was lost long ago (sending, stale): it must never stop the hold
 update public.provider_deletions set next_attempt_at = now() - interval '2 days' where id = 'd3000000-0000-0000-0000-0000000000a5';
+-- a3, a5 and b2 went out to Vapi (the worker's dispatch step stamped them); a7 was claimed by the worker but its request
+-- was not sent yet (review on #232: a claimed row is not a sent row)
+update public.provider_deletions set dispatched_at = now() - interval '1 minute'
+ where id in ('d3000000-0000-0000-0000-0000000000a3', 'd3000000-0000-0000-0000-0000000000a5', 'd3000000-0000-0000-0000-0000000000b2');
+insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+  ('d3000000-0000-0000-0000-0000000000a7', 'vapi', 'call', 'zt-a7', 'd2000000-0000-0000-0000-00000000000a', 'retention', 'sending', 1);
 insert into public.platform_settings (key, value) values ('vapi_deletion_live', 'true'::jsonb)
   on conflict (key) do update set value = excluded.value;
 
@@ -43,21 +49,36 @@ begin
   v_hold := (v ->> 'id')::uuid;
   assert v_hold is not null, 'the hold was not placed';
   select string_agg(external_id || '=' || status, ',' order by external_id) into r from public.provider_deletions where external_id like 'zt-a%';
-  assert r = 'zt-a1=cancelled,zt-a2=cancelled,zt-a3=sending,zt-a4=done,zt-a5=sending', 'A after the hold: ' || r;
-  assert (select bool_and(last_error = 'legal_hold' and done_at is not null) from public.provider_deletions where external_id in ('zt-a1', 'zt-a2')), 'cancelled rows say why';
+  assert r = 'zt-a1=cancelled,zt-a2=cancelled,zt-a3=sending,zt-a4=done,zt-a5=sending,zt-a7=cancelled', 'A after the hold: ' || r;
+  assert (select bool_and(last_error = 'legal_hold' and done_at is not null) from public.provider_deletions where external_id in ('zt-a1', 'zt-a2', 'zt-a7')), 'cancelled rows say why';
   select string_agg(external_id || '=' || status, ',' order by external_id) into r from public.provider_deletions where external_id like 'zt-b%';
   assert r = 'zt-b1=queued,zt-b2=sending', 'B was touched: ' || r;
   -- one urgent alert for A naming the count, none for B
   assert (select count(*) from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000a'
             and severity = 'urgent' and (meta ->> 'sent')::int = 2) = 1, 'no alert for the deletions already sent';
   assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id <> 'd2000000-0000-0000-0000-00000000000a'), 'alert for another business';
-  assert (select new_data -> 'deletions_cancelled' = '2'::jsonb and new_data -> 'deletions_already_sent' = '2'::jsonb from public.audit_logs
+  assert (select new_data -> 'deletions_cancelled' = '3'::jsonb and new_data -> 'deletions_already_sent' = '2'::jsonb from public.audit_logs
             where action = 'business.legal_hold_placed' and business_id = 'd2000000-0000-0000-0000-00000000000a'), 'the audit has the counts';
 
   -- the worker only gets B's queued row; nothing of A, also not the stale sending one
   v := public.zella_provider_deletions_claim(100);
   select string_agg(x ->> 'external_id', ',' order by x ->> 'external_id') into r from jsonb_array_elements(v) x where x ->> 'external_id' like 'zt-%';
   assert r = 'zt-b1', 'claimed: ' || coalesce(r, 'nothing');
+
+  -- the worker asks right before each request (zella_provider_deletion_dispatch, server only): B's claimed row may go
+  -- and is stamped as sent; A's cancelled row may not; a row of A claimed before the hold and not sent yet is cancelled
+  -- by the dispatch step itself and never goes out
+  assert not has_function_privilege('authenticated', 'public.zella_provider_deletion_dispatch(uuid)', 'execute')
+     and not has_function_privilege('anon', 'public.zella_provider_deletion_dispatch(uuid)', 'execute'), 'dispatch is callable by people';
+  select id into st from public.provider_deletions where external_id = 'zt-b1';
+  assert public.zella_provider_deletion_dispatch(st::uuid) = 'go', 'B''s claimed row was not let go';
+  assert (select dispatched_at is not null from public.provider_deletions where external_id = 'zt-b1'), 'the dispatch was not stamped';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a7') = 'not_sending', 'a cancelled row was let go';
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+    ('d3000000-0000-0000-0000-0000000000a8', 'vapi', 'call', 'zt-a8', 'd2000000-0000-0000-0000-00000000000a', 'retention', 'sending', 1);
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a8') = 'cancelled', 'a row of a business on hold was let go';
+  select status || '/' || last_error into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000a8';
+  assert st = 'cancelled/legal_hold', 'the refused dispatch: ' || st;
 
   -- results of deletions already sent are recorded: done stays done, failed becomes cancelled (never retried)
   assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-0000000000a3', 'done', null) = 'done', 'result not recorded';
@@ -76,12 +97,12 @@ begin
   perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', v_hold, 'Counsel released it');
   update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where external_id like 'zt-%';
   v := public.zella_provider_deletions_claim(100);
-  assert not exists (select 1 from jsonb_array_elements(v) x where x ->> 'external_id' in ('zt-a1', 'zt-a2', 'zt-a5', 'zt-a6')), 'a cancelled deletion was sent after the release';
-  assert (select count(*) from public.provider_deletions where external_id like 'zt-a%' and status = 'cancelled') = 4, 'cancelled rows changed after the release';
+  assert not exists (select 1 from jsonb_array_elements(v) x where x ->> 'external_id' in ('zt-a1', 'zt-a2', 'zt-a5', 'zt-a6', 'zt-a7', 'zt-a8')), 'a cancelled deletion was sent after the release';
+  assert (select count(*) from public.provider_deletions where external_id like 'zt-a%' and status = 'cancelled') = 6, 'cancelled rows changed after the release';
 
   -- a hold on a business with nothing sent raises no alert
   perform public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-00000000000c', 'Counsel asked');
   assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000c'), 'alert with nothing sent';
 end $$;
-select 'PASS legal hold wins: queued and failed cancelled at once, in-flight alerted and recorded, never blocks the hold, other business untouched, roles, release keeps them cancelled';
+select 'PASS legal hold wins: queued, failed and claimed-not-sent cancelled at once, sent ones alerted and recorded, the dispatch step refuses a business on hold, never blocks the hold, other business untouched, roles, release keeps them cancelled';
 rollback;
