@@ -1,0 +1,83 @@
+-- Zella Voice: the business asks Zella Voice to send its texting registration again (M10 "Fix the registration", owner
+-- decision D-93, 4 Dec 2026; §27 "Texting registration"; rules COM-10, TEN-3, TEN-9, SEC-17, DB-13, NN-11).
+-- Purpose: when the carriers ask for a change (status rejected, sql/zella_texting_registration.sql), the business sees
+--   what they said and taps "Send it again"; the Zella Voice team then resubmits by hand. No provider integration
+--   (D-93): nothing here calls a provider, and nothing says the registration was resubmitted until an admin records
+--   'submitted' with the existing audited admin function.
+--   1. texting_registrations gets fix_requested_at, fix_requested_by and fix_note (up to 300 characters). Members of
+--      the business already read their own row (row security from sql/zella_texting_registration.sql).
+--   2. zella_texting_registration_send_again(p_business, p_note): an active owner or admin of that business (two step
+--      sign in once set up); only while its registration is rejected (else NOT_REJECTED); one open request per
+--      rejection: asking again before Zella Voice records a new submission changes nothing (changed false). Audited
+--      (comms.texting_registration_send_again, with the role); a platform alert (texting_registration_send_again) asks
+--      the Zella Voice team to resubmit. A request is open while the status is rejected and it is newer than the
+--      rejection; a new submission closes it, a later rejection allows a new one.
+-- Dependencies: sql/zella_texting_registration.sql (built, not applied). Absent: VERSION_MISMATCH, nothing changes.
+-- Who can do what after it: owners and admins of the business ask; managers, staff, viewers and other businesses get
+--   NOT_ALLOWED. Every member of the business reads the request on its own row. Zella Voice's rights are unchanged.
+-- Version guard (DB-3): the new function absent or this file's; texting_registrations is the one that file made.
+--   Safe to run twice (DB-2).
+-- Verify: tests/texting_send_again/run.sh. Rollback: sql/rollback/zella_texting_registration_send_again_rollback.sql
+--   (exact; refused once a request is recorded: roll forward).
+-- Needs the owner's approval before production (NN-4). Nothing is sent from here.
+begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+begin
+  if to_regclass('public.texting_registrations') is null or not exists (
+       select 1 from pg_description where objoid = to_regclass('public.texting_registrations') and objsubid = 0 and description like 'Zella Voice: texting registration (10DLC)%') then
+    raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
+  end if;
+  if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> '369ccff1d21db88965c7a3dd20eb7207' then
+    raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
+  end if;
+end $$;
+
+alter table public.texting_registrations add column if not exists fix_requested_at timestamptz;
+alter table public.texting_registrations add column if not exists fix_requested_by uuid;
+alter table public.texting_registrations add column if not exists fix_note text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.texting_registrations'::regclass and conname = 'texting_registrations_fix_note') then
+    alter table public.texting_registrations add constraint texting_registrations_fix_note check (fix_note is null or length(fix_note) <= 300);
+  end if;
+end $$;
+comment on column public.texting_registrations.fix_requested_at is 'When an owner or admin last asked Zella Voice to send the registration again (D-93)';
+comment on column public.texting_registrations.fix_requested_by is 'The owner or admin who asked (D-93)';
+comment on column public.texting_registrations.fix_note is 'What the business says it changed, up to 300 characters (D-93)';
+
+create or replace function public.zella_texting_registration_send_again(p_business uuid, p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_role text; r public.texting_registrations; v_note text := left(nullif(btrim(coalesce(p_note, '')), ''), 300);
+begin
+  if v_uid is null then raise exception 'NOT_SIGNED_IN'; end if;
+  select m.role into v_role from public.business_members m
+   where m.business_id = p_business and m.user_id = v_uid and m.status = 'active' and m.role in ('owner', 'admin')
+   order by m.role = 'owner' desc limit 1;
+  if v_role is null then raise exception 'NOT_ALLOWED'; end if;
+  if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  select * into r from public.texting_registrations where business_id = p_business for update;
+  if r.business_id is null or r.status <> 'rejected' then raise exception 'NOT_REJECTED'; end if;
+  if r.fix_requested_at is not null and r.fix_requested_at >= r.rejected_at then
+    return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', false);
+  end if;
+  update public.texting_registrations set fix_requested_at = now(), fix_requested_by = v_uid, fix_note = v_note
+   where business_id = p_business returning * into r;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (p_business, v_uid, 'comms.texting_registration_send_again', 'texting_registration', p_business, null,
+          jsonb_build_object('by', v_role, 'note', v_note, 'rejected_at', r.rejected_at));
+  perform public.zella_platform_alert('texting_registration_send_again', 'A business asked to send its texting registration again',
+    'The carriers asked for a change and the business says it is fixed. Check its details, resubmit by hand, then record the submission.',
+    'warning', p_business, 'texting_send_again:' || to_char(r.rejected_at at time zone 'UTC', 'YYYYMMDDHH24MISSUS'), jsonb_build_object('note', v_note));
+  return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', true);
+end $$;
+revoke all on function public.zella_texting_registration_send_again(uuid, text) from public, anon;
+grant execute on function public.zella_texting_registration_send_again(uuid, text) to authenticated, service_role;
+commit;

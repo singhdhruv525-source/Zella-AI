@@ -1,0 +1,73 @@
+#!/bin/bash
+# M10 "Fix the registration" (owner decision D-93, 4 Dec 2026): the business sees what the carriers said and taps
+# "Send it again"; the Zella Voice team resubmits by hand (no provider integration). sql/zella_texting_registration_send_again.sql
+# on sql/zella_texting_registration.sql (D1).
+# Checks: before the file the business can't ask (the gap); read committed only; apply, again, exact rollback, again,
+# apply; owner and admin ask; manager, staff, viewer and another business can't (TEN-3, TEN-7, TEN-9); only while the
+# registration needs a change; one open request (asking again changes nothing); audited (DB-13) and a platform alert;
+# the business's members read their own request, another business can't (TEN-2); once Zella Voice records a new
+# submission the request is no longer open, and a later rejection allows a new one; two step sign in once set up
+# (SEC-17); nothing calls a provider; the rollback refuses once a request is recorded.
+# Isolated server only (QA-1); fake businesses and people (SEC-4).
+#   tests/texting_send_again/run.sh       (template ZPG_TEMPLATE, default ztsa_live)
+set -u
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-ztsa_live}
+. "$(dirname "$0")/../locations/lib.sh"
+M=zella_texting_registration_send_again
+
+loc_build ${ZT_DB:-ztsa_run}
+loc_people
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'comms.manage')" > /dev/null
+BA=$(mkbiz 'Test Acme Salons' 'America/Chicago'); BB=$(mkbiz 'Test Other Diner' 'America/Denver')
+member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; member "$BA" "${U}03" manager > /dev/null
+member "$BA" "${U}04" staff > /dev/null; member "$BA" "${U}05" viewer > /dev/null
+member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
+apply zella_texting_registration || { bad "needs zella_texting_registration: $(apply_err zella_texting_registration)"; loc_done; exit 1; }
+reg() { as "${U}09" "select public.zella_admin_set_texting_registration('$1', '$2', 'Carrier result recorded', 'camp_1', ${3:-null}) ->> 'status'" aal2; }
+again() { as "$1" "select public.zella_texting_registration_send_again('$2', ${3:-null}) ->> '${4:-changed}'" "${5:-aal1}"; }
+reg "$BA" submitted > /dev/null; reg "$BA" rejected "'The sample messages must show how people opt out'" > /dev/null
+reg "$BB" submitted > /dev/null; reg "$BB" rejected "'Website does not match the brand name'" > /dev/null
+
+# ---- the gap, before the file
+[ "$(again "${U}01" "$BA" | grep -c 'does not exist')" = 1 ] && ok "before: the business has no way to ask for its registration to be sent again (the gap D-93 closes)" || bad "before"
+
+# ---- read committed only, then the standard cycle
+e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
+[ "$e" = ISOLATION_REQUIRED ] && ok "refuses to run at repeatable read" || bad "isolation: $e"
+apply_cycle $M
+
+# ---- who may ask (D-93, §27)
+r="$(again "${U}03" "$BA")/$(again "${U}04" "$BA")/$(again "${U}05" "$BA")/$(again "${U}06" "$BA")/$(again "${U}11" "$BA")"
+[ "$r" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] && ok "manager, staff, viewer and another business's owner and admin can't ask for A" || bad "refusals $r"
+[ "$(q "select count(*) from public.texting_registrations where fix_requested_at is not null")" = 0 ] && ok "a refusal changes nothing" || bad "refusal wrote"
+[ "$(again "${U}02" "$BA" "'Updated the website on the business page'")/$(again "${U}01" "$BA")" = "true/false" ] && ok "an admin asks; asking again while it is open changes nothing" || bad "admin ask"
+[ "$(q "select fix_requested_by || '/' || fix_note || '/' || status from public.texting_registrations where business_id = '$BA'")" = "${U}02/Updated the website on the business page/rejected" ] \
+  && ok "who asked and the note are kept; the status stays rejected until Zella Voice resubmits (NN-11)" || bad "row"
+[ "$(again "${U}06" "$BB")" = true ] && ok "business B's owner asks for B" || bad "owner B"
+[ "$(q "select count(*) from public.audit_logs where action = 'comms.texting_registration_send_again' and business_id = '$BA' and user_id = '${U}02' and new_data ->> 'by' = 'admin'")/$(q "select count(*) from public.audit_logs where action = 'comms.texting_registration_send_again'")" = "1/2" ] \
+  && ok "each request is audited once, naming the role (DB-13)" || bad "audit"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'texting_registration_send_again' and business_id = '$BA'")" = 1 ] && ok "a platform alert asks the Zella Voice team to resubmit" || bad "alert"
+[ "$(as "${U}05" "select fix_requested_at is not null from public.texting_registrations where business_id = '$BA'")/$(as "${U}01" "select count(*) from public.texting_registrations where business_id = '$BB'")" = "t/0" ] \
+  && ok "the business's members read their own request; another business's row stays hidden (TEN-2)" || bad "read"
+
+# ---- only while it needs a change; a new submission closes the request; a later rejection opens a new one
+reg "$BA" submitted > /dev/null
+[ "$(again "${U}01" "$BA")" = NOT_REJECTED ] && ok "once Zella Voice records the new submission, there is nothing to send again" || bad "submitted"
+reg "$BA" rejected "'Opt out wording still missing'" > /dev/null
+[ "$(again "${U}01" "$BA")" = true ] && ok "a later rejection allows a new request" || bad "new request"
+BC=$(mkbiz 'Test Coast Salon' 'America/Los_Angeles'); q "insert into auth.users (id, email, invited_at) values ('${U}12', 'person12@locations.test', now())" > /dev/null
+member "$BC" "${U}12" owner > /dev/null
+[ "$(again "${U}12" "$BC")" = NOT_REJECTED ] && ok "a business with no registration can't ask" || bad "no row"
+reg "$BC" approved > /dev/null
+[ "$(again "${U}12" "$BC")" = NOT_REJECTED ] && ok "an approved registration can't be sent again" || bad "approved"
+
+# ---- two step sign in; anonymous; nothing calls a provider
+reg "$BB" submitted > /dev/null; reg "$BB" rejected "'Brand name differs'" > /dev/null
+q "insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), '${U}06', 'totp', 'verified')" > /dev/null
+[ "$(again "${U}06" "$BB" null changed aal1)/$(again "${U}06" "$BB" null changed aal2)" = "MFA_REQUIRED/true" ] && ok "an owner with two step sign in set up must use it (SEC-17)" || bad "mfa"
+[ "$("${P[@]}" -c "set role anon" -c "select public.zella_texting_registration_send_again('$BA', null)" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't run it" || bad "anon"
+! grep -qiE "http|net\.|pg_net|telnyx|provider_call" "$REPO/sql/$M.sql" && ok "nothing in the file calls a provider (D-93: resubmitted by hand)" || bad "provider"
+
+# ---- the rollback keeps the record
+rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a request is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"
+loc_done

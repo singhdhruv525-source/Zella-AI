@@ -12,6 +12,7 @@ import { moduleName } from "./industryModules";
 import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import TextingRegistrationCard from "./settings/TextingRegistrationCard";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { KnowledgePage } from "./BusinessKnowledge";
@@ -1043,7 +1044,7 @@ function registry(w) {
       page("health", "Integration health", () => <PhoneTroubleshooting w={w} />, "errors sync"),
     ] },
     { key: "messages", label: "SMS, email and messages", icon: "forum", items: [
-      page("config", "Messaging setup", () => <MessagingSetup w={w} />, "provider sender"),
+      page("config", "Messaging setup", (c) => <MessagingSetup w={w} onGo={c.onGo} />, "provider sender texting registration carriers 10dlc send again"),
       page("business-email", "Business email address", () => <BusinessEmailPanel w={w} />, "email address sender gmail outlook domain dns verify mailbox from"),
       page("templates", "Message templates", () => <Templates w={w} />, "sms email templates"),
       page("rules", "Communication rules", () => <Card title="Rules every message follows"><Facts rows={[["Consent", "Checked before every text and email"], ["Opt out", "STOP, unsubscribe links"], ["Quiet hours", "No texts late at night, business time"], ["Duplicates", "The same message isn't sent twice"]]} /></Card>, "consent quiet hours"),
@@ -1085,9 +1086,11 @@ function registry(w) {
 
 // What really happens to texts and emails for this business, from the server (zella_messaging_status), not a fixed
 // description: until sending is switched on for Zella Voice, messages are recorded but not sent.
-function MessagingSetup({ w }) {
+function MessagingSetup({ w, onGo }) {
   const state = useAsync(() => supabase.rpc("zella_messaging_status", { p_business_id: w.id }).then(orThrow), [w.id]);
   return (
+    <>
+    <TextingRegistrationCard w={w} onGo={onGo} />
     <LoadState state={state}>{(m) => (
       <Card title="Messaging">
         <Facts rows={[
@@ -1099,6 +1102,7 @@ function MessagingSetup({ w }) {
         ]} />
       </Card>
     )}</LoadState>
+    </>
   );
 }
 
