@@ -633,6 +633,12 @@ Three isolated test businesses (A, B, C), each with an owner, admin, manager, st
 | Viewer or staff attempts a forbidden write | rejected |
 | Malicious browser requests (direct RPC/REST) | rejected by RLS and functions |
 
+**Where the suite lives.** `tests/tenant_isolation/suite.sh` runs every `tests/tenant_isolation/suite/*_test.sql` on
+an isolated copy of production's structure with Businesses A, B and C (`suite/fixture.sql`: an owner, admin, manager,
+staff member and viewer each, one customer, call, appointment and number each). Each fix of the tenant isolation audit
+(`docs/TENANT_ISOLATION_AUDIT.md`) adds its own test file, naming the migrations it needs in a `-- applies:` header
+line. First case: F-03, a booking's suggested record (`sql/zella_record_suggestion_tenant.sql`).
+
 ### 6.13 Acceptance and status
 
 This section is the required design. Tenant isolation is **accepted only when** the automated tests in §6.12 prove
