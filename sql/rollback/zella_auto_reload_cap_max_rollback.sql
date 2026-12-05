@@ -23,16 +23,21 @@ begin
     raise notice 'zella_auto_reload_cap_max: already rolled back, nothing to do';
     return;
   end if;
+  -- no raised limit can be saved between this check and the drop: a save in flight finishes first and is seen here,
+  -- and one that starts later waits until the rollback ends (CodeAnt, PR #289)
+  if to_regclass('public.auto_reload_cap_overrides') is not null then
+    execute 'lock table public.auto_reload_cap_overrides in access exclusive mode';
+  end if;
   if to_regclass('public.auto_reload_cap_overrides') is not null and exists (select 1 from public.auto_reload_cap_overrides) then
     raise exception 'OVERRIDES_SET: a Zella Voice owner raised the auto reload limit for some businesses; clear them first';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max_for(uuid)'))) is distinct from 'ef060674746c0577f2855e3a54adfcd1'
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max_for(uuid)'))) is distinct from '3ef46658c72e6c79c8af06528ae5b7a6'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max(uuid)'))) is distinct from '6a25882804d52cb550ff05cac9455702'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_auto_reload_cap_max(uuid,bigint,text)'))) is distinct from '0838d7605cf1a5912adfb29a4524cd9e' then
     raise exception 'ROLLBACK_DRIFT: a function zella_auto_reload_cap_max added has changed since';
   end if;
   for f in select signature, definition from public.zella_function_archive where migration = 'zella_auto_reload_cap_max' loop
-    if md5(pg_get_functiondef(f.signature::regprocedure)) <> '5f69caf9d1d94c2c8cee8bf1d6ebf0d2' then
+    if md5(pg_get_functiondef(f.signature::regprocedure)) <> 'aa86e2cf3eb40d375c88bf1476d7199f' then
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_auto_reload_cap_max', f.signature;
     end if;
     execute f.definition;

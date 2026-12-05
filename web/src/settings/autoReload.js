@@ -26,3 +26,11 @@ export function autoReloadCapCheck(capCents, packCents, max, savedCents = null) 
     ? `Your saved limit of ${dollars(savedCents)} is above ${max.source === "plan" ? "your plan's highest" : "your highest limit"}, ${dollars(limit)}. Save a limit of ${dollars(limit)} or less.` : "";
   return { problem, hint, savedAbove };
 }
+
+// The read of the highest limit (useAsync state): while it loads with nothing read yet, or after it failed, Save stays
+// off and the form says why; a failed read offers Try again (UX-1, UX-4). A reload with an earlier answer keeps it.
+export function autoReloadCapRead(state) {
+  if (state?.error) return { problem: "We couldn't check your highest monthly limit.", retry: true };
+  if (state?.loading && !state?.data) return { problem: "Checking your highest monthly limit…", retry: false };
+  return { problem: "", retry: false };
+}

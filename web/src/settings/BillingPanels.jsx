@@ -7,7 +7,7 @@ import "../onboarding/onboarding.css";
 import { friendly } from "../BusinessShared";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, SaveBar, Table, useAsync, useForm } from "./SettingsKit";
 import "../billing.css";
-import { autoReloadCapCheck, autoReloadChoices } from "./autoReload";
+import { autoReloadCapCheck, autoReloadCapRead, autoReloadChoices } from "./autoReload";
 import { formatInstant, screenZone } from "../lib/time.js";
 import { tierLabel } from "../lib/tiers.js";
 import { PACK_LIFETIME, PAYMENTS_OFF, documentTitle, invoiceDocuments, newMonthlyTotal, ownerLineView, refusalWords, usdCents, zonedText } from "../lib/extraLines.js";
@@ -213,7 +213,8 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
   const threshold = Number(v.threshold);
   // the plan's highest (D-106); a failed read is said, never shown as "no limit" (UX-1)
   const cap = autoReloadCapCheck(capCents, pack?.price_cents ?? 0, capMax.data, current?.monthly_cap_cents ?? null);
-  const capProblem = capMax.error ? "We couldn't check your highest monthly limit. Try again in a moment." : cap.problem;
+  const capRead = autoReloadCapRead(capMax);
+  const capProblem = capRead.problem || cap.problem;
   const problem = !(Number.isInteger(threshold) && threshold >= 0) ? "Enter a whole number, 0 or more" : capProblem;
   const save = () => form.save(async (x) => {
     const { error: e } = await supabase.rpc("zella_auto_reload_save", { p_business_id: w.id, p_resource: resource, p_enabled: x.enabled,
@@ -227,8 +228,9 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
         <label className="zs-check full"><input type="checkbox" checked={v.enabled} onChange={(e) => form.set("enabled")(e.target.checked)} /><span>Buy a pack automatically when I'm running low</span></label>
         <Field label={`When ${RES[resource][1]} left reach`} error={problem.startsWith("Enter") ? problem : ""}><input inputMode="numeric" value={v.threshold} onChange={form.set("threshold")} /></Field>
         <Field label="Buy this pack"><select value={v.pack} onChange={form.set("pack")}>{packs.map((p) => <option key={p.code} value={p.code}>{num(p.quantity)} for {money(p.price_cents)}</option>)}</select></Field>
-        <Field label="Monthly limit (USD)" hint={cap.hint} error={problem.startsWith("Enter") ? "" : problem}><input inputMode="decimal" value={v.cap} onChange={form.set("cap")} /></Field>
+        <Field label="Monthly limit (USD)" hint={cap.hint} error={problem.startsWith("Enter") || problem === capRead.problem ? "" : problem}><input inputMode="decimal" value={v.cap} onChange={form.set("cap")} /></Field>
       </div>
+      {capRead.problem && <Banner tone={capRead.retry ? "error" : ""}>{capRead.problem} {capRead.retry && <button type="button" className="zs-link" onClick={capMax.reload}>Try again</button>}</Banner>}
       <Banner tone="warn">{cap.savedAbove}</Banner>
       <Banner>This saves your preference only. Nothing is bought automatically until online payments are switched on.</Banner>
       <SaveBar form={form} disabled={Boolean(problem)} onSave={save} />

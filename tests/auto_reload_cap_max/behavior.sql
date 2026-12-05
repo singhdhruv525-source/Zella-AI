@@ -130,4 +130,26 @@ do $$ begin
   assert (select old_data ->> 'max_cents' from public.audit_logs where action = 'billing.auto_reload_cap_max_set' and new_data ->> 'max_cents' is null) = '50000', 'and the value before';
 end $$;
 select 'PASS only a Zella Voice owner with two step sign in raises one business''s highest, with a reason, audited; it can be cleared';
+
+-- 4. the plan in effect is the one the current billing period started with, as every other plan limit reads it
+-- (zella_plan_limits): a downgrade saved mid period lowers the highest only from the next billing date (CodeAnt, PR #289)
+insert into public.subscriptions (business_id, status, billing_interval, current_period_start, current_period_end)
+values ('ad000000-0000-0000-0000-0000000000a1', 'active', 'monthly', now() - interval '10 days', now() + interval '20 days');
+insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats,
+                                   phone_numbers, locations, languages, idempotency_key, values_hash, effective_from)
+values ('ad000000-0000-0000-0000-0000000000a1', 2, 'core', 'monthly', 10000, 200, 400, 1000, 2, 1, 1, array['en'], 'plan-key-apex-down', md5('apex-down'), now() - interval '1 hour');
+set local role authenticated;
+select pg_temp.as_user('ad000000-0000-0000-0000-000000000031');
+do $$ begin
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') = '{"max_cents": 60000, "source": "plan"}', 'mid period after a downgrade: still Apex''s $600';
+  assert pg_temp.save('ad000000-0000-0000-0000-0000000000a1', 60000) = 'saved', 'and $600 still saves';
+end $$;
+reset role;
+update public.subscriptions set current_period_start = now() - interval '1 minute' where business_id = 'ad000000-0000-0000-0000-0000000000a1';
+set local role authenticated;
+do $$ begin
+  assert public.zella_auto_reload_cap_max('ad000000-0000-0000-0000-0000000000a1') = '{"max_cents": 10000, "source": "plan"}', 'from the next period: Core''s $100';
+end $$;
+reset role;
+select 'PASS a downgrade lowers the highest from the next billing period, as the plan''s other limits do';
 rollback;

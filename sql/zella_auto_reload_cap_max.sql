@@ -6,13 +6,16 @@
 --   zella_auto_reload_cap_max_for(business)  new, server only: { max_cents, source } for the business now.
 --     override: the highest a Zella Voice owner set for this one business (auto_reload_cap_overrides);
 --     plan: Core, Nova or Apex: the price list's default_spend_cap_cents (pricing_plan_limits: $100, $300, $600 in v11),
---       for the plan's own price list version when it records one, else the current version;
+--       for the plan's own price list version when it records one, else the current version. The plan is the one in
+--       effect as zella_plan_limits reads it: the version the current billing period started with (a downgrade lowers
+--       the highest from the next billing date), else the latest saved;
 --     platform: every other case (Custom, whose cap is in its contract, until an owner sets one; production's base and
 --       pro; no plan; no price list): today's $100,000.
 --   zella_auto_reload_cap_max(business)  new: the same for the business's active owner (the role that saves auto
 --     reload); anyone else gets NOT_ALLOWED.
 --   zella_auto_reload_save  refuses a limit above that with CAP_ABOVE_PLAN (detail: the maximum in cents), after the
---     checks it already had. Exact text replacement, md5 guarded, archived in zella_function_archive.
+--     checks it already had. It holds the business row (share) while it checks, so a change to the highest in flight
+--     (zella_admin_set_auto_reload_cap_max locks that row for update) finishes first and is seen. Exact text replacement, md5 guarded, archived in zella_function_archive.
 --   auto_reload_cap_overrides  new table (business_id, max_cap_cents, reason, set_by, set_at): row security on, no
 --     grants; written only by zella_admin_set_auto_reload_cap_max.
 --   zella_admin_set_auto_reload_cap_max(business, max_cents, reason)  new: either Zella Voice owner (D-80; before
@@ -30,7 +33,7 @@
 -- LOCKS: the billing chain's (zella_billing_chain) and then the schema change lock, in that order, so this file queues
 --   behind both families (docs/admin/DEPLOY_ORDER.md).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_auto_reload_save(uuid,text,boolean,integer,text,bigint)'::regprocedure));
---   expected 5f69caf9d1d94c2c8cee8bf1d6ebf0d2.
+--   expected aa86e2cf3eb40d375c88bf1476d7199f.
 -- TESTS: tests/auto_reload_cap_max/run.sh. ROLLBACK: sql/rollback/zella_auto_reload_cap_max_rollback.sql.
 -- Needs the owner's approval before it is applied to production (NN-4). Deploy the web app with it or after it.
 begin;
@@ -51,30 +54,35 @@ declare d text; n text;
 $o$;
   new_text constant text := $n$    raise exception 'BAD_INPUT' using detail = 'monthly_cap';   -- the cap must allow at least one pack
   end if;
-  /* zella_auto_reload_cap_max (D-106): never above the plan's highest, or the one a Zella Voice owner set */
+  /* zella_auto_reload_cap_max (D-106): never above the plan's highest, or the one a Zella Voice owner set. The business
+     row is held (share) first: a change to its highest (zella_admin_set_auto_reload_cap_max locks it for update) in
+     flight finishes before the check reads it, and none starts until this save ends */
+  perform 1 from public.businesses b where b.id = p_business_id for share;
   if p_monthly_cap_cents > (public.zella_auto_reload_cap_max_for(p_business_id) ->> 'max_cents')::bigint then
     raise exception 'CAP_ABOVE_PLAN' using detail = public.zella_auto_reload_cap_max_for(p_business_id) ->> 'max_cents';
   end if;
 $n$;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.auto_reload_settings') is null
-     or to_regprocedure('public.zella_billing_plan_at(uuid,timestamptz)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
+     or to_regprocedure('public.zella_billing_plan_at(uuid,timestamptz)') is null
+     or to_regprocedure('public.zella_billing_period_bounds(uuid,timestamptz)') is null
+     or to_regprocedure('public.zella_billing_plan_current(uuid)') is null or to_regprocedure('public.zella_mfa_satisfied()') is null
      or to_regprocedure('public.zella_admin_role()') is null or to_regprocedure('public.zella_has_role(uuid,text[])') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max(uuid)'))) <> '6a25882804d52cb550ff05cac9455702' then
     raise exception 'VERSION_MISMATCH: a different zella_auto_reload_cap_max already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max_for(uuid)'))) <> 'ef060674746c0577f2855e3a54adfcd1' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_auto_reload_cap_max_for(uuid)'))) <> '3ef46658c72e6c79c8af06528ae5b7a6' then
     raise exception 'VERSION_MISMATCH: a different zella_auto_reload_cap_max_for already exists';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_auto_reload_cap_max(uuid,bigint,text)'))) <> '0838d7605cf1a5912adfb29a4524cd9e' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_set_auto_reload_cap_max already exists';
   end if;
   d := pg_get_functiondef(sig::regprocedure);
-  if md5(d) <> '5f69caf9d1d94c2c8cee8bf1d6ebf0d2' then
+  if md5(d) <> 'aa86e2cf3eb40d375c88bf1476d7199f' then
     n := replace(d, old_text, new_text);
-    if md5(d) <> 'a040212dda4efc1c3c3c2c8c73b0c51d' or md5(n) <> '5f69caf9d1d94c2c8cee8bf1d6ebf0d2' then
+    if md5(d) <> 'a040212dda4efc1c3c3c2c8c73b0c51d' or md5(n) <> 'aa86e2cf3eb40d375c88bf1476d7199f' then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', sig;
     end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
@@ -97,11 +105,15 @@ grant select on public.auto_reload_cap_overrides to service_role;
 -- the maximum for a business (internal: no access check; the save and the admin function use it)
 create or replace function public.zella_auto_reload_cap_max_for(p_business_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare v_over bigint; p public.business_plans; v_cv text; v_lim bigint;
+declare v_over bigint; p public.business_plans; v_cv text; v_lim bigint; bnd jsonb;
 begin
   select o.max_cap_cents into v_over from public.auto_reload_cap_overrides o where o.business_id = p_business_id;
   if v_over is not null then return jsonb_build_object('max_cents', v_over, 'source', 'override'); end if;
-  p := public.zella_billing_plan_at(p_business_id, now());
+  -- the plan in effect, as zella_plan_limits reads it: the version the current period started with (a downgrade
+  -- applies from the next billing date); before the first period, the latest saved version
+  bnd := public.zella_billing_period_bounds(p_business_id, now());
+  p := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz)
+            else public.zella_billing_plan_current(p_business_id) end;
   if p.tier in ('core', 'nova', 'apex') and to_regclass('public.pricing_plan_limits') is not null then
     -- the plan's own price list version when it records one (a later file adds the column), else the current one
     v_cv := coalesce(to_jsonb(p) ->> 'catalog_version', (select c.version from public.pricing_catalog_versions c where c.is_current));

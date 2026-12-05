@@ -316,14 +316,19 @@ changes nothing for saves on its own. It rewrites no saved limit (`DB-5`). Each 
 
 1. Read only, before applying: how many saved limits would be above the new maximum. Before the price list is applied
    this is 0 by construction (no plan can be Core, Nova or Apex). Once it is applied, this returns one count and
-   nothing else:
+   nothing else. It reads the plan and price list version as the file does: the plan the current billing period
+   started with (else the latest saved), and that plan's own price list version when it records one, else the current:
    ```sql
-   select count(*) from public.auto_reload_settings a
-     cross join lateral public.zella_billing_plan_at(a.business_id, now()) p
-     join public.pricing_catalog_versions v on v.is_current
-     join public.pricing_plan_limits l on l.catalog_version = v.version and l.plan_code = 'plan_' || p.tier
-                                       and l.limit_key = 'default_spend_cap_cents' and not l.unlimited
-    where p.tier in ('core', 'nova', 'apex') and a.monthly_cap_cents > l.value;
+   with plan_now as (
+     select a.monthly_cap_cents,
+            case when bnd is not null then public.zella_billing_plan_at(a.business_id, (bnd ->> 'from')::timestamptz)
+                 else public.zella_billing_plan_current(a.business_id) end as p
+       from public.auto_reload_settings a, lateral public.zella_billing_period_bounds(a.business_id, now()) bnd)
+   select count(*) from plan_now n
+     join public.pricing_plan_limits l
+       on l.catalog_version = coalesce(to_jsonb(n.p) ->> 'catalog_version', (select c.version from public.pricing_catalog_versions c where c.is_current))
+      and l.plan_code = 'plan_' || (n.p).tier and l.limit_key = 'default_spend_cap_cents' and not l.unlimited
+    where (n.p).tier in ('core', 'nova', 'apex') and n.monthly_cap_cents > l.value;
    ```
    After step 2 the same count is
    `select count(*) from public.auto_reload_settings a where a.monthly_cap_cents > (public.zella_auto_reload_cap_max_for(a.business_id) ->> 'max_cents')::bigint;`

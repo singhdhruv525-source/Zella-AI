@@ -73,3 +73,15 @@ test("the auto reload save turns a refusal into plain words before the save bar 
   assert.match(form, /zella_auto_reload_save[\s\S]*?if \(e\) throw new Error\(friendly\(e\)\);/);
   assert.doesNotMatch(form, /throw e;/);
 });
+
+// While the highest limit is still being read, or the read failed, Save stays off: no limit is sent before it can be
+// checked (CodeAnt, PR #289; UX-1, UX-4). A finished read, or a database without the read, lets the form decide.
+import { autoReloadCapRead } from "../src/settings/autoReload.js";
+
+test("Save waits for the highest limit to be read, and a failed read says so with a way to try again", () => {
+  assert.deepEqual(autoReloadCapRead({ loading: true, data: null, error: "" }), { problem: "Checking your highest monthly limit…", retry: false });
+  assert.deepEqual(autoReloadCapRead({ loading: false, data: null, error: "Network down" }), { problem: "We couldn't check your highest monthly limit.", retry: true });
+  assert.deepEqual(autoReloadCapRead({ loading: false, data: { max_cents: 10000, source: "plan" }, error: "" }), { problem: "", retry: false });
+  assert.deepEqual(autoReloadCapRead({ loading: false, data: { missing: true }, error: "" }), { problem: "", retry: false });
+  assert.deepEqual(autoReloadCapRead({ loading: true, data: { max_cents: 10000, source: "plan" }, error: "" }), { problem: "", retry: false });
+});
