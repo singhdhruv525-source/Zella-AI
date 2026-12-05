@@ -478,8 +478,11 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
     business.
   - **Callbacks and follow-ups** prepared later pick their caller ID and sender again at prepare time
     (`zella_text_sender`). With another active number of the business, they use it. With none, texts are refused with
-    `no_own_number` (already built) and callbacks become staff tasks with the reason "no Zella Voice number" (`AUT-4`:
-    nothing silently dropped).
+    `no_own_number` (already built). Callbacks become staff tasks with the reason "no Zella Voice number" (`AUT-4`:
+    nothing silently dropped). **That part is not built:** today `zella_claim_callbacks` and
+    `zella_claim_callback_calls` would still hand out a due automatic callback. It matters most after the last number
+    moves, because the cancellation waits for the end of the paid period (D-101) and callbacks stay due until then. The
+    new claim versions in section 7.1 build it.
   - **Texting registration** (`texting_registrations`, one registration for all of a business's numbers, LO12, AA8):
     the number is taken off the campaign. If it was the last number, the registration shows "No number". Removing it at
     the carrier is a team task today (texting registration is manual, D-93).
@@ -545,6 +548,7 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 | `zella_cancel_due_batch` (new version) | server only | in the same transaction as each cancellation: numbers without an open port-out leave routing and get a `number_releases` row; numbers with one are held (D-102) |
 | `zella_admin_number_release` (new version) | `telephony.manage`, as today | also queues the Telnyx release, so the admin button no longer only deletes our row |
 | `zella_claim_number_releases(limit)` / `zella_finish_number_release(id, token, result)` | server only (worker) | the Telnyx release and Vapi removal, through the existing `placeRelease` adapter; `unknown` reconciled with Telnyx before any retry |
+| `zella_claim_callbacks` / `zella_claim_callback_calls` (new versions, md5 guarded) | server only (worker), as today | a due automatic callback of a business with no active Zella Voice number is never handed to a worker: it ends `skipped` with reason `no_own_number` and one staff task "no Zella Voice number" (`AUT-4`); this covers the time between the last number's move and the cancellation at the end of the paid period (D-101) |
 | Guards (new versions, md5 guarded) | | `zella_number_move_prepare` / `_complete`, `zella_number_order_request` (release), `zella_location_number_decide` (release) refuse `PORT_OUT_OPEN` |
 
 Switches (all default **off**, a dry run recorded while off, `ARC-8`, `NN-3`):

@@ -100,7 +100,7 @@ production. "On" means its switch is on (or it needs no switch). "Tested" names 
 
 | Part of the ceiling | Default (`COM-4`) | Built | Applied | Note |
 |---|---|---|---|---|
-| The ceiling itself (owner-set, no plan can raise it) | owner sets values (D-38, open) | **No** | No | No setting, table or function holds it (`PLANS_BACKEND_MAP.md` §5: "missing"). `business_plans.contact_limits` exists as free JSON and **nothing reads it** |
+| The ceiling itself (owner-set, no plan can raise it) | owner sets values (D-38, open) | **No** | No | No setting, table or function holds it (`PLANS_BACKEND_MAP.md` §5: "missing"). `business_plans.contact_limits` exists as free JSON; `zella_plan_limits` reads it and returns its keys with the plan's limits, but **no claim, gate or send path enforces it** |
 | Call attempts per sequence | at most 2 | Part, and **too high**: callbacks default to 3; automations allow 1 to 3 | Yes | **Breaks `COM-4`** until a cap exists |
 | One message after each attempt | at most 1 | Part (one follow-up text per attempt in the callback flow) | Yes | Not enforced as a cap |
 | Unprompted messages per customer per day per business | 1 | **No** | No | Nothing counts unprompted messages per customer per day |
