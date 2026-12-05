@@ -175,6 +175,10 @@ Not found (no record anywhere).
 | [D-154](#d-154) | 5 Dec 2026 | Decided | Goodwill grace period for a paused business | not built yet |
 | [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
 | [D-156](#d-156) | 5 Dec 2026 | Decided | Number purchase approval shows cost and plan room | plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built |
+| [D-157](#d-157) | 5 Dec 2026 | Decided | Closed days overlap rule | not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
+| [D-158](#d-158) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes closed days | not built yet |
+| [D-159](#d-159) | 5 Dec 2026 | Decided | Admin-started upgrade confirmed by the business owner | not built yet |
+| [D-160](#d-160) | 5 Dec 2026 | Decided | Downgrades only by the business owner, from the next period | not built yet |
 
 ## Each decision
 
@@ -488,7 +492,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-78
 
-**Web CRM access after a downgrade to Nova or Core.** When access ends and what the business is told; its data stays either way. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
+**Web CRM access after a downgrade to Nova or Core.** When access ends and what the business is told; its data stays either way. D-160 (5 Dec 2026) makes every downgrade take effect from the next billing period, which suggests access ends then; the owner has not confirmed that or what the business is told. _(4 Dec 2026; Open; open question (ARCHITECTURE §23.2))_
 
 ### D-79
 
@@ -802,6 +806,22 @@ This number was never given to a decision. _(Not used; none)_
 
 **Number purchase approval shows cost and plan room.** When a Zella Voice owner approves a request to buy a phone number for a business, the approval shows the number's monthly cost and the business's plan room, for example "1 of 1 numbers used: this would be an extra, paid number". The plan room is built in #688; the cost comes in a follow-up that stores the searched price on the request. _(5 Dec 2026; Decided; rules: BIL-1, BIL-8, DEC-2; plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built)_
 
+### D-157
+
+**Closed days overlap rule.** A full closed day can't overlap any other entry on that date. Several separate special-hours ranges on one date are allowed; overlapping or identical ranges are refused. Refines D-117 (one shared database rule for the admin page and the business app). _(5 Dec 2026; Decided; rules: NN-6, DB-8; not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
+
+### D-158
+
+**Owner told when a Zella Voice admin changes closed days.** The business owner is always told, in the app, when a Zella Voice admin adds or removes a closed day. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1; not built yet)_
+
+### D-159
+
+**Admin-started upgrade confirmed by the business owner.** An upgrade started by a Zella Voice admin is confirmed by the business owner in their CRM, with the exact prorated amount, before any charge. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8, SEC-18; not built yet)_
+
+### D-160
+
+**Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-78 (when web CRM access ends after a downgrade from Apex or Custom to Nova or Core, and what the business is told) stays open; D-160 sets when every downgrade takes effect, so access most likely ends then, but the owner has not said so. Core and Nova have no web CRM (D-77), so for them "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -823,6 +843,9 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft). If #296 closes
   unmerged, main keeps it open.
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
+- D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
+  after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
+  when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
 - D-115 and ARCHITECTURE REQ-LC-06: REQ-LC-06 (§10.6) says invitations are "role-limited (admins invite at most
   staff/manager; only owners invite admins)". D-115 (5 Dec 2026, the later decision) lets a Zella Voice admin set a
   business member's role to admin, manager, staff or viewer from the admin business page; only making or removing a
@@ -880,7 +903,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 |---|---|---|
 | `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144, D-152 to D-154 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed); its staff, managers and viewers see only that service is paused, with no billing details. Turning automatic payment back on charges the open bill at once. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
 | `COM-4` | D-103, D-104 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: one per customer per business until the owner sets the ceiling." |
-| `BIL-8` | D-105, D-106 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited." |
+| `BIL-8` | D-105, D-106, D-159, D-160 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. An upgrade a Zella Voice admin starts is confirmed by the business owner, with the exact prorated amount, before any charge. Only the business owner downgrades, from their own CRM or app, and a downgrade takes effect from the next billing period." |
 | `AI-19` | D-96, D-147 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`)." |
 | `TEN-9` | D-86, D-91, D-94 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
