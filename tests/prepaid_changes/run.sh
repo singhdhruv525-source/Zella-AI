@@ -622,6 +622,27 @@ pay1 "$BPP" PP in_PPT 20000 > /dev/null
   && ok "a top-up paid before our void answered, no longer needed: recorded as paid, and the urgent refund alert names the \$200.00 paid (CodeAnt P2)" \
   || bad "PP $(bill "$BPP" "topup_state || '|' || (topup_paid_at is not null)") $(nalert "$BPP" prepaid_refund_needed) $(q "select detail from public.platform_alerts where kind = 'prepaid_refund_needed' and business_id = '$BPP'")"
 
+# ---- #689 A7.3 (CodeAnt P1 on #689): the re-created credit stays at the unchanged total until the change is verified
+# paid. FA: the change's payment fails; EX: the pending_if_incomplete update expires unpaid. Either way the credit
+# stays at the old total, nothing is corrected (no void, no reissue, no swap), and the bill is open again.
+BFA=$(newbiz Frangula FA '5 days'); BEX=$(newbiz Exochorda EX '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+for x in FA EX; do eval "B=\$B$x"; chain "$B" "$x" 109900; C=$(upgrade "$B" "$x"); eval "C$x=$C"; confirm "$B" "$C" > /dev/null
+  sent "$B" prepay_credit_delete "ii_${x}C" '{"deleted":true}' > /dev/null; sent "$B" upgrade "sub_$x" "{\"latest_invoice\":\"in_${x}X\"}" > /dev/null
+  sent "$B" prepay_credit_r "ii_${x}R1" '{"invoice":null}' > /dev/null
+  [ "$(bill "$B" "status || '|' || credit_status || '|' || stripe_credit_item_id")" = "open|placed|ii_${x}R1" ] || bad "$x setup $(bill "$B" "status || credit_status")"; done
+kept() { # business: the bill's state, its credit's signed amount, and how many correction commands exist
+  echo "$(bill "$1" "status || '|' || credit_status || '|' || correct_due || '|' || coalesce(total_minor, amount_minor)")|$(q "select expected_amount_minor from public.billing_stripe_links where stripe_id = (select stripe_credit_item_id from public.prepaid_bills where business_id = '$1')")|$(q "select count(*) from public.billing_outbox where business_id = '$1' and kind in ('prepay_void', 'prepay_credit_delete', 'prepay_topup_invoice') and status <> 'cancelled' and created_at > (select max(created_at) from public.billing_outbox where business_id = '$1' and kind = 'prepay_credit_r')")"; }
+NOW=$(epoch "now()")
+evt invoice.payment_failed "$(inv in_FAX open subscription_update cus_FA sub_FA 3000 0 "$NOW" price_FA2:129900 price_FA:-126900)" > /dev/null
+[ "$(kept "$BFA")/$(q "select status from public.billing_plan_changes where id = '$CFA'")" = "open|placed|false|109900|-109900|0/confirmed" ] \
+  && ok "the change's payment fails: the re-created credit stays at the unchanged \$1,099 total, nothing is corrected (#689 A7.3)" \
+  || bad "FA $(kept "$BFA") $(q "select status from public.billing_plan_changes where id = '$CFA'")"
+q "update public.billing_outbox set updated_at = now() - interval '1 minute' where business_id = '$BEX' and kind = 'upgrade'" > /dev/null   # sent before the notice
+evt customer.subscription.pending_update_expired '{"id":"sub_EX","object":"subscription","status":"active","pending_update":null}' > /dev/null
+[ "$(kept "$BEX")/$(q "select status from public.billing_plan_changes where id = '$CEX'")" = "open|placed|false|109900|-109900|0/failed" ] \
+  && ok "the pending update expires unpaid: the change failed, the credit stays at the unchanged \$1,099 total, no correction runs (#689 A7.3)" \
+  || bad "EX $(kept "$BEX") $(q "select status from public.billing_plan_changes where id = '$CEX'")"
+
 # ---- server only, and the rollback guard
 while read -r f; do
   [ "$(q "select has_function_privilege('authenticated', '$f', 'execute') or has_function_privilege('anon', '$f', 'execute')")" = f ] || bad "callable by a person: $f"
