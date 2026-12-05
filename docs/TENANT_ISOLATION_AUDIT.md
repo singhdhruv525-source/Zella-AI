@@ -15,7 +15,8 @@ workflows (read only). Production itself was not read or changed. Files that are
 **Proof.** `tests/tenant_isolation/proof_test.sql` (run with `tests/tenant_isolation/run.sh`, isolated Postgres only)
 holds a case for every finding that can be shown on the isolated copy: F-01 to F-11, F-15, F-16 and F-18 to F-20.
 F-12 has none (it needs two businesses sharing one provider call ID, which the schema forbids today), F-13 and F-14 are
-shown by the design and the catalog counts, and F-17's case is in PR #710. Each case asserts the **target** behavior:
+shown by the design and the catalog counts, F-17's case is in PR #710, and F-21 and F-22 are in files that are built
+but not applied (F-21 was shown on the isolated copy with those files applied; see its row). Each case asserts the **target** behavior:
 Business A's actor or event with Business B's record is refused. A case passes only on a real refusal (a foreign key
 or same business check, a revoked column, or a stable refusal code); any other error fails it. Today 17 checks print
 `KNOWN FAIL`: that is the evidence. The file is not part of green CI; each fix
@@ -244,8 +245,10 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-18 | Sev3 | TEN-8, PRV-2 | The whole business export (`zella_export_tables`, `sql/zella_business_export.sql`) takes **every** table with a `business_id` column (fail open). Today no exported table holds another business's identifiers (the new `tenant_mismatches` was kept out by PR #712), but platform only records go into the business's export: `billing_quarantine`, `legal_holds`, `platform_alerts`, `platform_emails`, `provisioning_steps`, staff entries in `audit_logs`, `owner_onboarding_sections.admin_note`. Any future table that names a second business joins the export unless someone remembers to exclude it. | proof F-18 | An explicit list of exported tables and columns (fail closed), with a CI test that every new `business_id` table is classified. Owner chose this (option A, 5 Dec 2026). |
 | F-19 | Sev3 | TEN-6, SUP-1, PRV-7 | `zella_admin_messages` returns an inbound customer's full email address (`'from', g.from_email`) and subject to any staff member with `businesses.view`; it, `zella_admin_calls` and 10 other admin list reads that take a business write no audit record of staff reading that business's data. | proof F-19 (function definitions) | Mask the sender like every other address (`zella_admin_mask`); audit staff reads that name one business or search by a person's number or email. |
 | F-20 | Sev3 | TEN-3, TEN-13 | `zella_store_lookup_log` (2 overloads, service role) updates `integrations` by ID with no business check: a lookup logged for A can set B's store connection to `error`. Its only caller, `zella_store_lookup_finish`, checks the business first, but the direct grant leaves the path open. | proof F-20 | Check the integration's business inside the log function, or revoke it from the service role (only the finish function calls it). |
+| F-21 | Sev3 | TEN-8, SEC-14 | Number moves (`sql/zella_number_moves.sql`, built, not applied; and the new `zella_number_move_prepare` in PR #275) write audit rows on each business that name the other one: the losing business's `telephony.number_move_prepared` row holds `to_business` (the receiving business's ID) and the full consent note, the receiving business's row holds `from_business`, and `telephony.number_move_completed` holds both IDs on both rows. Every member of a business, viewers too, reads its `audit_logs` rows (policy "business members can view audit logs"). So the receiving business, which M8 and PR #275 keep out of the losing business's view, reaches it through the audit log. | shown on the isolated copy with both files applied (5 Dec 2026): a viewer of the losing business read "Pat agreed to move it to Birchwood Diner" and the receiving business's ID | Business rows name no other business: no IDs, and the consent note only when `zella_number_move_note_names_receiver` clears it; full detail in a platform audit row (no `business_id`). The prepare row is fixed in PR #275; the completed rows, and the free text reasons that decide and cancel copy to both businesses, in the NUM follow-up. |
+| F-22 | Sev3 | TEN-8, ARC-7 | The M8 email trigger (`zella_email_number_move_trg`, `sql/zella_email_number_moves.sql`, built, not applied) keeps its own, narrower check for a consent note that names the receiving business. PR #275's `zella_number_move_note_names_receiver` reads "&" as "and" and ignores case, spacing and punctuation; the trigger does not, so a note such as "A and B agreed" for a business named "A&B" is emailed to the losing business. | by definition (the two rules differ; PR #275's test shows the wider cases) | The trigger calls `zella_number_move_note_names_receiver` (one rule, ARC-7), in the NUM follow-up after PR #275. |
 
-**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 12 Sev3 (F-09 to F-20).
+**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 14 Sev3 (F-09 to F-22).
 
 ## 4a. Status of each finding (kept current)
 
@@ -267,6 +270,8 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-18 | decided (owner, 5 Dec 2026, option A): the export holds only the business's own data, from an explicit list closed by default; Zella Voice internal records stay out unless counsel says otherwise; a CI test fails on any unclassified table. Built together with the `business_staff_notes` patch, after the current security batch | EXP | |
 | F-19 | open | ADM | |
 | F-20 | open | G3 (PR B) | |
+| F-21 | open: the prepare row must be fixed in PR #275 (it replaces that function); complete, decide and cancel after the current security batch | NUM | #275 (prepare row) |
+| F-22 | open: after the current security batch | NUM | |
 
 The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
 `suite/<group>_test.sql`.
@@ -286,6 +291,7 @@ The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #
 | DOC | F-14 | with each group | |
 | EXP Export list | F-18 | all | After the owner's answer; one change to `zella_export_tables` (the pending `sql/zella_business_staff_notes.sql` patches the same function). |
 | ADM Admin reads | F-19 | all | |
+| NUM Number moves | F-21, F-22 | all | Built by the engineer who owns PR #275, after the current security batch; one consent note rule for the list, the M8 email and the audit rows. |
 
 ## 6. Checked in the second pass (5 Dec 2026) and not checked
 
