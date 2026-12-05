@@ -1294,7 +1294,7 @@ most often needed:
   person needs security.manage (or is another owner). Recordings at Vapi are not deleted (provider copy, needs Vapi).
 
 - **Business purge (BIZ-13d, built 16 Nov 2026, not deployed):** a cancelled business is deleted only by an approved
-  purge run (two people, one a Zella Voice owner), after a recorded final export offer at least 14 days old (default
+  purge run (one approval from a Zella Voice owner who did not ask; owner decision 4 Dec 2026, sql/zella_partner_equal_owner.sql), after a recorded final export offer at least 14 days old (default
   taken), with its name typed and purges switched on. It waits for: legal approval of the cancelled business period,
   lane B's `zella_draft_delete.sql` and the owner's ACC-10 decision (`audit_logs.business_id` to ON DELETE SET NULL, so
   its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
