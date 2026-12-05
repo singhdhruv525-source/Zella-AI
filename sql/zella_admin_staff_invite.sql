@@ -16,8 +16,8 @@
 --      Nothing is emailed here: the staff-invite function sends next, and only through zella_invite_email_gate (R6,
 --      D-113, D-145: while invitation emails are off the invitation is saved and not emailed).
 --      Every active owner of the business is told in the app, one notification each (owner decision D-151; no name or
---      email address in it, UX-24; it says "Open Team access to see who.", never why: the reason is kept in the audit
---      log, which the business's own Security log doesn't show). Answer { id, business_id, role, status, expires_at }.
+--      email address in it, UX-24; it says "Open Team access to see who." and doesn't repeat the reason, which is kept
+--      in the staff_invited audit row). Answer { id, business_id, role, status, expires_at }.
 --   2. zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): server only. staff-invite
 --      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
 --      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,

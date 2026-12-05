@@ -39,7 +39,10 @@ M1=$(q "select md5(pg_get_functiondef('public.$SIG'::regprocedure))")
 
 # input and the owner rule (D-115)
 [ "$(set_role "${U}3" "$A" "$ST" owner staff)" = OWNER_NOT_HERE ] && [ "$(role "$ST")" = staff/active ] && ok "nobody is made an owner here (D-115)" || bad "make owner"
-[ "$(set_role "${U}3" "$A" "$O" admin owner)" = OWNER_NOT_HERE ] && [ "$(role "$O")" = owner/active ] && ok "an owner's role is never changed here (D-115)" || bad "change owner"
+[ "$(set_role "${U}3" "$A" "$O" manager owner)" = OWNER_NOT_HERE ] && [ "$(role "$O")" = owner/active ] && ok "an owner's role is never changed here (D-115)" || bad "change owner"
+# L2 (owner, 5 Dec 2026): only the business owner makes someone an Admin (REQ-LC-06); from here at most Manager
+[ "$(set_role "${U}3" "$A" "$ST" admin staff)" = ADMIN_OWNER_ONLY ] && [ "$(role "$ST")" = staff/active ] && ok "nobody is made an Admin from the admin path (REQ-LC-06, L2)" || bad "make admin"
+[ "$(srv "select public.zella_admin_member_set_role('${U}1', '$A', '$ST', 'admin', 'staff', 'The owner asked us on the phone')")" = ADMIN_OWNER_ONLY ] && ok "not even by a Zella Voice owner" || bad "owner make admin"
 [ "$(set_role "${U}3" "$A" "$ST" boss staff)" = BAD_ROLE ] && ok "an unknown role is refused" || bad "bad role"
 [ "$(set_role "${U}3" "$A" "$ST" manager staff short)" = REASON_REQUIRED ] && ok "a reason under 10 characters is refused" || bad "short reason"
 [ "$(set_role "${U}3" "$A" "$ST" manager staff "$(printf 'x%.0s' $(seq 301))")" = REASON_REQUIRED ] && ok "a reason over 300 characters is refused" || bad "long reason"
@@ -48,19 +51,50 @@ M1=$(q "select md5(pg_get_functiondef('public.$SIG'::regprocedure))")
 [ "$(set_role "${U}3" "$A" "$ST" manager admin)" = STALE ] && [ "$(role "$ST")" = staff/active ] && ok "only from the role the page showed (STALE)" || bad "stale"
 [ "$(set_role "${U}3" "$A" "$ST" staff staff)" = NO_CHANGE ] && ok "the same role again is NO_CHANGE" || bad "no change"
 
+[ "$(q "select count(*) from public.staff_notifications where kind = 'member_role_changed_by_zella_voice'")" = 0 ] && ok "a refused change tells nobody" || bad "notice on refusal"
+
+# CodeAnt (#697): a member who isn't active with an open invitation to the same business would get the invitation's
+# role back when they accept it (the accept upsert), silently undoing the change, so the change is refused until the
+# invitation is closed. An active member's or a closed or expired invitation doesn't block it.
+OI=${U}f
+q "insert into auth.users (id, email, invited_at) values ('$OI','oi@members.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A','$OI','staff','suspended');
+   insert into public.business_invitations (business_id, email, owner_name, invited_by, status, auth_user_id, role, expires_at)
+     values ('$A','oi@members.test','Oi Test','${U}1','sent','$OI','staff', now() + interval '7 days')" > /dev/null || bad "open invitation fixture"
+[ "$(set_role "${U}3" "$A" "$OI" manager staff)" = OPEN_INVITATION ] && [ "$(role "$OI")" = staff/suspended ] \
+  && [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed' and new_data ->> 'user_id' = '$OI'")" = 0 ] \
+  && ok "an open invitation to a member who isn't active blocks the change (it would undo it), nothing written" || bad "open invitation: $(role "$OI")"
+q "update public.business_invitations set expires_at = now() - interval '1 minute' where auth_user_id = '$OI'" > /dev/null
+[ "$(set_role "${U}3" "$A" "$OI" viewer staff)" = viewer ] && ok "an expired invitation doesn't block it" || bad "expired invitation"
+q "update public.business_invitations set expires_at = now() + interval '7 days', status = 'revoked' where auth_user_id = '$OI'" > /dev/null
+[ "$(set_role "${U}3" "$A" "$OI" staff viewer)" = staff ] && ok "a canceled invitation doesn't block it" || bad "revoked invitation"
+q "update public.business_invitations set status = 'sent' where auth_user_id = '$OI'; update public.business_members set status = 'active' where user_id = '$OI'" > /dev/null
+[ "$(set_role "${U}3" "$A" "$OI" manager staff)" = manager ] && ok "an active member's open invitation doesn't block it (accepting never changes an active member)" || bad "active open invitation"
+
 # the change
 [ "$(set_role "${U}3" "$A" "$ST" manager staff)" = manager ] && [ "$(role "$ST")" = manager/active ] && ok "staff becomes manager" || bad "change: $(role "$ST")"
 [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed' and business_id = '$A' and user_id = '${U}3'
        and old_data ->> 'role' = 'staff' and new_data ->> 'role' = 'manager' and new_data ->> 'user_id' = '$ST' and new_data ->> 'reason' = 'The owner asked us on the phone'")" = 1 ] \
   && ok "audited once on that business with the role before and the reason (DB-13)" || bad "audit"
-[ "$(set_role "${U}3" "$A" "$AD" viewer admin)" = viewer ] && [ "$(role "$AD")" = viewer/active ] && ok "an admin can be made a viewer" || bad "admin to viewer"
-[ "$(set_role "${U}3" "$A" "$SU" admin staff)" = admin ] && [ "$(role "$SU")" = admin/suspended ] && ok "a deactivated member's role changes and they stay deactivated" || bad "suspended"
-[ "$(srv "select public.zella_admin_member_set_role('${U}1', '$A', '$AD', 'staff', 'viewer', 'The owner asked us by email') ->> 'before'")" = viewer ] && ok "a Zella Voice owner can too; the answer names the role before" || bad "owner admin"
+# L1 (owner, 5 Dec 2026): the business's owners are always told, in the app, one notification each (as D-151), naming
+# no person and no email address (UX-24); a refused change tells nobody
+[ "$(q "select count(*) || '/' || min(user_id::text) || '/' || min(severity) || '/' || min(entity_id::text) from public.staff_notifications where business_id = '$A' and kind = 'member_role_changed_by_zella_voice' and entity_id = '$ST'")" = "1/$O/info/$ST" ] \
+  && ok "the business's owner is told in the app, once (L1)" || bad "owner notice: $(q "select count(*) from public.staff_notifications where kind = 'member_role_changed_by_zella_voice'")"
+[ "$(q "select title || ' | ' || body from public.staff_notifications where business_id = '$A' and kind = 'member_role_changed_by_zella_voice' and entity_id = '$ST'")" = "Zella Voice changed a role on your team | A Zella Voice admin changed a team member's role from Staff to Manager. Open Team access to see who." ] \
+  && ok "the notice says what changed in plain words, with no name or email address (UX-24)" || bad "notice words: $(q "select body from public.staff_notifications where kind = 'member_role_changed_by_zella_voice'")"
+[ "$(q "select count(*) from public.staff_notifications where business_id <> '$A' and kind = 'member_role_changed_by_zella_voice'")" = 0 ] \
+  && ok "only that business's owners are told (TEN-1)" || bad "notice other business"
+# owner, 5 Dec 2026: only the business owner changes an Admin's role, down included
+[ "$(set_role "${U}3" "$A" "$AD" viewer admin)" = ADMIN_OWNER_ONLY ] && [ "$(role "$AD")" = admin/active ] && ok "an Admin is never moved down from here (only the business owner changes an Admin)" || bad "admin to viewer"
+[ "$(srv "select public.zella_admin_member_set_role('${U}1', '$A', '$AD', 'manager', 'admin', 'The owner asked us on the phone')")" = ADMIN_OWNER_ONLY ] && [ "$(role "$AD")" = admin/active ] && ok "not even by a Zella Voice owner" || bad "owner lowers admin"
+[ "$(q "select count(*) from public.staff_notifications where kind = 'member_role_changed_by_zella_voice' and entity_id = '$AD'")" = 0 ] && ok "a refused Admin change tells nobody" || bad "admin notice"
+[ "$(set_role "${U}3" "$A" "$SU" manager staff)" = manager ] && [ "$(role "$SU")" = manager/suspended ] && ok "a deactivated member's role changes and they stay deactivated" || bad "suspended"
+[ "$(srv "select public.zella_admin_member_set_role('${U}1', '$A', '$ST', 'viewer', 'manager', 'The owner asked us by email') ->> 'before'")" = manager ] && ok "a Zella Voice owner can too; the answer names the role before" || bad "owner admin"
 
 ROWS=$(q "select count(*) from public.business_members"); AUD=$(q "select count(*) from public.audit_logs where action = 'member.role_changed'")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes the function" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
-[ "$(q "select count(*) from public.business_members")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed'")" = "$AUD" ] && [ "$(role "$ST")" = manager/active ] \
+[ "$(q "select count(*) from public.business_members")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed'")" = "$AUD" ] && [ "$(role "$ST")" = viewer/active ] \
   && ok "rollback keeps every member, role and audit row" || bad "rollback rows"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select md5(pg_get_functiondef('public.$SIG'::regprocedure))")" = "$M1" ] && ok "applies again after the rollback" || bad "re-apply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.$SIG'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null

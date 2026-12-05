@@ -109,7 +109,11 @@ flowchart LR
 A Zella Voice admin with `businesses.manage` can change a member's role between admin, manager, staff and viewer from
 the admin business page, with a reason and only from the role the page showed, audited (`member.role_changed`); an owner
 is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownership transfer, G4). Built, not applied:
-`sql/zella_admin_member_role.sql` (#169 rebuild R7).
+`sql/zella_admin_member_role.sql` (#169 rebuild R7). Raising a role (viewer < staff < manager < admin, `TEN-9`) is a
+sensitive action (`SEC-18`): the pop-up asks for a second confirmation (a check box) and the edge action
+`member_set_role` refuses a raise without `raiseChecked: true`, before the database. The one role list with each role's
+line is `web/src/copy/labels.js` `MEMBER_ROLES` (the business role is called "Viewer" in both apps), shown by
+`web/src/business/RolePicker.jsx`. Owner answers of 5 Dec 2026 on #697: L1, every role change made here sends each active business owner one in-app notification (as D-151 for invitations; kind `member_role_changed_by_zella_voice`, no name or email address, UX-24); L2, from here a member is made at most a Manager: only the business owner makes someone an Admin (REQ-LC-06; replaces D-115 for this path; `ADMIN_OWNER_ONLY`, refused by the edge and the database), and an existing Admin is not moved down from here either: only the business owner changes an Admin's role (D-173); the Admin's row says "Set by the owner". A member who isn't active with an open invitation to the business can't be changed until the invitation is closed (`OPEN_INVITATION`: accepting it would bring back the invitation's role).
 
 A Zella Voice admin with `businesses.manage` can also invite a staff member (manager, staff or viewer; never an owner,
 and never an admin, since only the business owner makes someone an Admin, D-173) from the admin business page, send a staff invitation again or cancel it, each with a reason, under the business
@@ -117,7 +121,7 @@ app's limits (14 days, one open invitation per email held by the unique index `b
 the shared 20 an hour and 60 a day counters, the plan's seats, checked again when a failed or expired invitation is
 sent again). The email goes only through the invitation emails
 switch (D-113, D-145). Every active owner of the business is told in the app, one notification each with no name or
-email; it says "Open Team access to see who.", never why, since the business's Security log doesn't show the reason
+email; it says "Open Team access to see who." and doesn't repeat the reason, which is kept in the audit row
 (D-151). When that person accepts, "joined your team" goes to each active owner too, never to the Zella Voice admin,
 even one who is also on the team: the invitation's `staff_invited` audit row (by `platform_admin`) says where it came
 from (the business app's invitations still tell the member who invited;
