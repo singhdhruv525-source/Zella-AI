@@ -168,6 +168,8 @@ Not found (no record anywhere).
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
 | [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
+| [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
+| [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
 
 ## Each decision
 
@@ -766,6 +768,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-149
 
 **Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided; rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
+
+### D-150
+
+**No admin invitations to a business stopped for non-payment.** Zella Voice admins can't invite staff to a business that is stopped for non-payment: the same rule as for the business's own members (D-132). _(5 Dec 2026; Decided; rules: BIL-6, TEN-6; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
+
+### D-151
+
+**Owner told when a Zella Voice admin invites someone.** The business owner is always notified when a Zella Voice admin invites someone to their business. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, SEC-18; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
 
 ## Needs a number or conflicts
 
