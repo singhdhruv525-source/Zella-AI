@@ -4,9 +4,21 @@
 -- an authenticator through Supabase Auth without a fresh code from an existing one.
 -- Each object (the permits table's definition too) must be absent or exactly the migration's version, otherwise
 -- ROLLBACK_DRIFT and nothing changes.
+-- It runs only with a Zella Voice owner's approval of this rollback (owner decision D-119, sql/zella_rollback_approvals.sql:
+-- owner-provision-business rollback_approve, valid 24 hours, used once, audited as platform.rollback_approved and
+-- platform.rollback_run); otherwise ROLLBACK_NOT_APPROVED and nothing changes. With nothing left to undo it needs no
+-- approval, so running it again is safe. The approval is taken after the drift checks below.
+-- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock.
 -- Safe to run twice. Roll the web app and owner-provision-business back first (their me_mfa_authorize_add calls the
 -- function dropped here). Run with sql/rollback/run.sh, with the owner's approval.
 begin;
+do $$
+begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed (it is %)', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare item record;
 begin
@@ -41,6 +53,17 @@ begin
          where c.oid = 'public.admin_mfa_permits'::regclass or c.oid in (select indexrelid from pg_index where indrelid = 'public.admin_mfa_permits'::regclass)))) <> '329bcf9ea783d678f620e28ca3d7a873' then
       raise exception 'ROLLBACK_DRIFT: admin_mfa_permits has changed since the migration';
     end if;
+  end if;
+  -- owner decision D-119: this undoes a security rule, so a Zella Voice owner approved this rollback (used here, once,
+  -- and audited), but only when there is something to undo
+  if to_regclass('public.admin_mfa_permits') is not null or to_regprocedure('public.zella_admin_mfa_guard_trg()') is not null
+     or to_regprocedure('public.zella_authorize_admin_mfa_add(uuid,uuid,timestamptz)') is not null
+     or (to_regclass('auth.mfa_factors') is not null and exists (select from pg_trigger where tgrelid = 'auth.mfa_factors'::regclass
+         and tgname in ('zella_admin_mfa_verify', 'zella_admin_mfa_remove'))) then
+    if to_regprocedure('public.zella_rollback_approval_use(text)') is null then
+      raise exception 'ROLLBACK_NOT_APPROVED: apply sql/zella_rollback_approvals.sql, then a Zella Voice owner approves this rollback (owner decision D-119). Nothing was changed.';
+    end if;
+    perform public.zella_rollback_approval_use('zella_admin_mfa_enrollment');
   end if;
 end $$;
 drop trigger if exists zella_admin_mfa_remove on auth.mfa_factors;
