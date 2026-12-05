@@ -5,7 +5,7 @@ import { fromZoneInputPast, toZoneInput, viewerZone, zoneName } from "../../lib/
 
 // Data retention > Canceled businesses past retention (BIZ-13d): the dry run of whole businesses that could be
 // deleted, and asking to purge one once the owner was offered a final export (owner-provision-business retention.ts,
-// sql/zella_business_purge.sql). Approving and running happen under Purge runs, by two people.
+// sql/zella_business_purge.sql). Approving and running happen under Purge runs: one Zella Voice owner who didn't ask approves (owner decision, 4 Dec 2026).
 
 const call = (action, payload) => callOwnerFunction(action, payload);
 // now, as the value of a datetime-local field on a zone's clock, to the minute. The dialog captures the viewer's own

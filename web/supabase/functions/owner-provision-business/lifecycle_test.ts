@@ -204,7 +204,7 @@ Deno.test("privacy_overview lists cancelled businesses with their retention date
     },
   } as unknown as SupabaseClient;
   const kitS = { ...kit, validTimezone: () => true, EMAIL_RE: /@/, UUID_RE: /./ };
-  const r = await settingsHandlers(admin, {}, { userId: "u", role: "zella_owner", aal: "aal2", mfa: true }, kitS).handlers.privacy_overview() as Record<string, unknown>;
+  const r = await settingsHandlers(admin, {}, { userId: "u", role: "zella_owner", platformOwner: true, aal: "aal2", mfa: true }, kitS).handlers.privacy_overview() as Record<string, unknown>;
   assertEquals(seen, ["cancelled_at is null"]);
   assertEquals(r.retentionDays, 90);
   assertEquals(r.retentionSetting, "default");

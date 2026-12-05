@@ -35,7 +35,7 @@ export default function ProvidersView({ ctx }) {
   return (
     <>
       <div className="ap-vhead">
-        <div><h1 tabIndex={-1}>Providers</h1><p>Health of the services under every call.{approver ? " Costs below are for you and the partner only." : ""}</p></div>
+        <div><h1 tabIndex={-1}>Providers</h1><p>Health of the services under every call.{approver ? " Costs below are for the two Zella Voice owners only." : ""}</p></div>
         {approver && <button type="button" className="ap-btn" onClick={() => setAdding(true)}>Add a price</button>}
       </div>
       <ReadState r={overview} what="provider health" skeleton={<div className="ap-nums">{[0, 1, 2, 3].map((i) => <Skel key={i} h={150} label="Loading a provider" />)}</div>}>
@@ -63,7 +63,7 @@ export default function ProvidersView({ ctx }) {
       </div>
       {cost && (
         <div className="ap-owner" data-owner-only>
-          <div className="ohd"><span className="ap-tag o">Owner only</span><b>Costs, last 30 days</b>
+          <div className="ohd"><span className="ap-tag o">Owners only</span><b>Costs, last 30 days</b>
             <span className="ap-muted">Estimated from the price list, {month.data.providerReportedAvailable ? "to compare with provider reported usage." : "not checked against provider bills yet."}</span></div>
           {month.status === "stale" && <p className="ap-stale" role="status" data-state="stale">The latest refresh failed. These costs are from {clock(month.okAt)} and may be out of date.</p>}
           <div className="ap-two">
