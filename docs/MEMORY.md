@@ -629,6 +629,16 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-96, AI model name shown to admins only (owner, 5 Dec 2026):** the AI model name may be shown only to
+  Zella Voice platform admins. Today that is AI and phone > Receptionists ("Platform receptionist") and Security and
+  abuse ("AI second opinion"). It is never shown in the business CRM, the business app, or to callers or customers, including
+  the AI's speech, emails, texts and exports. The value always comes from settings (`AI-19`). `REL-11` still keeps
+  model names out of commits, code and docs. Recorded in `docs/ARCHITECTURE.md` (D-96, §23.1f, §18.5b, §20,
+  REQ-MOB-13). This pull request changes no code. Known gaps from a read-only check the same day, not fixed here: the
+  business export copies `call_insights` rows whole (`zella_export_rows`, `sql/zella_business_export.sql`), and their
+  `model` column holds the call summary model value from settings, so an export carries it; and two n8n sources
+  (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) still hold a fallback model value (`REL-11`;
+  the database fallbacks were removed by `sql/zella_model_defaults.sql`, G-4).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
