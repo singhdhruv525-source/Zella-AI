@@ -14,6 +14,7 @@ import { emergencyFact } from "./emergencyPolicy.js";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import NumberMovesPanel from "./settings/NumberMovesPanel";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { KnowledgePage } from "./BusinessKnowledge";
@@ -423,12 +424,15 @@ function AiTesting({ w }) {
 function PhoneNumbers({ w }) {
   const state = useAgent(w);
   return (
+    <>
+    <NumberMovesPanel w={w} />
     <LoadState state={state}>{(d) => (
       <Card title="Your numbers">
         <Table rowKey={(p) => p.e164} rows={d.phones} empty="No number connected yet. The Zella Voice team connects it (it needs carrier registration)." columns={[["Number", (p) => p.e164], ["Label", (p) => p.label ?? "None"],
           ["Status", (p) => <Pill tone={p.status === "active" ? "success" : ""}>{words(p.status)}</Pill>], ["Answered by", () => d.agent?.name ?? "AI receptionist"], ["Provider", () => "Telnyx with Vapi"]]} />
       </Card>
     )}</LoadState>
+    </>
   );
 }
 
