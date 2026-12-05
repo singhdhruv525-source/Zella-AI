@@ -64,7 +64,7 @@ Not found (no record anywhere).
 | [D-43](#d-43) | 13 Nov 2026 | Decided | Texts and emails at 100% | main (merged), ARCHITECTURE §17.6 |
 | [D-44](#d-44) | 13 Nov 2026 | Decided | Minutes at 100% (overage) | main (merged), ARCHITECTURE §17.8 |
 | [D-45](#d-45) | 4 Dec 2026 | Decided | Fair-use review | main (merged), ARCHITECTURE REQ-BIL-25 |
-| [D-46](#d-46) | 9 Nov 2026 | Open (probably answered) | Yearly plans | open question (ARCHITECTURE §23.2) |
+| [D-46](#d-46) | 9 Nov 2026 | Partly decided | Yearly plans | open question (ARCHITECTURE §23.2) |
 | [D-47](#d-47) | 4 Dec 2026 | Decided | Price hold | main (merged), ARCHITECTURE REQ-BIL-35 |
 | [D-48](#d-48) | 9 Nov 2026 | Open | Trial limits | open question (ARCHITECTURE §23.2) |
 | [D-49](#d-49) | 9 Nov 2026 | Open | HIPAA add-on | open question (ARCHITECTURE §23.2) |
@@ -352,7 +352,7 @@ No document on main or on any remote branch uses D-37. It may have been skipped 
 
 ### D-46
 
-**Yearly plans.** Annual discount and rollover on downgrade. Probably answered by the price list v11 (2 months free a year) and P7; the owner has not confirmed closing it. _(9 Nov 2026; Open (probably answered); open question (ARCHITECTURE §23.2))_
+**Yearly plans.** Decided 13 Nov 2026: yearly plans are charged once a year and allowances reset on the same day each month, with the same rollover and buffer. Still listed as open: the annual discount and rollover on downgrade, probably answered by the price list v11 (10 months' price for 12, 4 Dec 2026) and P7 (the lower plan's 20%); the owner has not confirmed closing it. Main has two D-46 rows for these two parts (§23.1 "D-46 (part)" and §23.2). _(9 Nov 2026; Partly decided; open question (ARCHITECTURE §23.2))_
 
 ### D-47
 
@@ -516,7 +516,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-87
 
-**Google Business Profile sign-in.** A business's Google Business Profile is linked only by the business owner signing in to Google; the location comes from Google's list; one business per location; the refresh token only in Vault; the shared Zella Voice Google login is retired. Reviews stay off until it is done. _(4 Dec 2026; Decided; rules: NN-1, TEN-4, TEN-11, SEC-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
+**Google Business Profile sign-in.** Build the Google sign-in now, as its own pull request with a plan first for the owner's approval (plan approved 4 Dec 2026). A business's Google Business Profile is linked only by the business owner signing in to Google; the location comes from Google's list; one business per location; the refresh token only in Vault; the shared Zella Voice Google login is retired. Reviews stay off until it is done. #259 records the first part and #267 the second, as two different D-87 rows. _(4 Dec 2026; Decided; rules: NN-1, TEN-4, TEN-11, SEC-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
 
 ### D-88
 
@@ -783,6 +783,18 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft). If #296 closes
   unmerged, main keeps it open.
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
+- D-87 has two different rows: [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) says the Google sign-in "is to be built now, as its own
+  pull request, with a plan first for the owner's approval. Reviews stay off (`reviews_live`) until it is done";
+  [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) says the profile "is linked only by the business's owner signing in to Google; the location
+  comes from Google's own list ... one business per location ... the refresh token only in Vault; the shared Zella
+  Voice Google login is retired", with the plan approved 4 Dec 2026. Both are the same 4 Dec 2026 decision (build the
+  owner's Google sign-in), first as the order to build it, then its approved design; D-90 adds the details. No new
+  number is needed. Proposal: keep one D-87 row, #267's text plus "Reviews stay off (`reviews_live`) until it is
+  done" from #259; whichever of the two merges second takes that combined row.
+- D-46 appears twice on main: "D-46 (part)" in §23.1 (decided 13 Nov 2026: yearly plans reset allowances monthly)
+  and D-46 in §23.2 (annual discount and downgrade rollover, probably answered, owner to confirm). One decision
+  in two parts, not two decisions. Proposal: keep both rows until the owner confirms the open part, then close the
+  §23.2 row.
 - D-97 to D-102 are also called PO1 to PO7, and D-103 to D-106 are PL2, PL7, PL3 and PL4, on their branches. One
   decision, two labels; the D-number is the reference.
 - Old wording on stale branches, not real conflicts: `claude/nice-cannon-7c0lcu` (no PR) still holds the 9 Nov 2026
