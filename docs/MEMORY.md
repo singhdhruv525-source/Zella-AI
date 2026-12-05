@@ -508,7 +508,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 Dec 2026, D-164 to D-217 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 Dec 2026, D-164 to D-218 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -547,7 +547,8 @@ most often needed:
   integrations and changing the fallback number stay allowed, and an earlier invitation can still be accepted (view
   only); the Auto pay off dialog drops the early-bill line until D-138 is built; a paused business resumes through a
   prepaid checkout on its billing page (all plans and add-ons, running total, resumes at once on the chosen plan,
-  a downgrade included), not by paying an invoice (D-217, updates D-210 and D-216).
+  a downgrade included), not by paying an invoice (D-217, updates D-210 and D-216); with automatic payment off the
+  early bill is that same checkout, offered from 7 days before renewal, with no separate plan bill (D-218).
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
