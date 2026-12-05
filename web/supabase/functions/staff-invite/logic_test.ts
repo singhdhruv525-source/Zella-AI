@@ -33,7 +33,7 @@ Deno.test("new person: invitation email, then atomic finalize", async () => {
   const { deps, calls } = fake();
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
-  assertEquals(calls, ["gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-new:false"]);
+  assertEquals(calls, ["gate:u-owner", "gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-new:false"]);
 });
 
 Deno.test("existing account (even one that signed in before) gets an email sign-in link, never a silent bind", async () => {
@@ -41,14 +41,14 @@ Deno.test("existing account (even one that signed in before) gets an email sign-
   const { deps, calls } = fake({ findUser: async () => user });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r.body, { sent: true, existingAccount: true });
-  assertEquals(calls, ["gate:u-owner", "link:person@example.com", "finalize:u-owner:u-old:true"]);
+  assertEquals(calls, ["gate:u-owner", "gate:u-owner", "link:person@example.com", "finalize:u-owner:u-old:true"]);
 });
 
 Deno.test("account that was only ever invited gets the invitation email again", async () => {
   const user: AuthUser = { id: "u-inv", email: "person@example.com", email_confirmed_at: null, last_sign_in_at: null };
   const { deps, calls } = fake({ findUser: async () => user, inviteNewUser: async (e) => { calls.push(`invite:${e}`); return user; } });
   await sendInvitation(deps, OWNER, "i1");
-  assertEquals(calls, ["gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-inv:false"]);
+  assertEquals(calls, ["gate:u-owner", "gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-inv:false"]);
 });
 
 Deno.test("cancelled while sending: finalize says CLOSED, answered 409, no 'failed' written", async () => {
@@ -63,7 +63,7 @@ Deno.test("send error is recorded through the conditional fail (never a plain up
   const { deps, calls } = fake({ inviteNewUser: async () => { throw new Error("SMTP down"); } });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r.status, 502);
-  assertEquals(calls, ["gate:u-owner", "fail:SMTP down"]);
+  assertEquals(calls, ["gate:u-owner", "gate:u-owner", "fail:SMTP down"]);
 });
 
 Deno.test("rate limit has its own message", async () => {
@@ -118,7 +118,7 @@ Deno.test("failure bookkeeping throwing still returns the email error", async ()
 Deno.test("membership lookup errors stop email delivery", async () => {
   const { deps, calls } = fake({ findUser: async () => ({ id: "u" }), isActiveMember: async () => { throw new Error("query failed"); } });
   assertEquals((await sendInvitation(deps, OWNER, "i1")).status, 502);
-  assertEquals(calls, ["gate:u-owner", "fail:query failed"]);
+  assertEquals(calls, ["gate:u-owner", "fail:query failed"]);   // the lookup fails before the final check
 });
 
 Deno.test("a session that has not finished two step sign in is refused before anything else", async () => {
@@ -223,11 +223,11 @@ Deno.test("emails switched off: no email-send limit is counted (D-187)", async (
 });
 
 // #169 rebuild R8: a Zella Voice admin sends a staff invitation made on the admin business page
-Deno.test("platform admin mode: businesses.manage checked, the one gate asked, the admin finalizer used", async () => {
+Deno.test("platform admin mode: businesses.manage checked, the one gate asked (again right before the email, #704), the admin finalizer used", async () => {
   const { deps, calls } = fake({}, { role: "manager" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
-  assertEquals(calls, ["gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
+  assertEquals(calls, ["gate:u-zella-admin", "gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
 });
 
 Deno.test("platform admin mode: an admin without businesses.manage is refused before any email or gate", async () => {
@@ -302,4 +302,20 @@ Deno.test("business app mode doesn't ask the admin path's protected check (its o
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r.status, 200);
   assertEquals(calls.includes("protected"), false);
+});
+
+// CodeAnt on #704 (P1): the switch is asked again right before the email is handed to Auth (the dispatch boundary), so
+// a switch-off after the first check and the lookups is honored: nothing is emailed, nothing finalized or failed
+Deno.test("switched off between the first check and the email: nothing is sent, the answer says not emailed", async () => {
+  let asks = 0;
+  const { deps, calls } = fake({ emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); asks += 1; return { live: asks === 1 }; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-owner", "gate:u-owner"]]);
+});
+
+Deno.test("the switch can't be read at the final check: nothing is sent (fails closed)", async () => {
+  let asks = 0;
+  const { deps, calls } = fake({ emailGate: async () => { asks += 1; if (asks === 1) return { live: true }; throw new Error("down"); } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, r.body.code, calls], [503, "EMAIL_SWITCH_UNKNOWN", []]);
 });
