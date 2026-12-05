@@ -155,6 +155,11 @@ test("cancel pop-ups: Keep the order to go back, Cancel order on every row, the 
   assert.doesNotMatch(page, /The reason needs 10 to 300 characters/);
   const popup = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
   assert.match(popup, /export function ReasonConfirm\(\{ onConfirm, reason = null, \.\.\.rest \}\)/);
+// #401 owner-reviewer recheck MUST: a card's header actions keep their full width at 1280 ("Ask to release a number"
+// was cut to "to release a num"); they wrap under the title only when there's no room (UX-21)
+test("a card header's action buttons never shrink below their words (UX-21)", () => {
+  const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
+  assert.match(css, /\.owner-panel-heading > \.ao-actions \{ flex-shrink: 0; \}/);
 });
 
 // #169 rebuild R3 (D-114): a release request that expired while ordering was off
