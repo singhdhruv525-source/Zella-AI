@@ -13,8 +13,9 @@
 --      the kind; never the email address, PRV-7); the sender then sends nothing. While on it answers live true and
 --      records nothing. An unknown invitation is NOT_FOUND. The invitation row itself is never changed here.
 --   3. zella_resend_invitation (Send again in the business app; owner decision D-187, 5 Dec 2026, UX-1): right after its
---      authorization checks it asks the switch; while off it refuses INVITE_EMAILS_OFF and changes nothing (no 14 more
---      days, no invitation limit counted). Changed in place at one fixed line; the version it replaced is archived.
+--      authorization checks it asks the switch, under the switch's own lock taken shared (a switch change waits for
+--      it); while off it refuses INVITE_EMAILS_OFF and changes nothing (no 14 more days, no invitation limit counted).
+--      Changed in place at one fixed place; the version it replaced is archived.
 -- Who can do what after it: only the server runs the gate; signed in and signed out callers can't (SEC-7). The switch is
 -- turned on and off through the existing live switch functions. Send again: the same owners and admins as before, but
 -- while the switch is off it is refused and changes nothing.
@@ -87,12 +88,14 @@ grant execute on function public.zella_invite_email_gate(uuid, uuid) to service_
 do $$
 declare
   sig constant text := 'public.zella_resend_invitation(uuid)';
-  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"3df750b8aebdcd4431da8beef356f3af",
-                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"a87bcaa2088bf800227b0d752ebc6656",
-                               "9bac27f52a66cdc8211352dfad9d2396":"8ab27dc4c6784dc89735cfa665f010b6",
-                               "969860489ef3702d74d58988c103af75":"acd055dec4092b56fe14b341fc6e449c"}';
+  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"a61afc7d93be7dd3fc6e24ea1c4c36e5",
+                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"b16a3b4ce5b62a500e78dc46e4e108fa",
+                               "9bac27f52a66cdc8211352dfad9d2396":"54889ce956e15a7af96728514ec1cba8",
+                               "969860489ef3702d74d58988c103af75":"b6a98fcc8d4fb380f5dca2e098382eb0"}';
   anchor constant text := $line$  if i.status not in ('pending', 'sent', 'failed', 'expired')$line$;
-  gate constant text := $gate$  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing */
+  gate constant text := $gate$  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing. The switch's own lock,
+     shared: a switch change waits for this resend, and this read sees one that committed first (CodeAnt on #704) */
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
   if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then raise exception 'INVITE_EMAILS_OFF'; end if;
 $gate$;
   current_def text := pg_get_functiondef(to_regprocedure(sig));

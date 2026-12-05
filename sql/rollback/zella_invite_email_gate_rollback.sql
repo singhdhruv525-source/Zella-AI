@@ -35,10 +35,10 @@ end $$;
 do $$
 declare
   sig constant text := 'public.zella_resend_invitation(uuid)';
-  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"3df750b8aebdcd4431da8beef356f3af",
-                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"a87bcaa2088bf800227b0d752ebc6656",
-                               "9bac27f52a66cdc8211352dfad9d2396":"8ab27dc4c6784dc89735cfa665f010b6",
-                               "969860489ef3702d74d58988c103af75":"acd055dec4092b56fe14b341fc6e449c"}';
+  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"a61afc7d93be7dd3fc6e24ea1c4c36e5",
+                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"b16a3b4ce5b62a500e78dc46e4e108fa",
+                               "9bac27f52a66cdc8211352dfad9d2396":"54889ce956e15a7af96728514ec1cba8",
+                               "969860489ef3702d74d58988c103af75":"b6a98fcc8d4fb380f5dca2e098382eb0"}';
   a record;
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;

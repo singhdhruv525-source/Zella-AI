@@ -2837,7 +2837,8 @@ is (AI and phone > Switches); Settings, Business onboarding shows "Saved, not em
 app's Team page adds "not emailed yet" to a pending row and, after Invite or Send again, says "Zella Voice hasn't turned
 invitation emails on yet" (a business can't turn it on, so the switch is never named there). On the Team page Send
 again goes through `zella_resend_invitation`, which since D-187 (owner, 5 Dec 2026) checks the switch right after its
-authorization checks and before anything else: while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
+authorization checks and before anything else, under the switch's own lock taken shared (a switch change waits for
+it, so the two can't race): while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
 days, no invitation limit counted, no email) and the page shows a pop-up that never names the switch ("Zella Voice turns
 invitation emails on; your business can't"); while on it re-dates the invitation (status pending, 14 more days,
 reminders reset) and then asks `staff-invite`. `sql/zella_invite_email_gate.sql` changes it in place at one fixed line,

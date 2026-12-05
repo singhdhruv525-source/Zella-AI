@@ -18,7 +18,8 @@ import { keepBrand } from "../ui/popupLogic";
 const [OFF_LEAD, OFF_REST] = INVITATIONS_OFF_NOTE.split(/(?<=\.) /);
 
 // switchOwner: the signed in admin is a Zella Voice owner, who can ask to turn the switch on (live_switches' approver)
-export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false }) {
+export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null, switchOwner = false,
+  emailsOffOpen = false, setEmailsOffOpen = () => {} }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -56,7 +57,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         onDone: async (r) => { setChecked(false); await done("Two step sign in reset.")(r); } };
   const [checked, setChecked] = useState(false);
   const d = dialog && (typeof dialog === "string" ? DIALOGS[dialog] : dialog);
-  const [offPopup, setOffPopup] = useState(false);
+  // the page holds it, so a held answer from the server can open it too (D-187)
+  const offPopup = emailsOffOpen, setOffPopup = setEmailsOffOpen;
   const off = offPopup && emailsOffPopup(switchOwner ? "owner" : "admin", invitation?.expires_at ? formatDate(invitation.expires_at) : "");
   return (
     <div className="op-stack">

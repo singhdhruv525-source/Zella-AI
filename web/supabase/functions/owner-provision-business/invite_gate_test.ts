@@ -95,6 +95,9 @@ Deno.test("D-145: the activity log says a held resend wasn't emailed, never 'res
   assertEquals((entry.new_data as Record<string, unknown>).emails_off, true);
   const fin = AUDITED.setup_finish({}, { businessId: BIZ, businessName: "Glow", completed: true, invitationStatus: "pending", emailsOff: true, after: {} });
   assertEquals([fin.action, (fin.new_data as Record<string, unknown>).emails_off], ["setup.finished", true]);
+  // CodeAnt on #704 (P2): an invitation that failed earlier, held now: the finish is not "invitation.failed"
+  const earlier = AUDITED.setup_finish({}, { businessId: BIZ, businessName: "Glow", completed: true, invitationStatus: "failed", emailsOff: true, after: {} });
+  assertEquals([earlier.action, (earlier.new_data as Record<string, unknown>).emails_off], ["setup.finished", true]);
 });
 
 // Owner review M1 on #704: Settings > Business onboarding says an owner invitation is saved, not emailed (UX-1), instead

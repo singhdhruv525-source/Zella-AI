@@ -62,6 +62,14 @@ R0=$(row "$EXP"); H0=$(hits)
 [ "$(hits)" = "$H0" ] && ok "while off, nothing is counted against the business's invitation limits" || bad "hits $(hits) was $H0"
 [ "$(resend "${U}8" "$INV")" = INVITE_EMAILS_OFF ] && [ "$(q "select status from public.business_invitations where id = '$INV'")" = pending ] \
   && ok "a pending invitation is refused the same way and stays as it was" || bad "pending resend"
+# CodeAnt on #704 (P2): Send again reads the switch under the switch's own lock (shared), so it can't race a switch-off:
+# while a switch change holds that lock, Send again waits for it (here it times out, changing nothing)
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_live_switch:$K:', 0)), pg_sleep(4)" > /dev/null 2>&1 & HOLD=$!
+sleep 1
+LOCKED=$("${P[@]}" -c "set lock_timeout = '1s'" -c "select set_config('request.jwt.claims', '{\"sub\":\"${U}8\",\"role\":\"authenticated\"}', false)" \
+  -c "set role authenticated" -c "select public.zella_resend_invitation('$EXP')" 2>&1)
+wait "$HOLD"
+[[ "$LOCKED" == *"lock timeout"* ]] && [ "$(row "$EXP")" = "$R0" ] && ok "Send again waits for a switch change in progress (the switch's lock), changing nothing" || bad "resend lock: $LOCKED"
 [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_invite_email_gate' and signature = 'public.zella_resend_invitation(uuid)' and definition_md5 = '$PROD_MD5'")" = 1 ] \
   && ok "the replaced Send again is archived once, exactly as it was" || bad "archive"
 [[ "$(q "select array_to_string(proacl, ',') from pg_proc where oid = $RFN")" == *authenticated=X* ]] && ok "signed in members can still call Send again (grants kept)" || bad "grants"
@@ -116,13 +124,13 @@ ROWS=$(q "select count(*) from public.audit_logs where action = 'invitation.emai
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation.email_dry_run'")" = "$ROWS" ] && ok "rollback keeps the dry run records" || bad "rollback rows"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = false ] && ok "applies again after the rollback, off" || bad "re-apply"
 NEW_MD5=$(rmd5)
-[ "$NEW_MD5" = 3df750b8aebdcd4431da8beef356f3af ] && ok "on production's Send again the change gives exactly the md5 the file expects" || bad "prod md5 $NEW_MD5"
+[ "$NEW_MD5" = a61afc7d93be7dd3fc6e24ea1c4c36e5 ] && ok "on production's Send again the change gives exactly the md5 the file expects" || bad "prod md5 $NEW_MD5"
 # main's other three versions of Send again (date cosmetics, and either with the resend authorization check), each built
 # here from main's own files: the change gives each its expected md5 and the rollback puts each back exactly
 DCB() { sed -n '/^-- ---- replaced: public.zella_resend_invitation(uuid)/,/^end \$function\$;/p' "$REPO/sql/zella_date_cosmetics.sql" | "${P[@]}" -f - > /dev/null; }
 AUTH() { q "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null; "${P[@]}" -f "$REPO/sql/zella_invitation_resend_authorization.sql" > /dev/null 2>&1; }
-for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:8ab27dc4c6784dc89735cfa665f010b6" "DCB:a0c7a9e4e89dbbe930f0b1a1aa41781b:a87bcaa2088bf800227b0d752ebc6656" \
-         "AUTH:969860489ef3702d74d58988c103af75:acd055dec4092b56fe14b341fc6e449c"; do
+for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:54889ce956e15a7af96728514ec1cba8" "DCB:a0c7a9e4e89dbbe930f0b1a1aa41781b:b16a3b4ce5b62a500e78dc46e4e108fa" \
+         "AUTH:969860489ef3702d74d58988c103af75:b6a98fcc8d4fb380f5dca2e098382eb0"; do
   IFS=: read -r how base want <<< "$v"
   "${P[@]}" -f "$RB" > /dev/null 2>&1; $how
   if [ "$(rmd5)" != "$base" ]; then bad "could not build version $base (got $(rmd5))"; continue; fi
@@ -131,7 +139,7 @@ for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:8ab27dc4c6784dc89735cfa665f010b6
     && ok "version $base: applies (twice) to $want, refuses while off, and rolls back exactly" || bad "version $base: $(rmd5)"
 done
 "${P[@]}" -f "$RB" > /dev/null 2>&1; q "select 1" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(rmd5)" = acd055dec4092b56fe14b341fc6e449c ] || bad "re-apply on the last version"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(rmd5)" = b6a98fcc8d4fb380f5dca2e098382eb0 ] || bad "re-apply on the last version"
 NEW_MD5=$(rmd5)
 [ "$NEW_MD5" != "$PROD_MD5" ] && ok "applied again, Send again checks the switch again" || bad "re-apply resend"
 # a Send again changed by someone else stops the rollback (nothing changes) and a re-run of the migration
