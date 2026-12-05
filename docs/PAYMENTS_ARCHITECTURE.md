@@ -72,7 +72,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | D-125 | the stop has its own live switch `payment_stop_live`, off; off means dry run only | A8 | in review (#671) |
 | D-121 (decided 5 Dec 2026, PR #604) | a checkout stuck "preparing" that never reached Stripe is released after 1 hour | A5 | decided; built in #604, in review |
 | D-122 | CodeAnt reviews every pull request | process | decided |
-| **D-136 (5 Dec 2026)** | automatic payment ON: Stripe charges and retries. OFF: Stripe charges nothing; the business pays the bill itself. Either way service is off while the current plan bill is unpaid and back on as soon as it is paid | A7, A8 | partly built (G-01 to G-05) |
+| **D-136 (5 Dec 2026)** | automatic payment ON: Stripe charges and retries. OFF: Stripe charges nothing; the business pays the bill itself. Either way service is off while the current plan bill is unpaid and back on as soon as it is paid. (With D-142: auto pay ON stops only once Stripe's charge fails; with D-137: auto pay OFF stops on the renewal date while unpaid.) | A7, A8 | partly built (G-01 to G-05) |
 | **D-137 (5 Dec 2026)** | automatic payment OFF: service stops **on the renewal date** if the new plan bill is unpaid, and comes back as soon as it is paid | A7, A8 | not built (G-01, G-02) |
 | **D-138 (5 Dec 2026)** | "It's a prepaid service." Automatic payment OFF: the next period's plan bill is issued **7 days before the renewal date**, with the email and reminders, and can be paid then. Paid by the renewal date means no break. This replaces the 27 Nov "no paying early" rule **for the plan's renewal bill** | A7 | proposed design (A7.2), not built (G-03) |
 
@@ -307,10 +307,10 @@ sequenceDiagram
   actor BO as Business owner
   Note over DB: 7 days before the renewal date, auto pay OFF, no early bill for this period yet
   DB->>DB: one prepaid_bills row (unique business + period, version 1) · outbox chain
-  WK->>ST: POST /v1/invoiceitems (plan price, metadata prepaid bill, no subscription) · key prepay:{sub}:{period}:v1:item
-  WK->>ST: POST /v1/invoices (send_invoice, due on the renewal date, only this item) · key prepay:{sub}:{period}:v1:invoice
+  WK->>ST: POST /v1/invoices (send_invoice, due on the renewal date, pending items excluded, draft) · key prepay:{sub}:{period}:v1:invoice
+  WK->>ST: POST /v1/invoiceitems (the recurring total, invoice = that draft) · key prepay:{sub}:{period}:v1:item
+  WK->>ST: POST /v1/invoiceitems (minus the same total, subscription = ours, pending) · key prepay:{sub}:{period}:v1:credit
   WK->>ST: POST /v1/invoices/{id}/finalize · key prepay:{sub}:{period}:v1:finalize
-  WK->>ST: POST /v1/invoiceitems (minus the plan price, subscription = ours, pending) · key prepay:{sub}:{period}:v1:credit
   ST-->>DB: invoice.finalized → "Your plan bill" email (owner-paid words), in-app notice
   Note over DB: reminders 3 days and 1 day before the renewal date, while unpaid
   BO->>ST: Pay now (the bill's own PaymentIntent, our page)
@@ -325,6 +325,11 @@ sequenceDiagram
 ```
 
 Rules that make it safe:
+- **Exactly one item on the early bill.** The draft invoice is created first with pending items excluded
+  (`pending_invoice_items_behavior: exclude`), and the plan item is attached to that draft by its id, so the early bill
+  never sweeps in pending pay-as-you-go or other items, and never misses its own. The credit is created before the
+  bill is finalized, so the bill can't be paid while its credit is missing (#703). If the finalize fails, the credit
+  and the draft are removed and the normal renewal invoice becomes the bill.
 - **One payable plan bill.** The early bill is the only plan bill with money due; Stripe's renewal invoice is $0 for the
   plan. The `prepaid_bills` row (unique business + period, with a version) ties them together.
 - **The grant.** `subscription_cycle` with a $0 plan line opens the new period only when the period's early bill is
@@ -338,8 +343,9 @@ Rules that make it safe:
   says the item is already on an invoice (renewal already happened), the change waits for the next period.
 - **Auto pay turned on in the window**: an unpaid early bill is voided and its credit deleted (Stripe charges at
   renewal, D-136); a paid one stays, with its credit. **Turned off in the window**: the early bill is issued at once.
-- **Cancel at period end in the window**: void the early bill and delete its credit; a paid one is refunded (A12, kind
-  `plan_prepay`, no approval needed: no service was given).
+- **Cancel at period end in the window**: void the early bill and delete its credit. A paid one is for a period
+  that never starts. **Owner decision pending (Q-7):** whether it is refunded in full outside the 24-hour plan-fee
+  rule. Until the owner decides, it raises an urgent alert and nothing is refunded automatically (G-08).
 - **Emails.** The early bill uses the invoice email (C1) with owner-paid words; reminders at 3 days and 1 day before
   ("Pay by {date} to keep your service on"); "Paid in advance, thank you" on payment; on the renewal date, if unpaid,
   "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice. Dates on the
@@ -869,6 +875,7 @@ the PR.
 | Q-4 | Plan change inside the 7 days, auto pay OFF? | **D-143:** void the early bill and issue a new one (G-23, A7.3) |
 | Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **decided:** yes, 1 hour |
 | Q-6 | A plan change or extra line while a prepaid credit waits? | **D-144:** allowed, paid with the change, the credit never absorbed (G-23, A7.3) |
+| Q-7 | A paid early bill when the owner cancels at period end before the renewal (no service given for that period): refund in full outside the 24-hour plan-fee rule? | **waiting for the owner**; recommendation: yes, in full, automatically |
 
 ---
 
@@ -2326,8 +2333,8 @@ stateDiagram-v2
 | Price for a plan version | `POST /v1/prices` | `price:<business_plans id>` | one per version | search by `metadata.plan_version_id` |
 | First checkout / trial | `POST /v1/checkout/sessions` | `checkout:<checkout id>` (checked against the code 5 Dec 2026) | one open session per business | session by stored id |
 | Trial setup fee | `POST /v1/invoiceitems` (pending, on the subscription) | `setupfee:<checkout id>` | one per checkout | the subscription's pending items |
-| Early plan bill, auto pay off (D-138; **not built**, A7.2) | `POST /v1/invoiceitems`, `POST /v1/invoices`, `POST /v1/invoices/:id/finalize` | `prepay:<subscription>:<period>:v<n>:item`, `:invoice`, `:finalize` | one `prepaid_bills` row per business and period, a version per reissue (D-143) | invoices by `metadata.prepaid_bill_id` |
-| Its credit item on the subscription (**not built**) | `POST /v1/invoiceitems` (negative, pending, `subscription`) | `prepay:<subscription>:<period>:v<n>:credit` | one per version | the subscription's pending items, then the renewal invoice's lines |
+| Early plan bill, auto pay off (D-138; in review, #703, A7.2) | `POST /v1/invoices` (draft, pending items excluded), then `POST /v1/invoiceitems` with `invoice` = that draft, then the credit item, then `POST /v1/invoices/:id/finalize` | `prepay:<subscription>:<period>:v<n>:invoice`, `:item`, `:credit`, `:finalize`, in that order | one `prepaid_bills` row per business and period, a version per reissue (D-143) | invoices by `metadata.prepaid_bill_id` |
+| Its credit item on the subscription (in review, #703; created before the finalize) | `POST /v1/invoiceitems` (negative, pending, `subscription`) | `prepay:<subscription>:<period>:v<n>:credit` | one per version | the subscription's pending items, then the renewal invoice's lines |
 | Removing them (plan change, auto pay on, cancel; **not built**) | `POST /v1/invoices/:id/void`, `DELETE /v1/invoiceitems/:id` | `prepay_void:<early invoice id>`, `prepay_credit_delete:<item id>` | one per invoice or item | the invoice, the pending items |
 | Pack bought by the owner | Checkout (payment) or `POST /v1/payment_intents` | `pack:<purchase id>` | one per purchase | PaymentIntent by `metadata.purchase_id` |
 | Pack finished by the owner (bank confirmation, another card) | none: the same PaymentIntent is confirmed in Stripe's form | (no POST of ours) | the same purchase, back to pending once | the PaymentIntent by `metadata.purchase_id` |
