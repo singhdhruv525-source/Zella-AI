@@ -125,7 +125,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_step(uuid)": "569583ae824152ce31dbd59e16088849",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "59df5568bf62022bfa5bb4d91621408c",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "8615f7d84b271b1cda875f5d7d2b31f7",
+    "public.zella_prepaid_changes_tick(uuid)": "b940852a40eddb75bcec6bd3264c71a3",
     "public.zella_prepaid_correct(uuid)": "790a42e0072c91cd12a03ff4cd9f6b9b",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
@@ -566,18 +566,24 @@ begin
      where local_kind = 'prepaid_bill' and local_id = b.id and status in ('pending', 'retry_wait') and kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize');
     if not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id and o.status = 'sending'
                      and o.kind in ('prepay_topup_invoice', 'prepay_topup_item', 'prepay_topup_finalize')) then
-      if b.topup_invoice_id is null then
-        update public.prepaid_bills set topup_state = 'void', updated_at = now() where id = b.id returning * into b;
-      elsif b.topup_state = 'draft' then
-        perform public.zella_billing_outbox_add(b.business_id, 'prepay_draft_delete', 'prepay_draft_delete:' || b.topup_invoice_id, 'DELETE',
-          '/v1/invoices/' || b.topup_invoice_id, '{}'::jsonb, 'prepaid_bill', b.id);
-      else
-        perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.topup_invoice_id, 'POST',
-          '/v1/invoices/' || b.topup_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+      -- one audit record per real change (DB-13): written only when the void, or the delete or void command, is new; a
+      -- later tick while that command is still pending changes nothing and writes nothing
+      v := case when b.topup_invoice_id is null then null
+                when b.topup_state = 'draft' then 'prepay_draft_delete:' || b.topup_invoice_id else 'prepay_void:' || b.topup_invoice_id end;
+      if v is null or not exists (select 1 from public.billing_outbox o where o.idempotency_key = v) then
+        if b.topup_invoice_id is null then
+          update public.prepaid_bills set topup_state = 'void', updated_at = now() where id = b.id returning * into b;
+        elsif b.topup_state = 'draft' then
+          perform public.zella_billing_outbox_add(b.business_id, 'prepay_draft_delete', v, 'DELETE',
+            '/v1/invoices/' || b.topup_invoice_id, '{}'::jsonb, 'prepaid_bill', b.id);
+        else
+          perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', v, 'POST',
+            '/v1/invoices/' || b.topup_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+        end if;
+        insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+        values (b.business_id, 'billing.prepaid_topup_withdrawn', 'prepaid_bill', b.id, jsonb_build_object('amount_minor', b.topup_amount_minor, 'reason', 'not_needed'));
+        v_out := 'topup_withdrawn';
       end if;
-      insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
-      values (b.business_id, 'billing.prepaid_topup_withdrawn', 'prepaid_bill', b.id, jsonb_build_object('amount_minor', b.topup_amount_minor, 'reason', 'not_needed'));
-      v_out := 'topup_withdrawn';
     end if;
   end if;
   -- 3. the top-up bill, once the new credit is placed (it can only be paid with the credit there)

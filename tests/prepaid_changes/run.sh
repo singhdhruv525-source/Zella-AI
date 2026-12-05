@@ -343,6 +343,13 @@ sent "$BT" prepay_credit_delete ii_TR2 '{"deleted":true}' > /dev/null; sent "$BT
   && [ "$(cmd "$BT" prepay_void "method || ' ' || path || ' ' || idempotency_key")" = "POST /v1/invoices/in_TT/void prepay_void:in_TT" ] \
   && ok "a downgrade after the top-up opened: the period now costs what was paid, so the top-up is voided, never left payable" \
   || bad "T $(bill "$BT" "status || '|' || coalesce(total_minor::text,'-') || '|' || credit_status || '|' || topup_state") $(ncmd "$BT" prepay_void)"
+# DB-13: one audit record per real change. Two more ticks while the void is still pending queue nothing new and write
+# no second billing.prepaid_topup_withdrawn row (lead, round 8)
+q "select public.zella_prepaid_changes_tick(id) from public.prepaid_bills where business_id = '$BT'" > /dev/null
+q "select public.zella_prepaid_changes_tick(id) from public.prepaid_bills where business_id = '$BT'" > /dev/null
+[ "$(q "select count(*) from public.audit_logs where business_id = '$BT' and action = 'billing.prepaid_topup_withdrawn'")/$(ncmd "$BT" prepay_void)" = "1/1" ] \
+  && ok "two more ticks while the top-up's void is pending: still one void command and exactly one audit row (DB-13)" \
+  || bad "T audit $(q "select count(*) from public.audit_logs where business_id = '$BT' and action = 'billing.prepaid_topup_withdrawn'") $(ncmd "$BT" prepay_void)"
 sent "$BT" prepay_void in_TT '{"status":"void"}' > /dev/null
 [ "$(q "select topup_state || '|' || invoice_state || '|' || public.zella_prepaid_fully_paid(p) from public.prepaid_bills p where business_id = '$BT'")" = "void|open|true" ] \
   && ok "then the top-up is void, the paid bill untouched, and the bill counts as fully paid" || bad "T after $(q "select topup_state || '|' || invoice_state from public.prepaid_bills where business_id = '$BT'")"
