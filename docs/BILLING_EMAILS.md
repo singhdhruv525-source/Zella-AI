@@ -27,8 +27,9 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
   invoice can never be paid twice; once it is paid, both show "Paid".
 - Every unpaid invoice is shown in the app with a **Pay now** button (red banner on the Today page when one is due or
   overdue), whatever the choice.
-- An invoice not paid by its due date follows the failed-payment path (section D): reminders, final notice, pause on
-  day 5, restored as soon as it is paid.
+- An unpaid plan bill follows the failed-payment path (section D): service stops at once (at the failed charge with
+  auto-debit on, D-63; on the renewal date with auto-debit off, D-137) and is restored as soon as it is paid. D5 (the old
+  day 5 pause) is retired.
 
 ## 3. Every email, by moment
 
@@ -68,15 +69,15 @@ can turn it off in Settings › Billing › Emails).
 | C6 | Replacement invoice | an admin re-bills usage after an invoice was cancelled (§6.9) | which invoice it replaces, what changed | M |
 | C7 | Credit note | an issued invoice is reduced by a credit note | invoice number, amount reduced, new total, PDF | M |
 
-### D. Failed payment and pause
+### D. Failed payment and the stop
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
-| D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
-| D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
-| D4 | Final notice | the day before the pause (day 4) | "service pauses tomorrow", pay link | M |
-| D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
+| D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link; the next retry date only with `autoPayOn: true`; "stopped answering" (and where calls go, only with `callsForwarded: true`) only with `stopped: true` | M |
+| D2 | Action needed: confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link; with `stopped: true`, "stopped answering until the payment is confirmed" (and where calls go, only with `callsForwarded: true`) | M |
+| D3 | Retry failed | each failed retry, with automatic payment on | attempt number, pay link; the next try on the card only with `autoPayOn: true`; "stopped answering" only with `stopped: true`; never a pause date | M |
+| D4 | Final notice (owner decision D-197, 5 Dec 2026) | **not queued by anything yet** (the producer, with its SMS, is G-42 in `docs/PAYMENTS_ARCHITECTURE.md`); when built: the day before Stripe's last automatic retry on the card, **only when automatic payment is on**; never sent with it off or unknown | "we try your card one last time tomorrow", pay link; never "service pauses tomorrow" | M |
+| D5 | Service paused (retired, historical) | never sent: retired 5 Dec 2026 (D-63), service stops at the first failed payment and D1 says so; nothing queues it and a D5 already queued is held | (the row stays in the catalogue only) | none (retired) |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
 | D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
@@ -149,9 +150,10 @@ can turn it off in Settings › Billing › Emails).
 
 ### SMS copies of the urgent ones
 
-D1 (payment failed / overdue), D4 (final notice), D5 (service paused), A5 (trial ended without payment) and
-E8 (data deletion warning) are also sent as a short SMS to the owner's
-mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
+D1 (payment failed / overdue), A5 (trial ended without payment) and E8 (data deletion warning) are also sent as a
+short SMS to the owner's mobile number (Settings › Billing), from the platform's own sender number, never the
+business's receptionist number. D4 (final notice) will have the same SMS copy once its producer is built (G-42); until
+then nothing queues D4, so no D4 SMS is sent.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
 `sms:<kind>:<object id>:<occurrence>`, the same object as the email: the invoice when there is one, otherwise
 our own row, e.g. the data-deletion schedule for E8), only to an owner who has given a mobile number, and never from development or tests.
@@ -173,6 +175,16 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
+- The stop at once (D-63, D-142; `sql/zella_billing_stop_words.sql`): D1 never says the receptionist keeps answering; it says
+  it stopped only when the database passes `stopped: true` (an actual stop that is enforced), and the retry date only
+  when the database passes `autoPayOn: true` (D1 carries it from the same subscription row as the failure; with no
+  such row it is left out, and a missing fact promises no retry). It says calls go to the fallback number only when the database passes `callsForwarded:
+  true` (the call gate's action is `forward`, D-76, D-126, G-37); otherwise only that the receptionist stopped
+  answering. D2 says the same stop words, "until the payment is confirmed". D3 promises a card retry only with
+  `autoPayOn: true` (no "pauses on"). D4 exists only with `autoPayOn: true` (owner decision D-197): off or unknown, it is
+  never rendered, so a queued D4 is held and no email or SMS is sent. Nothing queues a D4 yet: the template and the
+  hold are built, the producer (with its SMS) is G-42, so no owner receives D4 until G-42 is built. D5 is retired (5 Dec 2026, D-63:
+  service stops at the first failed payment, D1 says so); its row stays in the catalogue and nothing sends it.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
@@ -214,10 +226,15 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
-- SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
-- One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
+- SMS copies: D1 sends one SMS (and D4 once G-42 builds its producer; D5 is retired and never sent) to the owner's mobile, none when no mobile is set, none from tests.
+- D4 is sent only with automatic payment on (D-197): none with it off or unknown. Today this is tested on a D4 intent
+  inserted by hand (rendering and the hold); the test that a real final notice is queued comes with G-42.
+- One test per email (every active email; D5 is retired): the right event sends exactly one email with the right
+  content; a repeated event sends none. D5: nothing queues it (tests/billing_stop_words/run.sh).
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.
+- Auto-debit off (D-137, D-138): service stops at once on the renewal date while the plan bill is unpaid, and comes back
+  as soon as it is paid; no day 4 path and no day 5 pause. Auto-debit on (D-63, D-142): service stops at once when the
+  charge fails.
 - Renewal notice: auto-debit text with a working card; auto-debit-off text; payment-needed text with no card or a failed last charge.
 - Mismatch held; bounce recorded and alerted; optional email off → not sent, mandatory → always sent.
 - Stripe sandbox proof that Stripe itself sends no customer email, except its expiring card email if the owner chooses that for B2 (then Zella Voice's B2 stays disabled, and the test checks that it is never sent).
@@ -227,7 +244,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry, rely on Stripe's own expiring card email, or remove the template. If the owner chooses Stripe's own expiring card email, Zella Voice's B2 notice stays disabled.
 
 Decided by the owner (14 Nov 2026): owners can switch auto-debit off and pay by the email link or in the app;
-renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4, D5) also by SMS.
+renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, and D4 once G-42 is built) also by SMS.
 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow

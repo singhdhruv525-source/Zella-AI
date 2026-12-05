@@ -123,3 +123,16 @@ test("C1 and B1 say what happens with auto-debit off; F3 shows the business-loca
   const f3 = renderEmail("F3", { business: "Glow Studio", role: "owner", packQuantity: "100", packUnit: "minutes", packPrice: "$29.00", hasCard: true, card: "4242", cardBrand: "Visa", addedBy: "you", date: "Dec 31, 2026" }, { strict: true });
   assert.match(f3.text, /Dec 31, 2026/);
 });
+
+// CodeAnt on #699: a retired email (D5, D-63) is never shown as "Always sent": it has its own type, and every other
+// email keeps "Always sent" or "Can be switched off"
+test("a retired email has its own type, never Always sent", async () => {
+  const { emailType } = await import("../src/emails/businessEmails.js");
+  const d5 = EMAILS.find((e) => e.code === "D5");
+  assert.equal(d5.retired, true);
+  assert.equal(emailType(d5), "Retired, never sent");
+  assert.equal(emailType(EMAILS.find((e) => e.code === "D1")), "Always sent");
+  assert.deepEqual(EMAILS.filter((e) => e.retired).map((e) => e.code), ["D5"]);
+  const opt = EMAILS.find((e) => !e.mandatory && !e.retired);
+  if (opt) assert.equal(emailType(opt), "Can be switched off");
+});
