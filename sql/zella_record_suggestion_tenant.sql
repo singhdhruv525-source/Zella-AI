@@ -12,7 +12,7 @@
 --   1. zella_appointment_record_trg owns the suggestion. It now also runs when record_suggested_id or business_id
 --      changes. On an update the suggestion keeps its stored value whoever writes it (a person, the API or server
 --      code): it is cleared when the customer, the linked record or the business changes, and is never set from
---      outside. On an insert it is computed from the booking's own business, as before, and a value sent in is
+--      outside (only the foreign key's own cleanup clears it, once the suggested record is deleted). On an insert it is computed from the booking's own business, as before, and a value sent in is
 --      dropped. A business change also checks the linked record again (BAD_RECORD), so moving a booking to another
 --      business can't carry a link to the first business's record.
 --      A column grant can't do this here: signed in users hold UPDATE and INSERT on the whole table, which a column
@@ -34,7 +34,7 @@
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
---           -- d730bff11b34feba85457d303d7176fa, 0b630e56097e73191fceffdd1cf86cf4
+--           -- 8c0e127268fba489c45c58d337893f17, 0b630e56097e73191fceffdd1cf86cf4
 -- TESTS: tests/record_suggestion_tenant/run.sh and tests/tenant_isolation/suite.sh (isolated Postgres only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_record_suggestion_tenant_rollback.sql restores both functions and the
 -- trigger exactly; it changes no rows.
@@ -77,7 +77,7 @@ begin
   end if;
   h1 := md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure));
   h2 := md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
-  if h1 not in ('a460bac212eae3a416891bea9425171a', 'd730bff11b34feba85457d303d7176fa') then
+  if h1 not in ('a460bac212eae3a416891bea9425171a', '8c0e127268fba489c45c58d337893f17') then
     raise exception 'VERSION_MISMATCH: zella_appointment_record_trg is not the version this file was written for (%)', h1;
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then
@@ -95,8 +95,14 @@ create or replace function public.zella_appointment_record_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare r record; v_only uuid; v_n int;
 begin
-  -- nobody sets a suggestion: an update keeps the stored one, an insert computes it below
-  if tg_op = 'UPDATE' then new.record_suggested_id := old.record_suggested_id; else new.record_suggested_id := null; end if;
+  -- nobody sets a suggestion: an update keeps the stored one, an insert computes it below. The one exception is the
+  -- foreign key's own cleanup (on delete set null): once the suggested record is gone, the suggestion is cleared
+  if tg_op = 'UPDATE' then
+    if not (new.record_suggested_id is null and old.record_suggested_id is not null
+            and not exists (select 1 from public.crm_records x where x.id = old.record_suggested_id)) then
+      new.record_suggested_id := old.record_suggested_id;
+    end if;
+  else new.record_suggested_id := null; end if;
   if tg_op = 'UPDATE' and (new.customer_id is distinct from old.customer_id or new.business_id is distinct from old.business_id
                           or new.record_id is distinct from old.record_id) then
     new.record_suggested_id := null;

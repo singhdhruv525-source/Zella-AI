@@ -89,5 +89,20 @@ do $$ begin
   assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca') is null,
     'unlinking the record clears a stored suggestion';
 end $$;
-select 'PASS record suggestion: members and server code cannot set it, B''s record never reaches A, moves re-check the link, unlinking clears a stale suggestion, same business still works';
+-- deleting a suggested record: the foreign key (on delete set null) clears the suggestion, and the delete goes through
+-- (CodeAnt on #711); the trigger keeps refusing direct writes only
+insert into public.customers (id, business_id, first_name, phone) values
+ ('7b000000-0000-4000-8000-0000000000cc', '7b000000-0000-4000-8000-00000000000a', 'Cal', '+15555550103');
+insert into public.crm_records (id, business_id, type_key, title, status, customer_id) values
+ ('7b000000-0000-4000-8000-0000000003cc', '7b000000-0000-4000-8000-00000000000a', 'pets', 'Tess (A)', 'active', '7b000000-0000-4000-8000-0000000000cc');
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time) values
+ ('7b000000-0000-4000-8000-0000000002cd', '7b000000-0000-4000-8000-00000000000a', '7b000000-0000-4000-8000-0000000000cc', 'Visit A3', now() + interval '4 days', now() + interval '4 days 1 hour');
+do $$ begin
+  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002cd') = '7b000000-0000-4000-8000-0000000003cc',
+    'set up: the new booking suggests Tess';
+  delete from public.crm_records where id = '7b000000-0000-4000-8000-0000000003cc';
+  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002cd') is null,
+    'deleting the suggested record clears the suggestion';
+end $$;
+select 'PASS record suggestion: members and server code cannot set it, B''s record never reaches A, moves re-check the link, unlinking clears a stale suggestion, deleting the suggested record clears it, same business still works';
 rollback;
