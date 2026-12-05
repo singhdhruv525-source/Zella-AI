@@ -13,4 +13,6 @@ insert into public.callbacks (id, business_id, contact_number, reason, status, a
   ('cb500000-0000-0000-0000-000000000022', 'cb500000-0000-0000-0000-000000000020', '+15555550123', 'new_lead', 'scheduled', 0, 2);
 -- a contacted callback saved with 3: closed for the backfill, but staff can schedule it again (CodeAnt, PR #286)
 insert into public.callbacks (id, business_id, contact_number, reason, status, attempts, max_attempts, auto_call) values
-  ('cb500000-0000-0000-0000-000000000015', 'cb500000-0000-0000-0000-000000000010', '+15555550124', 'missed_call', 'contacted', 1, 3, true);
+  ('cb500000-0000-0000-0000-000000000015', 'cb500000-0000-0000-0000-000000000010', '+15555550124', 'missed_call', 'contacted', 1, 3, true),
+-- a contacted callback that already had its 2 attempts (CodeAnt review, PR #286): scheduled again, no third AI call
+  ('cb500000-0000-0000-0000-000000000017', 'cb500000-0000-0000-0000-000000000010', '+15555550126', 'missed_call', 'contacted', 2, 2, true);

@@ -16,7 +16,9 @@
 --                                      of max_attempts or status) keeps any write at the ceiling, whichever function
 --                                      writes it (zella_create_callback included, in production's version or a later
 --                                      one), and a closed callback opened again too; one that stays closed keeps its
---                                      history.
+--                                      history. An open callback whose attempts are used up (a contacted one staff
+--                                      schedule again after its 2nd attempt) gets auto_call off: staff call it, the AI
+--                                      never makes a third call (its claim doesn't read max_attempts).
 --   automations                        trigger zella_automation_attempts_cap (before insert, or update of
 --                                      trigger_config or trigger_type) keeps a call automation's max_attempts at the
 --                                      ceiling, whoever writes it (a save checked by the old cleaner and written after
@@ -75,7 +77,7 @@ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) <> '069f28987fc1c55314e94fbe4bd11b17' then
     raise exception 'VERSION_MISMATCH: a different zella_call_attempts_ceiling already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '86d8179183c40b2ca86381ee5f7a9f26' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '2c3514c417d2c27ce8d03ee6330b4248' then
     raise exception 'VERSION_MISMATCH: a different zella_callback_attempts_cap_trg already exists';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) <> '6b25a2f97f545074b425312c29b84c72' then
@@ -125,6 +127,11 @@ begin
   if tg_op = 'INSERT' or new.max_attempts is distinct from old.max_attempts
      or new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') then
     new.max_attempts := least(new.max_attempts, public.zella_call_attempts_ceiling());   -- COM-4, D-103
+  end if;
+  -- an open callback whose attempts are used up never gets another AI call: the claim doesn't read max_attempts, so
+  -- one staff schedule again after its last attempt is for staff to call (auto_call off; CodeAnt review, PR #286)
+  if new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') and new.attempts >= new.max_attempts then
+    new.auto_call := false;
   end if;
   return new;
 end $$;

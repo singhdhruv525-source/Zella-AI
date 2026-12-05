@@ -13,6 +13,11 @@ do $$ begin
   -- scheduled again by staff: it tries at most 2 times (CodeAnt nitpick, PR #286)
   update public.callbacks set status = 'scheduled' where id = 'cb500000-0000-0000-0000-000000000015';
   assert (select max_attempts from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015') = 2, 'a contacted callback scheduled again tries at most 2 times';
+  assert (select auto_call from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015'), 'with 1 attempt made, the AI still makes the second';
+  -- one that already had its 2 attempts, scheduled again: the AI never makes a third call; staff call (CodeAnt review, PR #286)
+  update public.callbacks set status = 'scheduled', due_at = now() - interval '1 minute' where id = 'cb500000-0000-0000-0000-000000000017';
+  assert (select status || '/' || attempts || '/' || max_attempts || '/' || auto_call from public.callbacks where id = 'cb500000-0000-0000-0000-000000000017')
+         = 'scheduled/2/2/false', 'an exhausted callback scheduled again is for staff, not a third AI call';
   assert not exists (select 1 from public.industry_configurations c, unnest(array['missed_call_follow_up', 'new_lead_callback']) t
                      where (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2), 'no industry starts call automations above 2';
   assert (select count(*) from public.zella_call_attempts_cap_industry_backup where source = 'configuration') > 0, 'the industries'' earlier values are kept';
