@@ -355,8 +355,10 @@ prorated invoice, and must never absorb the prepaid credit. The worker deletes t
 (`prepay_credit_delete:{item}`), sends the change with its unchanged body, and re-creates the credit for the current
 bill total as soon as Stripe returns the change's invoice (`prepay:{sub}:{period}:v{n}:credit_r{k}`). The early bill
 is corrected once the change is paid. Two credits are never on the subscription at once: the swap happens only more
-than an hour before renewal. A change confirmed in the last hour before renewal is made just after the renewal
-invoice exists ("We'll make this change right after your renewal at {time}."). A downgrade or an extra line ending at
+than an hour before renewal. A change confirmed in the last hour before renewal, while
+the credit is placed, is refused (`CHANGE_AFTER_RENEWAL`, with the renewal time on the business's clock): nothing is
+queued or held, because its 15-minute quote would be stale after the renewal (D-161). The owner makes it after the
+renewal, with a new quote. (Changed 5 Dec 2026 from "made just after the renewal"; built in #708.) A downgrade or an extra line ending at
 the period end corrects the credit to the lower total, with the refund of the excess (G-08).
 
 **D-143: the plan change voids and reissues an unpaid early bill.**
@@ -840,7 +842,7 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
 | G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
 | G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
-| G-23 | High | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, the automatic refund of a payment on a voided bill, the email. |
+| G-23 | High (in review, #708) | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, the automatic refund of a payment on a voided bill, the email. |
 
 **Build order after G-23 (main session, 5 Dec 2026):**
 
