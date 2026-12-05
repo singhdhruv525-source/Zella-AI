@@ -8,7 +8,7 @@ import { TERMS_PREFIX } from "../../supabase/functions/_shared/paymentConsent.js
 // Glass checkout): the add ons as tick box rows under the receipt, the required "I agree" box above Pay, and, on Pay
 // now, each add on's progress once the plan payment is confirmed.
 
-// Add ons: a real checkbox per row, its label the whole row (name, one line description, "$29 one time"), grouped by
+// Add ons: a real checkbox per row, its label the whole row (name, one line description, "$30 one time"), grouped by
 // type. Ticking adds a receipt line and changes the total (announced politely by the receipt).
 export function AddonPicker({ offer, selected, onChange, locked = false, note, onRetry }) {
   const groups = groupOffer(offer);

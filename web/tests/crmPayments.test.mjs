@@ -105,24 +105,24 @@ test("stand in: owner only, Pay now confirms only on the server's later look, a 
 
 test("stand in: a pack the bank wants to confirm is finished on the same intent; no card and payments off refuse", async () => {
   const api = createFakeBillingApi({ scenario: "packauth", delay: 0 });
-  const r1 = await api.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0001", await PACK(2900)), r2 = await api.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0001", await PACK(2900));
+  const r1 = await api.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0001", await PACK(3000)), r2 = await api.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0001", await PACK(3000));
   assert.equal(r1.purchase_id, r2.purchase_id, "the same key: the same purchase");
   assert.equal((await api.packStatus(FAKE_BUSINESS, r1.purchase_id)).purchase.status, "pending");
   const failed = (await api.packStatus(FAKE_BUSINESS, r1.purchase_id)).purchase;
   assert.equal(packAnswer(failed).stopped, "needs_action");
-  const act = await api.packActStart(FAKE_BUSINESS, r1.purchase_id, await PACK(2900));
-  assert.equal(act.amount_minor, 2900);
+  const act = await api.packActStart(FAKE_BUSINESS, r1.purchase_id, await PACK(3000));
+  assert.equal(act.amount_minor, 3000);
   await api.packStatus(FAKE_BUSINESS, r1.purchase_id);
   const done = await api.packStatus(FAKE_BUSINESS, r1.purchase_id);
   assert.equal(done.purchase.status, "granted");
   await assert.rejects(api.packActStart(FAKE_BUSINESS, r1.purchase_id), (e) => e.code === "ALREADY_PAID");
   const none = createFakeBillingApi({ scenario: "nocard", delay: 0 });
-  await assert.rejects(none.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0002", await PACK(2900)), (e) => failureKind(e) === "no_card");
+  await assert.rejects(none.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0002", await PACK(3000)), (e) => failureKind(e) === "no_card");
   await assert.rejects(none.cardUpdateStart(FAKE_BUSINESS, "card-key-0001"), (e) => failureKind(e) === "no_card");
   assert.equal(await none.cardSummary(FAKE_BUSINESS), null);
   const off = createFakeBillingApi({ scenario: "off", delay: 0 });
   assert.ok((await off.invoices(FAKE_BUSINESS)).every((i) => i.payable === false));
-  await assert.rejects(off.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0003", await PACK(2900)), (e) => e.code === "PAYMENTS_NOT_LIVE");
+  await assert.rejects(off.packBuy(FAKE_BUSINESS, "minutes_100", "pack-key-0003", await PACK(3000)), (e) => e.code === "PAYMENTS_NOT_LIVE");
 });
 
 test("billing emails: Pay now opens the invoice's own page when the data names it, else the business's Payments page", async () => {
@@ -178,4 +178,19 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
   // a malformed escape: the invoices page, never a page stuck loading (review)
   assert.equal(payRedirect("/pay/invoice/%E0%A4%A", ""), "/app/settings/billing/invoices");
   assert.equal(payRedirect("/pay/invoice/a%2Fb", ""), "/app/settings/billing/pay/a%2Fb", "an odd id stays one path part (the page refuses it)");
+});
+
+// Owner-reviewer SHOULD 1 on the page states (BIZ-7, BIL-1): screenshots go to the owner, so the stand ins' pack prices
+// are the owner's price list (catalog v11, sql/zella_pricing_v11.sql), never figures that look real but aren't.
+test("stand ins: every add on pack costs what catalog v11 says (no invented prices in screenshots)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../../sql/zella_pricing_v11.sql", import.meta.url), "utf8");
+  const v11 = Object.fromEntries(sql.match(/v_new_packs constant text := '([^']+)'/)[1].split(",").map((x) => x.split(":")).map(([k, v]) => [k, Number(v)]));
+  const crm = await createFakeBillingApi({ scenario: "", delay: 0 }).addonCatalog(FAKE_BUSINESS);
+  const { createFakeApi } = await import("../src/onboarding/fakeApi.js");
+  const mem = new Map(); const onb = createFakeApi({ scenario: "pay", storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }, delay: 0 });
+  const id = (await onb.listBusinesses()).businesses[0].business_id;
+  const onbPacks = await onb.addonCatalog(id);
+  assert.ok(crm.length >= 4 && onbPacks.length >= 4, "both stand ins list packs");
+  for (const p of [...crm, ...onbPacks]) assert.equal(p.price_cents, v11[p.code], `${p.code} is ${v11[p.code]} cents in catalog v11`);
 });

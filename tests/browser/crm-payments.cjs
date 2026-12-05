@@ -175,27 +175,27 @@ async function shot(page, look, width, state, axeSource) {
       check(`${tag}: Pay now: the add ons as tick box rows, grouped`, (await a.page.locator(".zgc-addon-group legend").allTextContents()).join(",") === "Minutes,Texts,Emails");
       await a.page.click(".zgc-addon:has-text('100 AI minutes')");
       await a.page.waitForTimeout(150);
-      check(`${tag}: Pay now: the add on is its own receipt line, the total and Pay show $278, with the note that it is charged separately`,
-        (await a.page.locator(".zgc-total strong").innerText()) === "$278" && await a.page.isVisible(".zgc-lines dt:has-text('100 AI minutes')")
-        && await a.page.isVisible(".zgc-pay-foot button:has-text('Pay $278')")
+      check(`${tag}: Pay now: the add on is its own receipt line, the total and Pay show $279, with the note that it is charged separately`,
+        (await a.page.locator(".zgc-total strong").innerText()) === "$279" && await a.page.isVisible(".zgc-lines dt:has-text('100 AI minutes')")
+        && await a.page.isVisible(".zgc-pay-foot button:has-text('Pay $279')")
         && (await a.page.locator(".zgc-addon-onetime").innerText()).includes("Add ons are charged right after your plan"));
       check(`${tag}: Pay now: the agree words with the server's amounts (Auto pay on: the plan's renewal price only)`, (await consentWords(a.page))
-        === "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge $249 to this card and $29 for add ons to my saved card today, and $249 each renewal until I cancel. Add ons are one time.");
-      await pressBlocked(a.page, ".zgc-pay-foot button:has-text('Pay $278')");
+        === "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge $249 to this card and $30 for add ons to my saved card today, and $249 each renewal until I cancel. Add ons are one time.");
+      await pressBlocked(a.page, ".zgc-pay-foot button:has-text('Pay $279')");
       check(`${tag}: Pay now: pressing Pay without ticking announces the error and opens nothing`, (await a.page.locator(".zgc-consent [role=alert]").innerText()) === "Please tick the box to continue."
         && !(await a.page.isVisible(".zgc-slot")));
       await shot(a.page, look, width, "addons", axeSource);
-      await startPay(a.page, "Pay $278");
+      await startPay(a.page, "Pay $279");
       await a.page.waitForSelector(".zgc-slot .zgc-slot-text", { timeout: 10000 }).catch(() => {});
       check(`${tag}: paying: the stand in's card fields and billing address in Payment details, Pay waits for them`, await a.page.isVisible(".zgc-pay .zgc-addr-mock") && await a.page.locator(".zgc-fields input").count() === 0
-        && await a.page.isDisabled(".zgc-pay-foot button:has-text('Pay $278')"));
+        && await a.page.isDisabled(".zgc-pay-foot button:has-text('Pay $279')"));
       await fillCard(a.page); await waitFilled(a.page); await a.page.waitForTimeout(900);
       check(`${tag}: paying: the card filled from Stripe's preview, nothing more`, (await a.page.locator(".zgc-cardcol .zgc-card-front .zgc-cf-number").innerText()) === "•••• •••• •••• 4242" && onlyLast4AndExpiry(await cardText(a.page)));
       check(`${tag}: Stripe.js is never loaded by the stand in`, await a.page.evaluate(() => ![...document.scripts].some((s) => s.src.includes("stripe.com"))));
       await shot(a.page, look, width, "paying", axeSource);
       const smallPay = await smallTargets(a.page);
       check(`${tag}: paying: every button and link is at least 44 px tall`, smallPay.length === 0, JSON.stringify(smallPay));
-      await a.page.click(".zgc-pay-foot button:has-text('Pay $278')");
+      await a.page.click(".zgc-pay-foot button:has-text('Pay $279')");
       await a.page.waitForSelector(".zgc.is-confirming", { timeout: 8000 }).catch(() => {});
       await a.page.waitForTimeout(250);
       check(`${tag}: processing: confirming, nothing says paid`, await a.page.isVisible(".zgc-stage") && !(await a.page.isVisible("#zgc-status:has-text('Payment confirmed')")));
@@ -253,18 +253,18 @@ async function shot(page, look, width, state, axeSource) {
       await p.page.waitForSelector(".zpay-row", { timeout: 10000 }).catch(() => {});
       await p.page.click(".zpay-row:has-text('100 AI minutes') button:has-text('Buy')");
       await p.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
-      check(`${tag}: pack: the price from the server and the card it is charged to`, (await p.page.locator(".zgc-total strong").innerText()) === "$29" && await p.page.isVisible("text=We'll charge your saved Visa •••• 4242."));
+      check(`${tag}: pack: the price from the server and the card it is charged to`, (await p.page.locator(".zgc-total strong").innerText()) === "$30" && await p.page.isVisible("text=We'll charge your saved Visa •••• 4242."));
       check(`${tag}: pack: the same receipt panel and the pack's own agree words`, (await consentWords(p.page))
-        === "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge $29 today for this add on." && await p.page.isVisible(".zgc-summary .zgc-lines dt:has-text('100 AI minutes')"));
+        === "I agree to the Terms and Privacy Policy and authorize Zella Voice to charge $30 today for this add on." && await p.page.isVisible(".zgc-summary .zgc-lines dt:has-text('100 AI minutes')"));
       await shot(p.page, look, width, "pack-confirm", axeSource);
       await agree(p.page);
-      await p.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+      await p.page.click(".zgc-pay-foot button:has-text('Pay $30')");
       await p.page.waitForSelector(".zgc.is-error", { timeout: 15000 }).catch(() => {});
       check(`${tag}: pack: the bank wants to confirm, nothing added`, (await p.page.locator("#zgc-status").innerText()) === "Your bank wants to confirm this payment");
       await shot(p.page, look, width, "pack-action", axeSource);
       await p.page.click("button:has-text('Confirm with your bank')");
       await fillCard(p.page); await waitFilled(p.page);
-      await p.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+      await p.page.click(".zgc-pay-foot button:has-text('Pay $30')");
       await p.page.waitForSelector(".zgc.is-confirmed", { timeout: 15000 }).catch(() => {});
       await p.page.waitForTimeout(4200);
       check(`${tag}: pack: added only when the server grants it`, (await p.page.locator("#zgc-status").innerText()) === "100 AI minutes added");
@@ -277,7 +277,7 @@ async function shot(page, look, width, state, axeSource) {
       await n.page.click(".zpay-row:has-text('100 AI minutes') button:has-text('Buy')");
       await n.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
       await agree(n.page);
-      await n.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+      await n.page.click(".zgc-pay-foot button:has-text('Pay $30')");
       await n.page.waitForSelector(".zgc.is-error", { timeout: 10000 }).catch(() => {});
       check(`${tag}: no card: says so and offers Update card`, (await n.page.locator("#zgc-status").innerText()) === "There's no card to charge" && await n.page.isVisible(".zgc-pay-foot button:has-text('Update card')"));
       await shot(n.page, look, width, "no-card", axeSource);
@@ -458,10 +458,10 @@ async function shot(page, look, width, state, axeSource) {
     const f = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/pay/${OPEN}?scenario=addonfail`);
     await f.page.waitForSelector(".zgc-addon", { timeout: 10000 }).catch(() => {});
     await f.page.click(".zgc-addon:has-text('100 AI minutes')"); await f.page.click(".zgc-addon:has-text('500 texts')");
-    check("add ons: two ticked, $249 + $29 + $18 = $296", (await f.page.locator(".zgc-total strong").innerText()) === "$296");
-    await startPay(f.page, "Pay $296");
+    check("add ons: two ticked, $249 + $30 + $18 = $297", (await f.page.locator(".zgc-total strong").innerText()) === "$297");
+    await startPay(f.page, "Pay $297");
     await fillCard(f.page); await waitFilled(f.page);
-    await f.page.dblclick(".zgc-pay-foot button:has-text('Pay $296')").catch(() => {});
+    await f.page.dblclick(".zgc-pay-foot button:has-text('Pay $297')").catch(() => {});
     await f.page.waitForSelector(".zgc.is-confirming, .zgc.is-confirmed", { timeout: 10000 }).catch(() => {});
     check("add ons: a double click on Pay makes one confirm of the plan payment", (await f.page.evaluate(() => window.__zgcConfirms)) === 1);
     // a reload while the plan payment is confirming: the server's answers carry on, the add ons with their keys
@@ -558,7 +558,7 @@ async function shot(page, look, width, state, axeSource) {
     const k = await open(browser, look, W.viewport, `/app/settings/billing/pack/minutes_100?scenario=packdeclined`);
     await k.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
     await agree(k.page);
-    await k.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+    await k.page.click(".zgc-pay-foot button:has-text('Pay $30')");
     await k.page.waitForSelector(".zgc.is-error", { timeout: 15000 }).catch(() => {});
     check(`${look.name}: pack: the saved card declined, said as Stripe's code means it, Pay with another card`, (await k.page.locator("#zgc-status").innerText().catch(() => "")) === "Your saved card was declined"
       && (await k.page.locator(".zgc-status p").first().innerText().catch(() => "")).startsWith("This card doesn't have enough funds.") && await k.page.isVisible("button:has-text('Pay with another card')"));
@@ -592,7 +592,7 @@ async function shot(page, look, width, state, axeSource) {
     // bought, then reloaded while the card lookup fails again (review round 4): the purchase's status still comes from the
     // server, beside the card error, which never claims anything about the payment
     await agree(cf.page);
-    await cf.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+    await cf.page.click(".zgc-pay-foot button:has-text('Pay $30')");
     await cf.page.waitForSelector(".zgc.is-confirmed", { timeout: 15000 }).catch(() => {});
     await cf.page.reload();
     await cf.page.waitForSelector(".zob-state.error", { timeout: 10000 }).catch(() => {});
@@ -605,7 +605,7 @@ async function shot(page, look, width, state, axeSource) {
     const q = await open(browser, look, W.viewport, `/app/settings/billing/pack/minutes_100?scenario=packcancelled`);
     await q.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
     await agree(q.page);
-    await q.page.click(".zgc-pay-foot button:has-text('Pay $29')");
+    await q.page.click(".zgc-pay-foot button:has-text('Pay $30')");
     await q.page.waitForSelector(".zgc.is-error", { timeout: 15000 }).catch(() => {});
     check(`${look.name}: pack cancelled: "This add on wasn't bought. You weren't charged." with Try again, not processing`,
       (await q.page.locator("#zgc-status").innerText().catch(() => "")) === "This add on wasn't bought"
@@ -615,7 +615,7 @@ async function shot(page, look, width, state, axeSource) {
     await shot(q.page, look, W, "pack-cancelled", axe);
     await q.page.click(".zgc button:has-text('Try again')");
     await agree(q.page).catch(() => {});
-    await q.page.click(".zgc-pay-foot button:has-text('Pay $29')").catch(() => {});
+    await q.page.click(".zgc-pay-foot button:has-text('Pay $30')").catch(() => {});
     await q.page.waitForSelector(".zgc.is-confirmed", { timeout: 15000 }).catch(() => {});
     const secondPurchase = new URL(q.page.url()).searchParams.get("purchase");
     check(`${look.name}: pack cancelled: Try again makes a new purchase that the server confirms`,
@@ -679,7 +679,7 @@ async function shot(page, look, width, state, axeSource) {
     await fillCard(v.page);
     await waitFilled(v.page);
     await v.page.waitForTimeout(1200);
-    await v.page.click(".zgc-pay-foot button:has-text('Pay $278')");
+    await v.page.click(".zgc-pay-foot button:has-text('Pay $279')");
     await v.page.waitForSelector(".zgc.is-confirmed", { timeout: 15000 }).catch(() => {});
     await v.page.waitForSelector(".zgc-addon-step.is-added", { timeout: 15000 }).catch(() => {});
     await v.page.waitForTimeout(4500);

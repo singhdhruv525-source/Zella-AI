@@ -19,10 +19,10 @@ import { mountStandInCard } from "../billing/standinForm.js";
 import { consentHash, consentText } from "../../supabase/functions/_shared/paymentConsent.js";
 
 // the packs on offer at the Pay step (as zella_owner_addon_catalog answers; made up for the stand in)
-const ADDONS = [{ code: "minutes_100", resource: "minutes", quantity: 100, price_cents: 2900, currency: "usd" },
-  { code: "minutes_250", resource: "minutes", quantity: 250, price_cents: 8900, currency: "usd" },
+const ADDONS = [{ code: "minutes_100", resource: "minutes", quantity: 100, price_cents: 3000, currency: "usd" },
+  { code: "minutes_250", resource: "minutes", quantity: 250, price_cents: 7000, currency: "usd" },
   { code: "texts_500", resource: "texts", quantity: 500, price_cents: 1800, currency: "usd" },
-  { code: "emails_10000", resource: "emails", quantity: 10000, price_cents: 2500, currency: "usd" }];
+  { code: "emails_10000", resource: "emails", quantity: 10000, price_cents: 1000, currency: "usd" }];
 const DUE = 89800, RENEWAL = 24900;
 
 const KEY = "zella.onboardingFake.v2";

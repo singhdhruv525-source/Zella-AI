@@ -86,7 +86,7 @@ test("CRM stand in, Pay now with add ons: refused without the agreement; the pla
   const offer = offerFrom(await api.addonCatalog(FAKE_BUSINESS));
   assert.ok(offer.length >= 3);
   const addons = [{ code: "minutes_100", key: "pay-now-key-a1" }, { code: "texts_500", key: "pay-now-key-b1" }];
-  const words = invoiceConsent({ planMinor: 24900, addonsMinor: 2900 + 1800, autopay: true, renewalMinor: 24900 });
+  const words = invoiceConsent({ planMinor: 24900, addonsMinor: 3000 + 1800, autopay: true, renewalMinor: 24900 });
   await assert.rejects(api.invoiceStart(OPEN, { addons }), (e) => e.code === "CONSENT_REQUIRED");
   await assert.rejects(api.invoiceStart(OPEN, { addons, consentHash: await consentHash(planConsent({ todayMinor: 24900, autopay: true, renewalMinor: 24900 })) }),
     (e) => e.code === "CONSENT_MISMATCH", "the words without the add ons");
@@ -120,7 +120,7 @@ test("CRM stand in, Pay now with add ons: refused without the agreement; the pla
   assert.equal((await reloaded.packBuy(FAKE_BUSINESS, "texts_500", "pay-now-key-b1", { invoiceId: OPEN, consentHash: hash })).purchase_id, p2.purchase_id, "Try again with the same key: that pack only");
   // the pack page: its own words, at the catalogue's price
   await assert.rejects(reloaded.packBuy(FAKE_BUSINESS, "emails_10000", "pack-page-key-1", { consentHash: await consentHash(packConsent(2900)) }), (e) => e.code === "CONSENT_MISMATCH");
-  assert.ok((await reloaded.packBuy(FAKE_BUSINESS, "emails_10000", "pack-page-key-1", { consentHash: await consentHash(packConsent(2500)) })).purchase_id);
+  assert.ok((await reloaded.packBuy(FAKE_BUSINESS, "emails_10000", "pack-page-key-1", { consentHash: await consentHash(packConsent(1000)) })).purchase_id);
   await assert.rejects(reloaded.packActStart(FAKE_BUSINESS, p2.purchase_id, {}), (e) => e.code === "CONSENT_REQUIRED", "finishing a pack needs the agreement too");
   delete globalThis.sessionStorage;
 });
@@ -154,10 +154,10 @@ test("onboarding stand in: the plan and the packs in one checkout; other words r
   await assert.rejects(api.startCheckout(id, "a-good-key-1", { packs: ["minutes_100", "texts_500"], consentHash: await consentHash(planConsent({ todayMinor: 89800, autopay: true, renewalMinor: 24900 })) }),
     (e) => e.code === "CONSENT_MISMATCH");
   const r = await api.startCheckout(id, "a-good-key-1", { packs: ["texts_500", "minutes_100"], consentHash: await consentHash(t1) });
-  assert.deepEqual([r.status, r.amount_minor, r.addons], ["open", 94500, ["minutes_100", "texts_500"]], "one payment of $945 for the plan, the setup fee and both packs");
-  const t2 = planConsent({ todayMinor: 89800 + 2900, autopay: false, renewalMinor: 24900, addonsMinor: 2900 });
+  assert.deepEqual([r.status, r.amount_minor, r.addons], ["open", 94600, ["minutes_100", "texts_500"]], "one payment of $946 for the plan, the setup fee and both packs");
+  const t2 = planConsent({ todayMinor: 89800 + 3000, autopay: false, renewalMinor: 24900, addonsMinor: 3000 });
   const r2 = await api.startCheckout(id, "a-good-key-1", { packs: ["minutes_100"], autopay: false, consentHash: await consentHash(t2) });
-  assert.equal(r2.amount_minor, 92700, "the new selection's own amount (the old session expired first)");
+  assert.equal(r2.amount_minor, 92800, "the new selection's own amount (the old session expired first)");
 });
 
 test("onboarding stand in: a later Auto pay change wins over the checkout's off choice (review)", async () => {
@@ -261,7 +261,7 @@ test("CRM stand in, two tabs with different add ons: the second tab's Pay waits 
   globalThis.sessionStorage = memory();
   const api = createFakeBillingApi({ scenario: "", delay: 0 });
   const one = [{ code: "minutes_100", key: "tab-one-key-001" }], two = [{ code: "texts_500", key: "tab-two-key-001" }];
-  const h1 = await consentHash(invoiceConsent({ planMinor: 24900, addonsMinor: 2900, autopay: true, renewalMinor: 24900 }));
+  const h1 = await consentHash(invoiceConsent({ planMinor: 24900, addonsMinor: 3000, autopay: true, renewalMinor: 24900 }));
   const h2 = await consentHash(invoiceConsent({ planMinor: 24900, addonsMinor: 1800, autopay: true, renewalMinor: 24900 }));
   await api.invoiceStart(OPEN, { addons: one, consentHash: h1, autopay: true, submit: true });
   await assert.rejects(api.invoiceStart(OPEN, { addons: two, consentHash: h2, autopay: true, submit: true }), (e) => e.code === "ADDONS_IN_PROGRESS");
@@ -315,7 +315,7 @@ test("review round 3: a cancelled pack purchase is final: its own words and Try 
   assert.equal(reduce(stopped, { type: "RETRY" }).state, "idle", "Try again goes back to Pay");
   globalThis.sessionStorage = memory();
   const api = createFakeBillingApi({ scenario: "packcancelled", delay: 0 });
-  const hash = await consentHash(packConsent(2900));
+  const hash = await consentHash(packConsent(3000));
   const first = await api.packBuy(FAKE_BUSINESS, "minutes_100", "pack-cancel-key-1", { consentHash: hash });
   await api.packStatus(FAKE_BUSINESS, first.purchase_id);
   assert.equal(packAnswer((await api.packStatus(FAKE_BUSINESS, first.purchase_id)).purchase).stopped, "pack_cancelled");
@@ -424,4 +424,7 @@ test("page states words (UX writer, 5 Dec 2026): one 'Confirming your payment', 
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/GlassCheckout.jsx", import.meta.url), "utf8");
   assert.match(src, /unknown \? "Checking your payment…" : "Keep this page open\."\}<\/p>/, "the caption under the spinner never repeats the status box");
+  // the slow (pending) state too: the box already says "Still confirming" (UX writer answer (a): "pending: same")
+  assert.doesNotMatch(src, /m\.state === "pending" \? "Still confirming"/, "pending: the caption never repeats the box's label");
+  assert.match(src, /m\.state === "confirmed" \? words\.label : unknown \? "Checking your payment…" : "Keep this page open\."/);
 });

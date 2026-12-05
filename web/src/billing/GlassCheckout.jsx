@@ -428,7 +428,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
             {m.state !== "confirmed" && (
               <svg className="zgc-ring" viewBox="0 0 40 40" width="40" height="40"><circle className="zgc-ring-track" cx="20" cy="20" r="16" /><circle className="zgc-ring-arc" cx="20" cy="20" r="16" /></svg>
             )}
-            <p className="zgc-stage-caption">{m.state === "confirmed" ? words.label : m.state === "pending" ? "Still confirming" : unknown ? "Checking your payment…" : "Keep this page open."}</p>
+            <p className="zgc-stage-caption">{m.state === "confirmed" ? words.label : unknown ? "Checking your payment…" : "Keep this page open."}</p>
           </div>
         )}
       </div>
