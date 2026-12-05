@@ -17,7 +17,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["813673f0127900cc9b20cf873ac65c90", "88958234998d0809de6eadacc07e9025"],
+    "public.zella_payment_stop(uuid)": ["669c501322c63aa7c7a9a495f0ec4693", "39bb5bcef10265526d4026de95bd5951"],
     "public.zella_stripe_grant_subscription_cycle(jsonb,jsonb)": ["96ca750a5334b9d42954f18ce6e90762", "50773555952d10fdf6b47b01628caf81"],
     "public.zella_billing_email_invoice_trg()": ["9ed45258cca4a2d0e85fb4b82d0d6d64", "64f265923d6654d0cedbfba345ac9ba8"]
   }';
