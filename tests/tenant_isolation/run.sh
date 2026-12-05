@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Tenant isolation proof cases (docs/TENANT_ISOLATION_AUDIT.md) on an ISOLATED copy of production's structure
+# (tests/lib/build_live.sh), never production. Prints PASS or KNOWN FAIL per finding; exits 1 while any finding is
+# open. KNOWN FAILURES: not part of green CI until every finding is fixed.
+#   tests/tenant_isolation/run.sh            ZTI_DB (default zti_proof) is built, used and dropped by exact name.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZTI_DB:-zti_proof}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+out=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB" -f "$HERE/proof_test.sql" 2>&1); code=$?
+psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+echo "$out" | grep -E '^(PASS|KNOWN FAIL)|ERROR'
+[ $code -ne 0 ] && { echo "FAIL the proof file stopped"; exit 1; }
+open=$(echo "$out" | grep -c '^KNOWN FAIL'); echo "$(echo "$out" | grep -c '^PASS') passed, $open known failures"
+[ "$open" = 0 ]
