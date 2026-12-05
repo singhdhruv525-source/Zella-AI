@@ -321,3 +321,29 @@ test("the Payments panel reads the server's stop and shows one alert: paused, or
   assert.match(src, /Keep Auto pay on/); assert.match(src, /Turn Auto pay off/); assert.match(src, /Keep Auto pay off/); assert.match(src, /Turn Auto pay on/);
   assert.doesNotMatch(src, />Cancel</, "a billing switch's dialog never says Cancel (reads as cancelling the plan)");
 });
+
+// CodeAnt review chat on #702 (5 Dec 2026), finding 1: a paid plan near or past its renewal (renewal_due, set by the
+// business clock in the 3 days before; older paused_nonpayment rows) still has its renewal date. Only a plan with no
+// confirmed payment yet (trial, pending) reads "appears here once your first payment is confirmed" (UX-1, NN-11).
+test("the renewal date shows for every paid plan status, renewal_due and paused_nonpayment included", async () => {
+  const { hasRenewalDate } = await import("../src/billing/payState.js");
+  for (const status of ["active", "past_due", "renewal_due", "paused_nonpayment"]) assert.equal(hasRenewalDate({ status, current_period_end: "2026-11-30T00:00:00Z" }), true, status);
+  for (const status of ["trial", "pending_payment", "cancelled", "expired", undefined]) assert.equal(hasRenewalDate({ status, current_period_end: "2026-11-30T00:00:00Z" }), false, String(status));
+  assert.equal(hasRenewalDate({ status: "active", current_period_end: null }), false, "no date, nothing to show");
+  assert.equal(hasRenewalDate(null), false);
+});
+
+// Finding 2: past due (the server's subscription status) and not paused, whatever Auto pay says: never "renews on" a date
+// that has gone by, never "We'll charge" the card that just failed. The renewal date was <date> once it has gone by;
+// a bill past due inside the period keeps "Your plan renews on <date>." with no promise of a charge (NN-11, UX-1).
+test("past due, not paused: the lead never says 'renews on' a passed date or 'We'll charge'", async () => {
+  const { pastDueLead } = await import("../src/billing/payState.js");
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  assert.equal(pastDueLead({ periodEnd: "2026-11-30T00:00:00Z", now }), "was");
+  assert.equal(pastDueLead({ periodEnd: "2026-12-30T00:00:00Z", now }), "renews");
+  assert.equal(pastDueLead({ periodEnd: "not a date", now }), "none");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /hasRenewalDate\(sub\)/, "the panel asks the one rule for the date");
+  assert.match(src, /sub\?\.status === "past_due" && !\(apKnown && !apOn\)/, "past due with Auto pay on or not known gets its own lead before the 'We'll charge' one");
+});

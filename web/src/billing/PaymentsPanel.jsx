@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffRule, autopayOffView, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer, stopAlert } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, packAnswer, pastDueLead, stopAlert } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -90,7 +90,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   }
   const { overview, invoices, card, autopay, stop } = data;
   const sub = overview?.subscription;
-  const active = sub?.current_period_end && ["active", "past_due"].includes(sub.status);
+  const active = hasRenewalDate(sub);
   const renews = active ? day(sub.current_period_end) : null;
   const which = cardLine(card);
   // Auto pay as the server says it (review): a lookup that failed or hasn't answered is "not known", never "on"; no
@@ -122,6 +122,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
           // paused (any server reason): the renewal date that went unpaid; only a paid plan bill moves it (NN-11)
           : paused ? <>Your renewal date was <strong>{renews}</strong>.</>
+          // past due, not paused, Auto pay on or not known: never "renews on" a passed date or "We'll charge" the card that
+          // failed; the alert below says what to do (CodeAnt review chat on #702, NN-11)
+          : sub?.status === "past_due" && !(apKnown && !apOn) ? (pastDueLead({ periodEnd: sub.current_period_end, now: Date.now() }) === "was"
+            ? <>Your renewal date was <strong>{renews}</strong>.</> : <>Your plan renews on <strong>{renews}</strong>.</>)
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
           : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text

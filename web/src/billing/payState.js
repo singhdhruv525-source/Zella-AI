@@ -55,6 +55,23 @@ export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
   return { kind: "ahead", alert: null, text: hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
 }
 
+// The plan's renewal date shows for every paid plan status (CodeAnt review chat on #702): active, past_due, renewal_due
+// (the business clock's 3 days before the renewal) and older paused_nonpayment rows. Trial or pending plans have no
+// confirmed payment yet, so the page says the date appears once one is (UX-1, NN-11).
+const RENEWAL_STATUSES = ["active", "past_due", "renewal_due", "paused_nonpayment"];
+export function hasRenewalDate(sub) {
+  return Boolean(sub?.current_period_end) && RENEWAL_STATUSES.includes(sub?.status);
+}
+
+// Past due (the server's status) and not paused, with Auto pay on or not known: "was" once the renewal date has gone by,
+// "renews" for a bill past due inside the period, never "We'll charge" the card that failed (CodeAnt review chat on #702).
+// The browser's date only says ahead or passed; it never decides past due.
+export function pastDueLead({ periodEnd, now }) {
+  const end = Date.parse(periodEnd ?? "");
+  if (!Number.isFinite(end)) return "none";
+  return end <= now ? "was" : "renews";
+}
+
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
 // and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
 // (the date once, UX writer, 5 Dec 2026). pastDue (the server's subscription status, never the browser's date): the

@@ -125,7 +125,10 @@ async function shot(page, look, width, state, axeSource) {
       // ---- the list, then Pay now on the open invoice ----
       const a = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`);
       await a.page.waitForSelector(".zpay-row", { timeout: 10000 }).catch(() => {});
-      check(`${tag}: auto charge: the renewal date and the saved card from Stripe`, (await a.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
+      // CodeAnt review chat on #702: the stand in is past due (the charge failed) with Auto pay on; the lead never says
+      // "renews on" the date that went by or "We'll charge" the card that failed (NN-11). The saved card line is checked
+      // on the paid (active) stand in below.
+      check(`${tag}: past due, Auto pay on: "Your renewal date was Nov 30, 2026.", no "We'll charge"`, (await a.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
       check(`${tag}: Auto pay: a switch, on, for the owner`, (await a.page.getAttribute(".zpay-autopay [role=switch]", "aria-checked")) === "true");
       check(`${tag}: the open invoice offers Pay now, the paid one doesn't`, (await a.page.locator(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')").count()) === 1
         && (await a.page.locator(".zpay-row[data-invoice='ZV-0031'] button:has-text('Pay now')").count()) === 0);
@@ -310,7 +313,7 @@ async function shot(page, look, width, state, axeSource) {
       await shot(t.page, look, width, "autopay-confirm-on", axeSource);
       await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay on')");
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "true" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      check(`${tag}: back on: renews on the date, the saved card`, (await t.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
+      check(`${tag}: back on, still past due: the renewal date that went by, no "We'll charge"`, (await t.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
       check(`${tag}: no page errors, nothing left this machine`, t.errors.length === 0 && t.hits.length === 0, [...t.errors, ...t.hits].join("; "));
       await t.ctx.close();
       // the server says the stop is in force (zella_payment_stop_state, #691), for every reason (lead's review of #702): one
@@ -449,6 +452,7 @@ async function shot(page, look, width, state, axeSource) {
     // nothing open: what's next, information only (paying early isn't offered, owner decision 27 Nov 2026)
     const x = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=paid`);
     await x.page.waitForSelector(".zpay-next", { timeout: 10000 }).catch(() => {});
+    check("paid and active, Auto pay on: the lead names the renewal date and the saved card from Stripe", (await x.page.locator(".zpay-lead").innerText()) === "Your plan renews on Nov 30, 2026. We'll charge your Visa •••• 4242.");
     check("nothing open: \"Next payment: $249 on Nov 30, 2026\" with the Auto pay status, and no way to pay early",
       (await x.page.locator(".zpay-next").innerText()).includes("Next payment: $249 on Nov 30, 2026") && (await x.page.locator(".zpay-next").innerText()).includes("Auto pay is on")
       && (await x.page.locator("button:has-text('Pay now')").count()) === 0);
