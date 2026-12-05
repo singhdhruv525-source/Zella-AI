@@ -31,7 +31,7 @@
 --      renewal carrying it is held by the line binding), a lost cleanup step raises an urgent alert naming it, and a
 --      failed bill paid while its credit delete is held raises the refund-or-void alert (CodeAnt B, C); reading
 --      Stripe's pending items to settle these is G-40. An item whose reply was lost (or is still on its way) may be on
---      the draft: the draft is not deleted (Stripe would return the item to pending, where the renewal charges it), and
+--      the draft: the draft is not deleted (Stripe may return the item to pending, where the renewal charges it), and
 --      an urgent alert (prepaid_item_unknown) names the item key and the draft for a person (CodeAnt on #703). A renewal that
 --      used the credit of an unpaid bill that bills nothing (failed, being withdrawn, withdrawn or held) raises the
 --      urgent alert "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and is paid again: a credit delete not sent yet
@@ -90,7 +90,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_for(public.billing_outbox)": "53b5e72adaaa1c7e00b0b935a2bd495c",
     "public.zella_prepaid_bill_issue(uuid)": "6d237af8a9989d7e691ee219c6e56456",
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "0f5af7b41dc0031c20bcca47fd409301",
-    "public.zella_prepaid_bill_sweep(integer)": "0faf893a062ab7bba91e40441c34d165",
+    "public.zella_prepaid_bill_sweep(integer)": "a3a5a45d8a2a60bab5263d1fb1ae6948",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "70acb6259c08c947543405cd02ed150d",
     "public.zella_prepaid_bills_nothing(public.prepaid_bills)": "7a6542d6a27c8d1fa99348c5757d26fc",
     "public.zella_prepaid_bills_same_business()": "41a7ac025c479da90ac5a9a26cd0cf52",
@@ -407,7 +407,7 @@ begin
     if r.kind = 'prepay_item' and r.stripe_item_id is null then   -- the item may be on the draft: the draft is kept (advance)
       perform public.zella_platform_alert('prepaid_item_unknown', 'An early bill item may exist that we did not record: a person deletes the draft and its item',
         'item key ' || r.idempotency_key || '; draft ' || coalesce(r.stripe_invoice_id, 'unknown')
-          || '. Deleting the draft returns its item to pending, where the renewal would charge it: delete the draft and then the item (void the invoice if it was finalized)',
+          || '. Stripe may return a deleted draft''s item to pending, where the renewal would charge it: delete the draft and then the item (void the invoice if it was finalized)',
         'urgent', r.business_id, 'prepaid_item_unknown:' || r.id);
     end if;
     if r.kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize') then
