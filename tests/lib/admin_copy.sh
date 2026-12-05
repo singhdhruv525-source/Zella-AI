@@ -7,7 +7,8 @@
 #   as <service|anon|user id> <sql>  runs the SQL in one transaction as that caller (signed in callers at aal2)
 zella_admin_copy() {
   local f
-  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null || exit 1
+  "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $DB" -c "create database $DB template $TEMPLATE" > /dev/null \
+    || { echo "FAIL could not recreate $DB from $TEMPLATE"; exit 1; }
   for f in zella_writing_cleanup zella_admin_permissions zella_admin_mfa; do "${P[@]}" -d $DB -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { echo "FAIL $f"; exit 1; }; done
   "${P[@]}" -d $DB -f "$1" > /dev/null || { echo "FAIL fixtures"; exit 1; }
 }
