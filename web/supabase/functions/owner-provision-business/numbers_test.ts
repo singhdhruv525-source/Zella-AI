@@ -11,7 +11,7 @@ const kit = {
   obj: (v: unknown) => v && typeof v === "object" ? v as Record<string, unknown> : {},
   requireId: (v: unknown) => String(v), InputError,
 } as never;
-const ctx = { userId: "signed-in-admin", role: "platform_operations", aal: "aal2", mfa: true };
+const ctx = { userId: "signed-in-admin", role: "platform_operations", platformOwner: false, aal: "aal2", mfa: true };
 
 // One number, owned by business-a. Records every write and the filters it carried.
 function db() {

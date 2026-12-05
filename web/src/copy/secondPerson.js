@@ -15,7 +15,7 @@ export const requestStatus = (status) => REQUEST_STATUS[status] ?? { text: "Unkn
 export function whyNotYou(row, approver) {
   if (row.status !== "requested") return "";
   if (row.mine) return "You asked for this, so someone else decides it.";
-  if (!approver) return "A Zella Voice owner or an approving admin decides this.";
+  if (!approver) return "A Zella Voice owner decides this.";
   return "";
 }
 
@@ -44,12 +44,23 @@ export const listOrNull = (data, key) => (Array.isArray(data?.[key]) ? data[key]
 export function decideOutcome(r) {
   if (r?.status === "applied") return "Approved and on.";
   if (r?.status === "waiting") {
-    const who = r.waiting_for === "owner" ? "the owner" : r.waiting_for === "partner" ? "the partner" : "the other approver";
-    return `Your yes is saved. It switches on once ${who} says yes too.`;
+    return "Your yes is saved. It switches on once the other Zella Voice owner says yes too.";
   }
   if (r?.status === "expired") return "That request had expired. Nothing was changed.";
   if (r?.status === "rejected") return "Rejected. Nothing was changed.";
   return "Sent. Refresh the page to see where the request stands.";
+}
+
+// What an access decision did, from the server's answer (owner-provision-business access_request_decide). An owner
+// change that applied but couldn't sign the person out keeps "applied" and says so, with the edge's words pointing to
+// Sign out everywhere (review 6194759454, UX-1); an answer this page doesn't know is never reported as a rejection.
+export function accessDecideNotice(r) {
+  if (r?.status === "applied") {
+    return r.sessionsWarning ? { text: `Approved and applied. ${r.sessionsWarning}`, tone: "warn" } : { text: "Approved and applied.", tone: "success" };
+  }
+  if (r?.status === "expired") return { text: "That request had expired. Nothing was changed.", tone: "success" };
+  if (r?.status === "rejected") return { text: "Rejected. Nothing was changed.", tone: "success" };
+  return { text: "Sent. Refresh the page to see where the request stands.", tone: "" };
 }
 
 // What an AI model decision did, from the server's answer. An answer this page doesn't know is never reported as a

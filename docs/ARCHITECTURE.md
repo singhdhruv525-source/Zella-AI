@@ -408,9 +408,10 @@ Every business has independent:
 | REQ-COM-ISO-03 | Opt-outs and consent are recorded **per business**: a STOP to Business A does not opt the person out of Business B. Platform-level legal blocks are a separate, explicit list. |
 | REQ-COM-ISO-04 | Changing A's missed-call template never changes B's; templates resolve platform → industry → **A's own override**. |
 | REQ-COM-ISO-05 | Platform-wide spam intelligence may use counts across businesses (e.g. "seen at 3 businesses") but never exposes another business's data or customer identity. |
-| REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). |
+| REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). Applied after `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`, whose rules it keeps (§18.5a, "Message only and contact hours together"). |
 | REQ-COM-ISO-07 | **Inbound texts (built, not applied: `sql/zella_texting_inbound.sql`).** `zella_receive_inbound_sms` binds a text to the business that owns the number it was sent to. The one exception to REQ-COM-ISO-03: a STOP to the shared platform number, which every business used before REQ-COM-ISO-06, opts the sender out of texts from every business that really texted them in the last 90 days, with an alert; nothing else to the shared number, and nothing to an unowned number, is given to any business (quarantined with an alert in `platform_alerts`). No provider webhook calls it yet. |
 | REQ-COM-ISO-08 | **Text pumping guard (owner decision D8, built, not applied: `sql/zella_texting_range_guard.sql`).** More than 20 live texts to one number range (+1, area code, exchange) within 10 minutes pauses that range (`sms_range_holds`) with an urgent `sms_range_paused` alert; texts to it are held (back to pending with the reason) until an admin with comms.manage lifts the pause with a reason (audited). |
+| REQ-COM-ISO-09 | **Text alerts to a business's own team (owner decisions, 4 Dec 2026; built, not applied: `sql/zella_staff_sms_dry_run.sql`).** Urgent alerts are texted from the Zella Voice platform number to owners, admins and the person named, when they turned text alerts on, at most 5 per business per hour. While `sms_live` is off or no sender number is set, each alert that would be texted is recorded as `dry_run` with its reason (`staff_notifications.sms_reason`: `sms_live_off`, `no_sender`) by the insert trigger, and the claim records any still waiting the same way; it is never left pending to expire (`ARC-8`, `AUT-4`). No worker is woken while texting is off, so the every minute dispatcher (`zella_dispatch_n8n`) calls the claim itself (at most 25 a run, whatever `n8n_dispatch_enabled` says): alerts waiting when texting is switched off, or when the file is applied, are recorded on its next runs instead of expiring or being sent if texting comes back on (`ARC-5`); a failure raises one grouped `scheduler_failed` alert and never stops the dispatcher. Skips keep their reason (`business_inactive`, `hourly_limit`). An emergency (`emergency_call`) is never texted: it reaches the business by email from Zella Voice and the in-app pop-up only; one still waiting from before the file is skipped (`emergency_not_texted`), with texting on or off, never recorded as a dry run. A text already handed to n8n can't be recalled by the file, so the rollout first checks that none is in flight (`docs/admin/DEPLOY_ORDER.md`). The switch check lives in one function, `zella_staff_sms_off_reason()` (server only). |
 
 ### 6.7 Vapi and AI receptionist isolation
 
@@ -875,7 +876,8 @@ It checks, in order:
    whose planned time moves only earlier (below). When no allowed time exists at all, the item is
    skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`). Calls keep 08:00–21:00 in the called person's
    zone (the customer's, else the business's). One database function decides every case, `zella_contact_window`
-   (§9.6):
+   (§9.6). Where a business is in message only (§18.5a), that check comes before the window and nothing automated
+   goes out at any hour; the order of every check is in §18.5a, "Message only and contact hours together":
 
    | Contact | Allowed window | Outside the window |
    |---|---|---|
@@ -1835,6 +1837,14 @@ Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
    urgent alert, all on by default; a stored per person choice is honoured, but no screen writes one, since there is
    no notification preferences page (§28); one person's notification to that person, the rest to owners and admins) are written as email N1 in strict mode (a missing fact stops the email, never a sample value) and queued in
    the platform outbox (`platform_emails`) under `email:N1:<notification>:<person>`, unique per business.
+   An emergency (`emergency_call`) is the exception (owner decisions, 4 Dec 2026; `sql/zella_emergency_alert_email.sql`,
+   built, not applied, needs #235 first): it is always emailed to the owners and admins, whatever their preferences,
+   as email N2 ("Emergency reported on a call at <time>. Open the CRM to see it.", the time on the business's clock,
+   `DB-10`; a button that opens the call, `/app/calls?call=<id>`; no caller details, `PRV-3`, `COM-5`), keyed
+   `email:N2:<notification>:<person>`. The notification names its call (`entity_id`), and the CRM call view reads the
+   real outbox state of those emails through `zella_call_alert_email(call)` (members only): waiting, queued, emailed,
+   not sent (dry run while email is off), or could not be sent (`UX-2`). This email path sends no text, and an emergency
+   is never texted at all (owner decision D-81, 4 Dec 2026: email plus the in-app pop-up only; #246 stops the team text).
 3. Due outbox emails are sent through Resend with `<business_id>:<key>` as the idempotency key and finished with the
    claim token they came with; after 5 failed tries an email is held for a person with an admin alert.
 Nothing leaves while `email_live` is off, without a sender address, or without the provider key. While it is off, each
@@ -2742,6 +2752,68 @@ access request list (`access_requests_list`) and deciding a live switch (`live_s
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
+**Message only and contact hours together** (messaging safety order, owner approval 4 Dec 2026; `COM-1`, `COM-3`,
+`ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
+`zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
+contact window on top; contact window refuses on production's version of the three ("apply
+`sql/zella_live_switches.sql` first") and its rollback puts live switches' version back exactly.
+`sql/zella_texting_sender.sql` (REQ-COM-ISO-06, owner decision D1, `COM-11`) changes `zella_prepare_sms` too and goes
+third, on contact window's version: it refuses on production's or live switches' version, naming the file to apply
+first, and its rollback puts contact window's version back exactly (`docs/admin/DEPLOY_ORDER.md`). With all three
+applied the checks run in this order, so every rule holds at once:
+
+| Function | Order of checks |
+|---|---|
+| `zella_prepare_sms` | business unknown or suspended; **message only** (`message_only`); plan gate; **the business's own sender** (`no_own_number`, `texting_registration_not_approved`; with the texting sender applied); customer; **consent and opt-out** (`no_consent`); phone; marketing switch; **contact hours** for marketing (`outside_contact_hours` with `retry_at`, the text moved by `zella_skip_followup_task`, or `no_allowed_time`); template. Allowed with `live` false while `sms_live` is off: the worker records a **dry run**. The answer's `from` is the business's own number, never the shared `sms_from_number` (with the texting sender applied). |
+| `zella_claim_callbacks` | business inactive; **do not contact or call opt-out** (cancelled, `do_not_contact`); **message only** (`needs_review`, `message_only`: a person calls back); **contact hours** (moved to the next calling window, or `needs_review` `no_allowed_time`); then handed over |
+| `zella_claim_followup_calls` | business inactive; **message only** (skipped, `message_only`); **consent and do not contact** (moved to a text or email the customer allows, else skipped `do_not_contact`); **contact hours** (moved, or skipped `no_allowed_time`); then handed over |
+
+Message only, a missing sender and an opt-out each stop the contact on their own; whichever is checked first only
+names the reason. Tests: `tests/messaging_safety_order/run.sh`.
+
+### 18.5c Two owners (owner decision D-80, 4 Dec 2026)
+
+Zella Voice has two owners, the owner and the partner, with exactly the same platform rights. Built and tested on
+isolated copies, **not applied** (`docs/SCHEMA_STATUS.md`); deploy order in `docs/admin/DEPLOY_ORDER.md` ("Two owners").
+
+- **One rule (ARC-7).** "A Zella Voice owner" is `zella_platform_is_approver(user)`: the active `zella_owner` role account
+  or the active partner (`platform_partner`, §18.5a). The shared checks ask it, so every caller does:
+  `zella_is_zella_owner()`, `zella_admin_can`, `zella_actor_can` (an owner holds every platform permission, including
+  `admins.manage` and `roles.manage`) and `is_platform_admin()`. Checks written against the role itself ask it too
+  (`sql/zella_partner_equal_owner.sql`: data retention, recording policy, legal holds, purge runs, refunds, exports,
+  draft deletion, the setup voice, admin alert emails, admin access, access requests, the partner seat;
+  `sql/zella_partner_equal_owner_pending.sql`: AI models, plan approvals and the discount limit, offers, staff notes,
+  setup saves, business email, the billing timeline, each once its own file is applied).
+- **Two-person rules stay two people.** Switching a live switch on needs one yes from each owner (unchanged, §18.5a); the
+  partner can never also hold the owner role (`PARTNER_IS_OWNER`), so one person never fills both places. Nobody approves
+  their own request: offers (the other owner now counts the partner), number orders, AI models, exports, access
+  requests, and purge runs.
+- **Purge runs (owner decision, 4 Dec 2026).** A data deletion run is approved by one approval from a Zella Voice owner
+  who didn't ask: an admin asks (either owner, or an admin with `security.manage`), and one owner who didn't ask approves.
+  The asker is refused (`OWN_REQUEST`). An admin who isn't an owner may ask, never approve (`OWNER_REQUIRED`), so their
+  run still needs an owner. This replaces the earlier two-approver rule; the approving owner runs it. A run an owner half
+  approved under that rule is completed by one approval given now by an owner who didn't ask, including someone whose yes
+  is already recorded in either place; a recorded yes never counts by itself (review 6194759454).
+- **Removing or demoting an owner needs both owners.** Deactivating, demoting or deleting either owner, and clearing or
+  replacing the partner, is a `platform_access_requests` row of kind `owner_change` (`target_role` `deactivate`,
+  `clear_partner`, or the owner role account's new role). One owner asks (about the other, or about themselves); the
+  other confirms in `zella_access_decide` (the owner it is about may confirm; the asker never does; the confirming owner is
+  checked again after the owner removal lock, so one removed meanwhile is refused); audited `admin.owner_changed`. Doing it directly is refused: `zella_admin_access_set` and `zella_platform_partner_set` answer
+  `OWNER_CHANGE_NEEDS_REQUEST`, and the trigger `zella_owner_change_guard` refuses an API role's direct write. Naming a
+  partner while none is named stays one owner's action.
+- **Keep an owner.** `zella_keep_an_owner_trg` counts both owners; `zella_keep_an_owner_partner` refuses clearing the
+  partner when no other owner is left (`LAST_OWNER`). Every removal takes the turn `zella_keep_an_owner_turn` takes first.
+- **Rollback (review 6194759454).** `sql/rollback/zella_partner_equal_owner_rollback.sql` refuses, changing nothing, while
+  no active admin holds the owner role (`ROLLBACK_NO_OWNER_ROLE`: the earlier functions let in only that role) and while
+  a purge run approved by one owner waits to run (`ROLLBACK_ONE_APPROVAL_RUN`: the earlier executor runs any approved
+  run). If an `owner_change` request was ever made, its rows and the widened constraint that allows them are kept, a
+  documented exception to an exact restore (`sql/rollback/README.md`).
+- **Screens ask, never decide.** `owner-provision-business` asks the rule once per request (`owner_flag.ts`, fails closed;
+  only while the function is missing does the earlier rule, the owner role, apply) and every owner-only check compares
+  that flag. `me_admin` and `admins_list` return it as `platform_owner`; the web app reads it (`web/src/lib/platformOwner.js`)
+  and never the stored role. Users and access shows both as "Zella Voice owner" and offers "Ask to remove or change"
+  (`admin_owner_change_request`) on an owner's row. The app says "a Zella Voice owner", "the two owners" or "either owner".
+
 ### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
 
 One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists, Providers and the AI and
@@ -2756,7 +2828,7 @@ switch panels (AP1, AA16); Settings keeps only the provider keys. Built and test
 | Setup test calls (AA6, `COM-11`) | Live switch `setup_test_calls_live`, off by default, on only with both owners (one asks, the other approves). An admin with `businesses.manage` asks for a test call to a business **still in setup**, only to its own phone or its own Zella Voice number, at most 5 a day, with a reason; a dry run while the switch is off. Only recorded: nothing in the repository places a call. A request keeps the number called, not a key to the number, so a later number move is never blocked and the history stays with the business that asked. Synthetic test calls (AP8) keep their own switch, not built | `setup_test_calls`, `zella_setup_test_call_request`, `zella_setup_test_calls` (`sql/zella_setup_test_calls.sql`) |
 | Number orders (AP4, AA15) | A self signed-up business's first number is the exception: bought at once after payment and the ID check (owner, 4 Dec 2026, REQ-LC-03). Otherwise asked by `telephony.manage`; decided, placed, finished and resolved by an owner (either of the two owners), never the person who asked. Deciding needs an authenticator code entered in the last 5 minutes (`mfa_gate.ts`). The list says who may decide and who may resolve. Waiting 48 hours: one urgent alert to both again, every 48 hours; nothing approves itself | `zella_number_order_*`, `number_orders.reminded_at`, `zella_number_orders_remind`, job `zella_number_orders_remind` hourly, created off (`sql/zella_number_order_approvers.sql`) |
 | Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by an owner (either of the two owners), not the preparer; a 24 hour hold; completed by an owner (either of the two owners) after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses; the list says who may decide, complete or cancel. Assigning a number (`number_assign`) never moves it to another business (409). No hold override is built | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`) |
-| Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times, checked again once each call is locked so overlapping runs never alert twice; acknowledging stops it. The list picks and shows waiting emergencies first | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) |
+| Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times, checked again once each call is locked so overlapping runs never alert twice; acknowledging stops it. The list picks and shows waiting emergencies first | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) Emergencies can never be switched off by a business (AI-4, owner 4 Dec 2026): `report_emergency` is always allowed by the one tool policy the Brain and the legacy voice actions share (`zella_tool_refusal`), and `escalation_rules.emergency_enabled` no longer stops an emergency being recorded and alerted (`sql/zella_tool_policy_shared.sql`, built, not applied). The legacy actions ask the policy after caller screening (which still wins); a switched off transfer still marks the call for a person and queues a callback. The CRM screens ask the server (`zella_emergencies_always_on`, present only while the migration is applied) and show the emergency switch, or "always urgent", accordingly; the editor writes the flag only while the switch is shown. |
 | Call samples (AP12, AA5, D6, `AI-17`) | Weekly (Monday to Monday, UTC): 2% of each live business's answered calls rounded up, at most 5, at most 200; regulated and other sensitive industries never. The queue shows no caller details; opening a transcript asks for a reason, is audited (`calls.sample_transcript_opened`) under the named permission `calls.content`, and is masked (numbers to the last 4, emails, the customer's name). Verdicts once, the note masked the same way; a wrong fact alerts the two owners, who read the weekly summary | `call_samples`, `zella_call_samples_build` (job Mondays, created off), `zella_call_samples`, `zella_call_sample_open`, `zella_call_sample_verdict`, `zella_call_samples_summary`, `zella_mask_call_text` (`sql/zella_call_samples.sql`) |
 | Find a call (AA5, `SUP-1`) | `support.manage` or `calls.content`, a reason every time, a business name or the caller's last 4 digits, at most 31 days, by when the call started (a call recorded up to 30 days late included); masked results, paginated; every search audited (`calls.searched`) | `zella_aiphone_call_search` (`sql/zella_call_search.sql`) |
 | Knowledge gaps (AA9, `TEN-8`) | Across businesses: counts per industry and per business only; question text stays inside one business | `zella_aiphone_knowledge_gaps` (`sql/zella_knowledge_gap_counts.sql`) |
@@ -3186,6 +3258,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
 | AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. Each industry's own default greeting (the one the setup wizard fills in) keeps its opening and closing words and names "the Zella Voice AI receptionist" (for example "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"), never "I'm Zella" (NN-12; `sql/zella_greeting_brand.sql`, built, not applied). | `sql/zella_call_disclosure.sql`, `sql/zella_greeting_brand.sql` |
 | Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
+| Resolution notes left by earlier customer erasures (PRV-5; owner, 4 Dec 2026) | Erasure scrubs `customer_requests.resolution_note` from #215 on. For customers erased before it, a Zella Voice owner runs a one time clean up: `zella_admin_erased_notes_dry_run` (counts per business, legal holds apart, a confirmation to type, audited), a backup of the column, then `zella_admin_erased_notes_clear` (only with that confirmation, a hash of exactly which requests and the words in each, so a changed set or note is refused and the backup can be checked against it; notes of customers with the `customer_erased` audit marker in the same business, requests made before the erasure, never a business on legal hold; one audit record per business, field name and count). Not reversible except from the backup. Built, not applied. | `sql/zella_erased_notes_cleanup.sql` |
 
 ### 23.2 Still open
 
@@ -3624,7 +3697,7 @@ item still unacknowledged escalates on the timing in the table below.
 
 | Event | Who is told | Channels | Urgency / escalation |
 |---|---|---|---|
-| Emergency reported by a caller | on-call person, then owner | App, Push, SMS (always) | immediate; escalate after 2 min unacknowledged |
+| Emergency reported by a caller | on-call person, then owner | App pop-up, Email (always); never a text (owner decision D-81, 4 Dec 2026); Push later (D-40) | immediate; escalate after 2 min unacknowledged |
 | Transfer failed (caller wanted a person) | intended recipient, then owner | App, Push, SMS | urgent; escalate after 10 min |
 | Call needs a person | assignee or team | App, Push | high; overdue alert after 30 min |
 | Voicemail left | assignee or team | App, Push, Email | normal |
