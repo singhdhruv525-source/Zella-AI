@@ -1,6 +1,6 @@
 # Zella Voice go-live list
 
-Nothing below is published or running until you do it. Everything is built; these are the steps that need your accounts or a decision.
+Nothing below is published or running until you do it. Everything is built unless an item says otherwise (for example `export_file_purge_live`, which waits for #700); these are the steps that need your accounts or a decision.
 
 ## 1. Supabase (project pffqxlumqhjdbzvvoszm)
 1. Turn on backups / point-in-time recovery and set up an outside health ping.

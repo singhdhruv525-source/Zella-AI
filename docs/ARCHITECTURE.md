@@ -3591,6 +3591,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-194 | A pull request is done only when CodeAnt's latest answer after the last push finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list. | process, `REL-4` |
 | D-196 | For a cancelled business's automatic final export, the link alone is enough: no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, each download audited (D-92). | §10.20, §20 |
 | D-197 | The D4 final notice email and its text message stay: they go out the day before Stripe's last automatic card retry, only when automatic payment is on. Only D5 is retired. | §17, `BIL-6` |
+| D-198 | The hand edit of `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116), which only removes an AI model name, is a one-time exception to `AUT-6`, because that workflow has no source file in `n8n/src`; the held follow-up gives it one (#717). | §8, `AUT-6` |
 
 ### 23.3 Rulebook alignment
 
