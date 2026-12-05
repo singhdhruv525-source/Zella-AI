@@ -118,9 +118,13 @@ calendar, messaging status, navigation, no-show rebook, spam protection):
    zella_check_milestones, zella_on_call_reminders, zella_team_scorecard_nudge),
    not its `cron.schedule` lines, then confirm every job except zella_usage_thresholds is still inactive.
 n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails send `cross_sell`; "Zella Voice - Review Replies"
-(`CrWVtn3AHmVYtPox`) created and tested with pinned data. By hand before publishing it: a Google OAuth2 credential
-(scope `business.manage`, the Google account added as a manager of each business's profile) on "Get Google reviews" and
-"Post reply on Google", and the Anthropic key on "Ask AI". Google's v4 review endpoints are untested against the real API.
+(`CrWVtn3AHmVYtPox`) created and tested with pinned data. **Replaced (D-87, D-90, 4 Dec 2026):** no shared Google login.
+Each business's own sign-in (`sql/zella_google_profile_sign_in.sql`): the worker gets that business's token for its claim
+only and exchanges it with the Custom Auth credential "Zella Google profile client" (client id and secret of the Google
+Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
+reply on Google" carry no credential. Remove the old Google OAuth2 credential from the live workflow when the source
+change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
+it. The Anthropic key stays on "Ask AI". Google's v4 review endpoints are untested against the real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).
 
 ## Event based dispatch (`sql/zella_event_dispatch.sql`). Built 26 Nov 2026, not applied; each step needs approval

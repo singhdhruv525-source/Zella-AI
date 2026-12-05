@@ -1,7 +1,8 @@
-// Zella Voice - Review Replies: post exactly the reply the owner approved, on exactly that Google review.
+// Zella Voice - Review Replies: post exactly the reply the owner approved, on exactly that Google review, for the business
+// whose own Google sign-in will be used (D-87: its token is asked for by business_id, never a shared login).
 const r = $json || {};
 const num = (v) => typeof v === 'string' && /^[0-9]{1,30}$/.test(v);
-if (!r.review_id || !num(r.account_id) || !num(r.location_id) || typeof r.external_id !== 'string' || !/^[A-Za-z0-9_-]{1,300}$/.test(r.external_id)
+if (!r.review_id || typeof r.business_id !== 'string' || !r.business_id || !num(r.account_id) || !num(r.location_id) || typeof r.external_id !== 'string' || !/^[A-Za-z0-9_-]{1,300}$/.test(r.external_id)
     || typeof r.reply !== 'string' || r.reply.length < 2 || r.reply.length > 4000) return { json: { skip: true, review_id: r.review_id || null } };
-return { json: { skip: false, review_id: r.review_id, body: { comment: r.reply },
+return { json: { skip: false, review_id: r.review_id, business_id: r.business_id, body: { comment: r.reply },
   url: 'https://mybusiness.googleapis.com/v4/accounts/' + r.account_id + '/locations/' + r.location_id + '/reviews/' + r.external_id + '/reply' } };
