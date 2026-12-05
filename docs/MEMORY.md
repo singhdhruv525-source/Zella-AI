@@ -1354,6 +1354,10 @@ Waiting on the owner:
 
 ## 6. Lessons learnt (don't repeat these)
 
+- Callback scheduling follows the viewer read-only rule (TEN-9). A policy on the callback table cannot enforce it
+  for a privileged RPC. Both staff scheduling entry points must check editing permission for the callback's business
+  before calling the shared writer. The repair is in `sql/zella_callback_scheduling_edit.sql` and is pending production apply.
+
 - **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
   a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
   apply until its guards are rebuilt from the merged version; run every suite in the chain after a merge of a base branch.
