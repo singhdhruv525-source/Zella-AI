@@ -113,7 +113,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   const nextAmount = overview?.plan?.price_cents;
   const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
-    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn })
+    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
   return (
     <div className="zpay">

@@ -195,6 +195,17 @@ test("Auto pay off words: the bill comes 7 days early; unpaid on the renewal dat
   assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: true, apOn: true }), "Next payment: $249.00 on Jan 5, 2027. Auto pay is on.");
   assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: false }), "Next payment: $249.00 on Jan 5, 2027.", "not known: amount and date only");
   for (const w of [off]) assert.doesNotMatch(w, DASH);
+  // CodeAnt on #702 (payState.js:28): past due (the server's subscription status), the renewal date has gone by, so no
+  // "Next payment" line, no deadline and no passed date, whatever Auto pay says; the lead or the alert says what to do (UX-1)
+  for (const ap of [{ apKnown: true, apOn: false }, { apKnown: true, apOn: true }, { apKnown: false }]) {
+    assert.equal(nextPaymentLine({ amount: "$249.00", date: "Nov 30, 2026", ...ap, pastDue: true }), null, `past due, ${JSON.stringify(ap)}`);
+  }
+});
+
+test("the Payments panel tells the Next payment line when the subscription is past due (server status, never the date)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /nextPaymentLine\(\{[^}]*pastDue: sub\?\.status === "past_due"/);
 });
 
 test("the Payments panel shows the D-137 rule, never a due date the page adds days to, nor the old 5 day pause", async () => {

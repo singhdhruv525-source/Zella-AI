@@ -57,8 +57,11 @@ export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
 
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
 // and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
-// (the date once, UX writer, 5 Dec 2026).
-export function nextPaymentLine({ amount, date, apKnown, apOn }) {
+// (the date once, UX writer, 5 Dec 2026). pastDue (the server's subscription status, never the browser's date): the
+// renewal date has gone by, so no line at all, never a deadline or a passed date; the lead or the alert says what to do
+// (CodeAnt on #702, UX-1).
+export function nextPaymentLine({ amount, date, apKnown, apOn, pastDue = false }) {
+  if (pastDue) return null;
   if (apKnown && !apOn) return `Next payment: ${amount}. Auto pay is off, so pay it by your renewal date.`;
   const head = `Next payment: ${amount} on ${date}.`;
   return apKnown ? `${head} Auto pay is on.` : head;
