@@ -6,7 +6,7 @@ import { ORDER_STATUS, orderActions, ordersBlocked } from "../src/admin/numberOr
 test("ordering is off until both keys are added, then until the owner switches it on", () => {
   assert.match(ordersBlocked({ telnyx: false, vapi: true, enabled: true }), /^Not connected yet/);
   assert.match(ordersBlocked({ telnyx: true, vapi: false, enabled: true }), /^Not connected yet/);
-  assert.match(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), /switched off/);
+  assert.match(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), /^Number ordering is off\./);
   assert.equal(ordersBlocked({ telnyx: true, vapi: true, enabled: true }), "");
   assert.equal(ordersBlocked(null), "");
 });
@@ -56,15 +56,15 @@ test("asking for a number is typed as REQUEST, a release as RELEASE (A1)", async
   assert.match(page, /confirm: REQUEST_WORD\[dialog\.kind\]/);
 });
 
-test("a request while ordering is off says it was recorded and nothing is bought; only a readable answer counts (A4)", async () => {
+test("a request while ordering is off says it was saved and nothing is bought; only a readable answer counts (A4)", async () => {
   const { requestOutcome } = await import("../src/admin/numberOrders.js");
-  const off = "Recorded as a request. Number ordering isn't on, so nothing is bought or released until it is on and a Zella Voice owner approves it.";
+  const off = "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.";
   assert.equal(requestOutcome({ order: { status: "requested" }, ordering: { live: false, message: off } }), off);
-  assert.match(requestOutcome({ order: { status: "requested" }, ordering: { live: true, message: null } }), /^Sent\. Either Zella Voice owner approves it/);
+  assert.match(requestOutcome({ order: { status: "requested" }, ordering: { live: true, message: null } }), /^Request sent for approval\. Nothing is bought or released until a Zella Voice owner who didn't ask approves it\.$/);
   // an older server without `ordering`: never claims ordering is on or off
-  assert.match(requestOutcome({ order: { status: "requested" } }), /^Sent\. Either Zella Voice owner approves it/);
+  assert.match(requestOutcome({ order: { status: "requested" } }), /^Request sent for approval\./);
   for (const bad of [null, {}, { order: {} }, { order: { status: "cancelled" } }]) {
-    assert.throws(() => requestOutcome(bad), /isn't known whether the request was recorded/, JSON.stringify(bad));
+    assert.throws(() => requestOutcome(bad), /isn't known whether the request was saved/, JSON.stringify(bad));
   }
 });
 
@@ -77,6 +77,33 @@ test("while ordering is off an admin can still ask, typing the number; approving
   assert.doesNotMatch(page, /disabled=\{Boolean\(blocked\)\} onClick=\{\(\) => setDialog\(\{ kind:/);
   assert.match(page, /requestOutcome\(await callOwnerFunction\("number_order_request"/);
   assert.match(page, /typedNumber\(f\.e164\)/);
+});
+
+// #401 screen team must-fix (owner M1 to M2, design N1 to N4, UX M1 to M4): one name "Number ordering", no setting key
+// in anything people read, one "Ask to buy a number" button, the Orders table as phone cards at 360 (BRD-4, UX-7, UX-21).
+test("one name for the switch, Number ordering, and no setting key in words people read (BRD-4, BRD-2)", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  assert.equal(ordersBlocked({ telnyx: true, vapi: true, enabled: false }), "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.");
+  assert.equal(requestOutcome({ order: { status: "requested" }, ordering: { live: true } }),
+    "Request sent for approval. Nothing is bought or released until a Zella Voice owner who didn't ask approves it.");
+  assert.throws(() => requestOutcome({}), { message: "Zella Voice couldn't read the answer, so it isn't known whether the request was saved. Reload the page to check before asking again." });
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page.replace(/^\s*\/\/.*$/gm, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /number_orders_enabled/);
+  assert.doesNotMatch(page, /"Number orders"|Number orders are switched off/);
+  assert.match(page, /\["Number ordering", o\.enabled \? "On" : "Off"\]/);
+  assert.match(page, /navigate\("\/ai-phone\/switches"\)/);
+  const { LIVE_SWITCHES } = await import("../src/copy/liveSwitches.js");
+  assert.deepEqual(LIVE_SWITCHES.number_orders_enabled, { thing: "Number ordering", on: "Number ordering is on", off: "Number ordering is off" });
+});
+
+test("one Ask to buy a number on the page (the page head's), and the Orders table turns into cards on a phone (UX-7, UX-21)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const panel = page.slice(page.indexOf("<Panel title=\"Buy and release numbers\""), page.indexOf("<ErrorNote error={data.error}"));
+  assert.doesNotMatch(panel, />Ask to buy a number</);
+  assert.match(panel, />Ask to release a number</);
+  assert.match(page, /<DataTable rows=\{o\.orders\} cards /);
+  assert.match(page, /\["", \(r\) => \{ const a = orderActions[\s\S]*?, ACTION_CELL\]/);
+  assert.match(page, /^const ACTION_CELL = "col-actions";$/m);
 });
 
 // #169 rebuild R2 (owner decision, 3 Dec 2026): an approved order that was never claimed
@@ -104,6 +131,32 @@ test("a cancel of an approved order is reported only from an answer that names t
   assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
 });
 
+// #602 screen team must-fix (owner M1, design 1, UX M1 to M4): never two buttons called Cancel; one name for the row
+// action; the body says who approved what and what canceling means; the field itself holds the 10 to 300 rule
+// (UX-6, UX-10, BRD-4).
+test("cancel pop-ups: Keep the order to go back, Cancel order on every row, the reason rule in the field (UX-6, BRD-4)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const pops = page.split("<ReasonConfirm title={`Cancel ").slice(1);
+  assert.equal(pops.length, 2);
+  for (const p of pops) {
+    const open = p.slice(0, p.indexOf("onConfirm"));
+    assert.match(open, /cancelLabel="Keep the order"/);
+    assert.match(open, /confirmLabel="Cancel the order"/);
+  }
+  // the approved order's rule is the database's (10 to 300, sql/zella_number_order_cancel_approved.sql); a requested
+  // order's cancel keeps its own (3 or more, sql/zella_number_orders.sql), so the page never adds a rule of its own
+  assert.match(pops.find((p) => p.startsWith("the approved order")), /reason=\{CANCEL_REASON\}/);
+  assert.doesNotMatch(pops.find((p) => p.startsWith("the order")).slice(0, 400), /reason=/);
+  assert.match(page, /const CANCEL_REASON = \{ min: 10, max: 300, hint: "10 to 300 characters\. Kept in the audit log\.", tooShort: "Give a reason of at least 10 characters\." \};/);
+  assert.doesNotMatch(page, />Cancel<\/button>/);
+  assert.equal((page.match(/>Cancel order<\/button>/g) ?? []).length, 2);
+  assert.match(page, /approved buying this number\. It hasn't been placed yet\. If you cancel it, nothing is sent to Telnyx or Vapi\. You can ask for the number again later\./);
+  assert.match(page, /approved releasing this number\. It hasn't been released yet\. If you cancel it, nothing is sent to Telnyx or Vapi and the number stays\./);
+  assert.doesNotMatch(page, /The reason needs 10 to 300 characters/);
+  const popup = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(popup, /export function ReasonConfirm\(\{ onConfirm, reason = null, \.\.\.rest \}\)/);
+});
+
 // #169 rebuild R3 (D-114): a release request that expired while ordering was off
 test("a release request that expired says so, with no person as decider", async () => {
   const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
@@ -116,3 +169,4 @@ test("a release request that expired says so, with no person as decider", async 
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /\{decidedBy\(r\)\}, \{when\(r\.decided_at\)\}/);
 });
+

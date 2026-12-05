@@ -327,3 +327,8 @@ Deno.test("canceling an approved order: the database's refusals keep their words
 });
 
 Deno.test({ name: "stop the fakes", fn: async () => { await fake.shutdown(); }, sanitizeOps: false, sanitizeResources: false });
+
+Deno.test("one name, Number ordering, and no setting key in the words people read (#401 screen team, BRD-4, BRD-2)", () => {
+  assertEquals(ORDERS_OFF, "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.");
+  assertEquals(ORDERING_OFF_RECORDED, "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.");
+});
