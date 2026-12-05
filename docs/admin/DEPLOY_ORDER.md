@@ -512,6 +512,16 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Assigning a number is a database rule (#169 rebuild R4)
+
+1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`. From then on a direct write that changes a
+   number's business is refused; in the repository only `zella_number_move_complete` changes it (checked when this was
+   built). Approval needed (`NN-4`).
+2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
+   number answers that it needs the database update and changes nothing (it never falls back to a direct write).
+
+No web change. Rollback: the previous edge function first, then `sql/rollback/zella_admin_number_assign_rollback.sql`.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the

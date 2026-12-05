@@ -1,0 +1,137 @@
+-- Zella Voice: assigning a number is a database rule, and only an approved number move changes a number's business
+-- (#169 rebuild R4, docs/admin/PR169_REBUILD_PLAN.md; run a business audit risk #1 "a number can be moved to another
+-- business silently"; rules ARC-2, NN-6, TEN-5, TEN-11, COM-11, DB-13).
+-- Before this file the edge action number_assign wrote business_phone_numbers directly and audited afterwards, and
+-- nothing in the database stopped a direct write (the server key, a future action, a hand-written update) from moving a
+-- number to another business. Number moves (sql/zella_number_moves.sql, AA14: consent, the owner or the partner
+-- approves, a 24 hour hold) are the only way a number changes business.
+--   1. zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason): server only (the edge
+--      action number_assign, which checked the admin's session; the database checks the admin again: telephony.manage,
+--      NOT_ALLOWED). A new number is added active to the business (the plan limit and the open-release guard still
+--      apply: PHONE_NUMBER_LIMIT_REACHED, NUMBER_RELEASE_OPEN). With a number id, an edit of that number (e164, voice
+--      provider id, label) within its own business. A number of another business, by id or by number, is never moved
+--      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
+--      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
+--      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
+--      Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG, ALREADY_ASSIGNED,
+--      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
+--   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
+--      business only as an approved number move whose hold has ended, from the business it is leaving to the one named
+--      (zella_number_move_complete is that path); anything else is NUMBER_MOVE_REQUIRED, also with the server key.
+--   3. Trigger zella_number_capacity_lock (before insert or update of status, business_id): an active number added,
+--      switched on or moved in first takes a lock on the receiving business until commit, so two changes at once can't
+--      both pass the plan limit (zella_phone_capacity_trg runs after it: trigger names sort in that order).
+-- Who can do what after it: telephony.manage admins assign and edit through the edge; only the owner or the partner
+-- complete a number move; signed in and signed out callers can't run the function (SEC-7).
+-- Dependencies: sql/zella_number_orders.sql (applied), sql/zella_number_moves.sql (built, not applied; apply it first).
+-- Version guard (DB-3): each new function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
+-- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Deploy: this file first, then owner-provision-business (its number_assign calls the function and answers that it needs
+-- the update until it is applied; it never falls back to a direct write). Verify: tests/admin_number_assign/run.sh.
+-- Rollback: sql/rollback/zella_admin_number_assign_rollback.sql (drops the two triggers and three functions; keeps every
+-- number and audit row; deploy the previous edge function first). Needs the owner's approval before production (NN-4).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare s text;
+  owned constant jsonb := '{
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "8e47a04a360e7e42fa9a9d32b6093966",
+    "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
+    "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
+  }';
+begin
+  if to_regclass('public.business_phone_numbers') is null or to_regclass('public.number_orders') is null or to_regclass('public.number_moves') is null
+     or to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_normalize_e164(text)') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql, sql/zella_number_moves.sql)';
+  end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+-- An active number added, switched on or moved in waits for a per-business lock first (this trigger's name sorts before
+-- zella_number_move_guard and zella_phone_capacity_trg), so two changes at once can't both pass the plan limit.
+create or replace function public.zella_number_capacity_lock_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'active' then
+    perform pg_advisory_xact_lock(hashtextextended('zella_phone_capacity:' || new.business_id::text, 0));
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_number_capacity_lock on public.business_phone_numbers;
+create trigger zella_number_capacity_lock before insert or update of status, business_id on public.business_phone_numbers
+  for each row execute function public.zella_number_capacity_lock_trg();
+
+-- A number changes business only as an approved number move whose hold has ended (zella_number_move_complete).
+create or replace function public.zella_number_move_guard_trg()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.business_id is not distinct from old.business_id then return new; end if;
+  if not exists (select 1 from public.number_moves m
+                  where m.phone_number_id = new.id and m.status = 'approved' and m.hold_until <= now()
+                    and m.from_business = old.business_id and m.to_business = new.business_id) then
+    raise exception 'NUMBER_MOVE_REQUIRED';
+  end if;
+  return new;
+end $$;
+drop trigger if exists zella_number_move_guard on public.business_phone_numbers;
+create trigger zella_number_move_guard before update of business_id on public.business_phone_numbers
+  for each row execute function public.zella_number_move_guard_trg();
+
+create or replace function public.zella_admin_number_assign(p_actor uuid, p_business uuid, p_e164 text, p_vapi_id text, p_label text,
+                                                            p_number uuid, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_e text; b public.businesses; n public.business_phone_numbers; a public.business_phone_numbers;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_vapi text := nullif(btrim(coalesce(p_vapi_id, '')), ''); v_label text := nullif(left(btrim(coalesce(p_label, '')), 60), '');
+  v_before jsonb; v_after jsonb;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'telephony.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  if length(coalesce(v_reason, '')) > 300 then raise exception 'REASON_TOO_LONG'; end if;
+  v_e := public.zella_normalize_e164(p_e164);
+  if v_e is null or v_e !~ '^\+[1-9][0-9]{7,14}$' then raise exception 'INVALID_NUMBER'; end if;
+  select * into b from public.businesses where id = p_business;
+  if b.id is null then raise exception 'NOT_FOUND'; end if;
+  if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
+  -- the same lock as zella_number_assign_guard and the order claim, for this number
+  perform pg_advisory_xact_lock(hashtextextended('zella_number:' || v_e, 0));
+  if p_number is not null then
+    select * into n from public.business_phone_numbers where id = p_number for update;
+    if n.id is null then raise exception 'NOT_FOUND'; end if;
+  else
+    select * into n from public.business_phone_numbers where e164 = v_e for update;
+    if n.id is not null and n.business_id = p_business then raise exception 'ALREADY_ASSIGNED'; end if;
+  end if;
+  -- another business's number moves only through a number move (consent, an owner's approval, a 24 hour hold)
+  if n.id is not null and n.business_id <> p_business then raise exception 'NUMBER_MOVE_REQUIRED'; end if;
+  begin
+    if n.id is null then
+      insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status)
+      values (p_business, v_e, v_vapi, v_label, 'active') returning * into a;
+    else
+      update public.business_phone_numbers set e164 = v_e, vapi_phone_number_id = v_vapi, label = v_label
+       where id = n.id and business_id = p_business returning * into a;
+    end if;
+  exception when unique_violation then raise exception 'NUMBER_IN_USE';
+  end;
+  v_before := case when n.id is null then null else jsonb_build_object('e164', n.e164, 'vapi_phone_number_id', n.vapi_phone_number_id,
+                'label', n.label, 'status', n.status) end;
+  v_after := jsonb_build_object('e164', a.e164, 'vapi_phone_number_id', a.vapi_phone_number_id, 'label', a.label, 'status', a.status);
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (p_business, p_actor, 'telephony.number_assigned', 'phone_number', a.id, v_before, v_after || jsonb_build_object('reason', v_reason));
+  return jsonb_build_object('id', a.id, 'business_id', a.business_id, 'e164', a.e164, 'status', a.status, 'before', v_before, 'after', v_after);
+end $$;
+
+revoke all on function public.zella_number_move_guard_trg(), public.zella_number_capacity_lock_trg() from public, anon, authenticated;
+revoke all on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_admin_number_assign(uuid, uuid, text, text, text, uuid, text) to service_role;
+
+commit;
