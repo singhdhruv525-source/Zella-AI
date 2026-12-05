@@ -88,18 +88,16 @@ export function PhoneField({ value, onChange, required = false, disabled = false
 
 /* ---------------------------------------------------------------- Email */
 
-// label: the accessible name, for when the visible caption isn't a <label> around the field (a "bare" field).
-export function EmailField({ value, onChange, required = false, disabled = false, showErrors = false, placeholder = "name@business.com", id, autoComplete = "email", label }) {
-  const errId = `ff-email-err-${useId()}`;
-  const [touched, setTouched] = useState(false);
-  const error = touched || showErrors ? checkEmail(value, { required }) : "";
+// The box EmailField and UrlField share (ARC-7): no autocorrect or capitals, spaces trimmed when the person leaves it,
+// and the error under it, tied to the box. Each field keeps its own hooks (the error id and whether it was touched).
+export function TrimmedInput({ type, inputMode, autoComplete, errId, error, value, onChange, setTouched, disabled, placeholder, id, label }) {
   return (
     <div className={`ff ${error ? "has-error" : ""}`}>
       <input
         id={id}
         aria-label={id ? undefined : label}
-        type="email"
-        inputMode="email"
+        type={type}
+        inputMode={inputMode}
         autoComplete={autoComplete}
         autoCapitalize="none"
         spellCheck={false}
@@ -116,31 +114,19 @@ export function EmailField({ value, onChange, required = false, disabled = false
   );
 }
 
+// label: the accessible name, for when the visible caption isn't a <label> around the field (a "bare" field).
+export function EmailField({ value, onChange, required = false, disabled = false, showErrors = false, placeholder = "name@business.com", id, autoComplete = "email", label }) {
+  const errId = `ff-email-err-${useId()}`;
+  const [touched, setTouched] = useState(false);
+  const error = touched || showErrors ? checkEmail(value, { required }) : "";
+  return <TrimmedInput type="email" inputMode="email" autoComplete={autoComplete} errId={errId} error={error} value={value} onChange={onChange} setTouched={setTouched} disabled={disabled} placeholder={placeholder} id={id} label={label} />;
+}
+
 export function UrlField({ value, onChange, required = false, disabled = false, showErrors = false, placeholder = "https://", id, label }) {
   const errId = `ff-url-err-${useId()}`;
   const [touched, setTouched] = useState(false);
   const error = touched || showErrors ? checkUrl(value, { required }) : "";
-  return (
-    <div className={`ff ${error ? "has-error" : ""}`}>
-      <input
-        id={id}
-        aria-label={id ? undefined : label}
-        type="url"
-        inputMode="url"
-        autoComplete="url"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errId : undefined}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={() => { setTouched(true); if (value !== value.trim()) onChange(value.trim()); }}
-      />
-      <FieldError id={errId} text={error} />
-    </div>
-  );
+  return <TrimmedInput type="url" inputMode="url" autoComplete="url" errId={errId} error={error} value={value} onChange={onChange} setTouched={setTouched} disabled={disabled} placeholder={placeholder} id={id} label={label} />;
 }
 
 /* ------------------------------------------------------------- Timezone */

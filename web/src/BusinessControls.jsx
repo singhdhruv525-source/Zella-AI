@@ -160,7 +160,7 @@ function AutomationCard({ row, role, live, canManage, recommended, runs, audits,
                   ) : f.kind === "check" ? (
                     <label className="ba-check"><input type="checkbox" checked={Boolean(draft[f.key])} onChange={(e) => set(f.key, e.target.checked)} /><span>{f.text}</span></label>
                   ) : (
-                    <select value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, typeof f.options[0][0] === "number" ? Number(e.target.value) : e.target.value)}>
+                    <select aria-label={f.label} value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, typeof f.options[0][0] === "number" ? Number(e.target.value) : e.target.value)}>
                       {draft[f.key] === undefined && <option value="">Choose</option>}
                       {f.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
