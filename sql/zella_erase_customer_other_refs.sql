@@ -11,8 +11,9 @@
 --   - customer_relationships naming the customer as related_customer_id (NOT NULL, so it can't be emptied): revoked
 --     (revoked_at, revoked_by, revoke_reason 'The related person was erased.'), note cleared. It then points at the
 --     erased, empty customer row; the permission it gave (pickup, book, approve) ends.
---   - customer_consents.given_by_customer_id (NOT NULL) is left as it is: the consent stays valid for the other customer
---     and points at the erased, empty customer row. Changing that needs the owner (docs/admin/DEPLOY_ORDER.md).
+--   - customer_consents.given_by_customer_id (NOT NULL) is kept (owner decision, 5 Dec 2026): the consent stays valid for
+--     the other customer and points at the erased, empty customer row, which holds no personal data; revoking another
+--     customer's consent would harm that customer.
 -- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 5abcb8f485460cf3b5e5f069ba494750
 -- (-> 31c6aa8066d5192a34467b1429d6d097) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_unkeyed_copies.sql. Runs at read committed only, after the schema change

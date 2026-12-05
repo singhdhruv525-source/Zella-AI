@@ -2,7 +2,7 @@
 -- the other customer's own data: an approval they gave loses its approver, another customer's appointment, charge or
 -- plan loses its link to the erased customer's record, and a relationship naming them as the related person is revoked
 -- (related_customer_id is NOT NULL, so it can't be emptied; it points at the erased, empty customer row). A consent
--- they gave for someone else stays valid and keeps its pointer (given_by_customer_id is NOT NULL; see DEPLOY_ORDER).
+-- they gave for someone else stays valid and keeps its pointer to the emptied row (owner decision, 5 Dec 2026).
 -- Isolated test database only (QA-1); fake values.
 begin;
 do $$
