@@ -595,6 +595,11 @@ most often needed:
   renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
   these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
+- **G-37, calls forwarded only when they are (D-76, D-126; built, not applied):** `sql/zella_payment_stop_fallback.sql`
+  adds `has_fallback_number` to `zella_payment_stop_state` (true only when `zella_call_gate` forwards the calls; false
+  when they end politely; null when not paused) and the notice says "forwarded" only then. Per business, so it covers
+  every location's numbers while no call routing reads a location (LO14); revisit when it does. Notice words are drafts
+  for the UX writer.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

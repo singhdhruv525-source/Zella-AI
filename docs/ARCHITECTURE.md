@@ -2479,6 +2479,15 @@ moves the period and ends the stop at once (D-136). Automatic payment on stops o
 notice says the bill is unpaid, never that a payment failed, and `zella_payment_stop_state` gives the reason to the
 banner. The 7-day early bill (D-138, G-03) extends this check when it is built.
 
+**Calls forwarded only when they are (D-76, D-126, G-37; `sql/zella_payment_stop_fallback.sql`, built, not applied).**
+`zella_payment_stop_state` also answers `has_fallback_number` while paused: true when the call gate
+(`zella_call_gate`) forwards the business's calls to its own number, false when they end politely (no valid number, or
+one that would ring back into Zella Voice); null when not paused or a dry run. It is the gate's own answer (ARC-7). The
+gate decides per business and no call routing reads a location yet (LO14), so one answer covers every location's
+numbers (TEN-14); a fallback number changed at one location only is not used by the stop. The urgent notice says calls
+are forwarded only when they are, otherwise "Your AI receptionist is not answering calls." (draft words for the screen
+team's UX writer). The CRM banner and the Payments panel choose their words from this field.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |
