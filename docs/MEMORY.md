@@ -41,7 +41,8 @@ history.
   merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
   threads, requests a new review, and merges only when every merge condition holds: CodeAnt's review of the final head
   (its chat answer to `@codeant-ai: review` counts when it comes after the latest push, D-189), no new comments, no
-  unresolved threads, a clean merge state. **The last review before a merge covers the final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
+  unresolved threads, a clean merge state. **The last review before a merge covers the final head** (owner, 25 Nov
+  2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
