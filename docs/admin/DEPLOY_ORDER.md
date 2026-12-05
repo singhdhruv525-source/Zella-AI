@@ -452,8 +452,9 @@ merged before this pull request. Its own approval (`NN-4`):
    a copy an earlier worker already queued as N1 is never sent again as N2.
 2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
    it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
-   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())
-   from public.businesses limit 1;` returns a time with the zone named.
+   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now(),
+   null, null) from public.businesses limit 1;` returns a time with the zone named (the function takes the business,
+   call, time, notification and person; `tests/emergency_alert_email/run.sh` runs this query as written).
 3. Deploy the web app (the call view's "Emergency email" section and the link that opens a call). Before step 2 the
    section shows nothing.
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
@@ -500,3 +501,17 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
    md5(pg_get_functiondef('public.zella_offer_claim(uuid,uuid,text,text)'::regprocedure));` returns
    `d3cffabad4780d807fe8d6fbb12702e8` and `80edcfc0813925121b5144a3981dd83c`.
 3. Rollback if needed: `sql/rollback/zella_offer_code_attempts_rollback.sql` through `sql/rollback/run.sh`.
+
+## Inbound email sender (pull request replacing #209)
+
+`sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
+the From address. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
+`DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure));`
+   must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway).
+2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
+   No workflow, edge function or web change goes with it. Inbound email is switched off today, so no live email is
+   affected until it is switched on.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
+   function changed since; brings back the loose From parse).
