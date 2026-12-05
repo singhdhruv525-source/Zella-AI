@@ -103,16 +103,23 @@ select 'PASS junk input is stored as unknown, unspecified, service, platform wit
 -- Personal data in a key name never reaches the log: only known ID keys keep their name (PRV-7).
 set role service_role;
 select public.zella_record_tenant_mismatch('{"function": "zt6_keys", "reason": "call_other_business",
-  "ids": {"email_ann_example_com": "k1", "john_smith": "k2", "call_id": "6a000000-0000-4000-8000-0000000001cb"}}') is not null as r3 \gset
+  "ids": {"email_ann_example_com": "evt_k1", "john_smith": "evt_k2", "call_id": "6a000000-0000-4000-8000-0000000001cb"}}') is not null as r3 \gset
+-- a name under a known ID key is redacted too: only a UUID or a provider token (prefix, separator, a digit) is kept
+select public.zella_record_tenant_mismatch('{"function": "zt6_values", "reason": "call_other_business",
+  "ids": {"customer_id": "Alice", "lead_id": "john_smith", "call_id": "ANN-LEE", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}}') is not null as r4 \gset
 reset role;
 do $$ declare m public.tenant_mismatches; begin
   select * into strict m from public.tenant_mismatches where function_name = 'zt6_keys';
   if m.ids::text ~* 'ann|example|john|smith' then raise exception 'FAIL personal data in a key reached the log: %', m.ids; end if;
-  if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "k1", "other_2": "k2"}'::jsonb then
+  if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "evt_k1", "other_2": "evt_k2"}'::jsonb then
     raise exception 'FAIL unknown keys not renamed: %', m.ids;
   end if;
+  select * into strict m from public.tenant_mismatches where function_name = 'zt6_values';
+  if m.ids <> '{"customer_id": "redacted", "lead_id": "redacted", "call_id": "redacted", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}'::jsonb then
+    raise exception 'FAIL a name under a known key was kept: %', m.ids;
+  end if;
 end $$;
-select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log';
+select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log; a name under a known key (Alice, john_smith) is redacted';
 
 -- Who may do what (SEC-6, SEC-7).
 do $$ begin

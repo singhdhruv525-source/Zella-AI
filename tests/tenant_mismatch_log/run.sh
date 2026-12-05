@@ -107,4 +107,14 @@ ok "the rollback (run twice, records discarded only with the explicit setting) r
 "${P[@]}" -f "$MIG" > /dev/null 2>&1
 [ "$(state)" = "$after" ] || fail "the file did not apply again after the rollback"
 ok "the file applies again after the rollback"
+
+# a record being written while the rollback runs is never dropped with the table: the rollback locks the table first,
+# waits for the writer, then counts (ROWS_PRESENT)
+( "${P[@]}" -c "begin; set local role service_role; select public.zella_record_tenant_mismatch('{\"function\": \"zt6_inflight\", \"reason\": \"call_other_business\"}') is not null; select pg_sleep(3); commit;" > /dev/null 2>&1 ) &
+writer=$!; sleep 1
+if out=$(rollback 2>&1); then wait "$writer"; fail "the rollback dropped the table under an in-flight record"; fi
+wait "$writer"
+[[ "$out" == *ROWS_PRESENT* ]] && [ "$("${P[@]}" -c "select count(*) from public.tenant_mismatches where function_name = 'zt6_inflight'")" = 1 ] \
+  || fail "in-flight record: $out"
+ok "the rollback locks the table before counting, so a record written meanwhile is kept (ROWS_PRESENT)"
 echo "ALL PASSED ($pass checks)"

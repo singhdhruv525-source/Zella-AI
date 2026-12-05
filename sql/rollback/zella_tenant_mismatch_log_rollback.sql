@@ -2,6 +2,7 @@
 -- added. Nothing else existed before, so this restores the previous state exactly. The tenant_mismatch alerts already
 -- raised stay in platform_alerts (alert history is kept).
 -- Security records are never thrown away silently: while tenant_mismatches holds any row this stops (ROWS_PRESENT).
+-- It locks the table before counting, so a record written while it runs is counted too.
 -- To discard them anyway, the owner first exports them, then runs this with
 --   set zella.discard_tenant_mismatches = 'yes';   (in the same session, before this file)
 -- Refuses on drift (ROLLBACK_DRIFT): an object that is not this file's version is never dropped, the table included
@@ -20,7 +21,7 @@ do $$
 declare f record; n bigint; users text;
 begin
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '71898580f780e2fc9c6746578482b296'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', '7478bd81da2e8896a3bb33aa1c7007bc'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -46,6 +47,8 @@ begin
        or not (select c.relrowsecurity from pg_class c where c.oid = 'public.tenant_mismatches'::regclass) then
       raise exception 'ROLLBACK_DRIFT: public.tenant_mismatches is not the table this migration created';
     end if;
+    -- lock first, then count: a record being written now is waited for and counted, never dropped unseen
+    execute 'lock table public.tenant_mismatches in access exclusive mode';
     execute 'select count(*) from public.tenant_mismatches' into n;
     if n > 0 and coalesce(current_setting('zella.discard_tenant_mismatches', true), '') <> 'yes' then
       raise exception 'ROWS_PRESENT: tenant_mismatches holds % security records; export them, then set zella.discard_tenant_mismatches = ''yes''', n;
