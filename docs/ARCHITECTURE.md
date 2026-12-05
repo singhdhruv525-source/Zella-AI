@@ -3437,6 +3437,18 @@ Knowledge, Automations, Reports, Team, Settings.
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 
+### 23.1g Decided by the owner (5 Dec 2026, recorded with the decision log)
+
+The full log, with every decision from D-1, is `docs/DECISIONS.md`.
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-164 | The design rule is the current `docs/DESIGN_SYSTEM.md`. Mock-ups are built from the app's real components and shell, never hand-made layouts. | `docs/DESIGN_SYSTEM.md` |
+| D-165 | The business CRM is designed per industry through configuration (`BIZ-4`, `BIZ-10`), each industry's look following the design system; the owner approves 28 mock-ups, one per industry; all 28 industries; after the admin dashboard (D-148). | §22 |
+| D-166 | A callback can't link to another business's call: a composite foreign key on (business_id, call_id) plus a check in the function that writes callbacks (`TEN-5`). Not built yet; its own migration. | §6.4 |
+| D-167 | Tenant isolation everywhere: every request, automation, workflow, scheduled job, webhook and background task takes its business from trusted records, never a business ID in the payload; every related record and action must belong to that business; mismatches are refused and recorded; least privilege; service-role code checks explicitly; each scenario tested with two businesses' mixed records and drawn in `docs/TENANT_ISOLATION_AUDIT.md` (audit PR coming). Extends D-109 (`TEN-3`, `TEN-4`, `TEN-11`, `TEN-13`). | §6.9 |
+| D-168 | Resend buttons say "Send again"; "Cancel" closes a dialog (word table). | `docs/DESIGN_SYSTEM.md` |
+
 ### 23.3 Rulebook alignment
 
 `ZELLA_VOICE_RULES.md` is aligned with this document on the owner's instruction. The two must always agree; a change

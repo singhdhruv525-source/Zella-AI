@@ -182,6 +182,11 @@ Not found (no record anywhere).
 | [D-161](#d-161) | 5 Dec 2026 | Decided | Admin-started upgrades only on the business's request, paid at once | not built yet |
 | [D-162](#d-162) | 5 Dec 2026 | Decided | Downgrade over the new plan's limits | not built yet |
 | [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
+| [D-164](#d-164) | 5 Dec 2026 | Decided | The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components | working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open) |
+| [D-165](#d-165) | 5 Dec 2026 | Decided | Industry-based CRM design, 28 mock-ups | not started (after the admin dashboard) |
+| [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | not built yet; its own migration PR |
+| [D-167](#d-167) | 5 Dec 2026 | Decided | Tenant isolation everywhere | audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`) |
+| [D-168](#d-168) | 5 Dec 2026 | Decided | Resend wording | design system word table (main); sweep as needed |
 
 ## Each decision
 
@@ -837,6 +842,26 @@ This number was never given to a decision. _(Not used; none)_
 
 **Closed days are set only by the business owner.** Closed days are set only by the business owner, in their own app, never by Zella Voice admins. Narrows D-117 (no admin page for closed days) and supersedes D-158. _(5 Dec 2026; Decided; rules: TEN-9, TEN-6; not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_ Owner's words: "why would we mark the buisness owner willl decide when he have the holiday" (5 Dec 2026).
 
+### D-164
+
+**The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components.** The design rule is the current `docs/DESIGN_SYSTEM.md` on main. Mock-ups are built from the app's real components and shell, never hand-made layouts. _(5 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open))_ Owner's words: "we changed the complete design rule" (5 Dec 2026, as relayed by the main session).
+
+### D-165
+
+**Industry-based CRM design, 28 mock-ups.** The business CRM is designed per industry, driven by each industry's configuration (no industry code paths). Each industry's CRM look follows the design system. The owner approves 28 mock-ups, one per industry; scope is all 28 industries. Timing stays after the admin dashboard (D-148). _(5 Dec 2026; Decided; rules: BIZ-4, BIZ-10, UX-13; not started (after the admin dashboard))_ Owner's words: "industry based design for the crm as well"; "as mentioned in complete design rule"; "28 mock-ups"; "all" (5 Dec 2026).
+
+### D-166
+
+**Callback linked to another business's call: full fix.** A callback can be linked to another business's call today (found in a cross-business test; only server code can do it). The full fix: a composite foreign key on (business_id, call_id) so the database refuses it, plus a check in the function that writes callbacks. New migration with a tested rollback; production only with the owner's approval. _(5 Dec 2026; Decided; rules: NN-1, TEN-5, DB-8, TEN-15; not built yet; its own migration PR)_
+
+### D-167
+
+**Tenant isolation everywhere.** Every request, automation, workflow, scheduled job, webhook and background task takes its business from trusted records, never from a business ID in the payload (that is a clue to check, not proof). It checks that every related record and every action belongs to that same business, rejects and records any mismatch, and uses the least privilege needed. Workflows that use the service role check explicitly, because that credential bypasses row security. Each scenario is tested with mixed records from two businesses, and every scenario gets a diagram in `docs/TENANT_ISOLATION_AUDIT.md` (an audit PR is coming). Extends D-109; adds to TEN-3, TEN-4, TEN-11, TEN-13 and ARCHITECTURE §6.9. _(5 Dec 2026; Decided; rules: NN-1, TEN-3, TEN-4, TEN-11, TEN-13, TEN-15, SEC-7; audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`))_ Owner's words: "Every Zella Voice automation needs tenant isolation too, so an event or action for Business A cannot use Business B’s data or run on its behalf."; "The diagram should be related to every scenario" (5 Dec 2026, owner's pasted brief).
+
+### D-168
+
+**Resend wording.** A button that sends something again says "Send again", and "Cancel" closes a dialog, as the design system's word table says. _(5 Dec 2026; Decided; rules: BRD-4, UX-15; design system word table (main); sweep as needed)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -921,6 +946,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `BIL-8` | D-105, D-106, D-159 to D-162 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. A Zella Voice admin starts an upgrade only when the business asked, with the reason noted; the prorated bill is paid at once by the business owner and the plan changes only when it is paid. Only the business owner downgrades, from their own CRM or app, from the next billing period; a downgrade over the new plan's limits shows what is lost and the charge for keeping extras before the owner accepts." |
 | `AI-19` | D-96, D-147 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`)." |
 | `TEN-9` | D-86, D-91, D-94 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit." |
+| `TEN-3 / TEN-4 / TEN-11` | D-167 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
 | `PRV-5` | D-139, D-135 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept." |
 | `PRV-3` | D-84, D-88, D-92 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it and receives it, through a one-time, expiring link; Zella Voice staff may approve it but never open it." |
