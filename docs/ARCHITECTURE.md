@@ -1761,6 +1761,11 @@ flowchart TD
 receipts, renewal notices and the rest) are to be built now, with their tests (not built yet), and stay held: nothing queues or sends them
 until Stripe is live (billing step 4) and `email_live` is on, each switched on with the owner's approval.
 
+**Automatic payment in billing emails (D-136, G-05; `sql/zella_billing_email_autopay.sql`, built, not applied).** Every
+billing email's common facts carry `autoPayOn` from the Stripe subscription's own `collection_method` (`send_invoice` is
+off; on otherwise, as Checkout charges automatically), so C1, B1, A3 and A2 use their auto-pay-off wording and never
+promise a card charge to a business that pays its invoices itself (`NN-11`).
+
 **One intent queue (`sql/zella_email_intents_one_queue.sql`, built, not applied; ARC-7).** Billing emails (A to I) and
 location and number emails (P, S7) are decided by the database into one queue, `billing_email_intents` (one key per
 notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's

@@ -173,6 +173,8 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Buttons: **Pay now** (opens the payment page; "or pay in the app" next to it) and **Update card**, only when action is needed; **View invoice**, **Download PDF**,
   **Billing settings**.
 - Dates in the business's own time zone; amounts as `$1,234.56`.
+- Automatic payment as Stripe has it (D-136): `autoPayOn` comes from the subscription's `collection_method`
+  (`send_invoice` is off), so an auto-pay-off business with a card on file is never told its card will be charged.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
 
