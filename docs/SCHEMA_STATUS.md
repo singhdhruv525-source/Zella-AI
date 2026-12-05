@@ -20,8 +20,10 @@ apply in deploy order (9 causes), 3 security tests fail after `zella_industry_la
 `zella_partner_equal_owner`'s rollback refuses on the schema-only copy (no owner admin); the list is in
 `docs/admin/DEPLOY_ORDER.md`, "Release rehearsal". The per-file "built, not applied" notes below remain each file's own
 status; where they say a file needs another, the rehearsal is what checks it in real order. On
-`claude/pending-migration-conflicts` (5 Dec 2026) 101 of 114 apply and no security test regresses; the 13 still
-failing wait for pull requests #237 and #277 and two branches not on main; the new md5s are in the rows below.
+`claude/pending-migration-conflicts` with main bcc1d044 (5 Dec 2026) 110 of 122 apply and no security test regresses;
+the 12 still failing wait for `zella_business_clock`'s rebuild (it doesn't accept `zella_closures_local_day`'s
+`zella_brain_context`), pull request #277 and two branches not on main; the partner rollback refuses there too; the new
+md5s are in the rows below.
 
 **Update 2026-11-04:** a schema-only baseline of the live project is now in `sql/baseline/`, captured read-only and
 checked for secrets: 131 tables, 663 functions, 170 policies, 91 triggers, plus grants and storage policies.

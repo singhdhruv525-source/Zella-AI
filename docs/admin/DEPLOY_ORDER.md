@@ -561,15 +561,22 @@ needs its own pull request:
 | `zella_partner_equal_owner` | rollback | `ROLLBACK_NO_OWNER_ROLE` on the schema-only copy (see above); then `ROLLBACK_DRIFT` for `zella_platform_approvers`, `zella_live_switches` and `zella_admin_access_safety`, and inexact snapshots after the rollbacks of `zella_staff_sms_dry_run`, `zella_honest_numbers` and `zella_texting_registration` |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 
-**Result on `claude/pending-migration-conflicts` (5 Dec 2026, `--keep-going`): FAILED, 101 of 114 files apply**, run
-twice and roll back exactly (with the 11 declared keeps), and apply again to the same state; no security test that
-passes on production fails after the pending files (the same 10 fail on production's own state). Fixed there, each
-with its own tests:
+**Result on `claude/pending-migration-conflicts` with main bcc1d044 (5 Dec 2026, `--keep-going`): FAILED, 110 of 122
+files apply** and run twice (425 checks passed, 24 failed); no security test that passes on production fails after the
+pending files (the same 10 fail on production's own state). 12 files still fail at apply (table below). On the way
+back `zella_partner_equal_owner`'s rollback refuses on the schema-only copy (`ROLLBACK_NO_OWNER_ROLE`, as on main
+above), so the rollbacks it changed refuse in turn: `zella_platform_approvers`, `zella_live_switches` and
+`zella_admin_access_safety` (`ROLLBACK_DRIFT`), then `zella_email_action_buttons` (`ROLLBACK_DRIFT`, live switches'
+`zella_prepare_email` still in place), `zella_business_email_send` and `zella_business_email` (`IN_USE`, each waiting
+for the one before); the snapshots after `zella_staff_sms_dry_run`'s, `zella_honest_numbers`'s,
+`zella_texting_registration`'s and `zella_event_dispatch`'s rollbacks differ by those functions, and the whole run
+differs from the start. Every other file rolls back exactly. Fixed there, each with its own tests:
 
 - `zella_business_email_send` and `zella_email_action_buttons`: rebuilt on production's `zella_prepare_email`
   (4e6e89a8…); `zella_live_switches` then also accepts the buttons' version (ee7dbc4c…), which now comes before it.
-- The three pairs above: the second file accepts the first's version; `zella_texting_range_guard` and
-  `zella_extra_number_capacity` apply after them.
+- Two of the pairs above (`zella_plan_limits_closed`, `zella_stripe_plan_guard`): the second file accepts the first's
+  version; `zella_extra_number_capacity` applies after them. The third, `zella_texting_sender`, is main's version on
+  top of `zella_contact_window` (#237), so it and `zella_texting_range_guard` now come right after contact window.
 - `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
   (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
 - `zella_industry_launch_gate`: the three security tests' fixtures launch the industries their businesses use (where
@@ -584,11 +591,11 @@ with its own tests:
   emergency call was acknowledged") once email is switched on: never sent as a stale alert, never a dry run. Every
   other email queued before the switch still finishes as a dry run. Checked in `tests/waiting_emails/run.sh`.
 
-Still failing (13), each waiting for its own pull request:
+Still failing at apply (12), each waiting for its own pull request:
 
 | File | Cause |
 |---|---|
-| `zella_contact_window` and 8 that need it: `zella_business_clock`, `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | `zella_contact_window` is rebuilt on `zella_live_switches` in pull request #237, not merged |
+| `zella_business_clock` and 7 that need it: `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | `zella_business_clock` doesn't accept `zella_closures_local_day`'s `zella_brain_context` (dc1b2a02…); not rebuilt yet, the owner decides which file is |
 | `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
 | `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
 | `zella_email_texting_registration` | fixed in pull request #277, not merged |
