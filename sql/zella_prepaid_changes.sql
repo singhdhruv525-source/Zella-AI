@@ -98,7 +98,7 @@ declare s text; d text;
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
-    "public.zella_prepaid_bill_sweep(integer)": ["0faf893a062ab7bba91e40441c34d165", "a764098a87a08a2d1d94afc144adc503"],
+    "public.zella_prepaid_bill_sweep(integer)": ["0faf893a062ab7bba91e40441c34d165", "b4e457abc9c0d633fec711529789d283"],
     "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "f041dcf23687f155bdfe53f79ef151e4"],
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
     "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
@@ -1062,7 +1062,7 @@ begin
     if r.kind = 'prepay_item' and r.stripe_item_id is null then   -- the item may be on the draft: the draft is kept (step)
       perform public.zella_platform_alert('prepaid_item_unknown', 'An early bill item may exist that we did not record: a person deletes the draft and its item',
         'item key ' || r.idempotency_key || '; draft ' || coalesce(r.stripe_invoice_id, 'unknown')
-          || '. Deleting the draft returns its item to pending, where the renewal would charge it: delete the draft and then the item (void the invoice if it was finalized)',
+          || '. Stripe may return a deleted draft''s item to pending, where the renewal would charge it: delete the draft and then the item (void the invoice if it was finalized)',
         'urgent', r.business_id, 'prepaid_item_unknown:' || r.id);
     end if;
     if r.kind in ('prepay_invoice', 'prepay_item', 'prepay_credit', 'prepay_finalize') then
@@ -1228,7 +1228,7 @@ declare s text; m text; v_bad text := '';
     "public.zella_stripe_grant_manual(jsonb,jsonb)": "9c9104b1800380500438d222132fe6cc", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
     "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "ec0d30e7fcbf407cffcfca3528534909",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "3da7067218cd419e529469e959bf5ed5",
-    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "a764098a87a08a2d1d94afc144adc503",
+    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "b4e457abc9c0d633fec711529789d283",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "f041dcf23687f155bdfe53f79ef151e4",
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": "eea60832e4802dd81e5c08603fc12c10", "public.zella_stripe_after_prepay_item_delete(billing_outbox)": "653918dc7d82451f9c150f3a52b69169"
   }';
