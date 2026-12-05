@@ -503,7 +503,7 @@ the From address. Each step needs the owner's approval on its own, with a backup
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
 
-## Google profile sign-in (owner decisions D-87 and D-90, 4 Dec 2026; plan `docs/plans/2026-12-04-google-profile-sign-in.md`)
+## Google profile sign-in (owner decisions D-87 and D-90, 4 Dec 2026; plan `docs/plans/2026-12-04-google-profile-sign-in.md` (pull request #265))
 
 Four pull requests, in order: the database (`sql/zella_google_profile_sign_in.sql`), the `google-profile` edge
 function, the n8n Review Replies workflow, then the Reviews page. `reviews_live` stays off through all four and is
