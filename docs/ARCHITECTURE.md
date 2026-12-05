@@ -2499,7 +2499,9 @@ owner and the partner only (O3).
 applied).** `zella_billing_nonpayment_sweep` no longer pauses after `pause_after_days`; a past due subscription stays
 past due and is stopped by the one check. The 30-day alert for a person stays. D5 is retired. The failed payment notice
 and D1 and D2 say service is stopped only for an actual stop that is enforced, say calls are forwarded only when the
-call gate's action is `forward`, and promise a card retry only when automatic payment is known to be on (D1, D3, D4).
+call gate's action is `forward`, and promise a card retry only when automatic payment is known to be on (D1, D3). The
+final notice D4 and its SMS go out only with automatic payment on (owner decision D-197); off or unknown, a D4 is held
+and nothing is sent.
 
 ### 17.9 Refunds and cancellation
 

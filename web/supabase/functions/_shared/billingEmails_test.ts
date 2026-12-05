@@ -158,14 +158,27 @@ Deno.test("D1, D3 and D4 follow the stop at once: never 'keeps answering', 'stop
   assert(!/pauses on/i.test(d3) && /try your card again on Jan 4, 2027/.test(d3) && /stopped answering/.test(d3), `D3: ${d3}`);
   const d4 = render("D4", { ...f, stopped: true, autoPayOn: true }).text;
   assert(!/pauses tomorrow/i.test(d4) && /one last time tomorrow/.test(d4), `D4: ${d4}`);
-  // CodeAnt on #699: D3 and D4 promise a retry only with autoPayOn === true
+  // CodeAnt on #699: D3 promises a retry only with autoPayOn === true; D4 exists only then (owner decision D-197)
   for (const ap of [false, undefined]) {
     const x3 = render("D3", { ...f, attempt: "2", stopped: true, ...(ap === undefined ? {} : { autoPayOn: ap }) });
     assert(!/try your card/.test(x3.text) && /stopped answering/.test(x3.text), `D3 autoPayOn ${ap}: ${x3.text}`);
-    const x4 = render("D4", { ...f, stopped: true, ...(ap === undefined ? {} : { autoPayOn: ap }) });
-    assert(!/try your card|last try|last time/i.test(x4.text + " " + x4.subject), `D4 autoPayOn ${ap}: ${x4.subject} ${x4.text}`);
-    assert(/Please pay \$299\.00 today/.test(x4.text), `D4 asks to pay: ${x4.text}`);
   }
+});
+
+Deno.test("D4 is sent only with automatic payment on (owner decision D-197): off or unknown, it is never rendered or queued, so no email and no SMS", async () => {
+  const f = { appUrl: "https://app.example.test", business: "Glow", total: "$299.00", stopped: false };
+  for (const ap of [false, undefined, null, "true"]) {
+    let err = "";
+    try { (catalogue.renderEmail as unknown as (c: string, d: Record<string, unknown>, o: { strict: boolean }) => unknown)("D4", { ...f, role: "owner", ...(ap === undefined ? {} : { autoPayOn: ap }) }, { strict: true }); } catch (e) { err = e instanceof Error ? e.message : String(e); }
+    assertEquals(err, "MISSING_FIELD:D4:autoPayOn", `autoPayOn ${String(ap)}`);
+  }
+  const s = stub([{ id: "i9", business_id: "b1", code: "D4", dedupe_key: "email:D4:in1:1", data: { ...f, autoPayOn: false }, recipients: [owner] }]);
+  assertEquals(await queueBillingEmails(s.rpc), { held: 1 });
+  assertEquals(s.calls.filter((c) => c.fn === "zella_queue_platform_email").length, 0);
+  const on = stub([{ id: "i10", business_id: "b1", code: "D4", dedupe_key: "email:D4:in2:1", data: { ...f, autoPayOn: true }, recipients: [owner] }]);
+  assertEquals(await queueBillingEmails(on.rpc), { queued: 1 });
+  const q = on.calls.filter((c) => c.fn === "zella_queue_platform_email");
+  assert(/one last time tomorrow/.test(String(q[0].args.p_text)) && !/please pay today/i.test(String(q[0].args.p_text)), String(q[0].args.p_text));
 });
 
 Deno.test("D2 says the same stop fact as D1: stopped until the payment is confirmed, only when the database says so (CodeAnt on #699; D-63, D-142, NN-11)", () => {

@@ -75,7 +75,7 @@ can turn it off in Settings › Billing › Emails).
 | D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link; the next retry date only with `autoPayOn: true`; "stopped answering" (and where calls go, only with `callsForwarded: true`) only with `stopped: true` | M |
 | D2 | Action needed: confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link; with `stopped: true`, "stopped answering until the payment is confirmed" (and where calls go, only with `callsForwarded: true`) | M |
 | D3 | Retry failed | each failed retry, with automatic payment on | attempt number, pay link; the next try on the card only with `autoPayOn: true`; "stopped answering" only with `stopped: true`; never a pause date | M |
-| D4 | Final notice | the day before the last try on the card, with automatic payment on | with `autoPayOn: true`, "we try your card one last time tomorrow"; otherwise "please pay today"; pay link; never "service pauses tomorrow" | M |
+| D4 | Final notice (owner decision D-197, 5 Dec 2026) | the day before Stripe's last automatic retry on the card, **only when automatic payment is on**; never sent with it off or unknown | "we try your card one last time tomorrow", pay link; never "service pauses tomorrow" | M |
 | D5 | Service paused (retired) | never sent: retired 5 Dec 2026 (D-63), service stops at the first failed payment and D1 says so | (the row stays in the catalogue only) | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
@@ -178,8 +178,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
   when the database passes `autoPayOn: true` (D1 carries it from the same subscription row as the failure; with no
   such row it is left out, and a missing fact promises no retry). It says calls go to the fallback number only when the database passes `callsForwarded:
   true` (the call gate's action is `forward`, D-76, D-126, G-37); otherwise only that the receptionist stopped
-  answering. D2 says the same stop words, "until the payment is confirmed". D3 and D4 promise a card retry only with
-  `autoPayOn: true` (no "pauses on"); without it D4 asks to pay today. D5 is retired (5 Dec 2026, D-63:
+  answering. D2 says the same stop words, "until the payment is confirmed". D3 promises a card retry only with
+  `autoPayOn: true` (no "pauses on"). D4 exists only with `autoPayOn: true` (owner decision D-197): off or unknown, it is
+  never rendered, so a queued D4 is held and no email or SMS is sent. D5 is retired (5 Dec 2026, D-63:
   service stops at the first failed payment, D1 says so); its row stays in the catalogue and nothing sends it.
 - Footer: who it was sent to and their real role (a billing intent goes to the business's owners, so "the owner"), why they get this email, how to stop or change it, support.
 - For card details, show only the card brand and last 4 digits from Stripe (owner decision R59, 27 Nov 2026); no full addresses, no customer (caller) data.
@@ -223,6 +224,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 ## 9. Tests (before anything goes live)
 
 - SMS copies: D1 and D4 send one SMS each (D5 is retired and never sent) to the owner's mobile, none when no mobile is set, none from tests.
+- D4 is sent only with automatic payment on (D-197): none with it off or unknown.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
 - Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.

@@ -762,12 +762,15 @@ export const EMAILS = [
     tone: "urgent", icon: "card", label: "Payment failed", subject: `Payment attempt ${d.attempt} failed`, headline: "We still couldn't take the payment",
     summary: { text: `${d.reason}${has(d, "retryDate") && autoPay(d) ? ` We will try your card again on ${d.retryDate}.` : ""}${stoppedWords(d)}` },
     button: ["Pay now", PAY(d)], secondary: [["Update card", PAYMENTS(d)]], footer: BILL_FOOT })),
-  e("D4", "billing_d", "Final notice", "the day before the last try on the card, with automatic payment on", M, (d) => ({
-    tone: "urgent", icon: "warn", label: "Final notice", ...(autoPay(d)
-      ? { subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
-          summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` } }
-      : { subject: `Final notice: please pay ${d.total}`, headline: "Please pay your bill", summary: { text: `Please pay ${d.total} today.${stoppedWords(d)}` } }),
-    button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+  // owner decision D-197 (5 Dec 2026): D4 and its SMS exist only with automatic payment on; off or unknown, it is never
+  // rendered, so a queued D4 is held and nothing is sent
+  e("D4", "billing_d", "Final notice", "the day before Stripe's last automatic retry on the card, only with automatic payment on (D-197)", M, (d) => {
+    if (!autoPay(d)) throw new Error("MISSING_FIELD:D4:autoPayOn");
+    return {
+      tone: "urgent", icon: "warn", label: "Final notice", subject: "Final notice: the last try on your card is tomorrow", headline: "The last try on your card is tomorrow",
+      summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` },
+      button: ["Pay now", PAY(d)], footer: BILL_FOOT };
+  }),
   e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your service is paused: payment overdue", headline: "Your AI receptionist is paused",
     summary: { text: d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`
