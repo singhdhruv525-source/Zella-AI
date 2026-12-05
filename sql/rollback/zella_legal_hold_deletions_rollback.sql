@@ -1,6 +1,7 @@
 -- Undoes sql/zella_legal_hold_deletions.sql exactly: zella_legal_hold_place comes back from zella_function_archive
 -- (production's md5 36b7984955df89696bdd811d92048c21) with its grants, the trigger zella_provider_deletion_hold and its
--- function and zella_provider_deletion_dispatch are dropped, the column provider_deletions.dispatched_at is dropped
+-- function and zella_provider_deletion_dispatch are dropped, zella_provider_deletion_result comes back from the archive
+-- (production's md5 aa01a2b3657bb4827a934d2f2e4a7275), the column provider_deletions.dispatched_at is dropped
 -- (a worker stamp, no customer data), and provider_deletions_status_check goes back to production's list.
 -- It refuses (ROLLBACK_BLOCKED) while any deletion is cancelled: those are recordings a hold kept, and the old status
 -- list has no place for them; a person decides about each first (they are never turned back into queued deletions
@@ -20,19 +21,23 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 select pg_advisory_xact_lock(hashtextextended('zella_legal_holds', 0));
 do $$
 declare s constant text := 'public.zella_legal_hold_place(uuid,uuid,text)'; h text; a text; c text; t text;
+  rs constant text := 'public.zella_provider_deletion_result(uuid,text,text)'; rh text; ra text;
   trg constant text := 'CREATE TRIGGER zella_provider_deletion_hold BEFORE INSERT OR UPDATE OF status ON public.provider_deletions FOR EACH ROW EXECUTE FUNCTION zella_provider_deletion_hold_trg()';
   chk constant text := 'CHECK ((status = ANY (ARRAY[''queued''::text, ''sending''::text, ''done''::text, ''failed''::text, ''not_found''::text, ''cancelled''::text])))';
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
   h := md5(pg_get_functiondef(s::regprocedure));
+  if to_regprocedure(rs) is null then raise exception 'ROLLBACK_DRIFT: % is missing', rs; end if;
+  rh := md5(pg_get_functiondef(rs::regprocedure));
   select pg_get_constraintdef(oid) into c from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_status_check';
   select pg_get_triggerdef(oid) into t from pg_trigger where tgrelid = 'public.provider_deletions'::regclass and tgname = 'zella_provider_deletion_hold';
-  if h = '36b7984955df89696bdd811d92048c21' and to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
+  if h = '36b7984955df89696bdd811d92048c21' and rh = 'aa01a2b3657bb4827a934d2f2e4a7275' and to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
      and to_regprocedure('public.zella_provider_deletion_dispatch(uuid)') is null and t is null and c not like '%cancelled%'
      and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions' and column_name = 'dispatched_at') then
     return;   -- not applied, or already rolled back
   end if;
-  if h <> '6e616ba3d711bb84b8f3220ca280678b' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', s, h; end if;
+  if h <> '211f1ff3027e6823582915ccfbac3d2e' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', s, h; end if;
+  if rh <> '42a8d26261dc89337e47387911fef7d2' then raise exception 'ROLLBACK_DRIFT: % has changed since the migration (%)', rs, rh; end if;
   if to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
      or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_hold_trg()'))) <> 'd7f98bb72117e74f50eb4c44091e8cf4' then
     raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_hold_trg() has changed since the migration';
@@ -49,8 +54,12 @@ begin
   end if;
   select definition into a from public.zella_function_archive where migration = 'zella_legal_hold_deletions' and signature = s;
   if a is null or md5(a) <> '36b7984955df89696bdd811d92048c21' then raise exception 'ROLLBACK_DRIFT: the archived % is missing or changed', s; end if;
+  select definition into ra from public.zella_function_archive where migration = 'zella_legal_hold_deletions' and signature = rs;
+  if ra is null or md5(ra) <> 'aa01a2b3657bb4827a934d2f2e4a7275' then raise exception 'ROLLBACK_DRIFT: the archived % is missing or changed', rs; end if;
   execute a;
   if md5(pg_get_functiondef(s::regprocedure)) <> '36b7984955df89696bdd811d92048c21' then raise exception 'ROLLBACK_DRIFT: % was not restored exactly', s; end if;
+  execute ra;
+  if md5(pg_get_functiondef(rs::regprocedure)) <> 'aa01a2b3657bb4827a934d2f2e4a7275' then raise exception 'ROLLBACK_DRIFT: % was not restored exactly', rs; end if;
   drop trigger if exists zella_provider_deletion_hold on public.provider_deletions;
   drop function if exists public.zella_provider_deletion_hold_trg();
   drop function if exists public.zella_provider_deletion_dispatch(uuid);

@@ -572,7 +572,7 @@
     "platform_email_held": "Platform email held",
     "price_list_published": "A scheduled price list was published",
     "provider_deletion_failed": "A call could not be deleted at Vapi",
-    "provider_deletion_sent_before_hold": "A call deletion was already sent when a legal hold was placed",
+    "provider_deletion_sent_before_hold": "A call deletion may have been sent when a legal hold was placed",
     "provider_down": "Provider down",
     "provider_recovered": "Provider recovered",
     "provisioning_failed": "Provisioning failed",

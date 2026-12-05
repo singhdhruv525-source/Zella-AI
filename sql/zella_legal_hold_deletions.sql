@@ -34,6 +34,15 @@
 --   6. On apply, for a business already on hold: its queued and failed deletions are cancelled now (the trigger only
 --      sees later writes), and rows already in sending are stamped as possibly sent (the earlier worker sent right
 --      after its claim).
+--   7. The dispatch step can't hold a lock across the request to Vapi, so a hold placed between "go" and the request
+--      can't stop it (an unclear answer never blocks a hold, owner decision). A dispatched row therefore counts as "may
+--      have been sent": the alert and the audit say that, never "already sent" (NN-11). Its result is still recorded;
+--      a failed one is cancelled and never retried after the release.
+--   8. zella_provider_deletion_result takes the hold lock before it touches the row (the trigger takes it on a failed
+--      result), the same order as placing a hold: the two queue instead of deadlocking. The rest is unchanged
+--      (archived first; exact text change, production's md5 aa01a2b3657bb4827a934d2f2e4a7275).
+--   9. On apply, legal_holds is locked (share mode) before the reconciliation in 6, so a release in progress is waited
+--      for and a business released meanwhile keeps its deletions queued.
 --   ISOLATION AND LOCKS: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock, then the hold lock.
 --
 -- VERSION GUARD (DB-3): zella_legal_hold_place must be production's (md5 36b7984955df89696bdd811d92048c21,
@@ -70,7 +79,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   h := md5(pg_get_functiondef(s::regprocedure));
-  if h not in ('36b7984955df89696bdd811d92048c21', '6e616ba3d711bb84b8f3220ca280678b') then
+  if h not in ('36b7984955df89696bdd811d92048c21', '211f1ff3027e6823582915ccfbac3d2e') then
     raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h;
   end if;
   select pg_get_constraintdef(oid) into c from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_status_check';
@@ -105,10 +114,28 @@ begin
     -- 6. the earlier worker sent each claimed row right after its claim: rows in sending now may have gone out
     update public.provider_deletions set dispatched_at = next_attempt_at where status = 'sending';
   end if;
-  -- 6. a business already on hold: its queued and failed deletions are cancelled now (the trigger sees later writes only)
+  -- 6. a business already on hold: its queued and failed deletions are cancelled now (the trigger sees later writes only).
+  -- 9. a release in progress is waited for first (release updates legal_holds; share mode blocks it until this commits)
+  lock table public.legal_holds in share mode;
   update public.provider_deletions d set status = 'cancelled', done_at = now(),
          last_error = left('legal_hold' || coalesce(': ' || d.last_error, ''), 300)
    where d.status in ('queued', 'failed') and d.business_id is not null and public.zella_retention_on_hold(d.business_id);
+end $$;
+
+-- 8. the result path takes the hold lock before the row lock (exact text change; production's version archived first)
+do $$
+declare s constant text := 'public.zella_provider_deletion_result(uuid,text,text)'; d text; h text;
+  o constant text := E'begin\n  if p_outcome not in';
+  n constant text := E'begin\n  -- zella_legal_hold_deletions: the hold lock before the row lock, as when a hold is placed (no deadlock)\n  perform pg_advisory_xact_lock(hashtextextended(''zella_legal_holds'', 0));\n  if p_outcome not in';
+begin
+  if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+  d := pg_get_functiondef(s::regprocedure); h := md5(d);
+  if h = '42a8d26261dc89337e47387911fef7d2' then return; end if;
+  if h <> 'aa01a2b3657bb4827a934d2f2e4a7275' then raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h; end if;
+  if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % block not found once', s; end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_legal_hold_deletions', s, d, h) on conflict (migration, signature) do nothing;
+  execute replace(d, o, n);
 end $$;
 
 CREATE OR REPLACE FUNCTION public.zella_legal_hold_place(p_actor uuid, p_business uuid, p_reason text)
@@ -144,12 +171,13 @@ begin
   select count(*) into v_cancelled from c;
   select count(*) into v_sent from public.provider_deletions where business_id = p_business and status = 'sending' and dispatched_at is not null;
   if v_sent > 0 then
-    perform public.zella_platform_alert('provider_deletion_sent_before_hold', 'A call deletion was already sent when a legal hold was placed',
-      v_sent || ' call deletion(s) at Vapi were already sent for this business when the legal hold was placed. Check each result and tell counsel.',
-      'urgent', p_business, 'legal_hold:' || h.id::text, jsonb_build_object('legal_hold_id', h.id, 'sent', v_sent));
+    -- let go by the worker before the hold: the request may have reached Vapi, or may not yet (never "already sent", NN-11)
+    perform public.zella_platform_alert('provider_deletion_sent_before_hold', 'A call deletion may have been sent when a legal hold was placed',
+      v_sent || ' call deletion(s) at Vapi may have been sent for this business when the legal hold was placed. Check each result and tell counsel.',
+      'urgent', p_business, 'legal_hold:' || h.id::text, jsonb_build_object('legal_hold_id', h.id, 'may_have_been_sent', v_sent));
   end if;
   perform public.zella_actor_audit(p_actor, 'business.legal_hold_placed', 'legal_hold', h.id, p_business, null,
-    jsonb_build_object('reason', v_reason, 'deletions_cancelled', v_cancelled, 'deletions_already_sent', v_sent));
+    jsonb_build_object('reason', v_reason, 'deletions_cancelled', v_cancelled, 'deletions_may_have_been_sent', v_sent));
   return to_jsonb(h);
 end $function$;
 
@@ -197,8 +225,11 @@ create trigger zella_provider_deletion_hold before insert or update of status on
 
 do $$
 begin
-  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> '6e616ba3d711bb84b8f3220ca280678b' then
+  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> '211f1ff3027e6823582915ccfbac3d2e' then
     raise exception 'PATCH_FAILED: zella_legal_hold_place is not this file''s version';
+  end if;
+  if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text)'::regprocedure)) <> '42a8d26261dc89337e47387911fef7d2' then
+    raise exception 'PATCH_FAILED: zella_provider_deletion_result is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_provider_deletion_hold_trg()'::regprocedure)) <> 'd7f98bb72117e74f50eb4c44091e8cf4'
      or md5(pg_get_functiondef('public.zella_provider_deletion_dispatch(uuid)'::regprocedure)) <> '2e8f9d02c5221549e5e29b2517bef40b' then
