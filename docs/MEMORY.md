@@ -684,6 +684,16 @@ most often needed:
   then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
 - **One tool policy, emergencies always on (owner, 4 Dec 2026; replaces CodeRabbit PR #228):** the legacy voice actions use the Brain's tool check (`zella_tool_refusal`, one implementation); emergency reporting can never be disabled by a business (AI-4): `report_emergency` is always allowed, and the CRM shows the "Treat emergencies as urgent" switch only while the server still uses it (the screens ask `zella_emergencies_always_on`, which exists only while the migration is applied, so they stay honest before, after and on rollback); the editor writes that flag only while the switch is shown. Built in `sql/zella_tool_policy_shared.sql` (built, not applied); it changes the live receptionist, so the evaluation set runs before it is applied (AI-15).
+- **One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026; `AI-20`):** one refused transfer used
+  to queue two open callbacks for the same call: the calls trigger's urgent `transfer_failed` (when the transfer status
+  becomes `no_one_available` or `failed`) and the transfer action's high `needs_human` (#235's refusal fallback and
+  production's "nobody available" step), because `zella_create_callback` merged only the same number **and** reason.
+  Now the shared writer takes a lock per call and lands the second of those two reasons on the call's open callback:
+  the higher priority (urgent), the summary kept (an "EMERGENCY - " one keeps its words), the other words added to the
+  note once. A different call from the same caller keeps its own callback. Built in
+  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file). Not changed: when the provider
+  reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing
+  `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
