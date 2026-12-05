@@ -5,7 +5,19 @@
 -- Refuses (ROLLBACK_DRIFT) while a request to switch on is waiting (the old rule would let one approver apply what
 -- now needs the owner and the partner), while an ask to stop is open (nobody would see it), or if any function differs
 -- from that file's version. No switch changes. The audit trail stays in audit_logs. Safe to run twice.
+-- It undoes a security rule, so it runs only with a Zella Voice owner's approval of this rollback (owner decision D-119,
+-- sql/zella_rollback_approvals.sql: owner-provision-business rollback_approve, valid 24 hours, used once, audited as
+-- platform.rollback_approved and platform.rollback_run; replaces CodeRabbit PR #242); otherwise ROLLBACK_NOT_APPROVED and
+-- nothing changes. The approval is taken after the checks above, and only when there is something to undo, so running
+-- it again is still safe. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock.
 begin;
+do $$
+begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed (it is %)', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare
@@ -49,6 +61,14 @@ begin
       raise exception 'ROLLBACK_DRIFT: % has changed since zella_platform_approvers.sql', f.sig;
     end if;
   end loop;
+  -- owner decision D-119: a Zella Voice owner approved this rollback (used here, once, and audited), when there is
+  -- something to undo; any refusal below rolls back its use too (one transaction)
+  if to_regprocedure('public.zella_platform_approver_kind(uuid)') is not null then
+    if to_regprocedure('public.zella_rollback_approval_use(text)') is null then
+      raise exception 'ROLLBACK_NOT_APPROVED: apply sql/zella_rollback_approvals.sql, then a Zella Voice owner approves this rollback (owner decision D-119). Nothing was changed.';
+    end if;
+    perform public.zella_rollback_approval_use('zella_platform_approvers');
+  end if;
   for f in select key as sig, value ->> 0 as before, value ->> 1 as after from jsonb_each(replaced) loop
     d := pg_get_functiondef(f.sig::regprocedure);
     if md5(d) = f.before then continue; end if;   -- already the original
