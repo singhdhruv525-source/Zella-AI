@@ -204,6 +204,7 @@ Not found (no record anywhere).
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
 | [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
+| [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
 
 ## Each decision
 
@@ -946,6 +947,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-185
 
 **A business export holds only the business's own data (F-18).** A business's full data export contains only the business's own data, from an explicit list of tables that is closed by default. Zella Voice's internal records about the business (legal holds, internal alerts, billing quarantine, setup steps, staff audit entries) stay out unless counsel says a record must be included. A test fails if a new table isn't classified. Narrows D-84. _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, TEN-8, QA-3; not built yet (audit finding F-18))_
+
+### D-186
+
+**The model-name check blocks new commits only.** The model-name check blocks every new commit that contains an AI model name. Commits dated before the cutoff, which can't be rewritten, get only a warning; the owner squash-merges and removes the old line, so it never reaches main. _(5 Dec 2026; Decided; rules: REL-11, REL-6, NN-5; [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open))_
 
 ## Needs a number or conflicts
 
