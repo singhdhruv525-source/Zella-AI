@@ -240,6 +240,12 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
+  `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
+  rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
+  is finished only with its envelope (business and claim token); the old token-less calls are refused. The other queues
+  still finish by item ID alone until their own steps. Not recorded yet: `TENANT_MISMATCH` refusals (waits for the
+  shared refusal log). Not fixed: nothing returns a reminder stuck in `sending` to the queue.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
