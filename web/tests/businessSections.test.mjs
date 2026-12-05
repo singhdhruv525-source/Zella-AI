@@ -134,7 +134,7 @@ test("the Billing badge is the Billing tab's own standing, only when something i
   const { billingHint } = await import("../src/business/sections.js");
   const at = (word) => ({ standing: { word } });
   assert.deepEqual(billingHint(at("payment_failed")), { text: "Payment failed", tone: "danger" });
-  assert.deepEqual(billingHint(at("read_only")), { text: "Read only", tone: "danger" });
+  assert.equal(billingHint(at("read_only")), null);   // D-112: no read only stage, never a "Read only" badge
   assert.deepEqual(billingHint(at("paused")), { text: "Paused", tone: "danger" });
   assert.deepEqual(billingHint(at("suspended")), { text: "Suspended", tone: "danger" });
   for (const w of ["paid_up", "canceled", "no_subscription", "waiting_for_first_payment", "something_new"]) assert.equal(billingHint(at(w)), null, w);
