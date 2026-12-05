@@ -239,18 +239,16 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 ## 4. Open problems
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
-  on origin/main (bcc1d044) applies 102 of the 122 pending files in deploy order (`docs/admin/deploy-order.txt`), each
-  run twice. 20 fail at their apply, from 9 causes: `zella_business_email_send` is written for a `zella_prepare_email`
-  that production no longer has; four pairs of pending files change the same production function and neither accepts
-  the other's version (`zella_live_switches` and `zella_texting_sender`, `zella_usage_month` and
-  `zella_plan_limits_closed`, `zella_plan_catalog_lock` and `zella_stripe_plan_guard`, `zella_closures_local_day` and
-  `zella_business_clock`), and the date files wait for `zella_business_clock`; four email files need files from
-  branches not on main, and `zella_email_emergency_ack` pins the branch draft of `zella_emergency_ack_check`. Three
-  security tests fail after `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED). `zella_partner_equal_owner`'s
-  rollback refuses on the schema-only copy (no admin holds the owner role, which it checks on purpose), so the
-  rollbacks it changed refuse too; every other file rolls back exactly. Open for the owner: which file of each pair is
-  rebuilt, how the rehearsal gets an owner admin, and each fix as its own pull request (`docs/admin/DEPLOY_ORDER.md`,
-  "Release rehearsal").
+  on origin/main (bcc1d044) applies 104 of the 122 pending files in deploy order (`docs/admin/deploy-order.txt`), each
+  run twice, rolled back exactly and applied again. 18 fail at their apply, from 8 causes: `zella_business_email_send`
+  is written for a `zella_prepare_email` that production no longer has; three pairs of pending files change the same
+  production function and neither accepts the other's version (`zella_usage_month` and `zella_plan_limits_closed`,
+  `zella_plan_catalog_lock` and `zella_stripe_plan_guard`, `zella_closures_local_day` and `zella_business_clock`), and
+  the date files wait for `zella_business_clock`; four email files need files from branches not on main, and
+  `zella_email_emergency_ack` pins the branch draft of `zella_emergency_ack_check`. Three security tests fail after
+  `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED). The copy has no data, so before the rollbacks the rehearsal
+  adds one fake owner admin to it (printed as SEED), for `zella_partner_equal_owner`'s rollback, which refuses on
+  purpose without one. Each fix is its own pull request (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal").
 
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
