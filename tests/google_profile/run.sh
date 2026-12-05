@@ -132,6 +132,8 @@ check "the business owner may connect" "$(as $OA "select public.zella_google_pro
 for who in $AA $MA $SA $VA $OB $ST $PA; do
   check "not the owner of A ($who): may not connect" "$(as $who "select public.zella_google_profile_can_connect('$A')::text")" "false"
 done
+# an owner who hasn't set up a two step code yet may connect from a plain sign in (CodeAnt nitpick on #267)
+check "an owner with no two step code set up may connect at aal1" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "true"
 q "insert into auth.mfa_factors (user_id, status) values ('$OA', 'verified')" > /dev/null
 check "the owner needs the two-step sign-in" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
 has "anonymous callers can't ask" "$(anon "select public.zella_google_profile_can_connect('$A')::text")" "permission denied"
@@ -369,6 +371,14 @@ check "no token or Vault name in the status" "$(as $OA "select (public.zella_goo
 has "staff can't read it" "$(as $SA "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "the owner of B can't read A's" "$(as $OB "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing')")" "unlinked"
+# an approved reply of unknown origin (no location, from before the sign-in) is waiting too when no profile is usable:
+# null against no usable profile must still count (CodeAnt nitpick on #267)
+W0=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at) values
+   ('$A', 'google', 'gnull', 5, 'Old one', 'approved', 'Thanks', now())" > /dev/null
+W1=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
+check "a waiting reply of unknown origin is counted when no profile is usable" "$((W1 - W0))" "1"
+q "delete from public.reviews where business_id = '$A' and external_id = 'gnull'" > /dev/null
 live false
 
 # ------------------------------------------------------------------ grants and row security

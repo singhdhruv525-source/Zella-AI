@@ -574,7 +574,8 @@ begin
     'link', case when s.business_id is null then null else jsonb_build_object('title', s.location_title, 'verification', s.verification,
               'verified_at', s.verified_at, 'waiting_since', s.waiting_since) end,
     'waiting', (select count(*) from public.reviews r where r.business_id = p_business_id and r.provider = 'google' and r.status = 'approved'
-                  and r.google_location_id is distinct from public.zella_google_profile_usable(p_business_id)),
+                  -- a reply of unknown origin (no location) never posts, so it is waiting whatever is linked
+                  and (r.google_location_id is null or r.google_location_id is distinct from public.zella_google_profile_usable(p_business_id))),
     'can_connect', public.zella_google_profile_can_connect(p_business_id),
     'live', coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false));
 end $fn$;
