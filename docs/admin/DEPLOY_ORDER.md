@@ -620,7 +620,12 @@ turns the stop on.
    `payment_stopped` and `payment_stopped_unconfirmed`; the screen team's follow-up). Roll it back before step 4's
    rollback. Verify: `select md5(pg_get_functiondef('public.zella_retry_failed(uuid,text,uuid)'::regprocedure));` gives
    `c561eae9…`.
-5. R12e comes after step 4, with its own approval.
+5. `sql/zella_payment_stop_notice.sql` (R12e), after step 4 and after D-131 (`sql/zella_fallback_number_required.sql`),
+   so "calls are being forwarded to your own phone" is always true. Deploy the web build with it (the CRM banner, Pay now,
+   the read only shell). Then switching on the job `zella_payment_stop_notify` (created switched off:
+   `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify';`) is its own
+   owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
+   off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
