@@ -23,6 +23,12 @@ export function consentMoney(minor) {
 //   plan     the onboarding payment (todayMinor: the plan, the setup fee and any add ons) or Pay now without add ons
 //   invoice  Pay now with add ons: the plan on this card, the add ons on the saved card right after
 //   pack     one add on on its own
+// The figures, in minor units (cents). Types only, for billing-api's type check: without them TypeScript reads
+// renewalMinor's default (null) as its only type, and every caller that passes a number fails to check.
+/**
+ * @param {{ kind?: string, todayMinor?: unknown, autopay?: boolean, renewalMinor?: unknown, addonsMinor?: unknown }} figures
+ * @returns {string | null}
+ */
 export function consentText({ kind = "plan", todayMinor, autopay = true, renewalMinor = null, addonsMinor = 0 }) {
   const today = consentMoney(todayMinor);
   if (!today) return null;
