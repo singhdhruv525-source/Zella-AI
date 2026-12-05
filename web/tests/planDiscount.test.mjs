@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DISCOUNT_NOTE, bpText, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "../src/admin/planDiscount.js";
+import { discountSaveWords } from "../src/plan/planModel.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const pricing = {
@@ -48,12 +49,13 @@ test("business_plan_pricing: unavailable is null; a malformed answer is an error
 
 test("the lines are the server's numbers: list, discount, fee after it, setup fee unchanged, who entered it", () => {
   const rows = Object.fromEntries(discountLines(readPlanPricing(pricing)));
-  assert.equal(rows["Plan fee before the discount"], "$499.00 a month");
+  assert.equal(rows["Plan fee before the discount"], "$499.00/month");
   assert.equal(rows["Discount on the plan fee"], "10%, $49.90 off");
-  assert.equal(rows["Plan fee after the discount"], "$449.10 a month");
+  assert.equal(rows["Plan fee after the discount"], "$449.10/month");
   assert.equal(rows["Setup fee"], "$349.00, not discounted");
   assert.match(rows["Entered by"], /^admin@example\.com, Dec 2, 2026$/);
-  assert.equal(DISCOUNT_NOTE, "The discount applies to the plan fee only, never the setup fee, usage, packs or add ons.");
+  // owner decision, 4 Dec 2026: every discount needs an approver (zella_can_approve), and the card says so
+  assert.equal(DISCOUNT_NOTE, "Plan fee only, never the setup fee, usage, packs or add ons. Every discount needs approval from an approver (a Zella Voice owner or an admin the owners chose).");
 });
 
 test("no plan saved, no discount entered: each says so in words", () => {
@@ -63,7 +65,7 @@ test("no plan saved, no discount entered: each says so in words", () => {
   assert.equal(none["Discount on the plan fee"], "None");
   assert.equal(none["Entered by"], undefined);
   const yearly = Object.fromEntries(discountLines(readPlanPricing({ ...pricing, plan_fee: { ...pricing.plan_fee, interval: "yearly" } })));
-  assert.equal(yearly["Plan fee after the discount"], "$449.10 a year");
+  assert.equal(yearly["Plan fee after the discount"], "$449.10/year");
 });
 
 test("the save's answer in words: only saved says saved", () => {
@@ -71,6 +73,19 @@ test("the save's answer in words: only saved says saved", () => {
   assert.equal(discountSaveText({ result: "duplicate" }), "That discount was already saved.");
   assert.equal(discountSaveText({ result: "unchanged" }), "That discount was already set.");
   assert.equal(discountSaveText({}), "");
+  // above 0% it waits for approval: never "Discount saved."
+  assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it.");
+
+  // CodeRabbit on #227: one mapper. The card uses discountSaveWords (plan/planModel.js); discountSaveText is its text
+  const waiting = discountSaveWords({ result: "saved", percent_bp: 500, approval: { id: "a1", status: "pending" }, prices: { discount: null } });
+  assert.deepEqual(waiting, { waiting: true, text: "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it." });
+  // removing a discount is in force at once
+  assert.deepEqual(discountSaveWords({ result: "saved", percent_bp: 0, approval: null, prices: { discount: null } }), { waiting: false, text: "Discount saved." });
+  for (const a of [{ result: "saved", approval: { status: "pending" } }, { result: "unchanged" }, { result: "duplicate", approval: { status: "declined" } }]) {
+    assert.equal(discountSaveText(a), discountSaveWords(a).text);
+  }
+  assert.match(src("plan/PlanOptions.jsx"), /import \{[^}]*discountSaveWords[^}]*\} from "\.\/planModel\.js"/);
+  assert.match(src("plan/planModel.js"), /export \{ discountSaveWords \} from "\.\.\/admin\/planDiscount\.js"/);
 });
 
 test("the idempotency key is made once per form and percent: a new percent gets a new key", () => {
@@ -85,23 +100,30 @@ test("the idempotency key is made once per form and percent: a new percent gets 
 });
 
 test("the plan step saves with plan_discount_save in basis points and reads business_plan_pricing; no guessed field", () => {
-  const s = src("PlanStep.jsx");
+  const s = src("plan/PlanOptions.jsx");
   assert.match(s, /"plan_discount_save"/);
   assert.match(s, /discountBp/);
   assert.match(s, /idempotencyKey/);
   assert.match(s, /"business_plan_pricing"/);
   assert.match(s, /DISCOUNT_NOTE/);
   assert.doesNotMatch(s, /discount_percent/);
-  // one primary button: Review changes is secondary (the wizard footer's Save and continue is the primary)
-  assert.doesNotMatch(s, /className="bp-primary"/);
+  // the discount's own button is secondary: the step's one primary action is in the summary
+  assert.doesNotMatch(s, /owner-primary-button/);
+  assert.match(s, /className="owner-secondary-button" onClick=\{save\}/);
+  // a discount waiting for approval is never called saved
+  assert.match(s, /discountSaveWords\(answer\)/);
 });
 
 test("the plan review: warning reasons wait while the plan saves, so the audit gets the text shown (review of PR 182)", () => {
-  const s = src("PlanStep.jsx");
-  const dialog = s.slice(s.indexOf("function ReviewDialog"), s.indexOf("</Popup>", s.indexOf("function ReviewDialog")));
+  const d = src("plan/PlanDialogs.jsx");
+  const dialog = d.slice(d.indexOf("function WarningDialog"));
   const boxes = dialog.match(/<textarea [^>]*>/g) ?? [];
   assert.equal(boxes.length, 1, "one reason box per warning");
   for (const box of boxes) assert.match(box, /disabled=\{busy\}/, "the reason can't change after it was sent");
-  // busy comes back off after a failed save (finally), so the reasons are editable again for a retry
-  assert.match(dialog, /setBusy\(true\); try \{ await onConfirm\(\); \} finally \{ setBusy\(false\); \}/);
+  // busy comes back off after any answer, a refusal or a lost one included, so the reason is editable again for a retry
+  const s = src("PlanStep.jsx");
+  const send = s.slice(s.indexOf("async function send("), s.indexOf("function refused("));
+  // CodeRabbit on #227: the unlock is a finally, so no early return in the catch can leave the reason locked
+  assert.match(send, /setBusy\(true\);[\s\S]*try \{[\s\S]*\} catch \(e\) \{[\s\S]*\} finally \{\s*setBusy\(false\);\s*\}/);
+  assert.doesNotMatch(send.slice(send.indexOf("catch (e)"), send.indexOf("finally")), /return/);
 });
