@@ -132,6 +132,8 @@ check "the business owner may connect" "$(as $OA "select public.zella_google_pro
 for who in $AA $MA $SA $VA $OB $ST $PA; do
   check "not the owner of A ($who): may not connect" "$(as $who "select public.zella_google_profile_can_connect('$A')::text")" "false"
 done
+# an owner who hasn't set up a two step code yet may connect from a plain sign in (CodeAnt nitpick on #267)
+check "an owner with no two step code set up may connect at aal1" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "true"
 q "insert into auth.mfa_factors (user_id, status) values ('$OA', 'verified')" > /dev/null
 check "the owner needs the two-step sign-in" "$(AAL=aal1 as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
 has "anonymous callers can't ask" "$(anon "select public.zella_google_profile_can_connect('$A')::text")" "permission denied"
@@ -300,6 +302,9 @@ check "a refused token keeps a reply past the final check and voids only the one
 dis() { svc "select public.zella_google_profile_disconnect('$1', '$2')::text"; }
 has "an admin can't disconnect" "$(dis $AA $A)" "NOT_ALLOWED"
 has "the owner of B can't disconnect A" "$(dis $OB $A)" "NOT_ALLOWED"
+# a sign-in the owner started before disconnecting can't finish afterwards and connect again (CodeAnt nitpick on #268)
+HD=$(printf 'd%.0s' $(seq 64))
+check "a sign-in started before the disconnect" "$(svc "select public.zella_oauth_state_issue('$HD', '$OA', '$A', 'google_profile', 300)::text")" "true"
 check "disconnect hands the token back once, for revoking at Google" "$(svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'")" "test-refresh-token-a2"
 # one lock order with connecting, so a disconnect and a reconnect never deadlock (connecting locks the business row, then
 # the Vault secret, then the connection; disconnect took the connection, then the Vault secret): disconnect now takes the
@@ -307,6 +312,7 @@ check "disconnect hands the token back once, for revoking at Google" "$(svc "sel
 check "disconnect locks the business row before the connection and the Vault secret, as connecting does" \
   "$(q "select (strpos(d, 'from public.businesses where id = p_business_id for update') between 1 and strpos(d, 'from public.google_profile_connections where business_id = p_business_id for update'))::text
         from pg_get_functiondef('public.zella_google_profile_disconnect(uuid,uuid)'::regprocedure) d")" "true"
+check "can't be finished after it" "$(svc "select public.zella_oauth_state_consume('$HD', '$OA', '$A', 'google_profile')::text")" "false"
 check "the token is gone from Vault" "$(q "select count(*) from vault.secrets where name like 'google_profile_$A%'")" "0"
 check "the connection is disconnected and the link unverified, waiting from now" \
   "$(q "select c.status || ':' || (c.disconnected_at is not null) || ':' || s.verification || ':' || (s.connection_id is null) || ':' || (s.waiting_since > now() - interval '1 minute') from public.google_profile_connections c join public.review_sources s using (business_id) where business_id = '$A'")" \
@@ -369,6 +375,14 @@ check "no token or Vault name in the status" "$(as $OA "select (public.zella_goo
 has "staff can't read it" "$(as $SA "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "the owner of B can't read A's" "$(as $OB "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing')")" "unlinked"
+# an approved reply of unknown origin (no location, from before the sign-in) is waiting too when no profile is usable:
+# null against no usable profile must still count (CodeAnt nitpick on #267)
+W0=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
+q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at) values
+   ('$A', 'google', 'gnull', 5, 'Old one', 'approved', 'Thanks', now())" > /dev/null
+W1=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
+check "a waiting reply of unknown origin is counted when no profile is usable" "$((W1 - W0))" "1"
+q "delete from public.reviews where business_id = '$A' and external_id = 'gnull'" > /dev/null
 live false
 
 # ------------------------------------------------------------------ grants and row security
