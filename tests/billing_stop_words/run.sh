@@ -81,12 +81,19 @@ evt evt_b1 invoice.payment_failed "$(inv in_Ab1 open subscription_cycle 109900 0
 [[ "$(note "$BA" payment_failed)" == *"is not paused"* ]] && ok "before: the failed payment notice says the receptionist is not paused" || bad "before notice $(note "$BA" payment_failed)"
 reset
 [ -f "$F" ] || { bad "sql/zella_billing_stop_words.sql does not exist yet"; loc_done; exit 1; }
+# CodeAnt on #699 (round 6): a D5 queued before the change (pending, or a claim gone stale) must not be sent after it
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data) values ('$BA', 'D5', 'email:D5:old1:20261201', '{}'::jsonb), ('$BB', 'D6', 'email:D6:keep1:20261201', '{}'::jsonb)" > /dev/null
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, claimed_at) values ('$BA', 'D5', 'email:D5:old2:20261201', '{}'::jsonb, 'claimed', now() - interval '1 hour')" > /dev/null
 FP0=$(fp)
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; loc_done; exit 1; }
 FP1=$(fp)
+IST() { q "select status || '/' || coalesce(error, '') from public.billing_email_intents where dedupe_key = '$1'"; }
+[ "$(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D6:keep1:20261201)" = "held/RETIRED:D5|held/RETIRED:D5|pending/" ] \
+  && ok "a D5 already queued (pending, or a stale claim) is held as retired, never sent; other codes untouched (CodeAnt on #699)" || bad "queued D5 $(IST email:D5:old1:20261201)|$(IST email:D5:old2:20261201)|$(IST email:D6:keep1:20261201)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again, changing nothing (DB-2)" || bad "twice"
+q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D6:keep1:20261201')" > /dev/null
 
 # ---- the sweep (G-07)
 pd "$BA" past_due '6 days'; pd "$BB" past_due '31 days'; pd "$BZ" paused_nonpayment '40 days'
@@ -145,6 +152,10 @@ N=$(note "$BB" payment_failed)
 D1F() { q "select coalesce(data ->> '$2', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$1' and dedupe_key like '%$3%'"; }
 [ "$(D1F "$BA" autoPayOn in_A2)/$(D1F "$BB" autoPayOn in_B2)" = "true/false" ] && ok "D1 carries autoPayOn from the same subscription, so a retry date is never promised with auto pay off (D-136)" || bad "D1 autoPayOn $(D1F "$BA" autoPayOn in_A2)/$(D1F "$BB" autoPayOn in_B2)"
 [ "$(D1F "$BA" callsForwarded in_A2)/$(D1F "$BB" callsForwarded in_B2)" = "true/false" ] && ok "D1 says calls are forwarded only when the call gate forwards them (D-126, G-37)" || bad "D1 callsForwarded $(D1F "$BA" callsForwarded in_A2)/$(D1F "$BB" callsForwarded in_B2)"
+# CodeAnt on #699 (round 6): when the gate forwards, D1 names the number the gate forwards to, so the email can say
+# where calls go; a business whose calls are not forwarded never gets the gate's number as its fallback
+[[ "$(D1F "$BA" fallbackPhone in_A2 | tr -dc 0-9)" == *5125550999 && "$(D1F "$BB" fallbackPhone in_B2 | tr -dc 0-9)" != *5125550998 ]] \
+  && ok "D1 carries the call gate's forwarding number only when the gate forwards (D-76, G-37)" || bad "D1 fallbackPhone $(D1F "$BA" fallbackPhone in_A2)/$(D1F "$BB" fallbackPhone in_B2)"
 evt evt_a3 invoice.payment_action_required "$(inv in_A3 open subscription_cycle 109900 0 A)" > /dev/null
 N=$(q "select title || ' ' || body from public.staff_notifications where business_id = '$BA' and kind = 'payment_failed' and title like '%confirm%' limit 1")
 [[ "$N" != *"stays on"* && "$N" == *"stopped"* ]] && ok "a bank check: never says service stays on" || bad "action: $N"
@@ -153,7 +164,10 @@ q "$GATE_DEF" > /dev/null || bad "gate put back"
 reset
 
 # ---- rollback and drift
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, error) values ('$BA', 'D5', 'email:D5:old3:20261201', '{}'::jsonb, 'held', 'RETIRED:D5'), ('$BA', 'D5', 'email:D5:other:20261201', '{}'::jsonb, 'held', 'NO_RECIPIENT')" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback restores the 5-day step, D5 and the old notice exactly (DB-4)" || bad "rollback $(grep -m1 ERROR <("${P[@]}" -f "$RB" 2>&1))"
+[ "$(IST email:D5:old3:20261201)|$(IST email:D5:other:20261201)" = "pending/|held/NO_RECIPIENT" ] \
+  && ok "rollback puts back only the D5s this file held (pending again); a D5 held for another reason stays held" || bad "rollback intents $(IST email:D5:old3:20261201)|$(IST email:D5:other:20261201)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback again changes nothing" || bad "rollback twice"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again after the rollback" || bad "reapply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_billing_nonpayment_sweep()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null

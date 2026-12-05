@@ -9,7 +9,8 @@
 --      longer read here (the setting itself is not changed).
 --   2. zella_billing_email_subscription_trg (sql/zella_billing_email_fixes.sql's version, archived first): D5 ("Your
 --      service is paused", 5 days after) is retired, as there is no such moment any more; D1 says service stopped. D6
---      and A2 unchanged.
+--      and A2 unchanged. A D5 already queued (pending, or a claim gone stale) is held with error RETIRED:D5, so the
+--      worker never sends it (CodeAnt on #699).
 --   3. zella_stripe_payment_problem (email fixes' version, archived first): the owner's in-app notice no longer says "so
 --      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
@@ -19,6 +20,8 @@
 --      same subscription row (no retry date with auto pay off, D-136), and callsForwarded: true only when the call gate
 --      (zella_call_gate, when installed) answers 'forward' for the business (D-76, D-126, G-37). "Stopped" means the
 --      one check reports an actual stop (stopped) that is enforced (enforced), never the switch alone; D2 says it too.
+--      When the gate forwards, D1 and D2 also get fallbackPhone: the number the gate forwards to, so the email can say
+--      where calls go (CodeAnt on #699).
 -- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
 -- (one notice per stop); no D1 is added for it.
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants).
@@ -26,7 +29,9 @@
 -- Version guard (DB-3): each function is the version above (archived first) or this file's, otherwise VERSION_MISMATCH
 -- and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
 -- Verify: tests/billing_stop_words/run.sh, _shared/billingEmails_test.ts.
--- Rollback: sql/rollback/zella_billing_stop_words_rollback.sql (exact: the 5-day step, D5 and the old notice return).
+-- Rollback: sql/rollback/zella_billing_stop_words_rollback.sql (exact: the 5-day step, D5 and the old notice return;
+-- the D5s this file held, error RETIRED:D5, go back to pending; a stale claim comes back as pending, which the worker
+-- claims the same way).
 -- Needs the owner's approval before it is applied to production (NN-4).
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -40,7 +45,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "d5b3cbd4f5347efc166678ec44b8685f"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "0dec71e2841f3e4fd2c57271fd9cfc05"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -87,7 +92,7 @@ end $$;
 
 create or replace function public.zella_stripe_payment_problem(e public.billing_events, o jsonb, p_kind text) returns text
 language plpgsql security definer set search_path = public as $$
-declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_fwd boolean := false; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
+declare b jsonb := public.zella_stripe_bind_invoice(o, false); v_on boolean; v_stopped boolean := false; v_fwd boolean := false; v_gate jsonb; v_num text; v_biz uuid := (b ->> 'business_id')::uuid; inv public.billing_invoices; s public.subscriptions;
   v_line_start timestamptz := (select max(to_timestamp((x #>> '{period,start}')::double precision)) from jsonb_array_elements(coalesce(o #> '{lines,data}', '[]'::jsonb)) x);
 begin
   perform set_config('zella.invoice_problem', jsonb_build_object('invoice', o ->> 'id', 'kind', p_kind, 'retry', o ->> 'next_payment_attempt',
@@ -120,12 +125,22 @@ begin
   -- calls go to the business's own number only when the call gate forwards them (D-76, D-126, G-37): its own action,
   -- 'forward', which needs the number and call enforcement on; a number alone is not a forward (CodeAnt on #699)
   if v_stopped and to_regprocedure('public.zella_call_gate(uuid)') is not null then
-    execute 'select coalesce(public.zella_call_gate($1) ->> ''action'' = ''forward'', false)' into v_fwd using v_biz;
+    execute 'select public.zella_call_gate($1)' into v_gate using v_biz;
+    v_fwd := coalesce(v_gate ->> 'action' = 'forward', false);
+    -- the number the gate really forwards to, so D1/D2 can say where calls go (CodeAnt on #699, round 6); shown as the
+    -- location emails show a phone number when that formatter is applied, else as the gate gives it
+    if v_fwd and coalesce(v_gate ->> 'number', '') <> '' then
+      v_num := v_gate ->> 'number';
+      if to_regprocedure('public.zella_location_phone_text(text)') is not null then
+        execute 'select public.zella_location_phone_text($1)' into v_num using v_num;
+      end if;
+    end if;
   end if;
   -- D1 and D2, queued by this invoice's change above in this transaction, carry the same fact
   -- (autoPayOn from the same row, so D1 never promises a retry with auto pay off, D-136)
   update public.billing_email_intents set data = (data - 'autoPayOn') || jsonb_strip_nulls(jsonb_build_object('stopped', coalesce(v_stopped, false),
-                                                                             'callsForwarded', coalesce(v_fwd, false), 'autoPayOn', v_on))
+                                                                             'callsForwarded', coalesce(v_fwd, false), 'autoPayOn', v_on,
+                                                                             'fallbackPhone', v_num))
    where business_id = v_biz and code in ('D1', 'D2') and dedupe_key in ('email:D1:' || (o ->> 'id') || ':1', 'email:D2:' || (o ->> 'id') || ':1')
      and created_at = now();
   perform public.zella_notify_owners(v_biz, 'payment_failed',
@@ -138,4 +153,9 @@ begin
     'urgent', 'settings');
   return 'applied';
 end $$;
+
+-- A D5 queued before this file (pending, or a claim gone stale) is held as retired, so the worker never sends the old
+-- "service is paused" words (CodeAnt on #699). Marked RETIRED:D5 so the rollback puts back exactly these rows.
+update public.billing_email_intents set status = 'held', error = 'RETIRED:D5', claimed_at = null
+ where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));
 commit;
