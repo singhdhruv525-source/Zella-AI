@@ -108,6 +108,22 @@ srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
 T7=$(q "select title from public.staff_notifications where business_id = '$B7' and kind = 'payment_stopped' limit 1")
 [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B7'")" = 1 ] && ok "a failed payment is still found by the job" || bad "B7 $T7"
 
+# ---- the batch isn't filled by rows the one check rejects (cancelling at period end), CodeAnt nitpick
+B10=ca000000-0000-0000-0000-0000000000ea; mk $B10 'Test Ten Salon' 0120
+sub "$B10" active stripe send_invoice '-5 minutes'
+q "insert into public.business_members (business_id, user_id, role, status) values ('$B10', '$OWN', 'owner', 'active')" > /dev/null
+srv "select public.zella_payment_stop_notify_due(1)" > /dev/null
+[ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = 1 ] \
+  && ok "with a batch of 1, a cancelling row the check rejects doesn't hold back a newer unpaid renewal" || bad "starved"
+# ---- Stripe later marks the unpaid renewal past due: the same stop, never a second "payment failed" notice (NN-11)
+q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$B10'" > /dev/null
+[ "$(stop "$B10" reason)" = renewal_unpaid ] && [ "$(q "select (public.zella_payment_stop('$B10') ->> 'since')::timestamptz = current_period_end from public.subscriptions where business_id = '$B10'")" = t ] \
+  && ok "auto pay off, the unpaid renewal turned past_due by Stripe: still renewal_unpaid since the renewal moment" || bad "B10 $(stop "$B10" reason)"
+srv "select public.zella_payment_stop_notify_due(50)" > /dev/null
+[ "$(q "select count(*) from public.staff_notifications where business_id = '$B10' and kind = 'payment_stopped'")/$(q "select count(*) from public.staff_notifications where business_id = '$B10' and title like '%payment failed%'")" = "1/0" ] \
+  && [ "$(q "select count(*) from public.payment_stop_notices where business_id = '$B10'")" = 1 ] && ok "no second notice, and never 'payment failed', for that stop" || bad "B10 second notice"
+q "update public.subscriptions set status = 'past_due', past_due_since = now(), current_period_end = now() + interval '20 days' where business_id = '$B10'" > /dev/null
+[ "$(stop "$B10" reason)" = past_due ] && ok "auto pay off, a bill past due inside the period (not the renewal): past_due as before" || bad "B10 mid $(stop "$B10" reason)"
 # ---- paying ends it at once (the renewal grant moves the period)
 q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$A'" > /dev/null
 [ "$(stop "$A" stopped)" = false ] && ok "paid: the period moves and the stop ends at once (D-136)" || bad "paid"
