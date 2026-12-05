@@ -35,6 +35,12 @@ q "insert into auth.users (id, email, invited_at) values ('$MEM', 'member@aiphon
 [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && ok "before: no switch, no check, nothing records a stop" || bad "before"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# CodeAnt on #671 (P1): a payment_stop_live already set true before the switch exists (never approved by two owners)
+# stops the first install, changing nothing, instead of becoming an enforced stop
+q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *SWITCH_PRESET* ]] && [ "$(fns)" = 0 ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
+  && ok "a payment_stop_live already true before the first install stops it, changing nothing" || bad "preset accepted: $(fns)"
+q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
