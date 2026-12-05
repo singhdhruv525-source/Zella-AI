@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canStopMove, moveLoadProblem, moveStage, stopError, stoppedMessage } from "./numberMoves.js";
@@ -44,4 +45,12 @@ test("the server's on_hold decides the hold, not the device's clock", () => {
   assert.equal(moveStage({ status: "approved", hold_until: "2026-12-06T12:00:00Z", on_hold: true }, ahead).label, "Approved: on hold");
   const behind = new Date("2026-12-06T11:00:00Z");
   assert.equal(moveStage({ status: "approved", hold_until: "2026-12-06T12:00:00Z", on_hold: false }, behind).label, "Approved: can move at any time now");
+});
+
+// The action is a 44 px touch target (UX-19, D-82) whatever order the stylesheets load in: the shared .zs-btn rules
+// (styles/components.css, settings/settings.css) set a smaller min-height with one class, so the 44 px rule needs two
+// (CodeAnt nitpick, PR #275).
+test("the zs-move-action button keeps its 44 px height over the shared button rules", () => {
+  const css = readFileSync(new URL("./settings/settings.css", import.meta.url), "utf8");
+  assert.match(css, /\.zs-btn\.zs-move-action\s*\{[^}]*min-height:\s*44px/);
 });
