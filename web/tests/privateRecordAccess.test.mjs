@@ -43,3 +43,10 @@ test("the assignment refusal has its own words", () => {
   assert.ok(at > 0 && at < shared.indexOf("const code = Object.keys(CODE_MESSAGES)"), "matched before the generic codes");
   assert.match(shared, /Only an owner, admin or manager can assign work\./);
 });
+
+// "Open the existing one" swaps the record shown in the same modal: it must start fresh (remount), so an assignee,
+// due time or field typed for the other record is never saved onto this one (CodeAnt, PR #255).
+test("opening another record remounts the record modal, so no earlier state is saved onto it", () => {
+  const tag = records.slice(records.indexOf("{modal && <RecordModal"), records.indexOf("/>", records.indexOf("{modal && <RecordModal")));
+  assert.match(tag, /<RecordModal key=\{modal\.record\?\.id \?\? "new"\} /);
+});

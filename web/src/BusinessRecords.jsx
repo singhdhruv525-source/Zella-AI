@@ -522,7 +522,7 @@ export function RecordsPage({ workspace, type, query, refreshKey, canManage, onN
           </>
         )}
       </section>
-      {modal && <RecordModal workspace={workspace} type={type} record={modal.record} canManage={canManage} onBook={onBook} onClose={() => setModal(null)} onSaved={saved} onOpenExisting={openExisting} onOpenPerson={onOpenPerson} />}
+      {modal && <RecordModal key={modal.record?.id ?? "new"} workspace={workspace} type={type} record={modal.record} canManage={canManage} onBook={onBook} onClose={() => setModal(null)} onSaved={saved} onOpenExisting={openExisting} onOpenPerson={onOpenPerson} />}
     </>
   );
 }
