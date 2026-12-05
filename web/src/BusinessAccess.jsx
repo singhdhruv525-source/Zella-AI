@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
-import { humanize } from "./copy/labels";
+import { MEMBER_ROLES, humanize } from "./copy/labels";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -43,7 +43,8 @@ const sentMessage = (email, result) => result.existingAccount
   : `Invitation emailed to ${email}. The link works once and the invitation is valid for 14 days.`;
 
 const words = humanize;
-const ROLES = [["staff", "Staff"], ["manager", "Manager"], ["viewer", "View only"], ["admin", "Admin"]];
+// one role list for both apps (copy/labels.js MEMBER_ROLES, BRD-4)
+const ROLES = MEMBER_ROLES.map((r) => [r.value, r.label]);
 
 /* ---------- Approvals ---------- */
 export function ApprovalsPage({ workspace, refreshKey, onNotice }) {
@@ -126,7 +127,7 @@ function InviteModal({ workspace, onClose, onDone }) {
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
         <Field label="Email"><input type="email" value={form.email} onChange={set("email")} autoFocus /></Field>
         <Field label="Name" hint="Optional."><input value={form.name} onChange={set("name")} /></Field>
-        <Field label="Role" hint="Managers can run the day. Admins can also manage access. View only can look but not change.">
+        <Field label="Role" hint="Managers can run the day. Admins can also manage access. Viewers can look but not change.">
           <select value={form.role} onChange={set("role")}>
             {ROLES.filter(([k]) => k !== "admin" || workspace.role === "owner").map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>

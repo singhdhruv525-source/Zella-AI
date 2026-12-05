@@ -306,6 +306,7 @@
     "location.went_live": "A location went live",
     "member.mfa_reset": "Reset a member's two step sign in",
     "member.reactivated": "Reactivated a member",
+    "member.role_changed": "Changed a member's role",
     "member.suspended": "Deactivated a member",
     "member_offboarded": "Offboarded team member",
     "message_policy_changed": "Changed message policy",
