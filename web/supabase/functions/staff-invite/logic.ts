@@ -18,6 +18,13 @@ export interface Deps {
   businessOpen(businessId: string): Promise<boolean>;
   findUser(email: string): Promise<AuthUser | null>;
   isActiveMember(businessId: string, userId: string): Promise<boolean>;
+  // #169 rebuild R8 (D-115, D-173): an owner or Admin of the business, whatever their status (admin path only)
+  protectedMember(businessId: string, userId: string): Promise<boolean>;
+  // #169 rebuild R8 (D-150): the failed payment stop is enforced for this business (zella_payment_stop_note, #671),
+  // asked by the admin path right before Auth
+  paymentStopEnforced(businessId: string): Promise<boolean>;
+  // #169 rebuild R8: the invitation was made on the admin business page (its staff_invited audit row, by platform_admin)
+  adminMade(invitationId: string, businessId: string): Promise<boolean>;
   inviteNewUser(email: string, name: string | null): Promise<AuthUser>;      // Supabase invitation email (new or never-confirmed account)
   sendSignInLink(email: string): Promise<void>;                               // email link for an existing account
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
@@ -26,10 +33,19 @@ export interface Deps {
   // #169 rebuild R6 (D-113): the live switch auth_invite_emails_live, asked through zella_invite_email_gate, which records
   // a dry run on the invitation's business while it is off
   emailGate(invitationId: string, actorId: string): Promise<{ live: boolean }>;
+  // #169 rebuild R8: a Zella Voice admin sending a staff invitation made on the admin business page. Their platform
+  // permission (businesses.manage, zella_actor_can) and the server only finalizer, which checks that admin again
+  // (sql/zella_admin_staff_invite.sql)
+  platformCanManage(userId: string): Promise<boolean>;
+  finalizeAsPlatformAdmin(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
   // ZELLA_APP_URL is set: the email's link needs it, so it is checked only once an email would go out (CodeAnt on #704)
   appUrlSet(): boolean;
   // D-199: Send again's server step (zella_resend's checks, limits and re-dating, server only): ok or a stable code
   resendStep(invitationId: string, actorId: string, limits: readonly (readonly [string, number, number])[]): Promise<string>;
+  // #169 rebuild R8 (D-199, D-187 on the admin path): the admin page's Send again step, zella_admin_staff_invite_resend,
+  // run right before the email; "ok", or the database's refusal code
+  adminResendStep(invitationId: string, actorId: string, businessId: string, reason: string,
+                  limits: readonly (readonly [string, number, number])[]): Promise<string>;
   now(): Date;
 }
 
@@ -48,6 +64,9 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   EMAIL_MISMATCH: [409, "The account for this email address changed meanwhile. Please try again."],
   ALREADY_MEMBER: [409, "That person is already on your team."],
   NOT_FOUND: [404, "Invitation not found"],
+  // the admin finalizer only (sql/zella_admin_staff_invite.sql): an owner or Admin of the business, whatever their status
+  NOT_ADMIN_INVITATION: [409, "This invitation was made in the business's own app, so it's sent from there."],
+  MEMBER_ROLE_PROTECTED: [409, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change."],
 };
 
 // a lookup or the email failed: recorded through the conditional fail, and said plainly
@@ -72,7 +91,29 @@ const RESEND_MESSAGES: Record<string, [number, string]> = {
 
 // resend (D-199): Send again from the business app, one request: the checks, limits and re-dating run in the server
 // step right before the email, so a switch-off before it changes nothing
-export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, resend = false): Promise<Result> {
+// R8: asPlatformAdmin is a Zella Voice admin sending a staff invitation from the admin business page. A plain boolean is
+// the business app's resend flag (D-199).
+export type SendMode = { asPlatformAdmin?: boolean; resend?: boolean; reason?: string };
+
+// the admin Send again step's refusals (sql/zella_admin_staff_invite_manage.sql); each says nothing was sent
+const ADMIN_RESEND_MESSAGES: Record<string, [number, string]> = {
+  RESEND_TOO_SOON: [409, "An email for this invitation went out less than 10 minutes ago. Nothing was sent."],
+  TOO_MANY_INVITES: [429, "Too many invitations for this business in a short time (20 an hour, 60 a day). Nothing was sent."],
+  TOO_MANY_EMAILS: [429, "Too many invitation emails in a short time. Try again later. Nothing was sent."],
+  ALREADY_INVITED: [409, "This email already has another open invitation. Nothing was sent."],
+  TEAM_LIMIT_REACHED: [409, "Every seat on this business's plan is taken. Nothing was sent."],
+  PAUSED_FOR_PAYMENT: [409, "This business is paused for payment. Nothing was sent."],
+  PAYMENT_STOP_UNKNOWN: [503, "Zella Voice couldn't check this business's payment status. Nothing was sent."],
+  BUSINESS_CLOSED: [409, "This business is canceled. Nothing was sent."],
+  CLOSED: [409, "This invitation was accepted or canceled meanwhile. Reload the page. Nothing was sent."],
+  NOT_ADMIN_INVITATION: [409, "This invitation was made in the business's own app. Nothing was sent."],
+  NOT_ALLOWED: [403, "Your admin role doesn't allow this. Nothing was sent."],
+};
+
+export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: SendMode | boolean = {}): Promise<Result> {
+  const m: SendMode = typeof mode === "boolean" ? { resend: mode } : mode;
+  const platform = m.asPlatformAdmin === true;
+  const resend = m.resend === true;
   // Two step sign in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
   let mfaOk = false;
@@ -82,11 +123,37 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   const invitation = await deps.getInvitation(invitationId);
   if (!invitation) return err(404, "Invitation not found");
 
-  // The caller must run this business, checked here and never taken from the request (and again when finishing).
-  const role = await deps.callerRole(invitation.business_id, callerId);
-  if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
-  if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
-  if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
+  if (platform) {
+    // R8: a Zella Voice admin with businesses.manage, checked here by the database's own rule and again when finishing.
+    // A business membership is never asked: the admin path and the business app's path stay apart. An error refuses.
+    // Send again from the admin page (D-199, D-187): a reason of 10 to 300 characters, as the database counts them
+    if (resend) {
+      const chars = [...String(m.reason ?? "").trim()].length;
+      if (chars < 10 || chars > 300) return err(400, "Give a reason of 10 to 300 characters. Nothing was sent.", "REASON_REQUIRED");
+    }
+    let can = false;
+    try { can = await deps.platformCanManage(callerId); } catch { can = false; }
+    if (!can) return err(403, "Your admin role doesn't allow inviting people to a business.", "NOT_ALLOWED");
+    if (invitation.role === "owner") return err(403, "The owner's invitation has its own Resend invitation.", "OWNER_NOT_HERE");
+    // D-173, TEN-9: Zella Voice admins invite up to Manager only; only the business owner makes someone an Admin
+    if (invitation.role === "admin") return err(403, "Only the business owner can invite someone as an Admin.", "ADMIN_OWNER_ONLY");
+    // only an invitation the database just saved or reopened (pending: zella_admin_staff_invite or
+    // zella_admin_staff_invite_resend, which hold the 10 minute wait and the shared limits); anything else needs Send
+    // again, so posting an invitation id again can't skip those rules (CodeAnt on #705)
+    if (!resend && invitation.status !== "pending") return err(409, "This invitation needs Send again on the row. Nothing was sent.", "RESEND_NEEDED");
+    // pending isn't proof of origin: only an invitation made on the admin business page is sent from here; the admin
+    // finalizer checks it again (CodeAnt on #705). One that can't be checked sends nothing.
+    let adminMade: boolean | null = null;
+    try { adminMade = await deps.adminMade(invitation.id, invitation.business_id); } catch { adminMade = null; }
+    if (adminMade === null) return err(503, "Zella Voice couldn't check where this invitation was made, so nothing was sent. Try again in a few minutes.", "ORIGIN_UNKNOWN");
+    if (!adminMade) return err(409, "This invitation was made in the business's own app, so it's sent from there. Nothing was sent.", "NOT_ADMIN_INVITATION");
+  } else {
+    // The caller must run this business, checked here and never taken from the request (and again when finishing).
+    const role = await deps.callerRole(invitation.business_id, callerId);
+    if (!role || !["owner", "admin"].includes(role)) return err(403, "You don't have permission to do that in this workspace.");
+    if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
+    if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
+  }
   if (!(resend ? ["pending", "sent", "failed", "expired"] : ["pending", "sent", "failed"]).includes(invitation.status)) return err(409, "This invitation is already closed.");
   // an expired one is reopened by Send again's server step
   if (!resend && invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
@@ -122,18 +189,36 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   try {
     target = await deps.findUser(email);
     if (target && (await deps.isActiveMember(invitation.business_id, target.id))) return err(409, "That person is already on your team.");
+    // the admin path never emails an owner or Admin of the business, whatever their status; the finalizer checks it again
+    // for a change at the same moment (CodeAnt on #705)
+    if (platform && target && (await deps.protectedMember(invitation.business_id, target.id))) {
+      return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
+    }
   } catch (e) {
     return await sendFailed(deps, invitation.id, e);
+  }
+  // D-150 right before the email, and before Send again's step (CodeAnt on #705): a business paused for payment gets
+  // no invitation email from the admin path, even when the stop began after the invitation was saved. A stop that
+  // can't be checked sends nothing.
+  if (platform) {
+    let stopped: boolean | null = null;
+    try { stopped = await deps.paymentStopEnforced(invitation.business_id); } catch { stopped = null; }
+    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
+    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
   }
   // D-199: Send again's server step, right before the email: the switch under its lock, the role in the invitation's own
   // business, the waits and limits, then the re-dating, all or nothing. Off: nothing changed, counted or recorded.
   if (resend) {
     let code: string;
-    try { code = await deps.resendStep(invitation.id, callerId, limitKeys); }
-    catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
+    // the admin page's own step (D-199 and D-187 on the admin path): the same rules, as a Zella Voice admin, with the reason
+    try {
+      code = platform
+        ? await deps.adminResendStep(invitation.id, callerId, invitation.business_id, String(m.reason ?? "").trim(), limitKeys)
+        : await deps.resendStep(invitation.id, callerId, limitKeys);
+    } catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
     if (code === "INVITE_EMAILS_OFF") return { status: 200, body: { sent: false, emailsOff: true } };
     if (code !== "ok") {
-      const [status, message] = RESEND_MESSAGES[code] ?? [409, "The invitation could not be sent again. Reload and try again."];
+      const [status, message] = (platform ? ADMIN_RESEND_MESSAGES[code] : RESEND_MESSAGES[code]) ?? [409, "The invitation could not be sent again. Reload and try again. Nothing was sent."];
       return err(status, message, code);
     }
   }
@@ -163,7 +248,9 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
 
   let outcome: string;
   try {
-    outcome = await deps.finalize(invitation.id, callerId, target.id, existingAccount);
+    outcome = platform
+      ? await deps.finalizeAsPlatformAdmin(invitation.id, callerId, target.id, existingAccount)
+      : await deps.finalize(invitation.id, callerId, target.id, existingAccount);
   } catch (e) {
     // the email went out but the invitation couldn't be marked; recording "failed" is safe (it never reopens)
     await deps.fail(invitation.id, "finalize: " + (e instanceof Error ? e.message : String(e))).catch(() => "");

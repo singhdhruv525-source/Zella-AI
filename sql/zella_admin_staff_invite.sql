@@ -1,0 +1,230 @@
+-- Zella Voice: invite a staff member from the admin business page (#169 rebuild R8, docs/admin/PR169_REBUILD_PLAN.md
+-- item 7; owner decisions D-113, D-115, D-145, D-151 and D-173 of 5 Dec 2026; rules TEN-3, TEN-7, TEN-9, SEC-7, SEC-19,
+-- DB-8, DB-13, NN-3).
+-- Before this file only the business app invited staff (zella_invite_staff); the admin business page could not.
+--   1. zella_admin_staff_invite(actor, business, email, name, role, reason): server only (the edge action member_invite,
+--      which checked the admin's session and two step sign in; the database checks the admin again: businesses.manage,
+--      NOT_ALLOWED). Manager, staff or viewer: an owner is never invited here (D-115; the owner invitation has its
+--      own flow), OWNER_NOT_HERE; an admin neither, since only the business owner makes someone an Admin (D-173),
+--      ADMIN_OWNER_ONLY. A reason of 10 to 300 characters (REASON_REQUIRED). The business app's rules and
+--      limits (zella_invite_staff, sql/zella_invitation_limits.sql): the email in lower case is the only one that can
+--      accept (SEC-19, BAD_EMAIL), not an active member (ALREADY_A_MEMBER), never someone already an
+--      owner or Admin of this business whatever their status (MEMBER_ROLE_PROTECTED, D-115, D-173; the finalizer checks
+--      it again), one open invitation per email
+--      (ALREADY_INVITED), the same shared counters of 20 an hour and 60 a day per business (TOO_MANY_INVITES), the
+--      plan's seats (TEAM_LIMIT_REACHED, from zella_team_capacity_trg), 14 days to accept. A closed business is
+--      BUSINESS_CLOSED. The business row is held, so two admin invitations to one business run one at a time. Audit
+--      staff_invited (role, reason, by platform_admin; never the email address, PRV-1, PRV-7) in the same transaction.
+--      Nothing is emailed here: the staff-invite function sends next, and only through zella_invite_email_gate (R6,
+--      D-113, D-145: while invitation emails are off the invitation is saved and not emailed).
+--      Every active owner of the business is told in the app, one notification each (owner decision D-151; no name or
+--      email address in it, UX-24; it says "Open Team access to see who." and doesn't repeat the reason, which is kept
+--      in the staff_invited audit row). Answer { id, business_id, role, status, expires_at }.
+--   2. zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): server only. staff-invite
+--      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
+--      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,
+--      EXPIRED, NOT_ALLOWED (an owner invitation, or an Admin one: D-173), BUSINESS_CLOSED, EMAIL_MISMATCH,
+--      ALREADY_MEMBER, MEMBER_ROLE_PROTECTED, and NOT_ADMIN_INVITATION for one the business app made (no staff_invited audit
+--      row by platform_admin); otherwise 'sent',
+--      tied to that account, audit staff_invitation.sent by the admin (no email address).
+--   4. zella_team_capacity_trg (the seat check every invitation insert runs, the business app's included) holds the
+--      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705).
+--      md5 guarded against production's version; the rollback puts production's back exactly.
+--   3. The unique index business_invitations_one_open_staff: one open (pending or sent) staff invitation per business
+--      and email, for every writer, the business app included (DB-8: a unique key, never only check then insert). If
+--      open duplicates already exist the file stops with OPEN_DUPLICATES and how many, changing nothing: a person
+--      resolves them first.
+-- Who can do what after it: admins with businesses.manage invite staff through the edge; signed in and signed out
+-- callers can't run either function (SEC-7). The business app's own team page is unchanged, except that a second open
+-- invitation for the same email is now refused by the index too.
+-- Dependencies: sql/zella_number_orders.sql (zella_actor_can; applied), sql/zella_invitation_hardening.sql (applied);
+-- sql/zella_invite_email_gate.sql (R6) before staff-invite is deployed.
+-- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
+-- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Deploy: this file, then owner-provision-business and staff-invite, then the web build. Verify:
+-- tests/admin_staff_invite/run.sh.
+-- Rollback: sql/rollback/zella_admin_staff_invite_rollback.sql (drops both functions and the index; keeps every
+-- invitation and audit row). Needs the owner's approval before production (NN-4).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare s text; n integer;
+  owned constant jsonb := '{
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "c8c5e2d3cb1b3881beb2a6ccd483591d",
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
+  }';
+begin
+  -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
+  if to_regprocedure('public.zella_payment_stop(uuid)') is null or to_regprocedure('public.zella_payment_stop_note(uuid,text)') is null then
+    raise exception 'PAYMENT_STOP_MISSING: D-150 needs the failed payment stop check (sql/zella_payment_stop.sql, #671) applied first';
+  end if;
+  if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
+     or to_regclass('public.business_invitations') is null or to_regclass('public.business_members') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
+  end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+  -- the seat check every invitation writer runs: production's version (sql/baseline) or this file's
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'a282dbdebfd1fdbc1132f8c909d3e609') then
+    raise exception 'VERSION_MISMATCH: zella_team_capacity_trg is not the version this file was written against';
+  end if;
+  -- an index of that name must be exactly this file's unique index, valid, ready and live (never a failed build);
+  -- anything else stops the file and a person resolves it (CodeAnt on #705)
+  if to_regclass('public.business_invitations_one_open_staff') is not null
+     and (not exists (select 1 from pg_index x where x.indexrelid = to_regclass('public.business_invitations_one_open_staff')
+                        and x.indisvalid and x.indisready and x.indislive)
+          or pg_get_indexdef(to_regclass('public.business_invitations_one_open_staff')) is distinct from
+         'CREATE UNIQUE INDEX business_invitations_one_open_staff ON public.business_invitations USING btree (business_id, lower(email)) WHERE ((status = ANY (ARRAY[''pending''::text, ''sent''::text])) AND (role <> ''owner''::text))') then
+    raise exception 'INDEX_MISMATCH: an index named business_invitations_one_open_staff exists but is not this file''s valid unique index';
+  end if;
+  -- the index below needs no two open staff invitations for one business and email; never resolved by guessing
+  if to_regclass('public.business_invitations_one_open_staff') is null then
+    select count(*) into n from (select 1 from public.business_invitations where status in ('pending', 'sent') and role <> 'owner'
+                                 group by business_id, lower(email) having count(*) > 1) d;
+    if n > 0 then
+      raise exception 'OPEN_DUPLICATES: % business and email pairs have more than one open staff invitation; resolve them first', n;
+    end if;
+  end if;
+end $$;
+
+create or replace function public.zella_admin_staff_invite(p_actor uuid, p_business uuid, p_email text, p_name text, p_role text, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_reason text := btrim(coalesce(p_reason, '')); v_email text := lower(btrim(coalesce(p_email, ''))); b record; i public.business_invitations;
+  v_stop jsonb;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
+  -- D-115: an owner is invited only by the owner invitation
+  if p_role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  -- D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
+  if p_role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
+  if p_role is null or p_role not in ('manager', 'staff', 'viewer') then raise exception 'BAD_ROLE'; end if;
+  if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 254 then raise exception 'BAD_EMAIL'; end if;
+  -- read only here; the business row is held only after the shared counters below, in the business app's order
+  select id, cancelled_at into b from public.businesses where id = p_business;
+  if b.id is null then raise exception 'NOT_FOUND'; end if;
+  if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
+  -- D-150: refused while the business is paused for payment, the same rule for everyone (D-132); while the stop is a dry
+  -- run (payment_stop_live off) the check is recorded and the invitation goes ahead (D-125, ARC-8)
+  -- an answer that can't be read refuses (fails closed, CodeAnt on #705)
+  v_stop := public.zella_payment_stop_note(p_business, 'writes');
+  if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
+  if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
+  if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
+              where m.business_id = p_business and lower(u.email) = v_email and m.status = 'active') then
+    raise exception 'ALREADY_A_MEMBER';
+  end if;
+  -- an owner or Admin of this business, whatever their status: accepting would give them the invitation's role
+  -- (D-115: owners change only by ownership transfer; D-173: only the business owner changes an Admin's role)
+  if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
+              where m.business_id = p_business and lower(u.email) = v_email and m.role in ('owner', 'admin')) then
+    raise exception 'MEMBER_ROLE_PROTECTED';
+  end if;
+  if exists (select 1 from public.business_invitations where business_id = p_business and lower(email) = v_email and status in ('pending', 'sent')) then
+    raise exception 'ALREADY_INVITED';
+  end if;
+  -- the business app's counters (zella_invitation_limits): 20 an hour and 60 a day per business, shared
+  if not public.zella_rate_limit('invite:business:' || p_business::text || ':h', 20, 3600)
+     or not public.zella_rate_limit('invite:business:' || p_business::text || ':d', 60, 86400) then
+    raise exception 'TOO_MANY_INVITES';
+  end if;
+  -- the business row after the counters, as the business app (counters, then the seat check's lock): the two paths take
+  -- their locks in one order, so they can't deadlock (CodeAnt on #705). Admin invitations to one business run one at a
+  -- time from here; a cancellation meanwhile is honored.
+  perform 1 from public.businesses x where x.id = p_business for update of x;
+  if exists (select 1 from public.businesses x where x.id = p_business and x.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
+  begin
+    -- the business app's expiry: 14 days; the plan's seats are checked by zella_team_capacity_trg (TEAM_LIMIT_REACHED)
+    insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at)
+    values (p_business, v_email, left(coalesce(nullif(btrim(p_name), ''), v_email), 100), p_actor, 'pending', p_role, now(), now() + interval '14 days')
+    returning * into i;
+  exception when unique_violation then
+    raise exception 'ALREADY_INVITED';   -- the business app saved one for this email at the same moment
+  end;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (p_business, p_actor, 'staff_invited', 'business_invitation', i.id, null,
+          jsonb_build_object('role', p_role, 'reason', v_reason, 'by', 'platform_admin'));
+  -- D-151: the business's owners are always told, in the app, by one notification each (no name or email address in
+  -- it, so a push carries no personal data, UX-24)
+  perform public.zella_notify(p_business, 'staff_invited_by_zella_voice', 'Zella Voice invited someone to your team',
+                              'A Zella Voice admin invited a new ' || case p_role when 'staff' then 'staff member' else p_role end || '. Open Team access to see who.',
+                              'info', 'settings', i.id, m.user_id)
+     from public.business_members m where m.business_id = p_business and m.role = 'owner' and m.status = 'active';
+  return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'role', i.role, 'status', i.status, 'expires_at', i.expires_at);
+end $$;
+
+create or replace function public.zella_admin_staff_invite_finalize(p_actor uuid, p_invitation uuid, p_auth_user uuid, p_existing_account boolean)
+returns text language plpgsql security definer set search_path = public as $$
+declare i public.business_invitations; v_email text;
+begin
+  -- the server acts for an admin it checked; checked again here, failing closed
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then return 'NOT_ALLOWED'; end if;
+  select * into i from public.business_invitations where id = p_invitation for update;
+  if not found then return 'NOT_FOUND'; end if;
+  -- never the owner's invitation (D-115), nor an Admin one: only the business owner makes someone an Admin (D-173, TEN-9)
+  if i.role in ('owner', 'admin') then return 'NOT_ALLOWED'; end if;
+  if i.status not in ('pending', 'sent', 'failed') then return 'CLOSED'; end if;
+  if i.expires_at is not null and i.expires_at <= now() then return 'EXPIRED'; end if;
+  if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then return 'BUSINESS_CLOSED'; end if;
+  select lower(u.email) into v_email from auth.users u where u.id = p_auth_user;
+  if v_email is null or v_email <> lower(i.email) then return 'EMAIL_MISMATCH'; end if;
+  if exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = p_auth_user and m.status = 'active') then
+    return 'ALREADY_MEMBER';
+  end if;
+  -- checked again: never for an owner or Admin of this business, whatever their status (D-115, D-173)
+  if exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = p_auth_user
+               and m.role in ('owner', 'admin')) then
+    return 'MEMBER_ROLE_PROTECTED';
+  end if;
+  -- only an invitation made on the admin business page: its staff_invited audit row, by platform_admin, written in the
+  -- same transaction as the invitation (CodeAnt on #705). A business app invitation is finished by the business app.
+  if not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
+                   and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin') then
+    return 'NOT_ADMIN_INVITATION';
+  end if;
+  update public.business_invitations set status = 'sent', auth_user_id = p_auth_user, last_error = null, updated_at = now() where id = i.id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (i.business_id, p_actor, 'staff_invitation.sent', 'business_invitation', i.id, jsonb_build_object('status', i.status),
+          jsonb_build_object('status', 'sent', 'role', i.role, 'existing_account', coalesce(p_existing_account, false), 'by', 'platform_admin'));
+  return 'sent';
+end $$;
+
+revoke all on function public.zella_admin_staff_invite(uuid, uuid, text, text, text, text), public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.zella_admin_staff_invite(uuid, uuid, text, text, text, text), public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean)
+  to service_role;
+
+-- every invitation writer, the business app's zella_invite_staff included, takes a business's seats one at a time: the
+-- seat check holds the business row (as zella_admin_staff_invite and its Send again do) before it counts, so two
+-- writers can't both see the last seat free (CodeAnt on #705; DB-9). Owner invitations hold no seat and don't wait.
+create or replace function public.zella_team_capacity_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.role <> 'owner' then
+    perform 1 from public.businesses b where b.id = new.business_id for no key update of b;
+    if not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
+      raise exception 'TEAM_LIMIT_REACHED';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create unique index if not exists business_invitations_one_open_staff on public.business_invitations (business_id, lower(email))
+  where status in ('pending', 'sent') and role <> 'owner';
+
+do $$ begin
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'c8c5e2d3cb1b3881beb2a6ccd483591d'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
+     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
+    raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
+  end if;
+end $$;
+commit;
