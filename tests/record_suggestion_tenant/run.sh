@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# sql/zella_record_suggestion_tenant.sql on an ISOLATED copy of production's structure (never production): the cases
+# fail before the file and pass after it; it runs twice; it stops on an existing mismatch and on another version; the
+# rollback restores both functions and the trigger exactly; it applies again. Databases are dropped by exact name.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZRS_DB:-zti_suggestion}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+M="$REPO/sql/zella_record_suggestion_tenant.sql"; RB="$REPO/sql/rollback/zella_record_suggestion_tenant_rollback.sql"
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+md5s() { "${P[@]}" -d "$DB" -c "select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure)) || ' ' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record')"; }
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+before=$(md5s)
+"${P[@]}" -d "$DB" -f "$HERE/cases.sql" > /dev/null 2>&1 && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-03 is open)"
+"${P[@]}" -d "$DB" -f "$M" > /dev/null && ok "applies" || bad "apply"
+after=$(md5s)
+"${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] && ok "safe to run twice" || bad "second run"
+out=$("${P[@]}" -d "$DB" -f "$HERE/cases.sql" 2>&1) && ok "${out#PASS }" || bad "cases: $(echo "$out" | grep -m1 -E 'ERROR|Assert')"
+echo "after: $after"
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback restores both functions and the trigger exactly" || bad "rollback: $(md5s)"
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback is safe to run twice" || bad "second rollback"
+# an existing mismatch stops the file and changes nothing
+"${P[@]}" -d "$DB" -c "insert into public.industries (id, name, slug) values ('7c000000-0000-4000-8000-000000000001', 'T', 'zti-mm') on conflict do nothing;
+  insert into public.businesses (id, name, onboarding_status, industry_id) values ('7c000000-0000-4000-8000-00000000000a', 'A', 'active', '7c000000-0000-4000-8000-000000000001'), ('7c000000-0000-4000-8000-00000000000b', 'B', 'active', '7c000000-0000-4000-8000-000000000001');
+  insert into public.crm_record_types (business_id, key, singular, plural, statuses) values ('7c000000-0000-4000-8000-00000000000b', 'pets', 'Pet', 'Pets', '[\"active\"]');
+  insert into public.crm_records (id, business_id, type_key, title, status) values ('7c000000-0000-4000-8000-0000000003cb', '7c000000-0000-4000-8000-00000000000b', 'pets', 'x', 'active');
+  insert into public.appointments (id, business_id, title, start_time, end_time) values ('7c000000-0000-4000-8000-0000000002ca', '7c000000-0000-4000-8000-00000000000a', 'v', now(), now() + interval '1 hour');
+  update public.appointments set record_suggested_id = '7c000000-0000-4000-8000-0000000003cb' where id = '7c000000-0000-4000-8000-0000000002ca';" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); [[ "$out" == *SUGGESTION_MISMATCH* ]] && [ "$(md5s)" = "$before" ] && ok "an existing mismatch stops the file and nothing changes" || bad "mismatch stop: $out"
+"${P[@]}" -d "$DB" -c "delete from public.appointments where id = '7c000000-0000-4000-8000-0000000002ca'" > /dev/null
+# another version of a function stops the file
+"${P[@]}" -d "$DB" -c "comment on function public.zella_appointments_needing_record(uuid,integer) is null" > /dev/null
+"${P[@]}" -d "$DB" -c "create or replace function public.zella_appointments_needing_record(p_business_id uuid, p_days integer default 14) returns jsonb language sql stable security definer set search_path = public as \$\$ select '[]'::jsonb \$\$" > /dev/null
+out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "another version stops the file" || bad "version guard: $out"
+"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && "${P[@]}" -d "$DB" -f "$M" > /dev/null && "${P[@]}" -d "$DB" -f "$RB" > /dev/null && "${P[@]}" -d "$DB" -f "$M" > /dev/null \
+  && [ "$(md5s)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null
+echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

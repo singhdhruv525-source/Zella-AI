@@ -554,3 +554,27 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169)
+
+`sql/zella_record_suggestion_tenant.sql` is built, not applied. It changes `zella_appointment_record_trg`, its trigger,
+and `zella_appointments_needing_record` (`TEN-3`, `TEN-5`); no rows change. It does not depend on any other pending
+file. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: both must answer as shown, otherwise stop and show the owner.
+
+   ```sql
+   select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
+          md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
+   -- a460bac212eae3a416891bea9425171a, 9d4945b4fc2e810fbf648e8f9f1e2224
+   select count(*) from public.appointments a join public.crm_records x on x.id = a.record_suggested_id
+    where x.business_id <> a.business_id;
+   -- 0 (any other number: list those bookings for the owner; the file stops with SUGGESTION_MISMATCH and changes nothing)
+   ```
+2. Back up both function definitions (`pg_get_functiondef`) and the trigger definition (`pg_get_triggerdef`).
+3. Apply `sql/zella_record_suggestion_tenant.sql` (read committed; it takes the schema change lock). Verify: the two
+   md5 values are `f7b8fd5b6154ce990cc42a17d59e2d08` and `0b630e56097e73191fceffdd1cf86cf4`.
+4. Rollback if needed: `sql/rollback/zella_record_suggestion_tenant_rollback.sql` (refuses drift; restores both functions
+   and the trigger exactly).
+
+Tests: `tests/record_suggestion_tenant/run.sh`, `tests/tenant_isolation/suite.sh`.
