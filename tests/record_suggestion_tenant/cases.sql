@@ -76,5 +76,18 @@ do $$ begin
   update public.appointments set business_id = '7b000000-0000-4000-8000-00000000000b', customer_id = null where id = '7b000000-0000-4000-8000-0000000002cc';
   assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002cc') is null, 'a business change clears the suggestion';
 end $$;
-select 'PASS record suggestion: members and server code cannot set it, B''s record never reaches A, moves re-check the link, same business still works';
+-- a booking stored with both a link and a same business suggestion (only a direct write before this file could leave
+-- that; the mismatch check lets it through): unlinking the record clears the suggestion too, so a stale one never
+-- comes back as if it were current (CodeAnt on #711)
+set local session_replication_role = replica;   -- the test sets up the old state without the trigger
+update public.appointments set record_suggested_id = '7b000000-0000-4000-8000-0000000003ca' where id = '7b000000-0000-4000-8000-0000000002ca';
+set local session_replication_role = origin;
+do $$ begin
+  assert (select (record_id, record_suggested_id) is not distinct from ('7b000000-0000-4000-8000-0000000003ca'::uuid, '7b000000-0000-4000-8000-0000000003ca'::uuid)
+            from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca'), 'set up: link and suggestion both stored';
+  update public.appointments set record_id = null where id = '7b000000-0000-4000-8000-0000000002ca';
+  assert (select record_suggested_id from public.appointments where id = '7b000000-0000-4000-8000-0000000002ca') is null,
+    'unlinking the record clears a stored suggestion';
+end $$;
+select 'PASS record suggestion: members and server code cannot set it, B''s record never reaches A, moves re-check the link, unlinking clears a stale suggestion, same business still works';
 rollback;

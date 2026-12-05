@@ -43,7 +43,7 @@ begin
   end if;
   h1 := md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure));
   h2 := md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
-  if h1 not in ('a460bac212eae3a416891bea9425171a', 'f7b8fd5b6154ce990cc42a17d59e2d08') then
+  if h1 not in ('a460bac212eae3a416891bea9425171a', 'd730bff11b34feba85457d303d7176fa') then
     raise exception 'ROLLBACK_DRIFT: zella_appointment_record_trg has changed since this migration (%)', h1;
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then

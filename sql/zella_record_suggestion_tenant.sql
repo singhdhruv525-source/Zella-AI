@@ -34,7 +34,7 @@
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
---           -- f7b8fd5b6154ce990cc42a17d59e2d08, 0b630e56097e73191fceffdd1cf86cf4
+--           -- d730bff11b34feba85457d303d7176fa, 0b630e56097e73191fceffdd1cf86cf4
 -- TESTS: tests/record_suggestion_tenant/run.sh and tests/tenant_isolation/suite.sh (isolated Postgres only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_record_suggestion_tenant_rollback.sql restores both functions and the
 -- trigger exactly; it changes no rows.
@@ -77,7 +77,7 @@ begin
   end if;
   h1 := md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure));
   h2 := md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
-  if h1 not in ('a460bac212eae3a416891bea9425171a', 'f7b8fd5b6154ce990cc42a17d59e2d08') then
+  if h1 not in ('a460bac212eae3a416891bea9425171a', 'd730bff11b34feba85457d303d7176fa') then
     raise exception 'VERSION_MISMATCH: zella_appointment_record_trg is not the version this file was written for (%)', h1;
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then
@@ -97,7 +97,8 @@ declare r record; v_only uuid; v_n int;
 begin
   -- nobody sets a suggestion: an update keeps the stored one, an insert computes it below
   if tg_op = 'UPDATE' then new.record_suggested_id := old.record_suggested_id; else new.record_suggested_id := null; end if;
-  if tg_op = 'UPDATE' and (new.customer_id is distinct from old.customer_id or new.business_id is distinct from old.business_id) then
+  if tg_op = 'UPDATE' and (new.customer_id is distinct from old.customer_id or new.business_id is distinct from old.business_id
+                          or new.record_id is distinct from old.record_id) then
     new.record_suggested_id := null;
   end if;
   if new.record_id is not null and (tg_op = 'INSERT' or new.record_id is distinct from old.record_id or new.business_id is distinct from old.business_id) then
