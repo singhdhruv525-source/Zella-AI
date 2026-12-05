@@ -205,6 +205,8 @@ Not found (no record anywhere).
 | [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
+| [D-187](#d-187) | 5 Dec 2026 | Decided | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
+| [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
 
 ## Each decision
 
@@ -951,6 +953,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-186
 
 **The model-name check blocks new commits only.** The model-name check blocks every new commit that contains an AI model name. Commits dated before the cutoff, which can't be rewritten, get only a warning; the owner squash-merges and removes the old line, so it never reaches main. _(5 Dec 2026; Decided; rules: REL-11, REL-6, NN-5; [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open))_
+
+### D-187
+
+**"Send again" while invitation emails are off.** While invitation emails are switched off, "Send again" extends nothing and changes nothing. Pressing it shows a pop-up saying emails are off and where they are turned on; Zella Voice turns them on, never automatically. Refines D-145. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-1, UX-2; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_ Owner's words: "nothing should be extending if the switch is off; whenever they try to send it, it will give a pop up to turn it on" (5 Dec 2026).
+
+### D-188
+
+**No backlog feature for invitations saved before launch.** No special feature is built for invitations saved before launch. The owner turns everything on once production is complete (D-145). _(5 Dec 2026; Decided; rules: ARC-8, NN-3, AGT-3; nothing to build)_ Owner's words: "we will turn on everything once the production is completed" (5 Dec 2026).
 
 ## Needs a number or conflicts
 

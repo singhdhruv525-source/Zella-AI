@@ -3466,6 +3466,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-184 | A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions by Zella Voice staff; the full identity stays in Zella Voice's own audit. Not built yet. | §18, `TEN-6` |
 | D-185 | A business's full data export holds only the business's own data, from an explicit list closed by default; Zella Voice's internal records about it (legal holds, internal alerts, billing quarantine, setup steps, staff audit entries) stay out unless counsel says otherwise; a test fails when a new table isn't classified. Audit finding F-18; not built yet. | §10.20, §20 |
 | D-186 | The model-name check (#279) blocks every new commit that contains an AI model name; commits dated before the cutoff, which can't be rewritten, get only a warning, and the owner squash-merges and removes the old line so it never reaches main (`REL-11`). | §21 |
+| D-187 | While invitation emails are off, "Send again" extends and changes nothing; it shows a pop-up saying emails are off and where Zella Voice turns them on (never automatically). Refines D-145; built in #704. | REQ-LC-06, `ARC-8` |
+| D-188 | No backlog feature for invitations saved before launch; the owner turns everything on once production is complete. | REQ-LC-06 |
 
 ### 23.3 Rulebook alignment
 
