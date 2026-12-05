@@ -47,6 +47,22 @@ TRG0=$(TRG)   # production's seat check
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "2/1" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(md "$SIG_I"); M2=$(md "$SIG_F")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_I")/$(md "$SIG_F")/$(idx)" = "$M1/$M2/1" ] && ok "applies again with no change" || bad "second apply"
+# two invitation inserts for the last seat at the same moment, whoever writes them: the second waits for the first and
+# then counts it (the seat check runs after the business row lock, in its own statement, so it sees what the first
+# committed; CodeAnt on #705). Only one is saved.
+SO1=${U}9
+q "insert into auth.users (id, email, invited_at) values ('$SO1','so1@staffinvite.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$S','$SO1','owner','active')" > /dev/null
+PLS=$(q "insert into public.plans (name, slug, limits) values ('Seats race S', 'seats-race-r8s', '{\"team_members\": 2}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end) values ('$S', '$PLS', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+"${P[@]}" -c "begin" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$S', 'last1@staffinvite.test', 'Last one', '$SO1', 'pending', 'staff', now() + interval '14 days')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+RACE=$("${P[@]}" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$S', 'last2@staffinvite.test', 'Last two', '$SO1', 'pending', 'staff', now() + interval '14 days')" 2>&1)
+wait "$HOLDER"
+[[ "$RACE" == *TEAM_LIMIT_REACHED* ]] && [ "$(q "select count(*) from public.business_invitations where business_id = '$S' and email like 'last%@staffinvite.test'")" = 1 ] \
+  && ok "two invitations racing for the last seat: the second waits, sees the first and is refused; one saved" || bad "insert race: $RACE / $(q "select count(*) from public.business_invitations where business_id = '$S' and email like 'last%'")"
+q "update public.business_invitations set status = 'revoked' where business_id = '$S' and email like 'last%@staffinvite.test';
+   delete from public.subscriptions where business_id = '$S'; delete from public.business_members where business_id = '$S' and user_id = '$SO1'" > /dev/null
 
 # who may
 [ "$(invite "${U}4" "$A" a1@staffinvite.test staff)" = NOT_ALLOWED ] && ok "support (no businesses.manage) can't" || bad "support"
