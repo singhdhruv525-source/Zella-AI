@@ -2409,13 +2409,9 @@ proration time → the **business owner** confirms the exact amount in the busin
 through its own go-live; its metered days start at go-live, LO5). A failed card or bank check changes nothing and says
 why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoice or cancels it. A line not paid within
 7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
-<<<<<<< HEAD
-arrives raises an urgent alert, and a Zella Voice owner refunds it from the admin dashboard after a retention call (owner, 5 Dec 2026: no automatic refunds; built code still refunds it automatically, G-39). Closing a location or releasing a number ends the line at the period
-=======
 arrives is alerted and never refunded automatically: a Zella Voice owner processes any refund from the admin
-dashboard (D-190). The built `zella_extra_line_refund_late` still refunds it on its own and must change before payments go
-live. Closing a location or releasing a number ends the line at the period
->>>>>>> origin/main
+dashboard after a retention call (D-190). The built `zella_extra_line_refund_late` still refunds it on its own and must
+change before payments go live (G-39). Closing a location or releasing a number ends the line at the period
 end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
 (BIL-6), nothing separate. The owner's money rules of 3 Dec 2026 (R1 to R8; built, not applied,
 `sql/zella_extra_line_money_rules.sql`, `sql/zella_extra_number_capacity.sql`; details in §6.6a of
@@ -3442,9 +3438,6 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-160 | **Decided 5 Dec 2026:** downgrades start only from the business's own app, effective at the next period | owner, closed |
 | D-161 | **Decided 5 Dec 2026:** an admin-started upgrade happens only when the business asked; the prorated bill is made at once and paid at once by the business owner on the confirm screen with the exact amount (D-159); the plan changes only when that payment succeeds; unpaid, nothing changes and the pending upgrade ends within the preview window (about 15 minutes) (`docs/PAYMENTS_ARCHITECTURE.md` A11.1) | owner, closed |
 | D-162 | **Decided 5 Dec 2026:** a downgrade over the new plan's limits first shows the benefits that will be lost and the extra charge to keep the extras; accepted extras are added to the bill (`docs/PAYMENTS_ARCHITECTURE.md` A11.2) | owner, closed |
-| Refunds owner-run | **Decided 5 Dec 2026 (answering Q-7):** "we will call the business and first retention will be done; every refund will be processed from the Zella Voice owner end from the dashboard": no automatic refunds anywhere; every refund is processed by a Zella Voice owner from the admin dashboard after a retention call (`docs/PAYMENTS_ARCHITECTURE.md` A12) | owner, closed |
-| D-197 | **Decided 5 Dec 2026:** keep the D4 final notice email (and its SMS): it goes out the day before Stripe's last automatic card retry, only when automatic payment is on; only D5 (the old day 5 pause) is retired (`docs/BILLING_EMAILS.md`) | owner, closed |
-| D-200 | **Decided 5 Dec 2026:** unpaid pay-as-you-go usage alone never stops service; only an unpaid plan bill does (D-137); usage gets the normal unpaid-invoice reminders (`docs/PAYMENTS_ARCHITECTURE.md` A7.2) | owner, closed |
 | D-76 | While service is stopped for a failed plan payment: what callers hear (for example the call forwards to the business's own number, or goes unanswered). Open for the build | owner |
 | D-77 | ~~Smaller plans and the web CRM~~ **Decided 4 Dec 2026:** the web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server (REQ-MOB-01a) | owner, closed |
 | D-78 | A downgrade from Apex (or Custom) to Nova or Core: when web CRM access ends (for example at the change, or at the next billing period) and what the business is told; its data stays either way | owner |
