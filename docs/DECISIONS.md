@@ -174,6 +174,7 @@ Not found (no record anywhere).
 | [D-153](#d-153) | 5 Dec 2026 | Decided | Turning automatic payment back on while paused | not built; payments PR |
 | [D-154](#d-154) | 5 Dec 2026 | Decided | Goodwill grace period for a paused business | not built yet |
 | [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
+| [D-156](#d-156) | 5 Dec 2026 | Decided | Number purchase approval shows cost and plan room | plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built |
 
 ## Each decision
 
@@ -796,6 +797,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-155
 
 **Paid extras added from the admin dashboard.** A paid extra (an extra seat or number) added from the admin dashboard is requested by the Zella Voice team, approved by a Zella Voice owner, and the business owner is told before being charged. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet)_
+
+### D-156
+
+**Number purchase approval shows cost and plan room.** When a Zella Voice owner approves a request to buy a phone number for a business, the approval shows the number's monthly cost and the business's plan room, for example "1 of 1 numbers used: this would be an extra, paid number". The plan room is built in #688; the cost comes in a follow-up that stores the searched price on the request. _(5 Dec 2026; Decided; rules: BIL-1, BIL-8, DEC-2; plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built)_
 
 ## Needs a number or conflicts
 
