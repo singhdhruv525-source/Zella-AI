@@ -15,6 +15,10 @@ export function loadCode(file, vars = {}) {
   if (text.includes('__MAILBOX_RESULT__')) text = text.replace('__MAILBOX_RESULT__', () => readFileSync(join(here, 'mailbox-result.js'), 'utf8'));
   if (text.includes('__VAPI_BRAIN_TOOLS__')) text = text.replace('__VAPI_BRAIN_TOOLS__', () => shared('vapi-brain-tools.js'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
+  // the Decide steps' result, one copy for reminders and follow ups (ARC-7): the placeholder's line becomes the part
+  for (const [mark, file] of [['__SMS_DECIDE_RESULT__', 'sms-decide-result.js'], ['__EMAIL_DECIDE_RESULT__', 'email-decide-result.js']]) {
+    if (text.includes(mark)) text = text.replace(mark + '\n', () => readFileSync(join(here, file), 'utf8'));
+  }
   return text;
 }
 
