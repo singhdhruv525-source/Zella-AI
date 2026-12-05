@@ -63,6 +63,21 @@ do $$ declare v uuid; begin
 end $$;
 select 'PASS a callback stops after 2 unanswered attempts and goes to a person';
 
+-- 3b. the final allowed attempt released before it was made (a dry run, or call settings missing): the callback goes
+-- back to the AI with that attempt still to make, never stranded with auto_call off (CodeAnt review, PR #286)
+do $$ declare v uuid; begin
+  v := public.zella_create_callback('ca000000-0000-0000-0000-000000000010', '+15555550114', 'missed_call');
+  assert (select auto_call from public.callbacks where id = v), 'the AI calls it (the missed-call automation is on)';
+  update public.callbacks set status = 'in_progress', attempts = 1 where id = v;   -- what the claim does
+  assert public.zella_record_callback_attempt(v, 'no_answer') = 'retry_scheduled', 'first unanswered attempt: tried again';
+  update public.callbacks set status = 'in_progress', attempts = 2 where id = v;   -- the claim takes the final attempt
+  assert (select auto_call from public.callbacks where id = v), 'the final attempt in progress keeps auto_call';
+  assert public.zella_release_call('callback', v, 'dry_run') = 'released', 'released before it was made';
+  assert (select status || '/' || attempts || '/' || auto_call from public.callbacks where id = v) = 'scheduled/1/true',
+    'a released final attempt goes back to the AI, not stranded';
+end $$;
+select 'PASS a released final attempt goes back to the AI with that attempt still to make';
+
 -- 4. a new sequence (owner decision D-192, 5 Dec 2026, "AI tries again"; COM-4 counts attempts per sequence): a staff
 -- member who moves a callback whose 2 AI attempts are used up to a new time starts a new sequence of up to 2 AI calls,
 -- recorded in the audit. A reschedule by the AI or a worker (no signed-in member) never resets the attempts.

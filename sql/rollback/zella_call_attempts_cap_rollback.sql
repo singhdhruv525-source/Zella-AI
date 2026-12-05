@@ -27,7 +27,7 @@ begin
     return;
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) is distinct from '069f28987fc1c55314e94fbe4bd11b17'
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from '4811d6ac8affa768ce2601cb250ccf6b'
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from 'ff6a819686d152ecf60fc3558d36837c'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) is distinct from '6b25a2f97f545074b425312c29b84c72' then
     raise exception 'ROLLBACK_DRIFT: zella_call_attempts_ceiling or a trigger function of zella_call_attempts_cap has changed since';
   end if;

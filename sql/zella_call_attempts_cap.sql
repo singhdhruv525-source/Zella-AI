@@ -18,7 +18,8 @@
 --                                      one), and a closed callback opened again too; one that stays closed keeps its
 --                                      history. An open callback whose attempts are used up (a contacted one staff
 --                                      schedule again after its 2nd attempt) gets auto_call off: staff call it, the AI
---                                      never makes a third call (its claim doesn't read max_attempts). A new sequence
+--                                      never makes a third call (its claim doesn't read max_attempts); not while its final
+--                                      attempt is in progress (zella_release_call gives it back). A new sequence
 --                                      (owner decision D-192, 5 Dec 2026, "AI tries again"): a staff member who moves
 --                                      a callback the AI was calling, whose attempts are used up, to a new time (the
 --                                      trigger also fires on preferred_at) resets attempts to 0, auto_call on, while
@@ -83,7 +84,7 @@ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) <> '069f28987fc1c55314e94fbe4bd11b17' then
     raise exception 'VERSION_MISMATCH: a different zella_call_attempts_ceiling already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '4811d6ac8affa768ce2601cb250ccf6b' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> 'ff6a819686d152ecf60fc3558d36837c' then
     raise exception 'VERSION_MISMATCH: a different zella_callback_attempts_cap_trg already exists';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) <> '6b25a2f97f545074b425312c29b84c72' then
@@ -157,8 +158,10 @@ begin
     new.auto_call := true;
   end if;
   -- any other open callback whose attempts are used up never gets another AI call: the claim doesn't read
-  -- max_attempts, so one reopened without a new sequence is for staff to call (auto_call off; CodeAnt review, PR #286)
-  if new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') and new.attempts >= new.max_attempts then
+  -- max_attempts, so one reopened without a new sequence is for staff to call (auto_call off; CodeAnt review, PR #286).
+  -- Not while its final attempt is in progress: zella_record_callback_attempt ends it, and zella_release_call gives
+  -- an attempt that was never made back to the AI (CodeAnt review, PR #286)
+  if new.status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress') and new.attempts >= new.max_attempts then
     new.auto_call := false;
   end if;
   return new;
