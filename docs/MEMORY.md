@@ -248,8 +248,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   from `sql/zella_erase_customer_everything.sql` on (D-139, built, not applied). Also open: the follow-ups it can't
   erase (provider copies, audit and event payloads, exports; `docs/admin/DEPLOY_ORDER.md`). Found 5 Dec 2026:
   production's erasure turns a short answered call into a missed call with a new callback (it clears the summary the
-  integrity trigger reads); fixed by `sql/zella_erase_customer_call_metadata.sql`, built, not applied. Also found: nothing deletes
-  the files of an expired business export in the `business-exports` bucket. D-139 follow-ups 1 to 4 are built as stacked
+  integrity trigger reads); fixed by `sql/zella_erase_customer_call_metadata.sql`, built, not applied. Also found: nothing deleted
+  the files of an expired business export in the `business-exports` bucket; `sql/zella_export_file_purge.sql` and the
+  `business-export` worker's `purge.ts` now do, behind `export_file_purge_live` (off), built, not applied. D-139 follow-ups 1 to 4 are built as stacked
   pull requests (call metadata, export copies, copies without a customer key, other customers' links); provider copies
   have a design note in `docs/admin/DEPLOY_ORDER.md`, not built.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four

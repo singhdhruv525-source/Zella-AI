@@ -105,7 +105,7 @@ Deno.test("the worker answers only the server key", async () => {
     }
     assertEquals(called, 0);
     const ok = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
-    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do" });
+    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do", purge: { status: "off", due: 0, done: 0, failed: 0 } });
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
 });

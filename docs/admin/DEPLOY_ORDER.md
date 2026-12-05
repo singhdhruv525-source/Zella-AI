@@ -458,9 +458,16 @@ customer erasure, and every erasure request, fails with a not-null violation and
    plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
    (`related_customer_id` is NOT NULL, so it can't be emptied).
 
-Not erased by steps 5 to 9 (follow-ups for the owner):
+10. `sql/zella_export_file_purge.sql`, after step 9, then the `business-export` edge function (it now also runs
+    `purge.ts`). Deletes the stored files of expired, failed and erased business exports, which nothing deleted
+    before (PRV-4): a database queue (`export_file_purges`) with a batch limit, legal holds skipped, retries with a
+    growing delay, an alert after 10 failures and an audit record per export. The worker deletes only the paths the
+    database hands it. The switch `export_file_purge_live` is added off; the owner turns it on, one step at a time
+    (NN-3). Until then the worker only reads how many exports are due. Rollback: refused while the switch is on.
 
-- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7, except the files already in the `business-exports` bucket. No clean up deletes that bucket's files, even after an export expires (true today for every export); it needs a small worker step, for the owner to approve.
+Not erased by steps 5 to 10 (follow-ups for the owner):
+
+- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: step 7 ends them, and step 10 deletes their stored files once the owner turns `export_file_purge_live` on.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Rows with no customer key: handled by step 8 when they carry one of the customer's ids. Left, never guessed at: rows that carry only a number, email or words (for example an event with only the caller's number), Meta lead events (no sender id), `reviews` (public reviews), and the platform's own `platform_alerts` and `platform_emails`.
@@ -490,7 +497,9 @@ business first. What each provider allows must be confirmed against its current 
 Question for counsel (also above): whether a law needs the requester's name and contact kept on
 `data_rights_requests`. D-139 clears them.
 
-Rollback: `sql/rollback/zella_erase_customer_other_refs_rollback.sql` first, then
+Rollback: turn `export_file_purge_live` off and run `sql/rollback/zella_export_file_purge_rollback.sql` first (redeploy
+the edge function without `purge.ts` before or with it), then
+`sql/rollback/zella_erase_customer_other_refs_rollback.sql`, then
 `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_export_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_call_metadata_rollback.sql`, then
