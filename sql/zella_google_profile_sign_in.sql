@@ -403,6 +403,8 @@ begin
   update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
          waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
   delete from public.google_profile_candidates where business_id = p_business_id;
+  -- a sign-in started before the disconnect can't finish after it and connect again: its state is used up (kept)
+  update public.oauth_states set used_at = now() where business_id = p_business_id and provider = 'google_profile' and used_at is null;
   -- a post a worker claimed but has not yet sent (no final check for this claim) goes back to wait, its attempt given
   -- back; the worker's final check then refuses it (zella_review_post_begin). One already past that check may be at
   -- Google: it keeps its claim and its result is recorded as it is (ARC-4, D-90.3)
