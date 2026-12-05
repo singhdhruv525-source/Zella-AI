@@ -6,6 +6,13 @@
 -- that file's (each restore is checked against the md5 of the version it was applied to first).
 -- No platform switch changes. The audit trail stays in audit_logs. Safe to run twice.
 begin;
+-- one schema change at a time: read committed, then the project's schema change lock, before the version check
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare

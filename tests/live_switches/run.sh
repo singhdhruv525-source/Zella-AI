@@ -319,4 +319,12 @@ for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$RB" > /d
 [ "$(pe)" = ee7dbc4c20c663f4d72c8abfaecca8de ] && ok "and its rollback (twice) gives that version back exactly" || bad "email order: rollback version $(pe)"
 [ -n "${KEEP:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB2" > /dev/null
 
+# one schema change at a time: the file and its rollback run only at read committed and take the schema change lock first,
+# so a rollback can't overwrite a version contact window or texting sender committed meanwhile (CodeAnt review of #288)
+for f in "$F" "$RB"; do
+  out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1)
+  [[ "$out" == *ISOLATION_REQUIRED* ]] && grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));" "$f" \
+    && ok "$(basename "$f") refuses outside read committed and takes the schema change lock" || bad "$(basename "$f"): no isolation check or lock"
+done
+
 echo "$fails failed"; [ "$fails" = 0 ]
