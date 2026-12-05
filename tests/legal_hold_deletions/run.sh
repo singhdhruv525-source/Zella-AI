@@ -124,6 +124,22 @@ t=$("${P[@]}" -c "select public.zella_provider_deletion_retry('$HO', '$WID', 'Ch
   && echo "PASS the worker-first window: a row the earlier counter ran past 10 ends, after one real failure, as a dead letter with its alert, and an owner puts it back" \
   || { echo "FAIL worker-first window: row $w, alerts $a, retry $t"; exit 1; }
 bash "$HERE/race.sh" "$DB" || exit 1
+# a row the worker can't send (an unsupported provider, kind or id) is never let go, yet each recorded failure uses an
+# attempt: it ends as a visible dead letter with its alert after 10, never retried for ever (CodeAnt on #232; the
+# documentation says so)
+UID_=$("${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status, attempts) values ('vapi', 'call', 'zu-1', 'retention', 'queued', 0) returning id")
+for i in $(seq 1 10); do
+  "${P[@]}" -c "update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where id = '$UID_'" > /dev/null
+  UC=$("${P[@]}" -c "select x ->> 'claim' from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'id' = '$UID_'")
+  [ -n "$UC" ] || { echo "FAIL the unsupported row was not claimed on round $i"; exit 1; }
+  "${P[@]}" -c "select public.zella_provider_deletion_result('$UID_', 'failed', 'unsupported', $UC)" > /dev/null
+done
+u=$("${P[@]}" -c "select status || '/' || attempts || '/' || (dispatched_at is null) from public.provider_deletions where id = '$UID_'")
+a=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'provider_deletion_failed' and dedupe_key = '$UID_'")
+[ "$u" = "dead_letter/10/true" ] && [ "$a" = 1 ] \
+  && echo "PASS a row the worker can't send uses an attempt per recorded failure and ends as a dead letter with its alert, never let go" \
+  || { echo "FAIL unsupported row: $u, alerts $a"; exit 1; }
+"${P[@]}" -c "delete from public.provider_deletions where id = '$UID_'" > /dev/null
 # a cancelled deletion blocks the rollback, and nothing changes
 "${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status) values ('vapi', 'call', 'zt-kept', 'retention', 'cancelled')"
 applied=$(fp)

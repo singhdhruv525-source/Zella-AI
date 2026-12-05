@@ -61,13 +61,15 @@
 --      happened: done and not_found become the row's status; a failed one leaves it cancelled.
 --   13. zella_provider_deletions_claim counts an attempt only once its request was let go (it may have been sent; a
 --      'go' whose answer was lost counts too): reclaiming a row whose current attempt was never let go keeps its attempt
---      number, so an outage of the dispatch step never uses up the 10 attempts. The live switch, the hold filter and the
---      cap are unchanged.
+--      number, so an outage of the dispatch step never uses up the 10 attempts. A recorded failed answer always counts,
+--      also one the worker records without asking the dispatch step (an unsupported provider, kind or id, which can
+--      never be sent): such a row ends as a dead letter with its alert after 10 (item 14), never retried for ever
+--      (CodeAnt on #232). The live switch, the hold filter and the cap are unchanged.
 --   14. Dead letter (ARC-4, AUT-4, AUT-5; reviews on #232): the tenth failed attempt no longer leaves the row stranded
 --      as failed. zella_provider_deletion_result makes it 'dead_letter' (last_error "attempts_exhausted: <Vapi's
 --      error>") and raises an actionable alert (provider_deletion_failed, naming the business and the retry function).
 --      It is never claimed again by itself. Attempts can still pass 10 with no request reaching Vapi (a 'go' whose answer
---      was lost; the earlier counter before this file): such a row ends as a visible dead letter, not stranded. A row the
+--      was lost; a row the worker can't send; the earlier counter before this file): such a row ends as a visible dead letter, not stranded. A row the
 --      trigger cancelled (a hold) never becomes a dead letter.
 --   15. A row a hold left in flight (held_at) is never let go again by the worker, also after the release: the claim
 --      skips it and the dispatch step answers 'held'. Its late answer is still recorded. Only a person puts it back.

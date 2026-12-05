@@ -22,13 +22,13 @@ Deno.test("only the server key may run it", async () => {
 });
 Deno.test("each claimed call is deleted at Vapi and the result recorded", async () => {
   const { deps, results, deleted } = fake([R("1", "c1"), R("2", "gone"), R("3", "c3")], (id) => (id === "gone" ? 404 : id === "c3" ? 500 : 200));
-  assertEquals(await runOnce(deps, true), { done: 1, not_found: 1, failed: 1, unrecorded: 0, held: 0 });
+  assertEquals(await runOnce(deps, true), { done: 1, not_found: 1, failed: 1, unrecorded: 0, held: 0, dispatch_failed: 0 });
   assertEquals(deleted, ["c1", "gone", "c3"]);
   assertEquals(results.map((r) => r.p_outcome), ["done", "not_found", "failed"]);
 });
 Deno.test("nothing claimed (vapi_deletion_live off): nothing is sent", async () => {
   const { deps, deleted } = fake([], () => 200);
-  assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 0 });
+  assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 0, dispatch_failed: 0 });
   assertEquals(deleted.length, 0);
 });
 Deno.test("without a Vapi key nothing is claimed, so no attempt is used up", async () => {
@@ -38,7 +38,7 @@ Deno.test("without a Vapi key nothing is claimed, so no attempt is used up", asy
 });
 Deno.test("a result the database didn't accept isn't counted as done", async () => {
   const deps: Deps = { rpc: async (fn) => (fn === "zella_provider_deletions_claim" ? { ok: true, data: [R("1", "c1")] } : fn === "zella_provider_deletion_dispatch" ? { ok: true, data: "go" } : { ok: true, data: "not_sending" }), vapiDelete: async () => 200 };
-  assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 1, held: 0 });
+  assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 1, held: 0, dispatch_failed: 0 });
 });
 Deno.test("an odd id or a network error never throws", async () => {
   const { deps, results, deleted } = fake([R("1", "../x"), R("2", "c2")], () => new TypeError("reset"));
@@ -60,7 +60,7 @@ Deno.test("each request goes out only after the database lets it go (a legal hol
     },
     vapiDelete: async (id) => { deleted.push(id); return 200; },
   };
-  assertEquals(await runOnce(deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 3 });
+  assertEquals(await runOnce(deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 2, dispatch_failed: 1 });
   assertEquals(deleted, ["c1"]);
   // asked before the request, and no result is written for a row that was never sent
   assertEquals(calls, ["zella_provider_deletions_claim", "dispatch:1", "result:1", "dispatch:2", "dispatch:3", "dispatch:4"]);
@@ -92,7 +92,29 @@ Deno.test("the dispatch step is asked with the claim's number; a stale claim sen
     },
     vapiDelete: async (id) => { deleted.push(id); return 200; },
   };
-  assertEquals(await runOnce(deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 1 });
+  assertEquals(await runOnce(deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 1, dispatch_failed: 0 });
   assertEquals(dispatched, [{ p_id: "1", p_claim: 7 }, { p_id: "2", p_claim: 8 }]);
   assertEquals([deleted, results.map((r) => r.p_id)], [["c1"], ["1"]]);
+});
+Deno.test("a dispatch step that can't be reached is reported as a failure, never as a held row (CodeAnt on #232)", async () => {
+  // OBS-1, NN-11: a database outage must not look like a legal hold skip; nothing is sent and nothing is recorded
+  const deleted: string[] = [], results: unknown[] = [];
+  const answers: Record<string, { ok: boolean; data: unknown }> = { "1": { ok: false, data: null }, "2": { ok: true, data: "maybe" }, "3": { ok: true, data: "held" } };
+  const deps: Deps = {
+    rpc: async (fn, args) => {
+      if (fn === "zella_provider_deletions_claim") return { ok: true, data: [R("1", "c1"), R("2", "c2"), R("3", "c3")] };
+      if (fn === "zella_provider_deletion_dispatch") return answers[String(args.p_id)];
+      results.push(args); return { ok: true, data: args.p_outcome };
+    },
+    vapiDelete: async (id) => { deleted.push(id); return 200; },
+  };
+  assertEquals(await runOnce(deps, true), { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 1, dispatch_failed: 2 });
+  assertEquals([deleted, results], [[], []]);
+  // the run answers with a failure status, so the scheduler and the logs see it
+  const res = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
+  Deno.env.set("VAPI_API_KEY", "test-secret");
+  const res2 = await handle(new Request("http://fn", { method: "POST", headers: { authorization: "Bearer server-key-for-tests-0123456789" } }), deps);
+  Deno.env.delete("VAPI_API_KEY");
+  assertEquals([res.status, (await res.json()).error], [200, "not_configured"]);
+  assertEquals([res2.status, (await res2.json()).error], [502, "dispatch_failed"]);
 });
