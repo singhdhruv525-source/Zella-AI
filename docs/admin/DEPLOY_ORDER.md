@@ -81,6 +81,13 @@ too. They stack in one order, each step with its own approval (`NN-4`, `DEC-1`):
 5. The files on top of contact window, in their own order: `sql/zella_business_clock.sql`, then `sql/zella_ai_dates.sql`
    and the rest of the date and time zone list. None of them changes `zella_prepare_sms`, so step 4 and step 5 don't
    depend on each other.
+   After `sql/zella_business_clock.sql`: `sql/zella_check_renewals_stripe.sql` (G-02, G-24: the old daily
+   `zella_check_renewals` leaves Stripe subscriptions to Stripe's events and the one payment stop check). It replaces
+   business clock's `zella_check_renewals` (`358640b7…` to `7aa2d213…`) and refuses with `VERSION_MISMATCH` before it.
+   Apply it before Stripe payments are switched on. Before applying, count the Stripe rows the old job already moved
+   (`select count(*) from public.subscriptions where provider = 'stripe' and status = 'renewal_due'`); this file
+   doesn't rewrite them (`DB-5`), so any found are reported to the owner (B1 can be skipped once for each). Its
+   rollback goes before business clock's (which refuses while it is applied, `ROLLBACK_DRIFT`).
 
 Why live switches first: three other chains already stack on it unchanged (`sql/zella_platform_approvers.sql`, the AI
 and phone files, the locations files), while only contact window's own tests and the date and time zone tests apply
