@@ -629,6 +629,14 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-89, released numbers (owner, 4 Dec 2026):** a released number can go to a different business only with a
+  Zella Voice owner's approval, through the existing number move (owner approval plus the 24 hour hold). Assigning it
+  back to the same business stays as it is. Built in `sql/zella_released_number_moves.sql` (built, not applied): assign it back
+  to the business it left, then move it. It covers numbers released after it is applied; a number released before
+  then has no record of its business, so the database can't enforce this for it (see DEPLOY_ORDER, Released numbers).
+- **D-127, returning a released number at the plan limit (owner, 5 Dec 2026):** a number assigned back to the business
+  it left still counts against that business's plan number limit and is refused when the limit is full; an admin
+  pauses another of its numbers or raises the plan first. No exemption is built.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

@@ -523,6 +523,24 @@ Each step needs the owner's approval (`NN-4`).
 3. Rollback if needed: deploy the previous `owner-provision-business`, then run
    `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`.
 
+## Released numbers (owner decision D-89, 4 Dec 2026)
+
+`sql/zella_released_number_moves.sql` needs `sql/zella_phone_routing_identity.sql` applied first (it stops with
+VERSION_MISMATCH otherwise). Apply it at read committed, then deploy `owner-provision-business` (it answers the
+refusal with a plain 409). Each step needs the owner's approval (`NN-4`).
+
+- Verify: `select tgname from pg_trigger where tgname like 'zella_released_number_%';` returns two rows.
+- A released number then goes to a different business only through a number move: assign it back to the business it
+  left, then prepare the move. If that business is at its plan's number limit, assigning it back is refused: pause
+  another of its numbers or raise its plan first (D-127). `sql/zella_number_moves.sql` (built, not applied) must be applied for that path; until
+  it is, a released number can only go back to the business it left.
+- Numbers released before the apply are not recorded (the release audit rows don't reliably say which business a
+  number left), so the database can't stop one of them going straight to another business. The owner decides how
+  those are handled.
+- Rollback: deploy the previous `owner-provision-business`, then run
+  `sql/rollback/zella_released_number_moves_rollback.sql` through `sql/rollback/run.sh`, before rolling back the
+  routing identity file. It drops the released number records with their table.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
