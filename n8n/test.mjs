@@ -2471,6 +2471,16 @@ test('outbound call: the appointment time the assistant reads names the business
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
 
+// one copy of the email provider result (ARC-7, CodeAnt #334): the reminder and follow-up email workers inline it
+test('the email provider result comes from one part, inlined into the reminder and follow-up email workers', () => {
+  const part = readFileSync(new URL('./src/email-send-result.js', import.meta.url), 'utf8');
+  assert.match(part, /Rate limited \(429\)/);
+  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
+    assert.ok(readFileSync(new URL('./src/' + f, import.meta.url), 'utf8').includes('__EMAIL_SEND_RESULT__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(part) && !loadCode(f).includes('__EMAIL_SEND_RESULT__'), f + ' ships the shared part');
+  }
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);
