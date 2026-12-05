@@ -504,6 +504,11 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
+  `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
+  on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
+  a Stripe subscription the old job already moved to `renewal_due` stays so until Stripe's next event for it (the paid renewal sets it `active`), so B1 can be skipped once for it; this file doesn't rewrite those rows (`DB-5`); the
+  deploy step counts them first (`docs/admin/DEPLOY_ORDER.md`).
 - **Code review moves to CodeAnt AI (owner, 5 Dec 2026, D-122):** the owner deleted the CodeRabbit organization and
   bought CodeAnt AI as the pull request reviewer. The rules from `.coderabbit.yaml` (path instructions, the
   `BACKEND_SCHEMA.md` rule, the test-database exception for live flags from #237, the legal-hold guarantees D-111 and
@@ -594,6 +599,21 @@ most often needed:
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
+  new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
+  an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
+  closed callback is scheduled again; one whose 2 attempts are used up is then for staff to call, `auto_call` off, never
+  a third AI call (not while its final attempt is in progress: a released attempt goes back to the AI), unless a staff member moves it to a new time: that starts a new sequence of up to 2 AI calls,
+  attempts reset to 0, audited as `callback.new_sequence`, owner decision D-192 "AI tries again"; a reschedule by the
+  AI or a worker never resets them), and a trigger keeps a call automation's saved tries at 2 or less whoever writes
+  it. The file refuses while an open callback that already had 2 attempts waits for a third
+  (`WAITING_FOR_A_THIRD_TRY`); a second run never raises a value a person lowered since. Saved
+  automations, open callbacks and the industries' starting choices above 2 are set to 2 when the file is applied, an
+  open callback already at its limit with the AI on gets `auto_call` off (not one whose final attempt is in progress;
+  the owner's data-change approval covers this too, D-195),
+  recorded for the rollback (the businesses' changes also audited).
+  Built in `sql/zella_call_attempts_cap.sql` (branch `claude/callbacks-at-most-2-attempts`), not applied; read only
+  counts in `docs/admin/DEPLOY_ORDER.md`.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
@@ -739,6 +759,7 @@ most often needed:
 - **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
 - **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (built, not applied).
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
+- **Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026):** a callback can link only to a call of its own business. A composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` is the boundary, and a table trigger (not a change to `zella_create_callback`, so the md5 chains of `zella_contact_window.sql` and `zella_tool_policy_shared.sql` stay intact) refuses any other call on every write with `TENANT_MISMATCH`. Before applying, the read only check in `docs/admin/DEPLOY_ORDER.md` ("Callback call links") must answer 0 and 0; otherwise the file stops (`REVIEW_NEEDED`) and a person reviews the rows, never rewritten. A refused write is not yet recorded anywhere (tenant isolation audit group REC). Built in `sql/zella_callback_call_tenant_fk.sql` (built, not applied).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
@@ -1226,6 +1247,15 @@ most often needed:
   (`sql/zella_business_member_admin.sql`, built, not applied) and only from what the page showed; until that file is
   applied they answer that the database update is needed. Pack grants by RPC rely on `sql/zella_admin_mfa.sql` (lane A)
   for two step sign in in the database: apply it before the pack grant page is used.
+- **Change a member's role from the admin business page (#169 rebuild R7; D-115, owner, 5 Dec 2026):** admin, manager,
+  staff and viewer only; owners are made and changed only by ownership transfer (G4). `zella_admin_member_set_role`
+  (server only, `businesses.manage` checked again, a reason, from the role the page showed, audited
+  `member.role_changed`; `sql/zella_admin_member_role.sql`, built, not applied). Raising a role needs the pop-up's
+  check box; the edge refuses a raise without `raiseChecked: true` (`SEC-18`). One role list with each role's line:
+  `copy/labels.js` `MEMBER_ROLES` ("Viewer", not "View only", in both apps). Member rows: one `.sm` Change role plus the
+  `more_horiz` menu (`ManageMenu icon`); the only active owner's row says "Only owner". Owner answers (5 Dec 2026): L1 always notify the
+  business's owners in the app (kind `member_role_changed_by_zella_voice`); L2 at most Manager from the admin path
+  and never an Admin moved down (`ADMIN_OWNER_ONLY`, REQ-LC-06, D-173, replaces D-115 here). `OPEN_INVITATION` refuses a change a pending invitation would undo.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The

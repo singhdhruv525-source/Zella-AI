@@ -106,6 +106,15 @@ flowchart LR
 | Staff | assigned and team work: calls, callbacks, bookings, messages, records | money settings, other staff's private data, transcripts unless the owner allows |
 | Viewer | read only; no amounts; no transcripts | any write |
 
+A Zella Voice admin with `businesses.manage` can change a member's role between admin, manager, staff and viewer from
+the admin business page, with a reason and only from the role the page showed, audited (`member.role_changed`); an owner
+is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownership transfer, G4). Built, not applied:
+`sql/zella_admin_member_role.sql` (#169 rebuild R7). Raising a role (viewer < staff < manager < admin, `TEN-9`) is a
+sensitive action (`SEC-18`): the pop-up asks for a second confirmation (a check box) and the edge action
+`member_set_role` refuses a raise without `raiseChecked: true`, before the database. The one role list with each role's
+line is `web/src/copy/labels.js` `MEMBER_ROLES` (the business role is called "Viewer" in both apps), shown by
+`web/src/business/RolePicker.jsx`. Owner answers of 5 Dec 2026 on #697: L1, every role change made here sends each active business owner one in-app notification (as D-151 for invitations; kind `member_role_changed_by_zella_voice`, no name or email address, UX-24); L2, from here a member is made at most a Manager: only the business owner makes someone an Admin (REQ-LC-06; replaces D-115 for this path; `ADMIN_OWNER_ONLY`, refused by the edge and the database), and an existing Admin is not moved down from here either: only the business owner changes an Admin's role (D-173); the Admin's row says "Set by the owner". A member who isn't active with an open invitation to the business can't be changed until the invitation is closed (`OPEN_INVITATION`: accepting it would bring back the invitation's role).
+
 **REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
 - `businesses.view` / `businesses.manage`
 - `telephony.manage`
@@ -349,7 +358,7 @@ Every access is checked **in the database**, against the business that owns the 
 |---|---|---|
 | REQ-DB-ISO-01 | Row security enabled **and verified** on every table | CI test: fail if any table lacks RLS or a tenant table lacks a membership policy |
 | REQ-DB-ISO-02 | Server-side tenant authorization in every function | the first statement authorizes the caller against the **row's** business: membership and role for signed-in users; for actors who are not members, the narrow check of their context in §6.3 (verified number, signed token, verified signature, verified envelope) |
-| REQ-DB-ISO-03 | **Composite foreign keys** for tenant relationships | e.g. `appointments (business_id, customer_id) → customers (business_id, id)`; every tenant table has `unique (business_id, id)` so children can reference it |
+| REQ-DB-ISO-03 | **Composite foreign keys** for tenant relationships | e.g. `appointments (business_id, customer_id) → customers (business_id, id)`; every tenant table has `unique (business_id, id)` so children can reference it. First one built: `callbacks (business_id, call_id) → calls (business_id, id)`, on delete clearing only `call_id`, with `calls_business_id_id_key` and the `zz_tenant_call_link` trigger refusing another business's call with `TENANT_MISMATCH` (`sql/zella_callback_call_tenant_fk.sql`, built, not applied; finding F-01) |
 | REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data |
 | REQ-DB-ISO-05 | Child tables carry their own `business_id` | conversation messages, agent configs, report runs, reminder logs: denormalised, kept consistent by composite FKs |
 | REQ-DB-ISO-06 | Tenant-aware **storage** policies | object paths start with the business **UUID**; policies check membership against that UUID; files are served through short-lived server-signed URLs |
@@ -888,6 +897,9 @@ It checks, in order:
    - The effective limit is the **lower** of the two.
    - **Where a business's plan sets no value for these contact limits**, these defaults apply:
      - at most 2 call attempts per sequence, each followed by at most one message;
+       The 2 call attempts are enforced for every business (owner decision PL2, 5 Dec 2026, D-103): no screen offers
+       3 tries, a saved or default 3 is kept at 2, and every callback stops after its second attempt
+       (`sql/zella_call_attempts_cap.sql`, built, not applied).
      - one unprompted message per customer per day per business;
      - one after-visit check-in per visit.
    - Replies to the customer are never capped.
@@ -2503,6 +2515,12 @@ call gate's action is `forward`, and promise a card retry only when automatic pa
 final notice D4 and its SMS go out only with automatic payment on (owner decision D-197); off or unknown, a D4 is held
 and nothing is sent.
 
+**One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
+applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
+`renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule
+beside Stripe's events and the one payment stop check, `ARC-7`, `NN-6`). Other subscriptions keep both steps. Rows
+already changed stay: a Stripe subscription the old job already moved to `renewal_due` stays so until Stripe's next event for it (the paid renewal sets it `active`), so B1 can be skipped once for it; this file doesn't rewrite those rows (`DB-5`). The deploy step counts them first.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |
@@ -3407,6 +3425,9 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-53 | ~~Whether n8n workflow failures are emailed to platform admins once email is live, or shown in the dashboard only~~ **Closed 28 Nov 2026 (owner):** the separate migration was dropped; the `workflow_failed` alert rule decides (destination bell keeps it out of email, urgent alerts always email) | owner |
 | D-35 | Whether a business may ever override a resource conflict (default: never) | owner |
 | D-38 | Platform contact-ceiling values (maximum attempts per sequence, unprompted messages per day) that no plan can exceed | owner |
+| D-103 | ~~Missed-call callbacks tried 3 times~~ **Decided 5 Dec 2026 (PL2):** at most 2 call attempts per sequence for every business, now (`COM-4`); the choice of 3 tries is removed, and saved values above 2 are set to 2 with an audit record. **Data change approved by the owner (5 Dec 2026, `DB-5`):** on apply, saved callback settings, open callbacks and industry defaults above 2 are set to 2, old values backed up for an exact rollback, one audit row per business. Built in `sql/zella_call_attempts_cap.sql`, not applied (§9.3). The rest of the ceiling (D-38) stays open | owner, closed |
+| D-192 | **Decided 5 Dec 2026 ("AI tries again"):** when a staff member moves a callback whose AI attempts are used up to a new time, it starts a new sequence: attempts reset to 0 and the AI gets up to 2 more calls (`COM-4` counts attempts per sequence). Only a staff member's reschedule does this, recorded in the audit log (`callback.new_sequence`, `DB-13`); a reschedule by the AI or a worker never resets the attempts. Only a callback the AI was calling, while the business's call automation is on. Built in `sql/zella_call_attempts_cap.sql`, not applied (§9.3). Goes with D-103 | owner, closed |
+| D-195 | **Decided 5 Dec 2026:** the owner's 5 Dec data-change approval for D-103 (`DB-5`) also covers turning automatic AI calls off (`auto_call`) on open callbacks that have already used all their attempts, when `sql/zella_call_attempts_cap.sql` is applied (one whose final attempt is in progress keeps it). Backed up for an exact rollback and counted in each business's audit row (`exhausted_callbacks_ai_off`). Applying the file still needs the owner's approval of that deploy step (`NN-4`) | owner, closed |
 | D-39 | WhatsApp, Instagram and Messenger as messaging channels: in launch scope or later (the current code has Meta workers; not yet a decision) | owner + counsel |
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
@@ -3472,6 +3493,7 @@ Knowledge, Automations, Reports, Team, Settings.
 |---|---|---|
 | Plans | Ready plans Core, Nova and Apex from the price list, plus Custom plans for bigger businesses through a request and approval. Every plan includes the CRM. Replaces "every plan is typed by hand" | REQ-BIL-01, §17.1a, `BIL-8` |
 | Changing plan | The business owner changes plan or add-ons in the CRM (app or web); Custom needs approval. Zella Voice admins can also change them from the admin (`billing.manage`, two step sign in, audited) | REQ-BIL-01 |
+| Callback attempts (5 Dec, D-103) | At most 2 call attempts per sequence for every business (PL2, `COM-4`); the choice of 3 tries is removed; saved values above 2 become 2, recorded in the audit log | §9.3, `COM-4` |
 | Upgrades and downgrades | Upgrade: at once, prorated for the rest of the period, plus the difference between the two setup fees, shown and confirmed first. Downgrade: from the next billing period, no refund | REQ-BIL-01, REQ-BIL-30 |
 | Self sign-up | Businesses can sign themselves up in the app or on the website, alongside team-created businesses. Nothing goes live before identity, plan, payment (once payments are live; while they are off the go live gate doesn't wait for payment, REQ-LC-14, owner 16 Nov 2026) and go live checks. Replaces D-06 | REQ-LC-03, REQ-BIL-29, `BIZ-9` |
 | Free trial | No plan includes a trial. An approver decides, per business, who gets one (any plan; who approves: D-79 row below); it is off unless they turn it on. With a trial the owner adds a card on the setup link, nothing is charged during the trial, and the setup fee and first payment are charged when it ends unless they cancel; without one, the owner pays when finishing setup | REQ-BIL-11, REQ-BIL-12 |
