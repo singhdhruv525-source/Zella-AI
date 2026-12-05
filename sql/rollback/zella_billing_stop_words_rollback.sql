@@ -19,7 +19,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "0dec71e2841f3e4fd2c57271fd9cfc05"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "3cb594f9e603a58b38f007284d02aead"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop

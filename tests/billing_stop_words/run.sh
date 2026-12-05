@@ -147,6 +147,16 @@ N=$(note "$BA" payment_failed)
 [[ "$N" != *"stopped"* ]] && [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] \
   && ok "enforcement on but the business not stopped: no stop words, D1 stopped false (only an actual, enforced stop)" || bad "P1: $N"
 reset
+# CodeAnt round 11 on #699 (P2): the one check is read once. A stub whose answer changes between calls (stopped but not
+# enforced, then enforced but not stopped) never adds up to a stop that no single answer reported
+q "create sequence if not exists public.zpay_stop_flip; select setval('public.zpay_stop_flip', 1, false);
+   create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql volatile as \$\$ select case when nextval('public.zpay_stop_flip') % 2 = 1 then jsonb_build_object('stopped', true, 'enforced', false) else jsonb_build_object('stopped', false, 'enforced', true) end \$\$" > /dev/null
+evt evt_a9 invoice.payment_failed "$(inv in_A9 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null
+N=$(note "$BA" payment_failed)
+[[ "$N" != *"stopped"* ]] && [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] \
+  && ok "the one check is read once: answers that change between calls never combine into a stop (CodeAnt round 11)" || bad "read once: $N / $(q "select data ->> 'stopped' from public.billing_email_intents where code = 'D1' and business_id = '$BA'")"
+q "drop sequence public.zpay_stop_flip cascade" > /dev/null
+reset
 # the stop enforced (the one check stubbed to answer enforced for this isolated copy only)
 q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', true, 'enforced', true, 'reason', 'past_due') \$\$" > /dev/null
 # the call gate stubbed too: calls to A are forwarded to its own number; B has a number but the gate answers its calls

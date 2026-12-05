@@ -286,7 +286,7 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
 6. `sql/zella_onboarding_pack_90_days.sql` (pull request #230: add-on packs bought at sign-up last 90 days), after 3 and 5.
 8. `sql/zella_billing_stop_words.sql` (D-63, G-05, G-07: no 5-day pause, D5 retired, true failed-payment words). Needs
    step 1 (it replaces email fixes' `zella_billing_email_subscription_trg` `81307232…` to `f0b56428…` and
-   `zella_stripe_payment_problem` `27fa5c9c…` to `0dec71e2…`) and production's `zella_billing_nonpayment_sweep`
+   `zella_stripe_payment_problem` `27fa5c9c…` to `3cb594f9…`) and production's `zella_billing_nonpayment_sweep`
    (`3c0ff387…` to `07c64fb3…`); before step 1 it refuses with `VERSION_MISMATCH`. Apply it with the payment stop
    (#671 to #691), before payments are switched on. Its rollback goes before step 1's (which refuses while it is applied).
    **It also changes data (DB-5):** every queued D5 intent (pending, or claimed more than 10 minutes ago), across every
