@@ -121,7 +121,7 @@ Not found (no record anywhere).
 | [D-100](#d-100) | 5 Dec 2026 | Decided | Unpaid bills never block a port-out (PO5) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-101](#d-101) | 5 Dec 2026 | Decided | Porting out the last number (PO6) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
 | [D-102](#d-102) | 5 Dec 2026 | Decided | Numbers after cancellation (PO7) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
-| [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
 | [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open) |
 | [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open) |
 | [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
@@ -184,14 +184,14 @@ Not found (no record anywhere).
 | [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-164](#d-164) | 5 Dec 2026 | Decided | The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components | working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open) |
 | [D-165](#d-165) | 5 Dec 2026 | Decided | Industry-based CRM design, 28 mock-ups | not started (after the admin dashboard) |
-| [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | not built yet; its own migration PR |
+| [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | built in [#710](https://github.com/singhdhruv525-source/Zella-AI/pull/710) (merged), not applied |
 | [D-167](#d-167) | 5 Dec 2026 | Decided | Tenant isolation everywhere | audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`) |
 | [D-168](#d-168) | 5 Dec 2026 | Decided | Resend wording | design system word table (main); sweep as needed |
 | [D-169](#d-169) | 5 Dec 2026 | Decided | A dedicated tenant isolation specialist | working process; audit PR coming |
 | [D-170](#d-170) | 5 Dec 2026 | Decided | Build business export delivery now | being built by the screen team; no PR yet |
 | [D-171](#d-171) | 5 Dec 2026 | Decided | Main asks CodeAnt to review every changed head | working process |
-| [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
-| [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
+| [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
+| [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
 | [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built |
 | [D-175](#d-175) | 5 Dec 2026 | Decided | Exports need no Zella Voice approval | being built (D-170) |
 | [D-176](#d-176) | 5 Dec 2026 | Decided (confirmed by D-196) | Final export prepared on cancelling | being built (D-170) |
@@ -199,7 +199,7 @@ Not found (no record anywhere).
 | [D-178](#d-178) | 5 Dec 2026 | Decided | STOP to the shared Zella Voice texting number | its own fix PR, not built yet |
 | [D-179](#d-179) | 5 Dec 2026 | Decided | G4 work envelope rollout | G4 work, being built |
 | [D-180](#d-180) | 5 Dec 2026 | Decided | A failed call report is never dropped (F-17) | not built yet |
-| [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
+| [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged) |
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
 | [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
@@ -210,10 +210,10 @@ Not found (no record anywhere).
 | [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
 | [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live |
 | [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
-| [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
 | [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
 | [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
-| [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged) |
 | [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
 | [D-197](#d-197) | 5 Dec 2026 | Decided | Keep the D4 final notice; retire only D5 | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
 
@@ -629,7 +629,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-103
 
-**At most 2 call attempts per sequence (PL2).** For every business, now. The choice of 3 tries is removed; saved values above 2 become 2, backed up, with an audit row per business (data change approved). _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_ Owner's words: "Callbacks allow 3 attempts; your rule says at most 2" (owner relaying the conflict, 5 Dec 2026).
+**At most 2 call attempts per sequence (PL2).** For every business, now. The choice of 3 tries is removed; saved values above 2 become 2, backed up, with an audit row per business (data change approved). _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_ Owner's words: "Callbacks allow 3 attempts; your rule says at most 2" (owner relaying the conflict, 5 Dec 2026).
 
 ### D-104
 
@@ -881,7 +881,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-166
 
-**Callback linked to another business's call: full fix.** A callback can be linked to another business's call today (found in a cross-business test; only server code can do it). The full fix: a composite foreign key on (business_id, call_id) so the database refuses it, plus a check in the function that writes callbacks. New migration with a tested rollback; production only with the owner's approval. _(5 Dec 2026; Decided; rules: NN-1, TEN-5, DB-8, TEN-15; not built yet; its own migration PR)_
+**Callback linked to another business's call: full fix.** A callback can be linked to another business's call today (found in a cross-business test; only server code can do it). The full fix: a composite foreign key on (business_id, call_id) so the database refuses it, plus a check in the function that writes callbacks. New migration with a tested rollback; production only with the owner's approval. _(5 Dec 2026; Decided; rules: NN-1, TEN-5, DB-8, TEN-15; built in [#710](https://github.com/singhdhruv525-source/Zella-AI/pull/710) (merged), not applied)_
 
 ### D-167
 
@@ -905,11 +905,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-172
 
-**Owner told when a Zella Voice admin changes a member's role.** The business owner is always told when a Zella Voice admin changes a member's role in their business. _(5 Dec 2026; Decided; rules: TEN-6, TEN-9, SUP-1, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+**Owner told when a Zella Voice admin changes a member's role.** The business owner is always told when a Zella Voice admin changes a member's role in their business. _(5 Dec 2026; Decided; rules: TEN-6, TEN-9, SUP-1, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
 
 ### D-173
 
-**Zella Voice admins set roles up to Manager only.** Zella Voice admins may set a member's role up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path and keeps ARCHITECTURE REQ-LC-06 (only owners invite admins) as written. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18, TEN-6; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+**Zella Voice admins set roles up to Manager only.** Zella Voice admins may set a member's role up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path and keeps ARCHITECTURE REQ-LC-06 (only owners invite admins) as written. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18, TEN-6; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
 
 ### D-174
 
@@ -941,7 +941,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-181
 
-**Zella Voice admins can't move a business Admin down.** A Zella Voice admin may not change the role of an existing business Admin; only the business owner changes an Admin's role. Adds to D-173. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+**Zella Voice admins can't move a business Admin down.** A Zella Voice admin may not change the role of an existing business Admin; only the business owner changes an Admin's role. Adds to D-173. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (merged))_
 
 ### D-182
 
@@ -985,7 +985,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-192
 
-**A staff reschedule gives the AI a new callback sequence.** When staff reschedule a callback whose 2 AI attempts are used up, it starts a new sequence: the attempts reset and the AI gets up to 2 more calls. Only an explicit staff reschedule does this, and it is audited. Goes with D-103. _(5 Dec 2026; Decided; rules: COM-4, COM-13, DB-13; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_ Owner's words: "AI tries again" (5 Dec 2026).
+**A staff reschedule gives the AI a new callback sequence.** When staff reschedule a callback whose 2 AI attempts are used up, it starts a new sequence: the attempts reset and the AI gets up to 2 more calls. Only an explicit staff reschedule does this, and it is audited. Goes with D-103. _(5 Dec 2026; Decided; rules: COM-4, COM-13, DB-13; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_ Owner's words: "AI tries again" (5 Dec 2026).
 
 ### D-193
 
@@ -997,7 +997,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-195
 
-**D-103's data change also stops AI calls on used-up callbacks.** The owner's 5 Dec data-change approval for D-103 (DB-5) also covers turning automatic AI calls off on open callbacks that have already used all their attempts. A callback whose final attempt is in progress keeps its calls. Applying the file still needs the owner's approval of the deploy step (NN-4). _(5 Dec 2026; Decided; rules: DB-5, NN-4, COM-4; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_
+**D-103's data change also stops AI calls on used-up callbacks.** The owner's 5 Dec data-change approval for D-103 (DB-5) also covers turning automatic AI calls off on open callbacks that have already used all their attempts. A callback whose final attempt is in progress keeps its calls. Applying the file still needs the owner's approval of the deploy step (NN-4). _(5 Dec 2026; Decided; rules: DB-5, NN-4, COM-4; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (merged))_
 
 ### D-196
 

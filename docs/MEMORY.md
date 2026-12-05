@@ -511,7 +511,7 @@ most often needed:
 - **5 Dec 2026, D-164 to D-197 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
-  key plus a writer check, not built yet); tenant isolation in every request, automation, job and webhook, tested
+  key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
   with two businesses' mixed records (audit PR coming); "Send again" and "Cancel" wording; a dedicated tenant
   isolation specialist reviews every change that touches tenant data and keeps the three-business suite complete; business export
   delivery is built now; main asks CodeAnt to review every changed head; Zella Voice admins set roles up to Manager
