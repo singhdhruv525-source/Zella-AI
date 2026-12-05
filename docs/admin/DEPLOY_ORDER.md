@@ -632,12 +632,13 @@ turns the stop on.
    receptionist and automations pause on the renewal date while it is unpaid; neither is true before them (`NN-11`).
    The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
    `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
-   calls go to the business's own phone (D-76). Verify:
+   calls go to the business's fallback number (D-76). **#683 must ship its "fallback number" words with or before
+   this**, so the CRM banner and the Payments panel never reach production saying different things (BRD-4). Verify:
    with Auto pay off, Settings, Billing and subscription, Invoices and payments shows the early bill under Invoices
    in the 7 days before a renewal.
    **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
    renewal date in the browser; that pull request follows #702 and ships before step 6.
-   **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your own phone.", true only when the
+   **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your fallback number.", true only when the
    business has a fallback number. Don't deploy #702 and don't turn `payment_stop_live` on (step 6) until D-131
    (`sql/zella_fallback_number_required.sql`, pull request #681) is applied, or G-37 (`has_fallback_number` from
    `zella_payment_stop_state`) ships with the "Calls aren't being answered" words for a business without one (`NN-11`).

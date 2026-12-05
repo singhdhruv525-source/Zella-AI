@@ -294,7 +294,7 @@ async function shot(page, look, width, state, axeSource) {
         && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
         // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early; unpaid on the renewal date, the receptionist and
         // automations pause ("pause" everywhere, main, 5 Dec 2026), and calls go to the business's own number when set (D-76)
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your fallback number.")
         && (await t.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Keep Auto pay on')").count()) === 1
         && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
@@ -321,7 +321,7 @@ async function shot(page, look, width, state, axeSource) {
       await t.ctx.close();
       // the server says the stop is in force (zella_payment_stop_state, #691), for every reason (lead's review of #702): one
       // alert, danger tone, with a word and an icon (UX-14), saying where calls go (D-76); Pay now stays on the listed bill
-      const CALLS = "Calls go to your own phone.";
+      const CALLS = "Calls go to your fallback number.";
       // Auto pay off, renewal date passed unpaid: the open bill is the NEW period's (the stand in's renewalunpaid)
       const z = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
       await z.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
@@ -357,7 +357,7 @@ async function shot(page, look, width, state, axeSource) {
     await o.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
     const oa = await o.page.locator(".zpay-alert").allInnerTexts();
     check("payments not live, bill listed without Pay now: the paused alert leaves out 'will appear' and 'pay'", oa.length === 1
-      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Calls go to your own phone.`)
+      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Calls go to your fallback number.`)
       && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
     await o.ctx.close();
   }
@@ -368,7 +368,7 @@ async function shot(page, look, width, state, axeSource) {
     await u.page.waitForSelector(".zpay-alert.is-danger", { timeout: 10000 }).catch(() => {});
     const ua = await u.page.locator(".zpay-alert.is-danger").innerText().catch(() => "");
     check("uncollectible bill (D-202): the paused alert ends with support, the bill is listed as Unpaid without Pay now",
-      ua.trim().endsWith("Calls go to your own phone. This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.")
+      ua.trim().endsWith("Calls go to your fallback number. This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.")
       && !/appear under Invoices|Pay the bill/.test(ua)
       && (await u.page.locator(".zpay-row[data-invoice='ZV-0042'] .zpay-chip").innerText()) === "Unpaid"
       && (await u.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, ua);

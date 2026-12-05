@@ -186,7 +186,7 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
 test("Auto pay off words: the bill comes 7 days early; unpaid on the renewal date, the AI receptionist and automations pause (D-137, D-138; main: 'pause' everywhere)", async () => {
   const { autopayOffRule, nextPaymentLine } = await import("../src/billing/payState.js");
   const rule = autopayOffRule();
-  assert.equal(rule, "Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your own phone.");
+  assert.equal(rule, "Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. While they're paused, calls go to your fallback number.");
   assert.doesNotMatch(rule, /5 days|after it's due|stops/);
   assert.doesNotMatch(rule, /email/i, "no promise of an email while billing emails are held");
   assert.doesNotMatch(rule, DASH);
@@ -222,7 +222,8 @@ test("the Payments panel shows the D-137 rule, never a due date the page adds da
 // lead; "pay it" only when a payable bill is listed; a bill not issued yet is never asked for. Lead's review of #702:
 // the alert shows for EVERY server stop reason, and wherever the receptionist is paused, calls go to the business's own
 // phone (D-76).
-const CALLS = "Calls go to your own phone.";
+// D-76 and #683's banner words for the same state (UX writer, BRD-4): the fallback number
+const CALLS = "Calls go to your fallback number.";
 test("paused alert: one per server stop reason, each saying where calls go (lead's review of #702, D-76, NN-11)", async () => {
   const { stopAlert } = await import("../src/billing/payState.js");
   const at = "2026-11-30T00:00:00Z";
@@ -246,7 +247,7 @@ test("paused alert: one per server stop reason, each saying where calls go (lead
   // the no fallback number words ("Calls aren't being answered") never show: the server doesn't say there's none (glossary)
   for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
     const w = stopAlert({ paused: true, since: at, reason }, { hasOpenBill: true });
-    assert.match(w, /Calls go to your own phone\./); assert.doesNotMatch(w, /aren't being answered|isn't answering/); assert.doesNotMatch(w, DASH);
+    assert.match(w, /Calls go to your fallback number\./); assert.doesNotMatch(w, /own phone/); assert.doesNotMatch(w, /aren't being answered|isn't answering/); assert.doesNotMatch(w, DASH);
   }
 });
 
@@ -438,7 +439,7 @@ test("an uncollectible bill with an amount due is listed, never 'will appear'", 
   const SUPPORT = "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you.";
   for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
     const u = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: false, billListed: true, billUncollectible: true });
-    assert.ok(u.endsWith(`Calls go to your own phone. ${SUPPORT}`), `${reason}: ${u}`);
+    assert.ok(u.endsWith(`Calls go to your fallback number. ${SUPPORT}`), `${reason}: ${u}`);
   }
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");

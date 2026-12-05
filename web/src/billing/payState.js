@@ -10,15 +10,15 @@ export function autopayWords(emailLive, card = "this card") {
 
 // Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and the AI
 // receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main, 5 Dec 2026, BRD-4).
-// While paused, calls are forwarded to the business's own phone, its fallback number (D-76, sql/zella_payment_stop_calls.sql;
+// While paused, calls are forwarded to the business's fallback number (D-76, sql/zella_payment_stop_calls.sql;
 // D-126 makes one mandatory), the same words as the CRM banner (paymentStop.js, BRD-4). The no fallback number words
 // show only when the server says there's none; zella_payment_stop_state doesn't say that today, so they never show here
 // (lead's review of #702). The rule lives in the database; these words state it.
-const CALLS = "Calls go to your own phone.";
+const CALLS = "Calls go to your fallback number.";
 const KEEP_ON = "your AI receptionist and automations";
 const NO_BILL = "Your bill will appear under Invoices shortly.";
 export function autopayOffRule() {
-  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your own phone.`;
+  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your fallback number.`;
 }
 
 // The paused alert in "How you pay" (lead's review of #702): for EVERY reason the server's payment stop gives
