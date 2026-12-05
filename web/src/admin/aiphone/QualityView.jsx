@@ -131,11 +131,11 @@ function Samples({ r, ctx }) {
       )}
       {dialog?.kind === "verdict" && (
         <GuardConfirm tint="cust" icon="rule" title={`Mark as ${dialog.label.toLowerCase()}`}
-          what={[dialog.verdict === "wrong_fact" ? ["notification_important", "A wrong fact alerts the owner and the partner"] : ["summarize", "The verdict is kept for the weekly summary"]]} reasonRequired={dialog.verdict === "wrong_fact" || dialog.verdict === "other"}
+          what={[dialog.verdict === "wrong_fact" ? ["notification_important", "A wrong fact alerts the two Zella Voice owners"] : ["summarize", "The verdict is kept for the weekly summary"]]} reasonRequired={dialog.verdict === "wrong_fact" || dialog.verdict === "other"}
           reasonLabel="Note: what was wrong (names and numbers are masked)" confirmLabel="Save the verdict" onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("call_sample_verdict", { id: dialog.s.id, verdict: dialog.verdict, note: reason });
-            ctx.say(dialog.verdict === "wrong_fact" ? "Saved. The owner and the partner are alerted to the wrong fact." : "Saved.");
+            ctx.say(dialog.verdict === "wrong_fact" ? "Saved. The two Zella Voice owners are alerted to the wrong fact." : "Saved.");
             r.reload();
           }}>
         </GuardConfirm>

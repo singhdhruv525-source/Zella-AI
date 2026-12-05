@@ -43,3 +43,11 @@ test("business hours in words", async () => {
   assert.equal(businessHoursText(3.46), "3.5 business hours");
   assert.equal(businessHoursText(null), "");
 });
+
+// review 6194759454: asking to step down is offered, so the footer separates asking from changing
+import { readFileSync } from "node:fs";
+test("Users and access footer: an owner may ask to step down, but can't approve it or change their own access", () => {
+  const s = readFileSync(new URL("../src/UsersAccess.jsx", import.meta.url), "utf8");
+  assert.match(s, /You can ask to step down, but you can't approve that request or change your own access yourself\./);
+  assert.doesNotMatch(s, /nobody can change their own access/);
+});

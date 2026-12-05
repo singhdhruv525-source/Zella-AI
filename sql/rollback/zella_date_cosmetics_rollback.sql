@@ -3,6 +3,15 @@
 -- zone they carry; no row is changed (DB-4). Refuses (ROLLBACK_DRIFT) when a function has changed since. Safe to
 -- run twice.
 begin;
+-- one schema change at a time (the project's convention, docs/admin/DEPLOY_ORDER.md): the schema change lock is taken
+-- before any version check, so this file sees what an earlier change (here also
+-- zella_invitation_resend_authorization.sql or zella_date_cosmetics.sql and their rollbacks) committed
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 
 do $$
@@ -22,6 +31,21 @@ begin
   for s in select jsonb_object_keys(replaced) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
     v := md5(pg_get_functiondef(to_regprocedure(s)));
+    -- the invitation resend check (sql/zella_invitation_resend_authorization.sql) on top of this file's version, or on
+    -- top of production's after an earlier run of this rollback: counted as this file's or the earlier version, and
+    -- kept: the function goes back to production's plus that check (the block before commit, which decides from this
+    -- file's archive row, checked here to match the function, under the lock; never from a session setting)
+    if s = 'public.zella_resend_invitation(uuid)' and v in ('969860489ef3702d74d58988c103af75', '9bac27f52a66cdc8211352dfad9d2396') then
+      if not exists (select 1 from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and signature = s) then
+        raise exception 'ROLLBACK_DRIFT: the invitation resend check is installed but its archive row is missing';
+      end if;
+      v := case v when '969860489ef3702d74d58988c103af75' then replaced ->> s else 'bc0872cbffde6dc83f1bb89943aef9bf' end;
+    elsif s = 'public.zella_resend_invitation(uuid)'
+          and exists (select 1 from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and signature = s) then
+      -- the decision below comes from that archive row, so it must match the function: an unguarded function with the
+      -- row left over is refused (clear it with the recovery sql/zella_invitation_resend_authorization.sql gives)
+      raise exception 'ROLLBACK_DRIFT: the invitation resend archive row is left over a function without its check; run the recovery that sql/zella_invitation_resend_authorization.sql gives first';
+    end if;
     if v = replaced ->> s then n_after := n_after + 1;
     elsif v = (select r.before from (values ('public.zella_appointment_conflict_guard()', 'a3765b572fdccfa54a30e144253d3795'), ('public.zella_check_trials()', '1efa5063ca7fb33990eaab928f4ffad3'), ('public.zella_invite_staff(uuid,text,text,text)', 'cab03bae58b60089f19b480b7f6f58ee'), ('public.zella_resend_invitation(uuid)', 'bc0872cbffde6dc83f1bb89943aef9bf')) r(sig, before) where r.sig = s) then n_before := n_before + 1;
     else raise exception 'ROLLBACK_DRIFT: % has changed since this migration', s;
@@ -188,4 +212,31 @@ drop function if exists public.zella_appointment_timezone_trg();
 drop function if exists public.zella_business_timezone_follow_trg();
 drop function if exists public.zella_rate_limit_day(text, integer, uuid);
 
+-- keep the invitation resend check: production's version (restored above) plus the check, exactly as
+-- sql/zella_invitation_resend_authorization.sql makes it, and its archive row now holds production's version, so its
+-- own rollback restores production's
+do $$
+declare
+  d text := pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure);
+  anchor constant text := $line$  if i.status not in ('pending', 'sent', 'failed', 'expired')$line$;
+  guard constant text := $guard$  if i.role = 'owner' then raise exception 'NOT_ALLOWED'; end if;
+  if i.role = 'admin' and not public.zella_has_role(i.business_id, array['owner']) then raise exception 'ONLY_OWNER_CAN_INVITE_ADMIN'; end if;
+$guard$;
+  g text;
+  n int;
+begin
+  if not exists (select 1 from public.zella_function_archive
+                  where migration = 'zella_invitation_resend_authorization' and signature = 'public.zella_resend_invitation(uuid)') then
+    return;   -- the check is not installed (the block at the top refused any archive row left without it)
+  end if;
+  g := replace(d, anchor, guard || anchor);
+  if md5(d) <> 'bc0872cbffde6dc83f1bb89943aef9bf' or md5(g) <> '9bac27f52a66cdc8211352dfad9d2396' then
+    raise exception 'ROLLBACK_DRIFT: could not put the invitation resend check back on production''s version';
+  end if;
+  update public.zella_function_archive set definition = d, definition_md5 = md5(d)
+   where migration = 'zella_invitation_resend_authorization' and signature = 'public.zella_resend_invitation(uuid)';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'ROLLBACK_DRIFT: expected one invitation resend archive row, found %', n; end if;
+  execute g;
+end $$;
 commit;
