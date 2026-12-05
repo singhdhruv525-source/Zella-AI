@@ -135,7 +135,7 @@ Not found (no record anywhere).
 | [D-114](#d-114) | 5 Dec 2026 | Decided | When a number release request expires | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-115](#d-115) | 5 Dec 2026 | Decided | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-116](#d-116) | 5 Dec 2026 | Decided | Changing plan from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-117](#d-117) | 5 Dec 2026 | Decided | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
+| [D-117](#d-117) | 5 Dec 2026 | Decided (narrowed by D-163) | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 | [D-118](#d-118) | 5 Dec 2026 | Decided | Who retries a stuck call deletion | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open) |
 | [D-119](#d-119) | 5 Dec 2026 | Decided | Rollback of a security rule needs an owner's approval | [#358](https://github.com/singhdhruv525-source/Zella-AI/pull/358) (open), [#491](https://github.com/singhdhruv525-source/Zella-AI/pull/491) (open) |
 | [D-120](#d-120) | 5 Dec 2026 | Decided | Calendar sync verifies an event before changing it | [#605](https://github.com/singhdhruv525-source/Zella-AI/pull/605) (open) |
@@ -176,9 +176,12 @@ Not found (no record anywhere).
 | [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
 | [D-156](#d-156) | 5 Dec 2026 | Decided | Number purchase approval shows cost and plan room | plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built |
 | [D-157](#d-157) | 5 Dec 2026 | Decided | Closed days overlap rule | not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
-| [D-158](#d-158) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes closed days | not built yet |
-| [D-159](#d-159) | 5 Dec 2026 | Decided | Admin-started upgrade confirmed by the business owner | not built yet |
+| [D-158](#d-158) | 5 Dec 2026 | Superseded | Owner told when a Zella Voice admin changes closed days | not built yet |
+| [D-159](#d-159) | 5 Dec 2026 | Decided (refined by D-161) | Admin-started upgrade confirmed by the business owner | not built yet |
 | [D-160](#d-160) | 5 Dec 2026 | Decided | Downgrades only by the business owner, from the next period | not built yet |
+| [D-161](#d-161) | 5 Dec 2026 | Decided | Admin-started upgrades only on the business's request, paid at once | not built yet |
+| [D-162](#d-162) | 5 Dec 2026 | Decided | Downgrade over the new plan's limits | not built yet |
+| [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
 
 ## Each decision
 
@@ -648,7 +651,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-117
 
-**Overlapping closed days.** Refused everywhere (admin page and business app) by one shared database rule. _(5 Dec 2026; Decided; rules: NN-6, ARC-7; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Overlapping closed days.** Refused everywhere (admin page and business app) by one shared database rule. Narrowed by D-157 (the exact overlap rule) and D-163 (only the business owner sets closed days, in the app). _(5 Dec 2026; Decided (narrowed by D-163); rules: NN-6, ARC-7; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
 
 ### D-118
 
@@ -812,15 +815,27 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-158
 
-**Owner told when a Zella Voice admin changes closed days.** The business owner is always told, in the app, when a Zella Voice admin adds or removes a closed day. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1; not built yet)_
+**Owner told when a Zella Voice admin changes closed days.** Was: the business owner is always told, in the app, when a Zella Voice admin adds or removes a closed day. Superseded the same day by D-163: Zella Voice admins don't set closed days at all. _(5 Dec 2026; Superseded; rules: TEN-6, SUP-1; not built yet)_
 
 ### D-159
 
-**Admin-started upgrade confirmed by the business owner.** An upgrade started by a Zella Voice admin is confirmed by the business owner in their CRM, with the exact prorated amount, before any charge. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8, SEC-18; not built yet)_
+**Admin-started upgrade confirmed by the business owner.** An upgrade started by a Zella Voice admin is confirmed by the business owner in their CRM, with the exact prorated amount, before any charge. D-161 sets how: the owner pays the prorated bill at once in the app. _(5 Dec 2026; Decided (refined by D-161); rules: BIL-3, BIL-8, SEC-18; not built yet)_
 
 ### D-160
 
 **Downgrades only by the business owner, from the next period.** Downgrades are done by the business owner from their own CRM and take effect from the next billing period. The admin dashboard doesn't start downgrades. Relation to D-78: D-78 (when web CRM access ends after a downgrade from Apex or Custom to Nova or Core, and what the business is told) stays open; D-160 sets when every downgrade takes effect, so access most likely ends then, but the owner has not said so. Core and Nova have no web CRM (D-77), so for them "their CRM" means the Zella Voice app. _(5 Dec 2026; Decided; rules: BIL-8, TEN-9; not built yet)_ Owner's words: "they can downgrade from their CRM but downgrade happens from next month" (5 Dec 2026).
+
+### D-161
+
+**Admin-started upgrades only on the business's request, paid at once.** A Zella Voice admin starts an upgrade only when the business asked for it (for example by phone), with the reason noted. The prorated bill is generated at once and the business owner must pay it immediately in their app; the plan changes only when that payment succeeds, and nothing changes if it stays unpaid. Refines D-159. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8, SEC-18; not built yet)_ Owner's words: "this will only happen when customer called us to make the upgrade; it will get upgraded within a few minutes and his pro rata based bill will get generated and he has to pay that immediately otherwise it won't get updated" (5 Dec 2026).
+
+### D-162
+
+**Downgrade over the new plan's limits.** When a downgrade leaves the business over the new plan's limits, a pop-up lists the benefits it loses and the extra charge for keeping the extras; if the owner accepts, the amount is added to their bill. Goes with D-64 (keep a lost add-on as paid) and D-160. _(5 Dec 2026; Decided; rules: BIL-8, UX-6, UX-2; not built yet)_
+
+### D-163
+
+**Closed days are set only by the business owner.** Closed days are set only by the business owner, in their own app, never by Zella Voice admins. Narrows D-117 (no admin page for closed days) and supersedes D-158. _(5 Dec 2026; Decided; rules: TEN-9, TEN-6; not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_ Owner's words: "why would we mark the buisness owner willl decide when he have the holiday" (5 Dec 2026).
 
 ## Needs a number or conflicts
 
@@ -903,7 +918,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 |---|---|---|
 | `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144, D-152 to D-154 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed); its staff, managers and viewers see only that service is paused, with no billing details. Turning automatic payment back on charges the open bill at once. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
 | `COM-4` | D-103, D-104 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: one per customer per business until the owner sets the ceiling." |
-| `BIL-8` | D-105, D-106, D-159, D-160 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. An upgrade a Zella Voice admin starts is confirmed by the business owner, with the exact prorated amount, before any charge. Only the business owner downgrades, from their own CRM or app, and a downgrade takes effect from the next billing period." |
+| `BIL-8` | D-105, D-106, D-159 to D-162 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. A Zella Voice admin starts an upgrade only when the business asked, with the reason noted; the prorated bill is paid at once by the business owner and the plan changes only when it is paid. Only the business owner downgrades, from their own CRM or app, from the next billing period; a downgrade over the new plan's limits shows what is lost and the charge for keeping extras before the owner accepts." |
 | `AI-19` | D-96, D-147 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`)." |
 | `TEN-9` | D-86, D-91, D-94 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
