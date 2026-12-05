@@ -50,9 +50,13 @@ done
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"
 before=$(snapshot)
 out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "refused on production's version without the files it stacks on (VERSION_MISMATCH), nothing changes" || bad "order guard: $out"
-q -c "create or replace function public.zella_erase_customer(p_business_id uuid, p_customer_id uuid) returns text language sql as \$f\$ select 'other version' \$f\$" > /dev/null
+# the unknown version is of the guarded function, zella_erase_customer_records, on top of the files it stacks on, so
+# the refusal is the version check's, not the missing prerequisite's (CodeAnt nitpick, PR #692)
+for f in $STACK; do q -f "$REPO/$f" > /dev/null || bad "guard setup $f"; done
+q -c "do \$d\$ begin execute regexp_replace(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure), 'begin', 'begin perform 1;'); end \$d\$" > /dev/null
 before=$(snapshot)
-out=$(q -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* && "$(snapshot)" == "$before" ]] && ok "an unknown version is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
+out=$(q -f "$MIG" 2>&1); [[ "$out" == *"zella_erase_customer_records(uuid,uuid) is not a version this file was written for"* && "$(snapshot)" == "$before" ]] \
+  && ok "an unknown version of zella_erase_customer_records is refused (VERSION_MISMATCH), nothing changes" || bad "guard: $out"
 out=$(q -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* && "$(snapshot)" == "$before" ]] && ok "the rollback refuses an unknown version (ROLLBACK_DRIFT), nothing changes" || bad "rollback guard: $out"
 out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' q -f "$MIG" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && ok "refused outside read committed" || bad "isolation: $out"
 echo "erase_customer_export_copies: $pass passed, $fail failed"
