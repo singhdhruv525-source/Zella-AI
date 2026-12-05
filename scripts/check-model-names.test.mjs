@@ -1,0 +1,222 @@
+// Tests for scripts/check-model-names.mjs (REL-11: no AI model names in commits, code, docs or pull requests).
+// Run: node --test scripts/check-model-names.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODEL_NAME_PATTERNS,
+  ALLOWED_PATHS,
+  COMMIT_CUTOFF,
+  findModelNames,
+  parseAddedLines,
+  checkAddedLines,
+  checkCommits,
+  checkPrText,
+  readCommits,
+} from "./check-model-names.mjs";
+
+// Model names are built from pieces so this test file itself passes the check it tests.
+const C = "Clau" + "de";
+const OPUS = C + " Op" + "us";
+const SONNET_ID = "clau" + "de-son" + "net-5";
+const HAIKU_ID = "clau" + "de-hai" + "ku-5-5";
+const FABLE = C + " Fa" + "ble";
+const OLD_ID = "clau" + "de-3-5-son" + "net-20241022";
+const G4O = "gp" + "t-4o";
+const G5 = "GP" + "T-5";
+const G4 = "GP" + "T-4";
+const GM = "Gem" + "ini";
+const LL = "Lla" + "ma";
+
+const words = (text) => findModelNames(text).map((h) => h.word);
+
+function diff(file, startLine, added, { removed = [] } = {}) {
+  const lines = [
+    `diff --git a/${file} b/${file}`,
+    "index 1111111..2222222 100644",
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    `@@ -${startLine},${removed.length} +${startLine},${added.length} @@`,
+    ...removed.map((l) => "-" + l),
+    ...added.map((l) => "+" + l),
+  ];
+  return lines.join("\n") + "\n";
+}
+
+test("the pattern list is one constant with every family", () => {
+  assert.ok(Array.isArray(MODEL_NAME_PATTERNS) && MODEL_NAME_PATTERNS.length > 0);
+  for (const name of [OPUS, C + " Son" + "net", C + " Hai" + "ku", FABLE, SONNET_ID, HAIKU_ID,
+    "clau" + "de-op" + "us-4-6", "clau" + "de-fa" + "ble-1", OLD_ID, G4, G5, G4O, GM, LL]) {
+    assert.equal(findModelNames(`uses ${name} here`).length, 1, name);
+  }
+});
+
+test("matching ignores case", () => {
+  assert.deepEqual(words("we tried " + "cLaUdE" + " oPuS" + " today"), ["cLaUdE" + " oPuS"]);
+  assert.deepEqual(words("Gp" + "T-4O and " + "GEMI" + "NI"), ["Gp" + "T-4O", "GEMI" + "NI"]);
+  assert.deepEqual(words(SONNET_ID.toUpperCase()), [SONNET_ID.toUpperCase()]);
+});
+
+test("allowed text is never flagged", () => {
+  assert.deepEqual(words(C), []);
+  assert.deepEqual(words(`${C} wrote this. Ask ${C}.`), []);
+  assert.deepEqual(words(`${C} Code`), []);
+  assert.deepEqual(words(`Generated with [${C} Code](https://claude.com/claude-code)`), []);
+  assert.deepEqual(words("https://claude.ai/code/session_01MYG5NQqqzuDW5S9qj14eRN"), []);
+  assert.deepEqual(words("see https://claude.ai/some/" + "clau" + "de-op" + "us-page"), []);
+  assert.deepEqual(words("see https://www.claude.com/" + GM + " ok"), []);
+  assert.deepEqual(words(`Co-Authored-By: ${C} <noreply@anthropic.com>`), []);
+  assert.deepEqual(words("Claude-Session: https://claude.ai/code/session_01MYG5NQqqzuDW5S9qj14eRN"), []);
+  assert.deepEqual(words("Ollama and llamas and Geminid"), []);
+});
+
+test("a URL that is not claude.ai or claude.com is still checked", () => {
+  assert.deepEqual(words("https://example.com/" + SONNET_ID), [SONNET_ID]);
+});
+
+test("parseAddedLines gives the file and new line number of each added line only", () => {
+  const d = diff("web/src/a.js", 10, ["one", "two"], { removed: ["old " + OPUS] }) +
+    diff("docs/b.md", 3, ["+++ not a header"]);
+  assert.deepEqual(parseAddedLines(d), [
+    { file: "web/src/a.js", line: 10, text: "one" },
+    { file: "web/src/a.js", line: 11, text: "two" },
+    { file: "docs/b.md", line: 3, text: "+++ not a header" },
+  ]);
+});
+
+test("parseAddedLines skips deleted files and the no-newline marker", () => {
+  const d = [
+    "diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "--- a/gone.txt", "+++ /dev/null",
+    "@@ -1 +0,0 @@", "-" + OPUS,
+    "diff --git a/new.txt b/new.txt", "new file mode 100644", "--- /dev/null", "+++ b/new.txt",
+    "@@ -0,0 +1 @@", "+fine", "\\ No newline at end of file", "",
+  ].join("\n");
+  assert.deepEqual(parseAddedLines(d), [{ file: "new.txt", line: 1, text: "fine" }]);
+});
+
+test("a hit in an added line fails with the file, line, word and a fix", () => {
+  const r = checkAddedLines(diff("web/src/page.jsx", 42, ["const ok = 1;", `// tuned for ${OPUS}`]));
+  assert.equal(r.errors.length, 1);
+  const msg = r.errors[0];
+  assert.match(msg, /web\/src\/page\.jsx:43/);
+  assert.ok(msg.includes(`"${OPUS}"`), msg);
+  assert.match(msg, /REL-11/);
+  assert.match(msg, /remove|replace/i);
+});
+
+test("removed lines and untouched lines are not checked", () => {
+  const r = checkAddedLines(diff("docs/x.md", 5, ["plain words"], { removed: [`used ${OPUS}`] }));
+  assert.deepEqual(r.errors, []);
+});
+
+test("mixed case in an added line fails", () => {
+  const r = checkAddedLines(diff("docs/y.md", 1, ["We use " + "gEm" + "InI" + " now"]));
+  assert.equal(r.errors.length, 1);
+  assert.ok(r.errors[0].includes('"gEm' + 'InI"'));
+});
+
+// A sample allow-list, used only by these tests. The real list (ALLOWED_PATHS) is empty until the owner approves entries.
+const SAMPLE_ALLOWED = [
+  { prefix: "sql/", idsOnly: true, reason: "settings defaults (AI-19)" },
+  { prefix: "web/supabase/functions/x/safety_test.ts", idsOnly: false, reason: "asserts no model names" },
+];
+
+test("with no owner-approved allow-list, a model id fails in every path", () => {
+  assert.deepEqual(ALLOWED_PATHS, []);
+  for (const file of ["sql/zella_new.sql", "tests/a/b_test.sql", "n8n/src/x.js", "web/src/x.js"]) {
+    const r = checkAddedLines(diff(file, 7, [`  ('voice_llm_model', '"${SONNET_ID}"'::jsonb)`]));
+    assert.equal(r.errors.length, 1, file);
+    assert.match(r.errors[0], new RegExp(file.replace(/[./]/g, "\\$&") + ":7"));
+  }
+});
+
+test("an allowed path turns a model id into a note, not an error", () => {
+  const r = checkAddedLines(diff("sql/zella_new.sql", 7, [`  ('voice_llm_model', '"${SONNET_ID}"'::jsonb)`]), { allowed: SAMPLE_ALLOWED });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /sql\/zella_new\.sql:7/);
+  assert.match(r.notes[0], /settings defaults/);
+});
+
+test("a product name in prose still fails inside an ids-only allowed path", () => {
+  const r = checkAddedLines(diff("sql/zella_new.sql", 1, [`-- the receptionist runs on ${OPUS}`]), { allowed: SAMPLE_ALLOWED });
+  assert.equal(r.errors.length, 1);
+});
+
+test("an allowed file that is not ids-only allows names too, and only that exact file", () => {
+  const line = [`assert(!/${GM.toLowerCase()}/i.test(words))`];
+  assert.equal(checkAddedLines(diff("web/supabase/functions/x/safety_test.ts", 3, line), { allowed: SAMPLE_ALLOWED }).errors.length, 0);
+  assert.equal(checkAddedLines(diff("web/supabase/functions/x/safety_test.ts.bak", 3, line), { allowed: SAMPLE_ALLOWED }).errors.length, 1);
+});
+
+test("model ids outside the allowed paths fail", () => {
+  const r = checkAddedLines(diff("web/src/x.js", 1, [`const m = "${SONNET_ID}";`]), { allowed: SAMPLE_ALLOWED });
+  assert.equal(r.errors.length, 1);
+});
+
+test("no hits gives no errors, warnings or notes", () => {
+  const r = checkAddedLines(diff("web/src/x.js", 1, [`// ${C} Code helped; see https://claude.ai/code`]));
+  assert.deepEqual(r, { errors: [], notes: [] });
+  const c = checkCommits([{ sha: "a".repeat(40), date: "2027-01-01T00:00:00Z",
+    message: `fix: thing\n\nCo-Authored-By: ${C} <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_x` }]);
+  assert.deepEqual(c, { errors: [], warnings: [] });
+  assert.deepEqual(checkPrText({ title: "Block AI model names in PRs", body: `Generated with [${C} Code](https://claude.com/claude-code)` }), []);
+});
+
+test("the cutoff is a fixed UTC time", () => {
+  assert.equal(COMMIT_CUTOFF, "2026-12-06T00:00:00Z");
+});
+
+test("a commit message after the cutoff fails with the commit and the word", () => {
+  const sha = "b".repeat(40);
+  const r = checkCommits([{ sha, date: "2026-12-06T00:00:01Z", message: `feat: x\n\nCo-Authored-By: ${OPUS} 5.5 <noreply@anthropic.com>` }]);
+  assert.equal(r.warnings.length, 0);
+  assert.equal(r.errors.length, 1);
+  assert.ok(r.errors[0].includes(sha.slice(0, 12)), r.errors[0]);
+  assert.ok(r.errors[0].includes(`"${OPUS}"`), r.errors[0]);
+  assert.match(r.errors[0], /amend|new commit|squash/i);
+});
+
+test("the same commit message before the cutoff only warns", () => {
+  const r = checkCommits([{ sha: "c".repeat(40), date: "2026-12-04T10:00:00+01:00", message: `feat: x\n\nCo-Authored-By: ${OPUS} 5.5 <noreply@anthropic.com>` }]);
+  assert.equal(r.errors.length, 0);
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /squash/i);
+});
+
+test("a commit with an unreadable date is treated as after the cutoff", () => {
+  const r = checkCommits([{ sha: "d".repeat(40), date: "not a date", message: G5 }]);
+  assert.equal(r.errors.length, 1);
+});
+
+test("the PR title and body fail on a hit and say which one", () => {
+  const errs = checkPrText({ title: `Tune prompts for ${G4O}`, body: `line one\nwe compared ${LL}` });
+  assert.equal(errs.length, 2);
+  assert.match(errs[0], /title/i);
+  assert.match(errs[1], /body.*line 2/i);
+  assert.deepEqual(checkPrText({}), []);
+});
+
+// CodeAnt nitpick (PR #279): a name split over two lines of the PR body ("Claude" at the end of one, the family at the
+// start of the next) is one name; the body is checked whole and the hit names the line it starts on.
+test("a model name split across two lines of the PR body still fails", () => {
+  const errs = checkPrText({ body: `intro\nwe used ${C}\n${"Op" + "us"} for this` });
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /PR body line 2:/);
+});
+
+// CodeAnt (PR #279): a commit message may contain any byte git allows, including the separators a single git log
+// output would be split on; each commit is read on its own, so nothing after such a byte escapes the check.
+test("readCommits reads each message whole, separator bytes and all", () => {
+  const msg = `Fix\x1e\x1fthen ${OPUS} in the body\n`;
+  const run = (args) => {
+    if (args[0] === "rev-list") return "aaa111\nbbb222\n";
+    const sha = args[args.length - 1];
+    if (args.includes("--format=%cI")) return sha === "aaa111" ? "2026-12-07T10:00:00+00:00\n" : "2026-12-07T11:00:00+00:00\n";
+    if (args.includes("--format=%B")) return sha === "aaa111" ? msg : "Clean message\n";
+    throw new Error(`unexpected git ${args.join(" ")}`);
+  };
+  const commits = readCommits("base", run);
+  assert.deepEqual(commits.map((c) => c.sha), ["aaa111", "bbb222"]);
+  assert.equal(commits[0].message, msg);
+  assert.equal(checkCommits(commits).errors.length, 1);
+});

@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+// Zella Voice check for REL-11: no AI model names in commits, code, docs or pull requests.
+// It checks only what a pull request adds:
+//   1. every line the PR adds, in every changed file (untouched old lines are not checked);
+//   2. the PR's commit messages: dated after COMMIT_CUTOFF they fail, dated before it they only warn, because
+//      commits already pushed can't be rewritten (no force-push, REL-6); squash merge keeps them out of main;
+//   3. the PR title and body, read from the PR_TITLE and PR_BODY environment variables when set.
+// Plain "Claude", "Claude Code", claude.ai and claude.com URLs and the trailer
+// "Co-Authored-By: Claude <noreply@anthropic.com>" are never flagged.
+// Usage: node scripts/check-model-names.mjs [--base <ref>]   (default base: $BASE_SHA, else origin/main)
+// Exit 1 when anything fails. Uses node and git only, no dependencies.
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+// The one list of model names. Each entry is a family; the regex is matched case-insensitively against a line.
+export const MODEL_NAME_PATTERNS = [
+  // the Claude family names (Opus, Sonnet, Haiku, Fable) after "Claude", with an optional version between them,
+  // written as words or as ids with hyphens and a version or date after them
+  { family: "Claude model", regex: /\bclaude[\s_-]+(?:\d+(?:[.-]\d+)*[\s_-]+)?(?:opus|sonnet|haiku|fable)\b(?:[-.][0-9a-z]+)*/gi },
+  // GPT names and ids for major versions four and five, with an optional minor version, "o" and suffixes such as "mini"
+  { family: "GPT model", regex: /\bgpt[- ]?[45](?:\.\d+)?(?:o\b)?(?:-[0-9a-z]+)*/gi },
+  { family: "Google model", regex: /\bgemini\b(?:-[0-9a-z.]+)*/gi },
+  { family: "Meta model", regex: /\bllama\b(?:[-.]?\d+(?:\.\d+)*)?(?:-[0-9a-z]+)*/gi },
+];
+
+// Commit messages dated (committer date) before this time only warn; later ones fail. Chosen as the day after
+// this check was proposed, so the open PRs that already carry an old trailer are not blocked by history.
+export const COMMIT_CUTOFF = "2026-12-06T00:00:00Z";
+
+// Paths where model names are allowed in added lines. Empty on purpose: REL-11 and CLAUDE.md ("No model IDs in
+// commits, PRs, code or docs") allow no exception without the owner's written approval. An entry the owner approves
+// looks like { prefix, idsOnly, reason }: prefix is one file, or a folder ending in "/"; idsOnly true allows only
+// lowercase hyphenated ids (as stored in settings, AI-19), so a name in prose still fails. Allowed hits are printed
+// as notes so a reviewer still sees them. Proposed entries are listed in the pull request that added this check.
+export const ALLOWED_PATHS = [];
+
+const FIX_LINE = 'Remove it, or write "the AI model" or the name of the setting that holds the model (REL-11, AI-19).';
+const FIX_COMMIT = "If the commit is not pushed yet, fix it with git commit --amend. If it is pushed, don't force-push " +
+  "(REL-6): move the work to a new branch with clean commit messages, or ask the owner to squash merge with a clean message.";
+
+// claude.ai and claude.com URLs are allowed: blank them out (keeping columns) before matching.
+const CLAUDE_URL = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*claude\.(?:ai|com)(?=$|[/:?#\s)>\]"'`])[^\s)>\]"'`]*/gi;
+const IS_ID = /^[a-z0-9]+(?:[-._][a-z0-9]+)+$/;
+
+// Every model name in one piece of text: [{ word, column, family, isId }], in order.
+export function findModelNames(text) {
+  const clean = String(text ?? "").replace(CLAUDE_URL, (m) => " ".repeat(m.length));
+  const hits = [];
+  for (const { family, regex } of MODEL_NAME_PATTERNS) {
+    for (const m of clean.matchAll(new RegExp(regex.source, regex.flags))) {
+      hits.push({ word: m[0], column: m.index + 1, family, isId: IS_ID.test(m[0]) });
+    }
+  }
+  return hits.sort((a, b) => a.column - b.column);
+}
+
+const unquote = (p) => (p.startsWith('"') && p.endsWith('"') ? p.slice(1, -1) : p);
+
+// The lines a unified diff adds: [{ file, line, text }] with the line number in the new file.
+export function parseAddedLines(diff) {
+  const out = [];
+  let file = null;
+  let oldLeft = 0;
+  let newLeft = 0;
+  let lineNo = 0;
+  for (const raw of String(diff).split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("\\")) continue;
+      const kind = raw[0];
+      const text = raw.slice(1);
+      if (kind === "+") {
+        if (file) out.push({ file, line: lineNo, text });
+        lineNo++;
+        newLeft--;
+      } else if (kind === "-") {
+        oldLeft--;
+      } else {
+        lineNo++;
+        oldLeft--;
+        newLeft--;
+      }
+      continue;
+    }
+    if (raw.startsWith("diff --git ")) file = null;
+    else if (raw.startsWith("+++ ")) {
+      const p = unquote(raw.slice(4).trim());
+      file = p === "/dev/null" ? null : p.replace(/^b\//, "");
+    } else {
+      const h = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+      if (h) {
+        oldLeft = h[1] === undefined ? 1 : Number(h[1]);
+        lineNo = Number(h[2]);
+        newLeft = h[3] === undefined ? 1 : Number(h[3]);
+      }
+    }
+  }
+  return out;
+}
+
+function allowedReason(file, hit, allowed) {
+  const entry = allowed.find((a) => (a.prefix.endsWith("/") ? file.startsWith(a.prefix) : file === a.prefix) && (!a.idsOnly || hit.isId));
+  return entry ? entry.reason : null;
+}
+
+// Added lines of a diff: errors fail the check; notes are allowed hits a reviewer should still see.
+export function checkAddedLines(diff, { allowed = ALLOWED_PATHS } = {}) {
+  const errors = [];
+  const notes = [];
+  for (const { file, line, text } of parseAddedLines(diff)) {
+    for (const hit of findModelNames(text)) {
+      const reason = allowedReason(file, hit, allowed);
+      if (reason) notes.push(`${file}:${line}: "${hit.word}" is allowed in this path (${reason}).`);
+      else errors.push(`${file}:${line}: found the AI model name "${hit.word}". ${FIX_LINE}`);
+    }
+  }
+  return { errors, notes };
+}
+
+// Commit messages: [{ sha, date, message }]. After the cutoff a hit fails; before it, it only warns.
+export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
+  const errors = [];
+  const warnings = [];
+  const cut = Date.parse(cutoff);
+  for (const { sha, date, message } of commits) {
+    const hits = findModelNames(message);
+    if (hits.length === 0) continue;
+    const subject = String(message).split("\n")[0].slice(0, 72);
+    const t = Date.parse(date);
+    const before = Number.isFinite(t) && t < cut;
+    const found = [...new Set(hits.map((h) => `"${h.word}"`))].join(", ");
+    const head = `commit ${String(sha).slice(0, 12)} ("${subject}"): found the AI model name ${found} in the commit message.`;
+    if (before) {
+      warnings.push(`${head} It is dated before the cutoff ${cutoff}, so this is only a warning. Use squash merge with a clean message so it doesn't reach main.`);
+    } else {
+      errors.push(`${head} It is dated after the cutoff ${cutoff}, so it fails. ${FIX_COMMIT}`);
+    }
+  }
+  return { errors, warnings };
+}
+
+// PR title and body: any hit fails (both can be edited on the PR page). The body is checked whole, so a name split
+// over two lines is still found; the error names the line the name starts on.
+export function checkPrText({ title, body } = {}) {
+  const errors = [];
+  for (const hit of findModelNames(title)) {
+    errors.push(`PR title: found the AI model name "${hit.word}". Edit the title to remove it (REL-11).`);
+  }
+  const text = String(body ?? "");
+  for (const hit of findModelNames(text)) {
+    const line = text.slice(0, hit.column - 1).split("\n").length;
+    errors.push(`PR body line ${line}: found the AI model name "${hit.word.replace(/\s+/g, " ")}". Edit the description to remove it (REL-11).`);
+  }
+  return errors;
+}
+
+const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 30 });
+
+// The PR's commits, newest first: [{ sha, date, message }]. Each message is read on its own, whole, so no byte in it
+// (a commit message may hold any separator a single git log output would be split on) can hide text from the check.
+export function readCommits(base, run = git) {
+  return run(["rev-list", `${base}..HEAD`]).split("\n").filter((sha) => /^[0-9a-f]+$/.test(sha)).map((sha) => ({
+    sha,
+    date: run(["show", "-s", "--format=%cI", sha]).trim(),
+    message: run(["show", "-s", "--format=%B", sha]),
+  }));
+}
+
+function main(argv) {
+  const i = argv.indexOf("--base");
+  const base = i >= 0 ? argv[i + 1] : process.env.BASE_SHA || "origin/main";
+  const inCi = process.env.GITHUB_ACTIONS === "true";
+  const say = (level, msg) => console.log(inCi ? `::${level}::${msg.replace(/%/g, "%25")}` : `${level}: ${msg}`);
+
+  const lines = checkAddedLines(git(["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", `${base}...HEAD`]));
+  const commits = readCommits(base);
+  const commitResult = checkCommits(commits);
+  const prErrors = checkPrText({ title: process.env.PR_TITLE, body: process.env.PR_BODY });
+
+  for (const n of lines.notes) say("notice", n);
+  for (const w of commitResult.warnings) say("warning", w);
+  const errors = [...lines.errors, ...commitResult.errors, ...prErrors];
+  for (const e of errors) say("error", e);
+  const pr = process.env.PR_TITLE !== undefined || process.env.PR_BODY !== undefined ? "PR title and body" : "no PR title or body given";
+  console.log(`Model name check (REL-11) against ${base}: ${commits.length} commits, ${pr}. ` +
+    `${errors.length} errors, ${commitResult.warnings.length} warnings, ${lines.notes.length} allowed notes.`);
+  return errors.length ? 1 : 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.exit(main(process.argv.slice(2)));

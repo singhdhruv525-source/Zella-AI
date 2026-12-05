@@ -1021,10 +1021,25 @@ most often needed:
 
 - **One list of audit actions, alert kinds and permissions (PLT-08, 16 Nov 2026):** they live in
   `web/supabase/functions/_shared/catalog.json`. `tests/catalog/drift_test.mjs` runs in `npm run lint` and fails when SQL,
-  an edge function module, n8n or the web app uses a name that isn't listed, or a listed name is no longer used. No CI
-  yet: adding GitHub Actions is the owner's choice. The Audit logs page already reads its labels from the list first
-  (`catalog.audit_actions`, falling back to `actionLabel`); pages that still call `web/src/ownerFormat.js`'s
+  an edge function module, n8n or the web app uses a name that isn't listed, or a listed name is no longer used. It
+  runs locally only: the one GitHub Actions workflow is the model name check below. The Audit logs page already reads
+  its labels from the list first (`catalog.audit_actions`, falling back to `actionLabel`); pages that still call `web/src/ownerFormat.js`'s
   `ACTION_LABELS` directly move to the list next (PLT-08 part 2).
+
+- **Model name check on every pull request (REL-11, owner request, 5 Dec 2026):** `.github/workflows/model-names.yml`
+  runs `scripts/check-model-names.mjs` (tested by `scripts/check-model-names.test.mjs`, node only, no dependencies). It
+  checks only what a pull request adds: added lines in every file, commit messages, and the title and body. Plain
+  "Claude", "Claude Code", claude.ai and claude.com links and the trailer `Co-Authored-By: Claude <noreply@anthropic.com>`
+  pass. Commit messages dated before 6 Dec 2026 00:00 UTC only warn, so open pull requests are not blocked by history
+  that can't be rewritten (no force-push); squash merge keeps those trailers out of main. No path is allowed yet
+  (`ALLOWED_PATHS` is empty): model ids already sit in settings defaults, fixtures and three docs (85 hits on 50 lines in
+  27 files on 5 Dec 2026), and a pull request that adds such a line again fails until the owner approves allow-list
+  entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
+  repository. Making it a required check is a branch protection setting only the owner changes.
+  Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
+  warning is still shown on the pull request); and the workflow runs the pull request's own copy of the check, as every
+  `pull_request` workflow does, so a change to `scripts/check-model-names.mjs` or the workflow is reviewed like code.
+  Each commit message is read whole, and the body is checked whole, so a name split over two lines still fails.
 
 - **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
   is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in
