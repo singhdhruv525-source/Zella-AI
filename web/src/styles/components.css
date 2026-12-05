@@ -844,7 +844,8 @@
    Two lines at most; more detail goes behind a <details> disclosure. */
 .owner-info-banner,
 .banner-info,
-.banner-warning {
+.banner-warning,
+.ic-apply {
   display: flex;
   align-items: flex-start;
   gap: var(--zella-space-3);
