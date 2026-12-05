@@ -94,7 +94,7 @@ Not found (no record anywhere).
 | [D-73](#d-73) | 4 Dec 2026 | Open | Bills | open question (ARCHITECTURE §23.2) |
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
-| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main; reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
 | [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
@@ -167,7 +167,7 @@ Not found (no record anywhere).
 | [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
-| [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
+| [D-149](#d-149) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | Every screen is built by a 4-step team | working process for every screen; no PR |
 | [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-152](#d-152) | 5 Dec 2026 | Decided | What staff see while a business is paused for payment | not built yet |
@@ -219,6 +219,11 @@ Not found (no record anywhere).
 | [D-198](#d-198) | 5 Dec 2026 | Decided | One-time hand edit of the call intelligence workflow | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 | [D-199](#d-199) | 5 Dec 2026 | Decided | "Send again" changes nothing unless emails are on at the last check | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-200](#d-200) | 5 Dec 2026 | Decided | Unpaid pay-as-you-go usage never stops service on its own | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
+| [D-201](#d-201) | 5 Dec 2026 | Decided | The renewal hour belongs to the new period | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open) |
+| [D-202](#d-202) | 5 Dec 2026 | Decided | Wording for an uncollectible plan bill | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-203](#d-203) | 5 Dec 2026 | Decided | Revoke default function grants to anon and authenticated | queued as a small PR; not built yet |
+| [D-204](#d-204) | 5 Dec 2026 | Decided | Entry-point authentication gaps fixed after the payment-stop series | queued after the payment-stop PRs |
+| [D-205](#d-205) | 5 Dec 2026 | Open (held) | One Vapi assistant per business for outbound calls (G-45) | held; nothing built |
 
 ## Each decision
 
@@ -524,7 +529,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-76
 
-**What callers hear while service is stopped for non-payment.** The call is forwarded to the business's own number, through the path the call gate already has (R12). Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+**What callers hear while service is stopped for non-payment.** During a payment stop, calls go to the fallback number given at creation or sign-up, through the path the call gate already has (R12). The owner reconfirmed this on 5 Dec 2026. Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main; reconfirmed 5 Dec 2026); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-77
 
@@ -816,7 +821,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-149
 
-**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided; rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
+**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided (reconfirmed 5 Dec 2026); rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
 
 ### D-150
 
@@ -828,7 +833,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-152
 
-**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's own phone. Your owner has the details." No money or billing details. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
+**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's fallback number. Your owner has the details." (updated 5 Dec 2026; it said "own phone"). No money or billing details; the stop's reason is shown to owners and admins only. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
 
 ### D-153
 
@@ -1021,6 +1026,26 @@ This number was never given to a decision. _(Not used; none)_
 ### D-200
 
 **Unpaid pay-as-you-go usage never stops service on its own.** Unpaid pay-as-you-go usage alone never stops a business's service. Only an unpaid plan bill does (D-137). Unpaid usage gets the normal unpaid-invoice reminders. Payments question Q-8. _(5 Dec 2026; Decided; rules: BIL-5, BIL-6, P1; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
+
+### D-201
+
+**The renewal hour belongs to the new period.** When a business has paid its early bill, the renewal hour uses the new period and is never charged as overage. With automatic payment on, usage after the renewal moment is moved into the new period once Stripe confirms the payment. G-44 is a go-live blocker. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open))_
+
+### D-202
+
+**Wording for an uncollectible plan bill.** An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." It promises only contact. _(5 Dec 2026; Decided; rules: BIL-6, BRD-5, UX-10; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+
+### D-203
+
+**Revoke default function grants to anon and authenticated.** The fix that revokes supabase_admin's default function grants from anon and authenticated, and adds those grants to the version fingerprint, goes into the small pull request queue. Applying it to production needs its own approval. _(5 Dec 2026; Decided; rules: SEC-6, SEC-7, NN-4; queued as a small PR; not built yet)_
+
+### D-204
+
+**Entry-point authentication gaps fixed after the payment-stop series.** The gaps found by the entry-point authentication sweep are fixed as small pull requests after the payment-stop series. _(5 Dec 2026; Decided; rules: SEC-11, BE-1; queued after the payment-stop PRs)_
+
+### D-205
+
+**One Vapi assistant per business for outbound calls (G-45).** Outbound calls use one shared Vapi assistant and number today. The owner's plan is one personal Vapi assistant per business; the scope question is held until the current work is done. _(5 Dec 2026; Open (held); rules: COM-11, TEN-11, AI-10; held; nothing built)_
 
 ## Needs a number or conflicts
 
