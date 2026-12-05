@@ -2821,8 +2821,9 @@ open question for the owner in `docs/SCHEMA_STATUS.md`.
 **Invitation emails switch** (#169 rebuild R6; owner decisions D-113, D-145, D-146 of 5 Dec 2026; `NN-3`, `ARC-8`):
 `auth_invite_emails_live` is a normal live switch in the list above (two owners on, one off), added switched off by
 `sql/zella_invite_email_gate.sql` (built, not applied). Every business invitation email asks
-`zella_invite_email_gate(invitation, actor)` (server only) right before it would call Supabase Auth: `staff-invite` (the
-business app's team invitations) and `owner-provision-business` (the owner's invitation at Finish setup and Send
+`zella_invite_email_gate(invitation, actor)` (server only) before it would call Supabase Auth: `staff-invite` (the
+business app's team invitations; asked after its refusals and before its email-send limits, so a press while off
+counts nothing against them, CodeAnt on #704) and `owner-provision-business` (the owner's invitation at Finish setup and Send
 again). While the switch is off the gate records `invitation.email_dry_run` on the invitation's business (who, the
 role, never the address, `PRV-7`) and the sender sends nothing: the invitation stays saved as it was, never marked sent,
 Finish setup still finishes and turns the business on, and the screens say so with one label, "Saved, not emailed"

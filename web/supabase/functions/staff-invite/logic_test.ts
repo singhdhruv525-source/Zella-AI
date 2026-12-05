@@ -136,18 +136,18 @@ Deno.test("invitation emails are capped: a minute between sends, and a counter t
   const seen: string[] = [];
   const { deps, calls } = fake({ rateLimit: async (key) => { seen.push(key); return !key.includes(":invitation:i1:60"); } });
   const r = await sendInvitation(deps, OWNER, "i1");
-  assertEquals([r.status, r.body.code, calls], [429, "TOO_MANY_INVITES", []]);   // nothing sent, nothing changed
+  assertEquals([r.status, r.body.code, calls], [429, "TOO_MANY_INVITES", ["gate:u-owner"]]);   // only the switch asked: nothing sent, nothing changed
   assertEquals(seen, ["invite-email:invitation:i1:60"]);
   const busy = fake({ rateLimit: async (key) => !key.includes(":business:") });
   assertEquals((await sendInvitation(busy.deps, OWNER, "i1")).status, 429);
   const down = fake({ rateLimit: async () => { throw new Error("db down"); } });
   const d = await sendInvitation(down.deps, OWNER, "i1");
-  assertEquals([d.status, down.calls], [429, []]);
+  assertEquals([d.status, down.calls], [429, ["gate:u-owner"]]);
 });
 
 Deno.test("a refused second send of a delivered invitation keeps it sent", async () => {
   const { deps, calls } = fake({ rateLimit: async () => false }, { status: "sent" });
-  assertEquals([(await sendInvitation(deps, OWNER, "i1")).status, calls], [429, []]);
+  assertEquals([(await sendInvitation(deps, OWNER, "i1")).status, calls], [429, ["gate:u-owner"]]);   // no email, no finalize
 });
 
 // #169 rebuild R6 (D-113): every invitation email asks the live switch auth_invite_emails_live first (NN-3, ARC-8)
@@ -190,11 +190,23 @@ Deno.test("an odd answer from the switch is treated as off-limits: nothing is se
   assertEquals([r.status, r.body.code, calls], [503, "EMAIL_SWITCH_UNKNOWN", []]);
 });
 
-Deno.test("the switch is asked only after every refusal and the send limits", async () => {
-  const { deps, calls } = fake({ rateLimit: async () => false });
-  await sendInvitation(deps, OWNER, "i1");
-  assertEquals(calls, []);
+// CodeAnt on #704 (P2) and D-187: the switch is asked after every refusal but BEFORE the send limits, so while emails
+// are off a press counts nothing against the invitation's or the business's email limits
+Deno.test("the switch is asked after every refusal, and before the send limits", async () => {
   const closed = fake({}, { status: "accepted" });
   await sendInvitation(closed.deps, OWNER, "i1");
   assertEquals(closed.calls, []);
+  const limited = fake({ rateLimit: async (key) => { limited.calls.push(`limit:${key}`); return false; } });
+  await sendInvitation(limited.deps, OWNER, "i1");
+  assertEquals(limited.calls[0], "gate:u-owner");   // the switch first, then the limits
+});
+
+Deno.test("emails switched off: no email-send limit is counted (D-187)", async () => {
+  const counted: string[] = [];
+  const { deps } = fake({ rateLimit: async (key) => { counted.push(key); return true; }, emailGate: async () => ({ live: false }) });
+  for (let i = 0; i < 3; i++) assertEquals((await sendInvitation(deps, OWNER, "i1")).body, { sent: false, emailsOff: true });
+  assertEquals(counted, []);
+  const unknown = fake({ rateLimit: async (key) => { counted.push(key); return true; }, emailGate: async () => { throw new Error("down"); } });
+  assertEquals((await sendInvitation(unknown.deps, OWNER, "i1")).body.code, "EMAIL_SWITCH_UNKNOWN");
+  assertEquals(counted, []);   // a switch that can't be read counts nothing either
 });

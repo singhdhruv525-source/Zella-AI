@@ -66,6 +66,15 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   if (!["pending", "sent", "failed"].includes(invitation.status)) return err(409, "This invitation is already closed.");
   if (invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
   if (!(await deps.businessOpen(invitation.business_id))) return err(409, "This workspace is closed.");
+  // NN-3, ARC-8: no invitation email while the live switch is off. Asked before the send limits (CodeAnt on #704,
+  // D-187): while off, or unreadable, a press counts nothing against them. The invitation stays saved as it is (never
+  // marked sent), so Send again works once the switch is on. A switch that can't be read sends nothing (fails closed).
+  let gate: { live?: unknown } | null = null;
+  try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; }
+  if (!gate || typeof gate.live !== "boolean") {
+    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
+  }
+  if (!gate.live) return { status: 200, body: { sent: false, emailsOff: true } };
   for (const [scope, max, seconds] of SEND_LIMITS) {
     const key = `invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`;
     let allowed = false;
@@ -77,14 +86,6 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     }
   }
 
-  // NN-3, ARC-8: no invitation email while the live switch is off. The invitation stays saved as it is (never marked
-  // sent), so Send again works once the switch is on. A switch that can't be read sends nothing (fails closed).
-  let gate: { live?: unknown } | null = null;
-  try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; }
-  if (!gate || typeof gate.live !== "boolean") {
-    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
-  }
-  if (!gate.live) return { status: 200, body: { sent: false, emailsOff: true } };
   // only an email needs the app address: refused here, before anything is sent or written
   if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
 
