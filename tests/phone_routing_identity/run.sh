@@ -42,7 +42,7 @@ h=$(q "select string_agg(r, ',') from unnest(array['anon', 'authenticated', 'ser
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "9" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "11" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 q "create or replace function public.zella_phone_routing_identity_guard() returns trigger language plpgsql set search_path = '' as 'begin return new; end'" > /dev/null
 drift=$(fp)

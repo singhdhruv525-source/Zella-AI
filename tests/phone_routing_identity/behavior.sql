@@ -41,7 +41,25 @@ select pg_temp.check((select vapi_phone_number_id = 'vapi-test-a2' from public.b
 update public.business_phone_numbers set label = 'Front desk', e164 = e164, vapi_phone_number_id = vapi_phone_number_id where id = '0f000000-0000-0000-0000-0000000000b1';
 select pg_temp.check((select label = 'Front desk' from public.business_phone_numbers where id = '0f000000-0000-0000-0000-0000000000b1'),
                      'a label edit that rewrites the same identifiers is allowed');
+-- 1b. the business changes only inside a database function (the number move): never by a direct write with the server
+-- key or a signed-in session (CodeAnt, PR #263)
+create function pg_temp.refused_as(p_role text, p_sql text) returns boolean language plpgsql as $$
+begin
+  execute format('set local role %I', p_role);
+  execute p_sql;
+  reset role;
+  return false;
+exception when check_violation then
+  reset role;
+  return sqlerrm = 'PHONE_NUMBER_MOVE_REQUIRED';
+end $$;
+grant execute on function pg_temp.refused_as(text, text) to service_role;
+select pg_temp.check(pg_temp.refused_as('service_role', $q$update public.business_phone_numbers set business_id = '0f000000-0000-0000-0000-0000000000a2' where id = '0f000000-0000-0000-0000-0000000000b1'$q$),
+                     'the server key can''t move a number to another business by a direct write');
+select pg_temp.check((select business_id = '0f000000-0000-0000-0000-0000000000a1' from public.business_phone_numbers where id = '0f000000-0000-0000-0000-0000000000b1'),
+                     'the number is still with its business after the refused write');
 update public.business_phone_numbers set status = 'paused' where id = '0f000000-0000-0000-0000-0000000000b1';
+-- a number move runs as its security definer function's owner (here: the database owner)
 update public.business_phone_numbers set business_id = '0f000000-0000-0000-0000-0000000000a2' where id = '0f000000-0000-0000-0000-0000000000b1';
 select pg_temp.check((select business_id = '0f000000-0000-0000-0000-0000000000a2' and e164 = '+15555550301' and vapi_phone_number_id = 'vapi-test-a'
                         from public.business_phone_numbers where id = '0f000000-0000-0000-0000-0000000000b1'),
