@@ -488,3 +488,13 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Assigning a number is a database rule (#169 rebuild R4)
+
+1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`. Before applying, check that nothing else
+   moves numbers between businesses with a direct write (the trigger refuses it from then on): read only,
+   `select count(*) from audit_logs where action = 'telephony.number_transferred';` (expected 0). Approval needed (`NN-4`).
+2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
+   number answers that it needs the database update and changes nothing (it never falls back to a direct write).
+
+No web change. Rollback: the previous edge function first, then `sql/rollback/zella_admin_number_assign_rollback.sql`.
