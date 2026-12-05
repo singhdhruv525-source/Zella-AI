@@ -15,7 +15,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare a record;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',
-                                            'public.zella_assistant_for_call(text,text,text)', 'e0248fbc38e2f8c1882b1ded53c495a3');
+                                            'public.zella_assistant_for_call(text,text,text)', '6727ddc4448bfeedace8287344a7116b');
 begin
   if to_regclass('public.zella_function_archive') is null
      or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls') then

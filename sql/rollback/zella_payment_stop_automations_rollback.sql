@@ -18,7 +18,7 @@ begin
   end if;
   if to_regclass('public.zella_function_archive') is not null then
     for a in select definition from public.zella_function_archive where migration = 'zella_payment_stop_automations' loop
-      if md5(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure)) <> '80d96e6cccf497fc5fe06819009b5a7e' then
+      if md5(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure)) <> '77e1311e44c7ddda984c0480a48880f7' then
         raise exception 'ROLLBACK_DRIFT: public.zella_message_only(uuid) is not the version sql/zella_payment_stop_automations.sql installed';
       end if;
       execute a.definition;   -- create or replace: language, volatility and grants come back as they were
