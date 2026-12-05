@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Two sessions at once against sql/zella_legal_hold_deletions.sql (review on #232). Never production: the caller
 # (run.sh) passes its own isolated test database, already checked by tests/lib/isolated_guard.sh.
-#   1. a dispatch in flight, then a hold: the hold waits; the row went out, so it is counted as sent, not cancelled
+#   1. a dispatch in flight, then a hold: the hold waits; the row was let go, so it counts as "may have been sent",
+#      not cancelled
 #   2. a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out
 #   3. a deletion queued in flight, then a hold: the hold waits and cancels it (it never survives the release)
 #   4. a hold in flight, then a deletion queued: the queue waits, sees the hold and stores it cancelled
@@ -47,7 +48,7 @@ q "$(hold 1)" > /dev/null; wait $BGPID
 r=$(q "select status || '/' || (dispatched_at is not null) from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000001'")
 a=$(q "select new_data ->> 'deletions_may_have_been_sent' from public.audit_logs where action = 'business.legal_hold_placed' and business_id = '$(B 1)'")
 [ "$r" = "sending/true" ] && [ "$a" = 1 ] && ok "a dispatch in flight, then a hold: the hold waits and counts the row as may have been sent (alerted), never cancels it" \
-  || bad "dispatch then hold: row $r, counted as sent: $a"
+  || bad "dispatch then hold: row $r, counted as may have been sent: $a"
 
 # 2. hold in flight, then the dispatch
 bg "$(hold 2)"

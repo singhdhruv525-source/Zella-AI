@@ -496,9 +496,9 @@ owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
 1. Deploy the `provider-deletions` edge function from this pull request. Until step 2 its dispatch call has no function
    to ask, so it sends nothing (it fails closed); claimed rows are picked up again after 10 minutes.
 2. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
-   A business already on hold has its queued and failed deletions cancelled now; rows already in sending are stamped as
-   possibly sent. Verify: `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));`
-   returns `5a8949022ec7c2ed63113a1779ed625a`, and `select count(*) from public.provider_deletions d where d.status in
+   A business already on hold has its queued and failed deletions cancelled now; rows already in sending are stamped:
+   they may have been sent. Verify: `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));`
+   returns `c9d0f07d89c0842e8ee56bb349a697c0`, and `select count(*) from public.provider_deletions d where d.status in
    ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
 3. Rollback, if needed: put the earlier `provider-deletions` function back first, then
    `sql/rollback/zella_legal_hold_deletions_rollback.sql`. It refuses while any deletion is cancelled (a person decides

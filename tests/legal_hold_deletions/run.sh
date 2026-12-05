@@ -14,7 +14,8 @@ fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
 echo "PASS the test fails without the migration"
 # a business already on hold when the file is applied (review on #232): its queued and failed deletions are cancelled by
-# the file itself, and a deletion the old worker had claimed counts as possibly sent (the old worker sent right away)
+# the file itself, and a deletion the old worker had claimed is stamped and counts as may have been sent (the old
+# worker sent right away)
 H=f1000000-0000-0000-0000-000000000001; HB=f2000000-0000-0000-0000-00000000000a; OB=f2000000-0000-0000-0000-00000000000b
 HO=f1000000-0000-0000-0000-000000000002; RLB=f2000000-0000-0000-0000-00000000000c
 "${P[@]}" > /dev/null <<SQL

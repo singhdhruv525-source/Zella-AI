@@ -3,18 +3,23 @@
 --
 -- WHY: a legal hold keeps everything until counsel releases it (PRV-4). zella_provider_deletions_claim already skips a
 -- business on hold, but its queued deletions stayed queued and went out the moment the hold was released, a deletion
--- already sent to Vapi when the hold was placed was never raised to a person, and a deletion queued during the hold
--- waited to be sent afterwards. The owner decided: the hold always wins; placing it cancels the business's queued
--- deletions at once; one already sent is not blocked (it can't be recalled) but a person is alerted and its result is
--- recorded as usual; and an unclear answer from Vapi never stops a hold being placed.
+-- that may already have gone to Vapi when the hold was placed was never raised to a person, and a deletion queued
+-- during the hold waited to be sent afterwards. The owner decided: the hold always wins; placing it cancels the
+-- business's waiting deletions at once (the three cases in 2); one that may have been sent is not blocked (it can't be
+-- recalled) but a person is alerted and its result is recorded as usual; and an unclear answer from Vapi never stops
+-- a hold being placed.
 --
 -- WHAT:
 --   1. provider_deletions.status may also be 'cancelled' (last_error 'legal_hold', done_at set). A cancelled row is
 --      never claimed again, also after the hold is released; what happens to those recordings is a person's decision.
 --   2. zella_legal_hold_place, after the hold row is written and in the same transaction (under the same advisory lock
---      as before): cancels the business's queued and failed deletions, counts those that may have been sent (status
---      sending and let go by the dispatch step in 4, including one whose answer was lost; see D-111), and when there
---      are any raises one urgent platform alert,
+--      as before), by status:
+--        (a) queued: cancelled;
+--        (b) failed: cancelled, even when it carries a dispatch stamp (dispatched_at, item 4);
+--        (c) sending: cancelled when it has no dispatch stamp (the dispatch step never answered 'go'); counted as "may
+--            have been sent" when it has one (its request can still reach Vapi after the hold, owner decision D-111),
+--            including one whose answer was lost.
+--      When any row is in (c) with a stamp, it raises one urgent platform alert,
 --      provider_deletion_sent_before_hold, naming the business and the count (never a recording or a person). Both
 --      counts go into the hold's audit record. A deletion in sending never refuses the hold. The rest of the function
 --      is unchanged (archived first in zella_function_archive for the rollback).
@@ -27,14 +32,14 @@
 --      so the claim alone never proves a request went out. New column provider_deletions.dispatched_at and new
 --      server-only zella_provider_deletion_dispatch(id): the worker calls it right before each request. Under the hold
 --      lock (the one zella_legal_hold_place takes) it answers 'go' and stamps dispatched_at, 'cancelled' when the
---      business is on hold (the row is cancelled), or 'not_sending'. The worker sends only on 'go'. Placing a hold
---      cancels rows in sending that were never dispatched and counts dispatched ones as "may have been sent" (a request
---      let go just before the hold can still reach Vapi; owner decision D-111, 5 Dec 2026). A row
---      claimed again after a lost answer keeps its stamp (it may have gone out).
+--      business is on hold (the row is cancelled), or 'not_sending'. The worker sends only on 'go'. Placing a hold then
+--      treats rows in sending as in 2 (c): no stamp, cancelled; a stamp, "may have been sent" (a request let go just
+--      before the hold can still reach Vapi; owner decision D-111, 5 Dec 2026). A row claimed again after a lost
+--      answer keeps its stamp (it may have gone out).
 --   5. The trigger takes the same hold lock before it reads the hold, in its own statement, so a deletion queued while
 --      a hold is being placed (or the other way round) is seen by the other one: never queued under a hold.
 --   6. On apply, for a business already on hold: its queued and failed deletions are cancelled now (the trigger only
---      sees later writes), and rows already in sending are stamped as possibly sent (the earlier worker sent right
+--      sees later writes), and rows already in sending are stamped: they may have been sent (the earlier worker sent right
 --      after its claim).
 --   7. The dispatch step can't hold a lock across the request to Vapi, so a hold placed between "go" and the request
 --      can't stop it (an unclear answer never blocks a hold, owner decision). A dispatched row therefore counts as "may
@@ -81,7 +86,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   h := md5(pg_get_functiondef(s::regprocedure));
-  if h not in ('36b7984955df89696bdd811d92048c21', '5a8949022ec7c2ed63113a1779ed625a') then
+  if h not in ('36b7984955df89696bdd811d92048c21', 'c9d0f07d89c0842e8ee56bb349a697c0') then
     raise exception 'VERSION_MISMATCH: % is not the version this file was written for (%)', s, h;
   end if;
   select pg_get_constraintdef(oid) into c from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_status_check';
@@ -110,7 +115,7 @@ begin
     alter table public.provider_deletions add constraint provider_deletions_status_check
       check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled']));
   end if;
-  -- 4. when the worker last let a request go (null: claimed, never sent)
+  -- 4. when the dispatch step last answered 'go' for this row (null: it never did)
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions' and column_name = 'dispatched_at') then
     alter table public.provider_deletions add column dispatched_at timestamptz;
     -- 6. the earlier worker sent each claimed row right after its claim: rows in sending now may have gone out
@@ -163,10 +168,12 @@ begin
     end if;
   end if;
   insert into public.legal_holds (business_id, reason, placed_by) values (p_business, v_reason, p_actor) returning * into h;
-  -- zella_legal_hold_deletions: the hold wins. Deletions the worker has not let go are cancelled now: queued, failed,
-  -- and claimed rows the dispatch step never answered 'go' (no dispatched_at). A row it let go may have been sent (its
-  -- request can still reach Vapi after this point, D-111): it is not cancelled, a person is told it may have been sent,
-  -- and its result is still recorded. The dispatch step takes this same lock. It never stops the hold.
+  -- zella_legal_hold_deletions: the hold wins, by status (the dispatch step takes this same lock):
+  --   queued: cancelled;
+  --   failed: cancelled, even when it carries a dispatch stamp (dispatched_at);
+  --   sending without a stamp (the dispatch step never answered 'go'): cancelled;
+  --   sending with a stamp: may have been sent (its request can still reach Vapi after this point, D-111). Not
+  --   cancelled: a person is told it may have been sent, and its result is still recorded. It never stops the hold.
   with c as (
     update public.provider_deletions set status = 'cancelled', last_error = 'legal_hold', done_at = now()
      where business_id = p_business and (status in ('queued', 'failed') or (status = 'sending' and dispatched_at is null)) returning 1)
@@ -227,7 +234,7 @@ create trigger zella_provider_deletion_hold before insert or update of status on
 
 do $$
 begin
-  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> '5a8949022ec7c2ed63113a1779ed625a' then
+  if md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure)) <> 'c9d0f07d89c0842e8ee56bb349a697c0' then
     raise exception 'PATCH_FAILED: zella_legal_hold_place is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_provider_deletion_result(uuid,text,text)'::regprocedure)) <> '42a8d26261dc89337e47387911fef7d2' then
