@@ -387,6 +387,7 @@
     "privileged_delete": "Deleted a protected record",
     "privileged_insert": "Added a protected record",
     "privileged_update": "Changed a protected record",
+    "provider_deletion.retried": "Put a stopped call deletion back in the queue",
     "provisioning.step_retried": "Retried a setup step",
     "receptionist.greeting_rebrand_undone": "Restored the earlier default greeting",
     "receptionist.greeting_rebranded": "Updated the default greeting to say Zella Voice",

@@ -493,19 +493,21 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
 owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
 
-1. Deploy the `provider-deletions` edge function from this pull request. Until step 2 its dispatch call has no function
-   to ask, so it sends nothing (it fails closed); claimed rows are picked up again after 10 minutes, and from step 2 on
-   such a claim uses no attempt.
+1. Deploy the `provider-deletions` and `owner-provision-business` edge functions from this pull request.
+   - Until step 2 the worker's dispatch call has no function to ask, so it sends nothing (it fails closed); claimed rows
+     are picked up again after 10 minutes, and from step 2 on such a claim uses no attempt.
+   - Until step 2 the new `provider_deletion_retry` action fails with a server error (its database function doesn't
+     exist yet). From step 2 only a Zella Voice owner can use it, with a fresh two step code (D-118).
 2. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
    Rows already in sending are stamped: they may have been sent. A business already on hold has its queued and failed
    deletions cancelled now, and its rows in sending marked held. Verify:
    `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));` returns
-   `fa80c62c508807a210ad94b867f1ae38`, and `select count(*) from public.provider_deletions d where d.status in
+   `c9e3588829277923f422ac0e2e3bde52`, and `select count(*) from public.provider_deletions d where d.status in
    ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
 3. Rollback, if needed, in this order (review 6201847052):
    1. `sql/rollback/zella_legal_hold_deletions_rollback.sql` first, while the guarded worker from step 1 stays in place.
-      It refuses while any deletion is cancelled (a person decides about those first), while a deletion a hold left in
-      flight is still sending, and when a function, the trigger or the status check changed since.
+      It refuses while any deletion is cancelled or a dead letter (a person decides about those first), while a deletion
+      a hold left in flight is still sending, and when a function, the trigger or the status check changed since.
    2. Only if it succeeded: put the earlier `provider-deletions` function back. Until then the guarded worker sends
       nothing (no dispatch step any more, it fails closed).
    3. If the SQL rollback refused: keep the guarded worker. The earlier one would send rows the hold sweep cancelled.

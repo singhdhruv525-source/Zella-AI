@@ -3,10 +3,12 @@
 //   POST {}   the server key only. Claims due rows (zella_provider_deletions_claim, which hands out nothing while the
 //             platform setting vapi_deletion_live is off). Right before each request it asks zella_provider_deletion_dispatch
 //             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed before that answer wins,
-//             and the row is never sent ("held"). A hold placed after "go" can't stop the request already let go; the
+//             and the row is never sent; a row a hold left in flight answers "held" and is never sent again without a
+//             Zella Voice owner (both counted as "held"). A hold placed after "go" can't stop the request already let go; the
 //             hold alerts that it may have been sent (owner decision D-111). Then DELETE https://api.vapi.ai/call/<id>, and the
-//             result is recorded (done; not_found when Vapi no longer has it; failed is retried later, alerted after 10
-//             requests to Vapi: a claim that ends before a request uses no attempt).
+//             result is recorded (done; not_found when Vapi no longer has it; failed is retried later; after 10 requests to
+//             Vapi it is a dead letter with an alert, retried only by a Zella Voice owner; a claim that ends before a
+//             request uses no attempt).
 // Needs VAPI_API_KEY to send anything; without it nothing is claimed ("not_configured"). Off until the owner turns vapi_deletion_live on (a live provider change). verify_jwt is off: the server key
 // is not a JWT; it is compared here.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
