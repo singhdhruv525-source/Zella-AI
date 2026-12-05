@@ -1031,6 +1031,10 @@ most often needed:
   27 files on 5 Dec 2026), and a pull request that adds such a line again fails until the owner approves allow-list
   entries or a fix (open decision, listed in that pull request). It is the first GitHub Actions workflow in the
   repository. Making it a required check is a branch protection setting only the owner changes.
+  Limits a reviewer should know: a commit's date is set by whoever commits, so a backdated new commit only warns (the
+  warning is still shown on the pull request); and the workflow runs the pull request's own copy of the check, as every
+  `pull_request` workflow does, so a change to `scripts/check-model-names.mjs` or the workflow is reviewed like code.
+  Each commit message is read whole, and the body is checked whole, so a name split over two lines still fails.
 
 - **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
   is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in

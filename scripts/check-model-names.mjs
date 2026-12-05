@@ -138,31 +138,31 @@ export function checkCommits(commits, cutoff = COMMIT_CUTOFF) {
   return { errors, warnings };
 }
 
-// PR title and body: any hit fails (both can be edited on the PR page).
+// PR title and body: any hit fails (both can be edited on the PR page). The body is checked whole, so a name split
+// over two lines is still found; the error names the line the name starts on.
 export function checkPrText({ title, body } = {}) {
   const errors = [];
   for (const hit of findModelNames(title)) {
     errors.push(`PR title: found the AI model name "${hit.word}". Edit the title to remove it (REL-11).`);
   }
-  String(body ?? "").split("\n").forEach((text, i) => {
-    for (const hit of findModelNames(text)) {
-      errors.push(`PR body line ${i + 1}: found the AI model name "${hit.word}". Edit the description to remove it (REL-11).`);
-    }
-  });
+  const text = String(body ?? "");
+  for (const hit of findModelNames(text)) {
+    const line = text.slice(0, hit.column - 1).split("\n").length;
+    errors.push(`PR body line ${line}: found the AI model name "${hit.word.replace(/\s+/g, " ")}". Edit the description to remove it (REL-11).`);
+  }
   return errors;
 }
 
 const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 30 });
 
-function readCommits(base) {
-  return git(["log", "--format=%H%x1f%cI%x1f%B%x1e", `${base}..HEAD`])
-    .split("\x1e")
-    .map((r) => r.replace(/^\n/, ""))
-    .filter((r) => r.trim())
-    .map((r) => {
-      const [sha, date, message] = r.split("\x1f");
-      return { sha, date, message: message ?? "" };
-    });
+// The PR's commits, newest first: [{ sha, date, message }]. Each message is read on its own, whole, so no byte in it
+// (a commit message may hold any separator a single git log output would be split on) can hide text from the check.
+export function readCommits(base, run = git) {
+  return run(["rev-list", `${base}..HEAD`]).split("\n").filter((sha) => /^[0-9a-f]+$/.test(sha)).map((sha) => ({
+    sha,
+    date: run(["show", "-s", "--format=%cI", sha]).trim(),
+    message: run(["show", "-s", "--format=%B", sha]),
+  }));
 }
 
 function main(argv) {

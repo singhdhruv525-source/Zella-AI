@@ -11,6 +11,7 @@ import {
   checkAddedLines,
   checkCommits,
   checkPrText,
+  readCommits,
 } from "./check-model-names.mjs";
 
 // Model names are built from pieces so this test file itself passes the check it tests.
@@ -193,4 +194,29 @@ test("the PR title and body fail on a hit and say which one", () => {
   assert.match(errs[0], /title/i);
   assert.match(errs[1], /body.*line 2/i);
   assert.deepEqual(checkPrText({}), []);
+});
+
+// CodeAnt nitpick (PR #279): a name split over two lines of the PR body ("Claude" at the end of one, the family at the
+// start of the next) is one name; the body is checked whole and the hit names the line it starts on.
+test("a model name split across two lines of the PR body still fails", () => {
+  const errs = checkPrText({ body: `intro\nwe used ${C}\n${"Op" + "us"} for this` });
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /PR body line 2:/);
+});
+
+// CodeAnt (PR #279): a commit message may contain any byte git allows, including the separators a single git log
+// output would be split on; each commit is read on its own, so nothing after such a byte escapes the check.
+test("readCommits reads each message whole, separator bytes and all", () => {
+  const msg = `Fix\x1e\x1fthen ${OPUS} in the body\n`;
+  const run = (args) => {
+    if (args[0] === "rev-list") return "aaa111\nbbb222\n";
+    const sha = args[args.length - 1];
+    if (args.includes("--format=%cI")) return sha === "aaa111" ? "2026-12-07T10:00:00+00:00\n" : "2026-12-07T11:00:00+00:00\n";
+    if (args.includes("--format=%B")) return sha === "aaa111" ? msg : "Clean message\n";
+    throw new Error(`unexpected git ${args.join(" ")}`);
+  };
+  const commits = readCommits("base", run);
+  assert.deepEqual(commits.map((c) => c.sha), ["aaa111", "bbb222"]);
+  assert.equal(commits[0].message, msg);
+  assert.equal(checkCommits(commits).errors.length, 1);
 });
