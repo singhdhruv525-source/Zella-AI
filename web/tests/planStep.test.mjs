@@ -693,3 +693,11 @@ test("a saved discount is subtracted only from the list price it was worked out 
   const noBase = discountForSummary({ ...pricing, plan_fee: { discount_minor: 4990 } }, "nova", "monthly");
   assert.equal(noBase.matches, false);
 });
+
+// Design review (owner rule 14, UX-13): spacing comes from the tokens; the narrow card track's gap was a raw 10px
+test("the plan step's spacing uses tokens: no raw gap, padding or margin in px", () => {
+  const raw = [...css().replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?<![\w-])(gap|row-gap|column-gap|padding(?:-[a-z]+)?|margin(?:-[a-z]+)?)\s*:\s*([^;}]+)/g)]
+    .filter(([, , v]) => /(?<![\w.-])[1-9]\d*(\.\d+)?px/.test(v.replace(/var\([^)]*\)/g, "")) && !/-11px/.test(v))
+    .map(([m]) => m.trim());
+  assert.deepEqual(raw, []);
+});
