@@ -12,7 +12,7 @@ applied in this order, each with its own rollback (newest first to undo):
 | 1 | `sql/zella_texting_registration.sql` | `texting_registrations` (10DLC status per business), admin read, audited admin update |
 | 2 | `sql/zella_texting_sender.sql` | the business's own number as sender at prepare time and at the dispatch boundary |
 | 3 | `sql/zella_texting_range_guard.sql` | the per-range burst counter, holds, alert, admin read and audited lift |
-| 4 | `sql/zella_texting_inbound.sql` | `zella_receive_inbound_sms`: an inbound text tied to a business by the number it was sent to |
+| 4 | `sql/zella_texting_inbound.sql` | `zella_receive_inbound_sms`: an inbound text tied to a business by the number it was sent to; its shared number STOP is `zella_shared_number_stop` from `sql/zella_shared_number_stop.sql` (D-178), applied before it |
 
 Order: `sql/zella_texting_sender.sql` goes on top of `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql`
 (messaging safety order, `docs/admin/DEPLOY_ORDER.md`): its `zella_prepare_sms` is contact window's version with only

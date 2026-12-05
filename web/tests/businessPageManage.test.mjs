@@ -132,3 +132,18 @@ test("a business action that fails says so inside its pop-up, and the reason wai
   assert.match(popup, /onClose=\{\(\) => \{ setPending\(null\); setReason\(""\); setActionError\(""\); \}\}/, "closing it clears the failure");
   assert.match(popup, /<textarea rows=\{2\} value=\{reason\} disabled=\{busy\}/, "the reason can't change after it was sent");
 });
+
+// CodeAnt on #697 (P2): a row's overflow menu stays inside the window. Below its button when it fits; above it when it
+// doesn't and there is more room above; otherwise pinned 8 px inside the window's edge (UX-21, UX-17).
+test("a row menu opens below its button when it fits, above when it doesn't, and never off screen", async () => {
+  const { menuTop } = await import("../src/business/tabs.js");
+  const btn = (top, bottom) => ({ top, bottom });
+  assert.equal(menuTop(btn(100, 132), 120, 800), 136);                     // room below: 4 px under the button
+  assert.equal(menuTop(btn(700, 732), 120, 800), 576);                     // near the bottom: flips above (700 - 4 - 120)
+  assert.equal(menuTop(btn(60, 92), 760, 800), 32);                        // taller than either side: pinned inside
+  assert.ok(menuTop(btn(780, 812), 300, 800) + 300 <= 800 - 8);           // button half off screen: still inside
+  assert.ok(menuTop(btn(-20, 12), 300, 800) >= 8);                        // button above the top: still inside
+  assert.equal(menuTop(btn(100, 132), 0, 800), 136);                       // not measured yet: below, as before
+  const comp = src("business/ManageMenu.jsx");
+  assert.match(comp, /menuTop\(/, "the Manage menu places the row menu with menuTop");
+});
