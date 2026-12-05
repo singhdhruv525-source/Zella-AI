@@ -125,6 +125,14 @@ the link is still removed on our side, the page says "Disconnected. Google did n
 remove Zella Voice in your Google account settings.", and the team is alerted. Already imported reviews stay (they are
 the business's data).
 
+**A post already claimed when the owner disconnects.** A worker may hold a claimed post and a token when Disconnect
+runs. So the worker asks the database once more just before it calls Google, in one transaction that locks the
+connection row (the same row Disconnect locks): the connection is still `connected`, the link still points to the
+review's location, and the claim is still the worker's. If not, it does not call Google, and the reply goes back to
+`approved` to wait (D-90.3). Disconnect also voids every open post claim of the business in its own transaction. A
+request already sent to Google before Disconnect cannot be recalled: its result is recorded as it is, the same
+boundary as for texts and emails (`ARC-4`, Part 12 of the rulebook).
+
 **Approved replies that are waiting (D-90.3).** Each Google review records the location it came from
 (`reviews.google_location_id`, set at import; existing rows filled from their source). A reply is posted only when the
 business's verified link points to that same location, so:
