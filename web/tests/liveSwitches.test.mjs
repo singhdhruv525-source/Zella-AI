@@ -23,6 +23,13 @@ test("the failed payment stop switch reads as words", () => {
   assert.equal(LIVE_SWITCHES.payment_stop_live.thing, "Stop for failed payments");
 });
 
+// R6 (D-113): the invitation emails switch has its own words, never the key
+test("the invitation emails switch reads as words", () => {
+  assert.equal(switchText("auth_invite_emails_live", true), "Invitation emails are on");
+  assert.equal(switchText("auth_invite_emails_live", false), "Invitation emails are off");
+  assert.equal(LIVE_SWITCHES.auth_invite_emails_live.thing, "Invitation emails");
+});
+
 test("an unknown switch still reads as words", () => {
   assert.equal(switchText("calendar_sync_live", true), "Calendar sync is on");
 });

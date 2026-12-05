@@ -46,7 +46,7 @@ test("nothing claims what may not have happened (NN-11, BIZ-5)", () => {
   assert.doesNotMatch(wiz, /couldn't be sent, so the workspace was not activated/, "an invitation can also be canceled meanwhile");
   assert.match(wiz, /"The owner's invitation wasn't sent, so the workspace isn't active yet\. Everything you entered is saved\. Fix the problem below, then select Try again\."/);
   assert.doesNotMatch(wiz, /so they were sent a sign in link instead/, "shown even when the email failed");
-  assert.match(wiz, /so the invitation is a sign in link\. Signing in through it adds this business to their account\./);
+  assert.match(wiz, /so the invitation is a sign-in link\. Signing in through it adds this business to their account\./);
   assert.doesNotMatch(wiz, /Canceled meanwhile/);
 
   const review = src("wizard/ReviewStep.jsx");
