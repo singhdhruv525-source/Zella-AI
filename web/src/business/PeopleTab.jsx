@@ -1,9 +1,9 @@
 // One business's page, People tab. Moved from BusinessDetails.jsx unchanged (BIZ-30); the page shell passes
 // what it worked out from business_detail.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pill } from "../OwnerOverview";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { resendAt } from "./people";
+import { resendAt, roleChoices, roleLabel } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
@@ -34,7 +34,18 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
       // the invitation this page shows: the server refuses it if a newer one exists or it changed
       button: "Cancel invitation", danger: true, reason: { min: 10, max: 300 }, run: call("invitation_cancel", { invitationId: owner?.id }), onDone: done("The owner's invitation is canceled.") },
   };
-  const memberDialog = (m, kind) => kind === "status"
+  // R7 (D-115): the new role is chosen in the dialog; the server saves it only from the role this page showed
+  const [nextRole, setNextRole] = useState("");
+  const roleDialog = (m) => ({
+    title: `Change ${m.name || "this member"}'s role?`,
+    body: `They are ${roleLabel(m.role)} now. The new role decides what they can see and do in this business's workspace. Owners change only through an ownership transfer.`,
+    button: "Change role", reason: { min: 10, max: 300 }, needsRole: m,
+    run: (reason) => callOwnerFunction("member_set_role", { businessId, userId: m.user_id, role: nextRoleRef.current, expected: m.role, reason }),
+    onDone: async (r) => { setNextRole(""); await done(`Role changed to ${roleLabel(r?.role)}.`)(r); },
+  });
+  const nextRoleRef = useRef("");
+  nextRoleRef.current = nextRole;
+  const memberDialog = (m, kind) => kind === "role" ? roleDialog(m) : kind === "status"
     ? { title: m.status === "active" ? "Deactivate this member?" : "Reactivate this member?",
         body: m.status === "active" ? "They lose access to this business's workspace until they are reactivated." : "They get access to this business's workspace again.",
         button: m.status === "active" ? "Deactivate" : "Reactivate", danger: m.status === "active", reason: { min: 10, max: 300 },
@@ -56,8 +67,17 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         </div>
       )}
       {d && (
-        <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={!d.needsCheck || checked}
-          onRun={d.run} onDone={d.onDone} onClose={() => { setDialog(null); setChecked(false); }}>
+        <ActionConfirm title={d.title} body={d.body} button={d.button} danger={d.danger} reason={d.reason} ready={(!d.needsCheck || checked) && (!d.needsRole || Boolean(nextRole))}
+          onRun={d.run} onDone={d.onDone} onClose={() => { setDialog(null); setChecked(false); setNextRole(""); }}>
+          {d.needsRole && (
+            <label className="owner-field">
+              <span>New role</span>
+              <select value={nextRole} onChange={(e) => setNextRole(e.target.value)}>
+                <option value="">Choose a role</option>
+                {roleChoices(d.needsRole).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+          )}
           {d.needsCheck && (
             <label className="bd-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> I checked who is asking, as the identity check says</label>
           )}
@@ -85,6 +105,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                         {["active", "suspended"].includes(m.status) && (
                           <button type="button" className="owner-secondary-button op-small" onClick={() => setDialog(memberDialog(m, "status"))}>{m.status === "active" ? "Deactivate" : "Reactivate"}</button>
                         )}
+                        {roleChoices(m).length > 0 && <button type="button" className="owner-secondary-button op-small" onClick={() => { setNextRole(""); setDialog(memberDialog(m, "role")); }}>Change role</button>}
                         {m.two_step === true && <button type="button" className="owner-secondary-button op-small" onClick={() => { setChecked(false); setDialog(memberDialog(m, "mfa")); }}>Reset two step sign in</button>}
                       </td>
                     )}

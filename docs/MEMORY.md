@@ -1189,6 +1189,10 @@ most often needed:
   (`sql/zella_business_member_admin.sql`, built, not applied) and only from what the page showed; until that file is
   applied they answer that the database update is needed. Pack grants by RPC rely on `sql/zella_admin_mfa.sql` (lane A)
   for two step sign in in the database: apply it before the pack grant page is used.
+- **Change a member's role from the admin business page (#169 rebuild R7; D-115, owner, 5 Dec 2026):** admin, manager,
+  staff and viewer only; owners are made and changed only by ownership transfer (G4). `zella_admin_member_set_role`
+  (server only, `businesses.manage` checked again, a reason, from the role the page showed, audited
+  `member.role_changed`; `sql/zella_admin_member_role.sql`, built, not applied).
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
   default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The

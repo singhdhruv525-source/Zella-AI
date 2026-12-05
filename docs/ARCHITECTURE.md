@@ -106,6 +106,11 @@ flowchart LR
 | Staff | assigned and team work: calls, callbacks, bookings, messages, records | money settings, other staff's private data, transcripts unless the owner allows |
 | Viewer | read only; no amounts; no transcripts | any write |
 
+A Zella Voice admin with `businesses.manage` can change a member's role between admin, manager, staff and viewer from
+the admin business page, with a reason and only from the role the page showed, audited (`member.role_changed`); an owner
+is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownership transfer, G4). Built, not applied:
+`sql/zella_admin_member_role.sql` (#169 rebuild R7).
+
 **REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
 - `businesses.view` / `businesses.manage`
 - `telephony.manage`
