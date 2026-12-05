@@ -38,6 +38,9 @@
 --      'TENANT_MISMATCH: <reason>' with errcode 23514, and the sanitized jsonb as DETAIL (for a signed in person without
 --      the other business and the record IDs, SEC-14). It writes nothing. Service role only; guard triggers are
 --      security definer functions and call it as their owner (SEC-6).
+--   5. zella_tenant_mismatches_fingerprint() returns text: the one fingerprint of the table (columns, constraints,
+--      indexes, policies, table and column grants, triggers by their full definition, row security), used by this
+--      file's version guard, the rollback and the DEPLOY_ORDER pre-apply check (ARC-7). Owner only.
 --   Input keys: function, reason, actor_kind (member, call, link, webhook, worker, api_key, scheduler, service),
 --   business_id, other_business_id, ids (an object, at most 10 keys).
 -- NOT INCLUDED (named gaps): an audited admin read of tenant_mismatches (TEN-6; until then the alert is the signal),
@@ -75,7 +78,8 @@ begin
       ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
-      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants) loop
+      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false'),
+      ('public.zella_tenant_mismatches_fingerprint()', '974317ff96bac6cfbae331650f3bf821', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants) loop
     if to_regprocedure(f.sig) is not null and (md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want
         or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(f.sig), 'execute'), ',' order by r)
               from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> f.grants) then
@@ -83,25 +87,45 @@ begin
     end if;
   end loop;
   if to_regclass('public.tenant_mismatches') is not null then
-    -- the whole table as this file makes it: columns (name, type, not null, default), constraints, indexes, policies,
-    -- grants, the append only trigger and row security (the same fingerprint as the rollback and the DEPLOY_ORDER check)
-    select md5(concat_ws('|',
-          (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
-             from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches'),
-          (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = to_regclass('public.tenant_mismatches')),
-          (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = to_regclass('public.tenant_mismatches')),
-          (select string_agg(policyname || ':' || permissive || ':' || array_to_string(roles, ' ') || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by policyname)
-             from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches'),
-          (select string_agg(r || ':' || x || ':' || has_table_privilege(r, to_regclass('public.tenant_mismatches')::oid, x), ',' order by r, x)
-             from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
-          (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
-             from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
-          (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) into cols;
-    if cols is distinct from '8a35c7e22aa9aaa637e18ea94aed59cb' then
+    -- the whole table as this file makes it (the one fingerprint, zella_tenant_mismatches_fingerprint, below); a table
+    -- without that function is not this file's either
+    if to_regprocedure('public.zella_tenant_mismatches_fingerprint()') is null then
+      raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
+    end if;
+    execute 'select public.zella_tenant_mismatches_fingerprint()' into cols;
+    if cols is distinct from 'b597dc272cfffb53384cf2cd4d34ae4b' then
       raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
     end if;
   end if;
 end $$;
+
+-- The one fingerprint of the table as this file makes it (ARC-7), used by the version guard above, the rollback and the
+-- DEPLOY_ORDER pre-apply check: columns (name, type, not null, default), constraints (definition and whether validated),
+-- indexes (definition, valid, ready), policies (with USING and WITH CHECK), table and column grants for anon,
+-- authenticated, public and service_role, triggers (their full definition, so a column list or a WHEN condition counts,
+-- and whether enabled) and row security (on and forced). Owner only; nothing else runs it.
+create or replace function public.zella_tenant_mismatches_fingerprint()
+returns text language sql stable set search_path = '' as $$
+  select md5(concat_ws('|',
+    (select string_agg(c.column_name || ':' || c.data_type || ':' || c.is_nullable || ':' || coalesce(c.column_default, '-'), ',' order by c.ordinal_position)
+       from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'tenant_mismatches'),
+    (select string_agg(k.conname || ':' || pg_catalog.pg_get_constraintdef(k.oid) || ':' || k.convalidated::text, ',' order by k.conname)
+       from pg_catalog.pg_constraint k where k.conrelid = pg_catalog.to_regclass('public.tenant_mismatches')),
+    (select string_agg(pg_catalog.pg_get_indexdef(i.indexrelid) || ':' || i.indisvalid::text || ':' || i.indisready::text, ',' order by pg_catalog.pg_get_indexdef(i.indexrelid))
+       from pg_catalog.pg_index i where i.indrelid = pg_catalog.to_regclass('public.tenant_mismatches')),
+    (select string_agg(p.policyname || ':' || p.permissive || ':' || array_to_string(p.roles, ' ') || ':' || p.cmd || ':' || coalesce(p.qual, '') || ':' || coalesce(p.with_check, ''), ',' order by p.policyname)
+       from pg_catalog.pg_policies p where p.schemaname = 'public' and p.tablename = 'tenant_mismatches'),
+    (select string_agg(r || ':' || x || ':' || pg_catalog.has_table_privilege(r, pg_catalog.to_regclass('public.tenant_mismatches')::oid, x)
+                       || ':' || case when x in ('select', 'insert', 'update', 'references')
+                                      then pg_catalog.has_any_column_privilege(r, pg_catalog.to_regclass('public.tenant_mismatches')::oid, x)::text else '-' end,
+                       ',' order by r, x)
+       from unnest(array['anon', 'authenticated', 'public', 'service_role']) r,
+            unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
+    (select string_agg(pg_catalog.pg_get_triggerdef(t.oid) || ':' || t.tgenabled::text, ',' order by t.tgname)
+       from pg_catalog.pg_trigger t where t.tgrelid = pg_catalog.to_regclass('public.tenant_mismatches') and not t.tgisinternal),
+    (select c.relrowsecurity::text || c.relforcerowsecurity::text from pg_catalog.pg_class c where c.oid = pg_catalog.to_regclass('public.tenant_mismatches'))));
+$$;
+revoke all on function public.zella_tenant_mismatches_fingerprint() from public, anon, authenticated, service_role;
 
 create table if not exists public.tenant_mismatches (
   id uuid primary key default gen_random_uuid(),

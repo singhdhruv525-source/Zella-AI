@@ -644,7 +644,7 @@ the From address. Each step needs the owner's approval on its own, with a backup
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table
 `tenant_mismatches` and the functions `zella_record_tenant_mismatch(jsonb)` (record plus one grouped urgent
 `tenant_mismatch` alert), `zella_refuse_tenant_mismatch(jsonb)` (raises `TENANT_MISMATCH: <reason>`, errcode 23514)
-and `zella_tenant_mismatch_clean(jsonb)`. It changes no existing function or table. It comes **before** any file
+`zella_tenant_mismatch_clean(jsonb)` and `zella_tenant_mismatches_fingerprint()` (the one table fingerprint the checks below use). It changes no existing function or table. It comes **before** any file
 that calls these functions (the tenant isolation groups G1, G3 and G6 that adopt it). Each step needs the owner's
 approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
@@ -655,25 +655,18 @@ approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
    ```sql
    select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
           to_regprocedure('public.zella_mfa_satisfied()') is not null,
-          to_regclass('public.tenant_mismatches') is null
-            or md5(concat_ws('|',
-                   (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
-                      from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches'),
-                   (select string_agg(conname || ':' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where conrelid = to_regclass('public.tenant_mismatches')),
-                   (select string_agg(pg_get_indexdef(indexrelid), ',' order by pg_get_indexdef(indexrelid)) from pg_index where indrelid = to_regclass('public.tenant_mismatches')),
-                   (select string_agg(policyname || ':' || permissive || ':' || array_to_string(roles, ' ') || ':' || cmd || ':' || coalesce(qual, '') || ':' || coalesce(with_check, ''), ',' order by policyname)
-                      from pg_policies where schemaname = 'public' and tablename = 'tenant_mismatches'),
-                   (select string_agg(r || ':' || x || ':' || has_table_privilege(r, to_regclass('public.tenant_mismatches')::oid, x), ',' order by r, x)
-                      from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
-                   (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
-                      from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
-                   (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) = '8a35c7e22aa9aaa637e18ea94aed59cb',
-          -- each of the four functions absent, or this file's definition with this file's grants
+          -- the table absent, or exactly this file's (its one fingerprint function; run only when it exists)
+          case when to_regclass('public.tenant_mismatches') is null then true
+               when to_regprocedure('public.zella_tenant_mismatches_fingerprint()') is null then false
+               else (xpath('/row/f/text()', query_to_xml('select public.zella_tenant_mismatches_fingerprint() as f', false, true, '')))[1]::text
+                    = 'b597dc272cfffb53384cf2cd4d34ae4b' end,
+          -- each of the five functions absent, or this file's definition with this file's grants
           not exists (select 1 from (values
               ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
               ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
               ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
-              ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants)
+              ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false'),
+              ('public.zella_tenant_mismatches_fingerprint()', '974317ff96bac6cfbae331650f3bf821', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants)
             where to_regprocedure(sig) is not null and (md5(pg_get_functiondef(to_regprocedure(sig))) <> want
               or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(sig), 'execute'), ',' order by r)
                     from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> grants));

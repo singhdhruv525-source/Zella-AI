@@ -94,7 +94,8 @@ if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then
 # a grant change is drift too: an added EXECUTE grant changes who may call a security definer function (SEC-6). The
 # rollback refuses and keeps the function; a second apply refuses as well (VERSION_MISMATCH), nothing changed.
 for g in "zella_record_tenant_mismatch(jsonb) to authenticated" "zella_refuse_tenant_mismatch(jsonb) to anon" \
-         "zella_tenant_mismatch_clean(jsonb) to public" "zella_tenant_mismatches_append_only() to service_role"; do
+         "zella_tenant_mismatch_clean(jsonb) to public" "zella_tenant_mismatches_append_only() to service_role" \
+         "zella_tenant_mismatches_fingerprint() to authenticated"; do
   fn=${g% to *}; role=${g##* to }
   "${P[@]}" -c "grant execute on function public.$fn to $role" > /dev/null
   if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback dropped $fn after a grant change"; fi
@@ -117,16 +118,22 @@ changes=(
   "create policy zt6_open on $T for select to authenticated using (true)|drop policy zt6_open on $T"
   "grant select on $T to authenticated|revoke select on $T from authenticated"
   "alter table $T disable trigger zella_tenant_mismatches_append_only|alter table $T enable trigger zella_tenant_mismatches_append_only"
-  "alter table $T disable row level security|alter table $T enable row level security")
+  "alter table $T disable row level security|alter table $T enable row level security"
+  "grant select (ids) on $T to authenticated|revoke select (ids) on $T from authenticated"
+  "drop trigger zella_tenant_mismatches_append_only on $T; create trigger zella_tenant_mismatches_append_only before update of alert_id or delete on $T for each row execute function public.zella_tenant_mismatches_append_only()|drop trigger zella_tenant_mismatches_append_only on $T; create trigger zella_tenant_mismatches_append_only before update or delete on $T for each row execute function public.zella_tenant_mismatches_append_only()"
+  "drop trigger zella_tenant_mismatches_append_only on $T; create trigger zella_tenant_mismatches_append_only before update or delete on $T for each row when (old.scope = 'platform') execute function public.zella_tenant_mismatches_append_only()|drop trigger zella_tenant_mismatches_append_only on $T; create trigger zella_tenant_mismatches_append_only before update or delete on $T for each row execute function public.zella_tenant_mismatches_append_only()")
 for c in "${changes[@]}"; do
   change=${c%%|*}; undo=${c#*|}
   "${P[@]}" -c "$change" > /dev/null
   if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback dropped a changed table ($change)"; fi
   [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$("${P[@]}" -c "select to_regclass('public.tenant_mismatches') is not null")" = t ] || fail "table drift refusal ($change): $out"
+  if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a changed table ($change)"; fi
+  [[ "$out" == *VERSION_MISMATCH* ]] || fail "table drift apply ($change): $out"
+  [ "$("${P[@]}" -c "$check" | cut -d'|' -f3)" = f ] || fail "the pre-apply check passed a changed table ($change)"
   "${P[@]}" -c "$undo" > /dev/null
 done
 [ "$(state)" = "$after" ] || fail "could not restore after the table drift checks"
-ok "the rollback refuses a changed table (a column, a constraint, an index, a policy, a grant, its trigger, its row security) and keeps it (ROLLBACK_DRIFT)"
+ok "a changed table (a column, a constraint, an index, a policy, a table or column grant, its trigger disabled, narrowed to some columns or given a condition, its row security) is refused by the rollback (kept), a second apply and the pre-apply check"
 
 PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback > /dev/null 2>&1; rollback > /dev/null 2>&1
 [ "$(state)" = "$before" ] || fail "the rollback did not restore production's catalog exactly"
