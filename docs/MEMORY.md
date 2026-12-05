@@ -615,7 +615,8 @@ most often needed:
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
-  held unchanged; Stripe's delete releases it under its own key; its answer re-creates the credit (`credit_r<k>`) for the
+  held unchanged; Stripe's delete releases the held changes under their own keys one at a time, oldest first, each
+  after the one before was answered or refused (CodeAnt I); the last answer re-creates the credit (`credit_r<k>`) for the
   bill's total. Inside the last hour the confirm is refused `CHANGE_AFTER_RENEWAL` (lead review of b19171a9: a held
   change would carry a stale quote); the owner changes after the renewal.
   Once the change is paid: unpaid bill = void then v<n+1> on the same row (C1 `replaces`); paid = credit swapped (delete

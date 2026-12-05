@@ -20,7 +20,8 @@
 --          and the change stays previewed (its quote is valid 15 minutes and would be stale after the renewal; lead
 --          review of b19171a9, replacing the earlier "wait for the renewal" rule);
 --        - anything else: queued at once, as before.
---   3. Once Stripe deleted the credit, the held change is queued under its original key. If Stripe refuses the delete
+--   3. Once Stripe deleted the credit, the held changes are queued under their original keys one at a time, oldest
+--      first, each only after the one before it was answered or refused (CodeAnt I). If Stripe refuses the delete
 --      because the renewal already used the credit, the credit is recorded as applied and the change is queued at once.
 --   4. Once Stripe answered the change (its invoice exists: zella_stripe_after_upgrade, new; zella_stripe_after_extra_update,
 --      one exact line), the credit is re-created for the bill's current total (key ...:v<n>:credit_r<k>). No other
@@ -358,9 +359,14 @@ begin
   v_free := b.status <> 'issuing' and (b.status <> 'replacing' or b.replace_stage = 'change') and b.credit_status in ('none', 'deleted', 'applied')
             and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
                               and o.kind in ('prepay_credit', 'prepay_credit_r') and o.status in ('pending', 'sending', 'retry_wait'));
-  -- 1. held changes go, under their original keys, once the credit is gone
+  -- 1. held changes go, under their original keys, once the credit is gone: one at a time (CodeAnt I), the oldest unsent
+  -- one, and only while no released change's command is still on its way (pending, sending or retry_wait), so two
+  -- updates of the same Stripe subscription are never in flight together. The next is released by the tick its
+  -- after-send runs (zella_prepaid_after_change); a refused one frees it through the sweep.
+  v_free := v_free and not exists (select 1 from jsonb_array_elements(b.waiting_changes) x join public.billing_outbox o on o.idempotency_key = x ->> 'key'
+                                     where (x ->> 'sent')::boolean and o.status in ('pending', 'sending', 'retry_wait'));
   for e in select * from jsonb_array_elements(b.waiting_changes) loop
-    if not (e ->> 'sent')::boolean and v_free then
+    if not (e ->> 'sent')::boolean and v_free and v_out <> 'released' then
       perform public.zella_billing_outbox_add(b.business_id, e ->> 'kind', e ->> 'key', e ->> 'method', e ->> 'path', e -> 'body', e ->> 'local_kind', (e ->> 'local_id')::uuid);
       e := e || jsonb_build_object('sent', true, 'sent_at', now());
       v_out := 'released';

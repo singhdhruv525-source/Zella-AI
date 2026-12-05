@@ -11,7 +11,8 @@
 # invoice list); the paid path (credit swapped for the new total, never two at once, a top-up, the period opens only
 # with both paid); the last hour (the confirm refused CHANGE_AFTER_RENEWAL with renews_at, nothing queued or held); a
 # confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
-# refund alert); in the last hour no swap and the renewal "over-credited" alert; server only; the rollback refuses while
+# refund alert); in the last hour no swap and the renewal "over-credited" alert; held changes released one at a time
+# (CodeAnt I); server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -356,6 +357,31 @@ move "$BK" '-10 minutes'; EK=$(bill "$BK" "extract(epoch from period_start)::big
 [ "$(evt invoice.paid "$(inv in_KR paid subscription_cycle cus_K sub_K 0 0 "$EK" price_K2:129900 item:ii_KR2:-129900)")" = applied ] \
   && [ "$(nalert "$BK" prepaid_topup_owed_renewal)" = 1 ] \
   && ok "the \$0 renewal with an owed top-up raises the urgent alert \"owed top-up at renewal: G-38 not built\"" || bad "K renewal $(nalert "$BK" prepaid_topup_owed_renewal)"
+
+# ---- held changes are released one at a time (CodeAnt I on #708): an upgrade, then an extra line, never both in flight
+xgate() { srv "select public.zella_prepaid_change_gate('$1', 'extra_update', 'extra:test-$2:1', 'POST', '/v1/subscriptions/sub_$2', '{\"proration_behavior\":\"always_invoice\"}', null, null)"; }
+xanswered() { # the extra line's answer, as its after-send hands it to the bill (its own line checks are not part of this test)
+  q "update public.billing_outbox set status = 'sent', updated_at = now() where business_id = '$1' and kind = 'extra_update' and status in ('pending', 'sending')" > /dev/null
+  q "select public.zella_prepaid_after_change(o) from public.billing_outbox o where business_id = '$1' and kind = 'extra_update'" > /dev/null; }
+BI=$(newbiz Ilex I '5 days'); BJ=$(newbiz Juniper J '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+chain "$BI" I 109900; chain "$BJ" J 109900
+CI=$(upgrade "$BI" I); confirm "$BI" "$CI" > /dev/null; xgate "$BI" I > /dev/null
+CJ=$(upgrade "$BJ" J); confirm "$BJ" "$CJ" > /dev/null; xgate "$BJ" J > /dev/null
+[ "$(bill "$BI" "credit_status || jsonb_array_length(waiting_changes)")" = deleting2 ] || bad "I setup $(bill "$BI" "credit_status || jsonb_array_length(waiting_changes)")"
+sent "$BI" prepay_credit_delete ii_IC '{"deleted":true}' > /dev/null
+[ "$(ncmd "$BI" upgrade)/$(ncmd "$BI" extra_update)" = "1/0" ] && ok "the credit deleted: only the oldest held change (the upgrade) is released; the extra line waits (CodeAnt I)" \
+  || bad "I first release: upgrade $(ncmd "$BI" upgrade) extra $(ncmd "$BI" extra_update)"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(ncmd "$BI" extra_update)" = 0 ] && ok "while the upgrade's command is in flight, the sweep releases nothing more" || bad "I sweep released $(ncmd "$BI" extra_update)"
+sent "$BI" upgrade sub_I '{"latest_invoice":"in_IX"}' > /dev/null
+[ "$(ncmd "$BI" extra_update)/$(ncmd "$BI" prepay_credit_r)" = "1/0" ] && ok "Stripe answered the upgrade: then the extra line is released; the credit waits for it" \
+  || bad "I second release: extra $(ncmd "$BI" extra_update) credit_r $(ncmd "$BI" prepay_credit_r)"
+xanswered "$BI"
+[ "$(ncmd "$BI" prepay_credit_r)" = 1 ] && ok "both changes answered: the credit comes back once" || bad "I credit_r $(ncmd "$BI" prepay_credit_r)"
+sent "$BJ" prepay_credit_delete ii_JC '{"deleted":true}' > /dev/null
+[ "$(ncmd "$BJ" upgrade)/$(ncmd "$BJ" extra_update)" = "1/0" ] || bad "J first release $(ncmd "$BJ" upgrade) $(ncmd "$BJ" extra_update)"
+refused "$BJ" upgrade > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(ncmd "$BJ" extra_update)" = 1 ] && ok "a refused first change still frees the next one (the sweep releases it)" || bad "J after refusal $(ncmd "$BJ" extra_update)"
 
 # ---- server only, and the rollback guard
 while read -r f; do
