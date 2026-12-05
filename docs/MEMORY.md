@@ -657,6 +657,10 @@ most often needed:
   a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
   the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
   pop-up and the callback remain (D-83). Built in `sql/zella_tool_policy_shared.sql` (#235, built, not applied).
+- **Emergency alert email (owner, 4 Dec 2026):** an emergency is emailed to the business's owners and admins from
+  Zella Voice, always: nobody can turn it off (other optional emails keep their preferences). The time is on the
+  business's clock, the button opens the call, and no caller details are in it. The CRM call view shows the real outbox
+  state. Built on #235 (`sql/zella_emergency_alert_email.sql`, built, not applied; #235 merges first).
 - **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
