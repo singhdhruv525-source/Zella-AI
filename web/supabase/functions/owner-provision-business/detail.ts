@@ -106,7 +106,7 @@ export const STAFF_INVITE_ERRORS: Record<string, [string, number]> = {
   BAD_EMAIL: ["Enter a full email address, like name@example.com. Nothing was saved.", 400],
   REASON_REQUIRED: ["Give a reason of 10 to 300 characters. Nothing was saved.", 400],
   ALREADY_A_MEMBER: ["This email is already a member of this business. Nothing was saved.", 409],
-  ALREADY_INVITED: ["This email already has an open invitation. Use Send again on it instead. Nothing was saved.", 409],
+  ALREADY_INVITED: ["This email already has an open invitation. Use Resend invitation on it instead. Nothing was saved.", 409],
   TEAM_LIMIT_REACHED: ["Every seat on this business's plan is taken. Change the plan or remove someone first. Nothing was saved.", 409],
   TOO_MANY_INVITES: ["Too many invitations for this business in a short time (20 an hour, 60 a day). Try again later. Nothing was saved.", 429],
   RESEND_TOO_SOON: ["An email for this invitation went out less than 10 minutes ago. Try again after that. Nothing was changed.", 409],

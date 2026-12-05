@@ -1208,7 +1208,9 @@ most often needed:
   without the email address); the business app's limits; the unique index `business_invitations_one_open_staff` (one
   open staff invitation per business and email, for the business app's writes too); staff-invite's
   `asPlatformAdmin` mode sends only through `zella_invite_email_gate`; each active owner gets one in-app notice
-  (D-151). D-150 (refused while stopped for non-payment) is built after R12b merges. The seat line in the invite
+  (D-151), and "joined your team" goes to each active owner when the inviter isn't on the team
+  (`sql/zella_staff_joined_owners.sql`; before, it went to the Zella Voice admin). One name for the action:
+  "Resend invitation". D-150 (refused while stopped for non-payment) is built after R12b merges. The seat line in the invite
   pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by

@@ -1,6 +1,6 @@
 -- Zella Voice: undo sql/zella_admin_staff_invite_manage.sql exactly (#169 rebuild R8): drops
 -- zella_admin_staff_invite_resend and zella_admin_staff_invite_cancel. Every invitation and audit row is kept (DB-4): an
--- invitation sent again or cancelled while it was applied stays as it is. Deploy the previous owner-provision-business
+-- invitation resent or canceled while it was applied stays as it is. Deploy the previous owner-provision-business
 -- and web build first; run this before sql/rollback/zella_admin_staff_invite_rollback.sql. A function that isn't this
 -- file's version stops it (ROLLBACK_DRIFT) and nothing changes. Safe to run twice. Read committed only, under the
 -- zella_schema_change lock. Verify: tests/admin_staff_invite_manage/run.sh.

@@ -1,7 +1,7 @@
--- Zella Voice: Send again and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
+-- Zella Voice: Resend invitation and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
 -- docs/admin/PR169_REBUILD_PLAN.md item 7; owner decisions D-113 and D-115 of 5 Dec 2026; rules TEN-3, TEN-7, SEC-7,
 -- SEC-18, DB-8, DB-13, NN-3).
--- Before this file only a member of the business could send a staff invitation again or cancel it
+-- Before this file only a member of the business could resend a staff invitation or cancel it
 -- (zella_resend_invitation, zella_cancel_invitation), so one whose email was held (invitation emails off), failed or
 -- never finished had no way out from the admin page.
 --   zella_admin_staff_invite_resend(actor, business, invitation, reason): reopens it the way the business app's resend
