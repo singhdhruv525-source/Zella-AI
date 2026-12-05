@@ -64,7 +64,7 @@ async function seedDone(scenario) {
   return seeds.get(scenario);
 }
 
-async function open(browser, look, viewport, url, { video = null, role = "owner" } = {}) {
+async function open(browser, look, viewport, url, { video = null, role = "owner", stop = null } = {}) {
   const seeded = await seedDone(new URL(url, "http://x").searchParams.get("scenario") ?? "");
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, ...(video ? { recordVideo: { dir: video, size: viewport } } : {}) });
   const hits = [];
@@ -78,6 +78,7 @@ async function open(browser, look, viewport, url, { video = null, role = "owner"
       const fn = u.pathname.includes("/rpc/") ? u.pathname.split("/rpc/")[1] : null;
       if (fn === "zella_my_workspaces") return route.fulfill({ json: [workspace(role)] });
       if (fn === "zella_workspace_navigation") return route.fulfill({ json: NAV(role) });
+      if (fn === "zella_payment_stop_state" && stop) return route.fulfill({ json: stop });   // the server's payment stop (#683)
       return route.fulfill({ json: fn ? null : [], headers: { "content-range": "*/0" } });
     }
     hits.push(`${req.method()} ${u.hostname}${u.pathname}`);
@@ -285,32 +286,51 @@ async function shot(page, look, width, state, axeSource) {
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it off asks first, saying what changes`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay off?")
         && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
-        // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early, service stops on the renewal date if unpaid
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("7 days before your renewal date")
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Service stops on your renewal date until the bill is paid.")
+        // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early; unpaid on the renewal date, the receptionist and
+        // automations pause ("pause" everywhere, main, 5 Dec 2026), and calls go to the business's own number when set (D-76)
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. Calls go to your fallback number, if one is set.")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Keep Auto pay on')").count()) === 1
         && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
-      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn off')");
+      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
       await t.page.waitForSelector(".zpay-note:has-text('Turning Auto pay off')", { timeout: 5000 }).catch(() => {});
       const pending = await t.page.locator(".zpay-note:has-text('Turning Auto pay off')").count();
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false"
         && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      // D-137: the renewal date is the deadline while it is ahead; once it has passed unpaid (the stand in's renewal date,
-      // 30 Nov 2026) service is stopped; a deadline in the past is never shown (UX-1, lead review of #702)
+      // Main's ruling on #702: the stand in's renewal date (30 Nov 2026) has passed with its bill open, and the server's stop
+      // isn't known here (no answer): a neutral line, never "paused" from the browser's date (NN-6, UX-1); no
+      // "payment didn't go through" with Auto pay off (nothing was charged, owner MUST 3)
       const lead = await t.page.locator(".zpay-lead").innerText();
       const ended = Date.parse("2026-11-30T00:00:00Z") <= Date.now();
-      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && !lead.includes("by then") === ((await t.page.locator(".zpay-alert").count()) > 0 || ended)
-        && (ended ? lead === "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on." : lead.includes("Your plan renews on")), lead);
+      check(`${tag}: off only after Stripe's change came back (pending first); no pause claimed without the server`, pending === 1 && (await t.page.locator(".zpay-alert").count()) === 0
+        && (ended ? lead === "Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep your AI receptionist and automations on." : lead.includes("Your plan renews on"))
+        && !/paused|stopped/.test(lead), lead);
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it on asks first too`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay on?"));
       await shot(t.page, look, width, "autopay-confirm-on", axeSource);
-      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn on')");
+      await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay on')");
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "true" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
       check(`${tag}: back on: renews on the date, the saved card`, (await t.page.locator(".zpay-lead").innerText()).includes("We'll charge your Visa •••• 4242"));
       check(`${tag}: no page errors, nothing left this machine`, t.errors.length === 0 && t.hits.length === 0, [...t.errors, ...t.hits].join("; "));
       await t.ctx.close();
+      // the server says the stop is in force for the unpaid renewal (zella_payment_stop_state, #691): one alert, danger
+      // tone, with a word and an icon (UX-14); the lead keeps the fact; Pay now stays on the listed bill
+      const z = await open(browser, look, width.viewport, `/app/settings/billing/invoices?scenario=`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+      await z.page.waitForSelector(".zpay-autopay [role=switch]", { timeout: 10000 }).catch(() => {});
+      await z.page.click(".zpay-autopay [role=switch]");
+      await z.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await z.page.waitForTimeout(500);
+      await z.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
+      await z.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
+      const alerts = await z.page.locator(".zpay-alert").allInnerTexts();
+      check(`${tag}: paused by the server: one danger alert with the words, the lead keeps the date`, alerts.length === 1 && (await z.page.locator(".zpay-alert.is-danger .ba-icon").count()) === 1
+        && alerts[0].includes("Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Your AI receptionist isn't answering calls. Pay the bill under Invoices to turn them back on.")
+        && (await z.page.locator(".zpay-lead").innerText()).startsWith("Your renewal date was ")
+        && (await z.page.locator(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')").count()) === 1, alerts.join(" | "));
+      await shot(z.page, look, width, "autopay-off-paused", axeSource);
+      check(`${tag} paused: no page errors, nothing left this machine`, z.errors.length === 0 && z.hits.length === 0, [...z.errors, ...z.hits].join("; "));
+      await z.ctx.close();
     }
   }
   // turning Auto pay on with no saved card: the dialog offers Update card first, and nothing changes
@@ -318,12 +338,12 @@ async function shot(page, look, width, state, axeSource) {
     const n = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=nocard`);
     await n.page.waitForSelector(".zpay-autopay [role=switch]", { timeout: 10000 }).catch(() => {});
     await n.page.click(".zpay-autopay [role=switch]");
-    await n.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn off')");
+    await n.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay off')");
     await n.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false" && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
     await n.page.click(".zpay-autopay [role=switch]");
     await n.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await n.page.waitForTimeout(500);
     check("autopay no card: turning it on offers Update card first", await n.page.isVisible("[role=dialog]:has-text('Auto pay') button:has-text('Update card')")
-      && (await n.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Turn on')").count()) === 0);
+      && (await n.page.locator("[role=dialog]:has-text('Auto pay') button:has-text('Turn Auto pay on')").count()) === 0);
     await shot(n.page, LOOKS[0], WIDTHS[0], "autopay-needs-card", loadAxe());
     await n.ctx.close();
   }

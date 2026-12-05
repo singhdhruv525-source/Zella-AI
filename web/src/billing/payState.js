@@ -8,29 +8,46 @@ export function autopayWords(emailLive, card = "this card") {
   return { onText: `We'll charge ${card} on each renewal date.`, offText: "You'll pay each bill yourself." };
 }
 
-// Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and service
-// stops on the renewal date while it is unpaid. The rule itself lives in the database; these words only state it.
+// Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and the AI
+// receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main, 5 Dec 2026, BRD-4).
+// Calls then go to the business's fallback number when one is set (D-76, sql/zella_payment_stop_calls.sql; with none the
+// call ends politely). This page doesn't know whether one is set, so it uses the glossary's "not known" words (main,
+// 5 Dec 2026: wherever the receptionist is paused, say where calls go). The rule lives in the database; these words state it.
+const CALLS = "Calls go to your fallback number, if one is set.";
+const NOT_ANSWERING = "Your AI receptionist isn't answering calls.";
+const KEEP_ON = "your AI receptionist and automations";
 export function autopayOffRule() {
-  return "Your bill is ready 7 days before your renewal date. Service stops on your renewal date until the bill is paid.";
+  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. ${CALLS}`;
 }
 
-// "How you pay" with Auto pay off (D-137): the renewal date is the deadline only while it is ahead. Once it has passed
-// the bill is unpaid (only a paid plan bill moves the renewal date) and service is stopped, even while the subscription
-// still reads "active" (the payment stop's reason renewal_unpaid, #691); the date decides, never a deadline in the past
-// (UX-1). Past due before the renewal date: no deadline; the alert under it says what to do.
-export function autopayOffLead({ status, periodEnd, now }) {
+// "How you pay" with Auto pay off (main's ruling on #702, 5 Dec 2026). "Paused" comes only from the server's payment stop
+// (zella_payment_stop_state: paused, reason renewal_unpaid; NN-6, UX-1), never from the browser's clock, and is an alert,
+// not the lead (designer). The date only says whether the renewal date is ahead or has passed. "Pay" only when a payable
+// bill is listed (UX-10); a bill not issued yet is never asked for. stop: the server's answer, or null when not known.
+// kind: paused (alert), passed (text replaces the lead), ahead (text follows "Your plan renews on <date>."), none.
+export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
+  if (stop?.paused === true && stop.reason === "renewal_unpaid") {
+    return { kind: "paused", text: null, alert: `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${NOT_ANSWERING} `
+      + (hasOpenBill ? "Pay the bill under Invoices to turn them back on." : "Your bill will appear under Invoices shortly.") };
+  }
   const end = Date.parse(periodEnd ?? "");
-  if (!Number.isFinite(end)) return { stopped: false, text: null };
-  if (end <= now) return { stopped: true, text: "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on." };
-  return { stopped: false, text: status === "past_due" ? null : "Pay your bill by then to keep your service on." };
+  if (!Number.isFinite(end)) return { kind: "none", alert: null, text: null };
+  if (end <= now) {
+    return { kind: "passed", alert: null, text: hasOpenBill
+      ? `Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep ${KEEP_ON} on.`
+      : `Your renewal date has passed. Your new bill will appear under Invoices shortly.${stop?.paused === false ? " Nothing is paused." : ""}` };
+  }
+  if (status === "past_due") return { kind: "ahead", alert: null, text: null };
+  return { kind: "ahead", alert: null, text: hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
 }
 
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
-// and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date itself (D-137).
+// and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
+// (the date once, UX writer, 5 Dec 2026).
 export function nextPaymentLine({ amount, date, apKnown, apOn }) {
+  if (apKnown && !apOn) return `Next payment: ${amount}. Auto pay is off, so pay it by your renewal date.`;
   const head = `Next payment: ${amount} on ${date}.`;
-  if (!apKnown) return head;
-  return apOn ? `${head} Auto pay is on.` : `${head} Auto pay is off. Pay it by ${date} to keep your service on.`;
+  return apKnown ? `${head} Auto pay is on.` : head;
 }
 
 // billing-api's card_summary answer (review round 4): { card: null } is "no card"; a missing answer, or one without

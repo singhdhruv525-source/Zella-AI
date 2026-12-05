@@ -551,6 +551,15 @@ turns the stop on.
    `5104596d…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138): **merge and deploy only after**
+   step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull request #703) are applied, because the
+   Payments panel's Turn Auto pay off dialog says the bill is ready to pay 7 days before the renewal date and that the AI
+   receptionist and automations pause on the renewal date while it is unpaid; neither is true before them (`NN-11`).
+   The panel says "paused" only from `zella_payment_stop_state` (reason `renewal_unpaid`), never from the date. Verify:
+   with Auto pay off, Settings, Billing and subscription, Invoices and payments shows the early bill under Invoices
+   in the 7 days before a renewal.
+   **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
+   renewal date in the browser; that pull request follows #702 and ships before step 6.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 

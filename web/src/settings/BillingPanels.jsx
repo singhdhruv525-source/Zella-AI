@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import PaymentsPanel from "../billing/PaymentsPanel";
+import { loadPaymentStop } from "../paymentStop";
 import { getBillingApi } from "../billing/billingApi";
 import { payPageAddress } from "../billing/payRedirect.js";
 import "../onboarding/onboarding.css";
@@ -144,7 +145,8 @@ export function PaymentsSettingsPanel({ w }) {
   const [cardReturned] = useState(() => new URLSearchParams(window.location.search).get("card") === "updated");   // read once: the panel tidies the address
   const base = window.location.pathname.startsWith("/app/preview") ? "/app/preview" : "/app";
   if (!api) return <Card title="Invoices and payments" sub="Loading…" />;
-  return <PaymentsPanel api={api} businessId={w.id} cardReturned={cardReturned}
+  // the server's payment stop (zella_payment_stop_state, #683): the one answer to "is service paused?" (NN-6)
+  return <PaymentsPanel api={api} businessId={w.id} cardReturned={cardReturned} loadStop={() => loadPaymentStop(supabase, w.id)}
     onOpenInvoice={(id) => openPayPage(`${base}/settings/billing/pay/${encodeURIComponent(id)}`, w.id)}
     onOpenPack={(code) => openPayPage(`${base}/settings/billing/pack/${encodeURIComponent(code)}`, w.id)} />;
 }

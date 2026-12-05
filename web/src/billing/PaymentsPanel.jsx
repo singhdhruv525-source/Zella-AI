@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffLead, autopayOffRule, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -25,7 +25,7 @@ const STATUS = { paid: ["good", "Paid"], open: ["heads", "Open"], payment_failed
 const cardLine = (c) => { const w = cardWords(c); return w ? `${w.brand} •••• ${w.last4}` : null; };
 const words = (err) => err?.words ?? err?.message ?? "Something went wrong. Please try again.";
 
-export default function PaymentsPanel({ api, businessId, cardReturned = false, onOpenInvoice, onOpenPack }) {
+export default function PaymentsPanel({ api, businessId, cardReturned = false, loadStop, onOpenInvoice, onOpenPack }) {
   const [view, setView] = useState({ kind: "list" });
   const [data, setData] = useState({ status: "loading" });
   const update = useCardUpdate(api, businessId);
@@ -35,8 +35,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
     window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
   }, [cardReturned]);
   const fetchAll = () => Promise.all([api.overview(businessId), api.invoices(businessId), api.cardSummary(businessId).catch(() => null),
-    api.autopayStatus ? api.autopayStatus(businessId).catch(() => null) : null])
-    .then(([overview, invoices, card, autopay]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay }), (error) => ({ status: "error", error }));
+    api.autopayStatus ? api.autopayStatus(businessId).catch(() => null) : null, loadStop ? loadStop().catch(() => null) : null])
+    .then(([overview, invoices, card, autopay, stop]) => ({ status: "ok", overview, invoices: Array.isArray(invoices) ? invoices : [], card, autopay, stop }), (error) => ({ status: "error", error }));
   // Auto pay (owner, 27 Nov 2026): a switch, confirmed in a short dialog both ways; Stripe's event changes it, so the
   // page looks again until the change is through
   const [ask, setAsk] = useState(null);   // { on } while the dialog is open
@@ -88,7 +88,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
       <p>{notOwner ? "Only the owner can see and pay invoices. Ask them, or contact Zella Voice support." : words(data.error)}</p>
       {!notOwner && <button type="button" className="ba-btn sm" onClick={() => load()}>Try again</button>}</div></div>;
   }
-  const { overview, invoices, card, autopay } = data;
+  const { overview, invoices, card, autopay, stop } = data;
   const sub = overview?.subscription;
   const active = sub?.current_period_end && ["active", "past_due"].includes(sub.status);
   const renews = active ? day(sub.current_period_end) : null;
@@ -97,7 +97,6 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // promise of an automatic charge is shown until it has loaded
   const apKnown = typeof autopay?.on === "boolean";
   const apOn = apKnown && autopay.on;
-  const offLead = autopayOffLead({ status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now() });
   const canSwitch = Boolean(apKnown && autopay.subscribed !== false && autopay.payments_live !== false && api.autopaySet);
   const needCard = ask?.on && (autopay?.has_card === false || !card);
   // a payment opens its own CRM page when the CRM gives the way (owner, 27 Nov 2026); else it opens here
@@ -106,8 +105,11 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // what's next when nothing is open: information only. Paying before Stripe makes the renewal invoice isn't offered
   // (owner decision, 27 Nov 2026)
   const openInvoices = invoices.filter((i) => i.payable);
+  // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
+  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0 })
+    : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
-  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && !(apKnown && !apOn && offLead.stopped)
+  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && offView.kind !== "paused" && offView.kind !== "passed"
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn })
     : null;
@@ -118,8 +120,9 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
-          : offLead.stopped ? offLead.text
-          : <>Your plan renews on <strong>{renews}</strong>.{offLead.text && !nextLine && <> {offLead.text}</>}</>}</p>
+          : offView.kind === "paused" ? <>Your renewal date was <strong>{renews}</strong>.</>
+          : offView.kind === "passed" ? offView.text
+          : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>
@@ -137,7 +140,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
           {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Check again</button></>}</p>}
         {apError && !ask && <p className="ba-error" role="alert">{apError}</p>}
         {nextLine && <p className="zpay-next" role="note"><Icon name="event" size="sm" /> {nextLine}</p>}
-        {sub?.status === "past_due" && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> A payment didn't go through. Pay it below, or update your card.</p>}
+        {offView.alert && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {offView.alert}</p>}
+        {/* one alert only; with Auto pay off nothing was charged, so no "payment didn't go through" (owner MUST 3, NN-11) */}
+        {sub?.status === "past_due" && !offView.alert && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {apOn
+          ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card."}</p>}
         {cardReturned && <p className="zpay-note" role="status"><Icon name="task_alt" size="sm" /> Your card is updated.</p>}
         <div className="zpay-actions">
           <button type="button" className="ba-btn" disabled={update.busy} onClick={update.run}><Icon name="credit_card" size="sm" /> {update.busy ? "Opening Stripe…" : "Update card"}</button>
@@ -149,10 +155,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
       {ask && (
         <Modal title={ask.on ? "Turn Auto pay on?" : "Turn Auto pay off?"} busy={apBusy} onClose={() => setAsk(null)}
           footer={<>
-            <button type="button" className="ba-btn" disabled={apBusy} onClick={() => setAsk(null)}>Cancel</button>
+            <button type="button" className="ba-btn" disabled={apBusy} onClick={() => setAsk(null)}>{ask.on ? "Keep Auto pay off" : "Keep Auto pay on"}</button>
             {needCard
               ? <button type="button" className="ba-btn primary" disabled={update.busy} onClick={() => { setAsk(null); update.run(); }}><Icon name="credit_card" size="sm" /> Update card</button>
-              : <button type="button" className="ba-btn primary" disabled={apBusy} onClick={() => setAutopay(ask.on)}>{apBusy ? "Saving…" : ask.on ? "Turn on" : "Turn off"}</button>}
+              : <button type="button" className="ba-btn primary" disabled={apBusy} onClick={() => setAutopay(ask.on)}>{apBusy ? (ask.on ? "Turning on…" : "Turning off…") : ask.on ? "Turn Auto pay on" : "Turn Auto pay off"}</button>}
           </>}>
           <div className="zpay-dialog">
             {ask.on

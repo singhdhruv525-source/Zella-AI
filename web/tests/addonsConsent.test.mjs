@@ -354,7 +354,7 @@ test("review round 3: the server's granted wins over a local failure; Auto pay u
   const f = { amount: "$249", date: "Dec 20", due: "Dec 23" };
   assert.equal(nextPaymentLine({ ...f, apKnown: false, apOn: false }), "Next payment: $249 on Dec 20.");
   assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: true }), "Next payment: $249 on Dec 20. Auto pay is on.");
-  assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: false }), "Next payment: $249 on Dec 20. Auto pay is off. Pay it by Dec 20 to keep your service on.");
+  assert.equal(nextPaymentLine({ ...f, apKnown: true, apOn: false }), "Next payment: $249. Auto pay is off, so pay it by your renewal date.");
 });
 
 test("review round 3: the stand in's bank preview keeps focus inside, gives it back on close, and closes when the form is taken down", async () => {

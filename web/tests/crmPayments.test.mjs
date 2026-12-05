@@ -183,16 +183,15 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
 // D-137 and D-138 (owner, 5 Dec 2026): with Auto pay off the plan bill is ready 7 days before the renewal date, and
 // service stops on the renewal date if it is unpaid. No screen may say "5 days after it's due" or "due 3 days after
 // renewal" (architecture v2, G-05).
-test("Auto pay off words: the bill comes 7 days early and service stops on the renewal date if unpaid (D-137, D-138)", async () => {
+test("Auto pay off words: the bill comes 7 days early; unpaid on the renewal date, the AI receptionist and automations pause (D-137, D-138; main: 'pause' everywhere)", async () => {
   const { autopayOffRule, nextPaymentLine } = await import("../src/billing/payState.js");
   const rule = autopayOffRule();
-  assert.match(rule, /7 days before your renewal date/);
-  assert.match(rule, /Service stops on your renewal date until the bill is paid\./, "the lead's words (A7.1, G-05)");
-  assert.doesNotMatch(rule, /5 days|after it's due|AI receptionist/);
+  assert.equal(rule, "Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, your AI receptionist and automations pause until it is. Calls go to your fallback number, if one is set.");
+  assert.doesNotMatch(rule, /5 days|after it's due|stops/);
   assert.doesNotMatch(rule, /email/i, "no promise of an email while billing emails are held");
   assert.doesNotMatch(rule, DASH);
   const off = nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: true, apOn: false });
-  assert.equal(off, "Next payment: $249.00 on Jan 5, 2027. Auto pay is off. Pay it by Jan 5, 2027 to keep your service on.");
+  assert.equal(off, "Next payment: $249.00. Auto pay is off, so pay it by your renewal date.", "the date is said once, in the lead");
   assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: true, apOn: true }), "Next payment: $249.00 on Jan 5, 2027. Auto pay is on.");
   assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: false }), "Next payment: $249.00 on Jan 5, 2027.", "not known: amount and date only");
   for (const w of [off]) assert.doesNotMatch(w, DASH);
@@ -207,31 +206,50 @@ test("the Payments panel shows the D-137 rule, never a due date the page adds da
   assert.match(src, /autopayOffRule\(\)/, "the Auto pay off dialog states the rule");
 });
 
-test("Auto pay off lead: the renewal deadline only while it is still ahead; a late bill never reads 'pay by then' (UX-1)", async () => {
-  const { autopayOffLead } = await import("../src/billing/payState.js");
-  const later = { periodEnd: "2099-01-01T00:00:00Z", now: Date.parse("2027-01-01T00:00:00Z") };
-  assert.equal(autopayOffLead({ status: "active", ...later }).text, "Pay your bill by then to keep your service on.");
-  assert.equal(autopayOffLead({ status: "past_due", ...later }).text, null, "past due: the alert below says what to do, no deadline in the past");
-  const { readFileSync } = await import("node:fs");
-  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /autopayOffLead\(\{ status: sub\?\.status, periodEnd: sub\?\.current_period_end, now: Date\.now\(\) \}\)/);
-  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /\{offLead\.text && !nextLine && /, "the deadline is said once: the Next payment line carries it when shown");
+// Main's ruling on #702 (5 Dec 2026; designer, owner-reviewer and UX writer must-fix lists): "paused" comes only from the
+// server's payment stop (zella_payment_stop_state, NN-6, UX-1), never from the browser clock; it is an alert, not the
+// lead; "pay it" only when a payable bill is listed; a bill not issued yet is never asked for.
+test("Auto pay off view: paused only when the server says so, in an alert; never 'pay' without a listed bill (NN-6, UX-1, UX-10)", async () => {
+  const { autopayOffView } = await import("../src/billing/payState.js");
+  const now = Date.parse("2027-01-06T12:00:00Z"), passed = "2027-01-05T12:00:00Z", ahead = "2027-01-09T12:00:00Z";
+  const PAUSED = "Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Your AI receptionist isn't answering calls.";
+  const paused = { paused: true, since: passed, reason: "renewal_unpaid" };
+  assert.deepEqual(autopayOffView({ stop: paused, status: "active", periodEnd: passed, now, hasOpenBill: true }),
+    { kind: "paused", alert: `${PAUSED} Pay the bill under Invoices to turn them back on.`, text: null });
+  assert.deepEqual(autopayOffView({ stop: paused, status: "active", periodEnd: passed, now, hasOpenBill: false }),
+    { kind: "paused", alert: `${PAUSED} Your bill will appear under Invoices shortly.`, text: null }, "no listed bill: never 'pay'");
+  // the browser's date alone never says paused: the stop not in force, or not known
+  for (const stop of [{ paused: false, since: null, reason: null }, null]) {
+    assert.deepEqual(autopayOffView({ stop, status: "active", periodEnd: passed, now, hasOpenBill: true }),
+      { kind: "passed", alert: null, text: "Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep your AI receptionist and automations on." });
+  }
+  assert.equal(autopayOffView({ stop: { paused: false }, status: "active", periodEnd: passed, now, hasOpenBill: false }).text,
+    "Your renewal date has passed. Your new bill will appear under Invoices shortly. Nothing is paused.");
+  assert.equal(autopayOffView({ stop: null, status: "active", periodEnd: passed, now, hasOpenBill: false }).text,
+    "Your renewal date has passed. Your new bill will appear under Invoices shortly.", "stop not known: no claim either way");
+  // paused for another reason (a failed charge): the banner and the past due alert speak, not this view
+  assert.equal(autopayOffView({ stop: { paused: true, reason: "past_due" }, status: "past_due", periodEnd: passed, now, hasOpenBill: true }).kind, "passed");
+  // ahead of the renewal date
+  assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: true }),
+    { kind: "ahead", alert: null, text: "Pay your bill by then to keep your AI receptionist and automations on." });
+  assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false }),
+    { kind: "ahead", alert: null, text: "Your bill will be ready to pay 7 days before then." }, "not issued yet: never asked to pay");
+  assert.equal(autopayOffView({ stop: null, status: "past_due", periodEnd: ahead, now, hasOpenBill: true }).text, null, "past due before renewal: the alert says what to do");
+  assert.deepEqual(autopayOffView({ stop: paused, status: "active", periodEnd: "not a date", now, hasOpenBill: true }).kind, "paused", "the server's answer wins over an unreadable date");
+  assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: "not a date", now, hasOpenBill: true }), { kind: "none", alert: null, text: null });
+  for (const w of [PAUSED]) assert.doesNotMatch(w, DASH);
 });
 
-// Lead review of #702 (5 Dec 2026): with Auto pay off, a renewal date that passed unpaid usually leaves the subscription
-// "active" (the payment stop's reason renewal_unpaid, #691), not past_due. The date decides: never a deadline in the past.
-test("Auto pay off, renewal date passed unpaid while still active: says service is stopped, never 'pay by then' (D-137, UX-1)", async () => {
-  const { autopayOffLead } = await import("../src/billing/payState.js");
-  const now = Date.parse("2027-01-06T12:00:00Z");
-  const STOPPED = "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on.";
-  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-05T12:00:00Z", now }), { stopped: true, text: STOPPED });
-  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-06T12:00:00Z", now }), { stopped: true, text: STOPPED }, "on the renewal moment itself");
-  assert.deepEqual(autopayOffLead({ status: "past_due", periodEnd: "2027-01-05T12:00:00Z", now }), { stopped: true, text: STOPPED });
-  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-07T12:00:00Z", now }), { stopped: false, text: "Pay your bill by then to keep your service on." });
-  assert.deepEqual(autopayOffLead({ status: "past_due", periodEnd: "2027-01-07T12:00:00Z", now }), { stopped: false, text: null }, "past due before renewal: the alert says what to do");
-  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "not a date", now }), { stopped: false, text: null }, "an unreadable date: no deadline and no claim");
-  assert.doesNotMatch(STOPPED, DASH);
+test("the Payments panel reads the server's stop and shows one alert: paused, or a failed card charge only with Auto pay on (owner MUST 3)", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
-  assert.match(src, /!\(apKnown && !apOn && offLead\.stopped\)/, "no Next payment line with a past deadline once stopped");
-  assert.match(src, /: offLead\.stopped \? offLead\.text/, "the stopped words replace the renewal line");
+  const wiring = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
+  assert.match(wiring, /loadStop=\{\(\) => loadPaymentStop\(supabase, w\.id\)\}/, "zella_payment_stop_state, the one stop answer (#683)");
+  assert.match(src, /loadStop \? loadStop\(\)\.catch\(\(\) => null\) : null/, "a failed read is 'not known', never 'not paused'");
+  assert.doesNotMatch(src, /autopayOffLead|now: Date\.now\(\) \}\)\.stopped/);
+  assert.match(src, /className="zpay-alert is-danger" role="status"/, "paused: the alert pattern, danger tone");
+  assert.match(src, /Your card payment didn't go through\. Pay the bill below, or update your card\./);
+  assert.match(src, /past_due" && !offView\.alert && !\(apKnown && !apOn\)/, "nothing was charged with Auto pay off: no 'payment didn't go through'");
+  assert.match(src, /Keep Auto pay on/); assert.match(src, /Turn Auto pay off/); assert.match(src, /Keep Auto pay off/); assert.match(src, /Turn Auto pay on/);
+  assert.doesNotMatch(src, />Cancel</, "a billing switch's dialog never says Cancel (reads as cancelling the plan)");
 });
