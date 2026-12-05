@@ -94,6 +94,22 @@ test("strict mode (the sender): a missing fact stops the email instead of using 
   assert.match(u.html, /https:\/\/app\.example\.com\/calls/);
 });
 
+test("N2: an emergency email says when, on the business's clock, links to the call, is always sent, and carries no caller details", () => {
+  const d = { business: "Glow Studio", role: "admin", reportedAt: "Dec 4, 2026 at 8:05 AM, Chicago time",
+    callPath: "/app/calls?business=b1&call=c1", appUrl: "https://app.example.com", title: "Emergency call", body: "Taylor Brooks: water through the ceiling" };
+  const r = renderEmail("N2", d, { strict: true });
+  assert.equal(r.subject, "Emergency reported on a call");
+  assert.equal(r.mandatory, true);
+  assert.match(r.text, /Emergency reported on a call at Dec 4, 2026 at 8:05 AM, Chicago time\. Open the CRM to see it\./);
+  assert.match(r.html, /href="https:\/\/app\.example\.com\/app\/calls\?business=b1&amp;call=c1"/);
+  assert.match(r.text, /Open the call/);
+  assert.doesNotMatch(r.html + r.text, /Taylor|ceiling|Emergency call:/);
+  assert.match(r.text, /always sent/);
+  // strict: no time, no email (never a made up value, COM-9)
+  const { reportedAt: _drop, ...noTime } = d;
+  assert.throws(() => renderEmail("N2", noTime, { strict: true }), /MISSING_FIELD:N2:reportedAt/);
+});
+
 test("C1 and B1 say what happens with auto-debit off; F3 shows the business-local purchase date", () => {
   // owner decision, 4 Dec 2026: the detailed wording stays ("we will charge your Visa ending 4242 ... on <date>",
   // billingEmails_test.ts); with auto-debit off (send_invoice) no email promises a card charge
