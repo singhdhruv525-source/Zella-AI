@@ -23,6 +23,9 @@ export interface Deps {
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
   fail(invitationId: string, error: string): Promise<string>;
   rateLimit(key: string, max: number, windowSeconds: number): Promise<boolean>;  // the shared database counter (zella_rate_limit)
+  // #169 rebuild R6 (D-113): the live switch auth_invite_emails_live, asked through zella_invite_email_gate, which records
+  // a dry run on the invitation's business while it is off
+  emailGate(invitationId: string, actorId: string): Promise<{ live: boolean }>;
   now(): Date;
 }
 
@@ -70,6 +73,15 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(429, scope === "invitation" && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
     }
   }
+
+  // NN-3, ARC-8: no invitation email while the live switch is off. The invitation stays saved as it is (never marked
+  // sent), so Send again works once the switch is on. A switch that can't be read sends nothing (fails closed).
+  let gate: { live?: unknown } | null = null;
+  try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; }
+  if (!gate || typeof gate.live !== "boolean") {
+    return err(503, "The invitation is saved, but it couldn't be checked whether invitation emails are on, so no email was sent. Try Send again later.", "EMAIL_SWITCH_UNKNOWN");
+  }
+  if (!gate.live) return { status: 200, body: { sent: false, emailsOff: true } };
 
   const email = String(invitation.email).trim().toLowerCase();
   let target: AuthUser | null;

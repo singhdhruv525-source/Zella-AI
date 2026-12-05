@@ -5,6 +5,7 @@ import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { humanize } from "./copy/labels";
+import { inviteOutcome } from "./copy/inviteOutcome";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -38,9 +39,8 @@ async function sendInvitationEmail(invitationId) {
   }
   return data ?? {};
 }
-const sentMessage = (email, result) => result.existingAccount
-  ? `${email} already has a Zella Voice account. They'll see this workspace the next time they sign in.`
-  : `Invitation emailed to ${email}. The link works once and the invitation is valid for 14 days.`;
+// R6 (D-113): "sent" only when staff-invite says it was; while invitation emails are off it is saved, not emailed
+const sentMessage = inviteOutcome;
 
 const words = humanize;
 const ROLES = [["staff", "Staff"], ["manager", "Manager"], ["viewer", "View only"], ["admin", "Admin"]];

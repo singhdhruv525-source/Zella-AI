@@ -258,6 +258,7 @@
     "integration.remove": "Removed integration",
     "integrations.preferences_updated": "Updated phone & integrations",
     "invitation.accepted": "Accepted invitation",
+    "invitation.email_dry_run": "Invitation saved, email not sent (invitation emails off)",
     "invitation.failed": "Finished setup · invitation failed",
     "invitation.resent": "Resent owner invitation",
     "invitation.revoked": "Canceled owner invitation",

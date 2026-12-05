@@ -18,6 +18,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
     fail: async (_i, e) => { calls.push(`fail:${e}`); return "failed"; },
     rateLimit: async () => true,
+    emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: true }; },
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
   };
@@ -28,7 +29,7 @@ Deno.test("new person: invitation email, then atomic finalize", async () => {
   const { deps, calls } = fake();
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
-  assertEquals(calls, ["invite:person@example.com", "finalize:u-owner:u-new:false"]);
+  assertEquals(calls, ["gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-new:false"]);
 });
 
 Deno.test("existing account (even one that signed in before) gets an email sign-in link, never a silent bind", async () => {
@@ -36,14 +37,14 @@ Deno.test("existing account (even one that signed in before) gets an email sign-
   const { deps, calls } = fake({ findUser: async () => user });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r.body, { sent: true, existingAccount: true });
-  assertEquals(calls, ["link:person@example.com", "finalize:u-owner:u-old:true"]);
+  assertEquals(calls, ["gate:u-owner", "link:person@example.com", "finalize:u-owner:u-old:true"]);
 });
 
 Deno.test("account that was only ever invited gets the invitation email again", async () => {
   const user: AuthUser = { id: "u-inv", email: "person@example.com", email_confirmed_at: null, last_sign_in_at: null };
   const { deps, calls } = fake({ findUser: async () => user, inviteNewUser: async (e) => { calls.push(`invite:${e}`); return user; } });
   await sendInvitation(deps, OWNER, "i1");
-  assertEquals(calls, ["invite:person@example.com", "finalize:u-owner:u-inv:false"]);
+  assertEquals(calls, ["gate:u-owner", "invite:person@example.com", "finalize:u-owner:u-inv:false"]);
 });
 
 Deno.test("cancelled while sending: finalize says CLOSED, answered 409, no 'failed' written", async () => {
@@ -58,7 +59,7 @@ Deno.test("send error is recorded through the conditional fail (never a plain up
   const { deps, calls } = fake({ inviteNewUser: async () => { throw new Error("SMTP down"); } });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r.status, 502);
-  assertEquals(calls, ["fail:SMTP down"]);
+  assertEquals(calls, ["gate:u-owner", "fail:SMTP down"]);
 });
 
 Deno.test("rate limit has its own message", async () => {
@@ -113,7 +114,7 @@ Deno.test("failure bookkeeping throwing still returns the email error", async ()
 Deno.test("membership lookup errors stop email delivery", async () => {
   const { deps, calls } = fake({ findUser: async () => ({ id: "u" }), isActiveMember: async () => { throw new Error("query failed"); } });
   assertEquals((await sendInvitation(deps, OWNER, "i1")).status, 502);
-  assertEquals(calls, ["fail:query failed"]);
+  assertEquals(calls, ["gate:u-owner", "fail:query failed"]);
 });
 
 Deno.test("a session that has not finished two-step sign-in is refused before anything else", async () => {
@@ -146,4 +147,33 @@ Deno.test("invitation emails are capped: a minute between sends, and a counter t
 Deno.test("a refused second send of a delivered invitation keeps it sent", async () => {
   const { deps, calls } = fake({ rateLimit: async () => false }, { status: "sent" });
   assertEquals([(await sendInvitation(deps, OWNER, "i1")).status, calls], [429, []]);
+});
+
+// #169 rebuild R6 (D-113): every invitation email asks the live switch auth_invite_emails_live first (NN-3, ARC-8)
+Deno.test("emails switched off: saved, nothing sent, nothing finalized, and the answer says so", async () => {
+  const { deps, calls } = fake({ emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: false }; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals(r, { status: 200, body: { sent: false, emailsOff: true } });
+  assertEquals(calls, ["gate:u-owner"]);   // no Auth email, no sign in link, no finalize, no failure written
+});
+
+Deno.test("the switch can't be checked: nothing is sent (fails closed)", async () => {
+  const { deps, calls } = fake({ emailGate: async () => { throw new Error("function missing"); } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, r.body.code, calls], [503, "EMAIL_SWITCH_UNKNOWN", []]);
+});
+
+Deno.test("an odd answer from the switch is treated as off-limits: nothing is sent", async () => {
+  const { deps, calls } = fake({ emailGate: async () => ({ live: "yes" } as unknown as { live: boolean }) });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, r.body.code, calls], [503, "EMAIL_SWITCH_UNKNOWN", []]);
+});
+
+Deno.test("the switch is asked only after every refusal and the send limits", async () => {
+  const { deps, calls } = fake({ rateLimit: async () => false });
+  await sendInvitation(deps, OWNER, "i1");
+  assertEquals(calls, []);
+  const closed = fake({}, { status: "accepted" });
+  await sendInvitation(closed.deps, OWNER, "i1");
+  assertEquals(closed.calls, []);
 });
