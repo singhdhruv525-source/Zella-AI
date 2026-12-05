@@ -16,28 +16,27 @@ test("nothing while the stop isn't enforced or isn't known", () => {
   }
 });
 
-test("the owner: forwarded to their own phone, automations paused, one Pay now", () => {
+test("the owner: calls go to the fallback number (D-76), automations paused, one Pay now", () => {
   const b = paymentStopBanner("owner", on);
-  assert.match(b.title, /forwarded to your own phone/);
-  assert.match(b.body, /automations are paused until the payment is made/);
-  assert.match(b.body, /nothing can be added or changed/);
+  assert.match(b.title, /Calls are going to your fallback number/);
+  assert.match(b.body, /automations are paused until it's paid/);
+  assert.match(b.body, /you can't add or change anything/);
   assert.equal(b.action, "Pay now");
   assert.equal(b.page, "settings/billing/invoices");
 });
 
 test("an admin: the same words, and an owner pays (no Pay now)", () => {
   const b = paymentStopBanner("admin", on);
-  assert.match(b.title, /forwarded to your own phone/);
+  assert.match(b.title, /Calls are going to your fallback number/);
   assert.match(b.body, /automations are paused/);
-  assert.match(b.body, /An owner can pay on the Billing page/);
+  assert.match(b.body, /Only an owner can pay\. Ask an owner to pay in Settings, Billing and subscription\./);
   assert.equal(b.action, null);
 });
 
-test("managers, staff and viewers: a short notice, no money words beyond the fact", () => {
+test("managers, staff and viewers: a short notice, no money or billing words (D-152)", () => {
   for (const role of ["manager", "staff", "viewer", "unknown"]) {
     const b = paymentStopBanner(role, on);
-    assert.match(b.title, /forwarded to the business's own phone/, role);
-    assert.match(b.body, /paused/, role);
+    assert.match(`${b.title} ${b.body}`, /Service is paused\. Calls are going to the business's fallback number\./, role);
     assert.equal(b.action, null, role);
     assert.doesNotMatch(`${b.title} ${b.body}`, /[$\d]|invoice|Billing page/, role);
   }

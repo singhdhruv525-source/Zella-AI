@@ -9,7 +9,7 @@ import { recordingAllowed } from "./BusinessCalls";
 import { EscalationControls, Transcript, isOpenEscalation } from "./BusinessProfile";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { useStopped } from "./paymentStopContext";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 /* One place for every conversation: a list on the left, the thread on the right.
    Texts and emails can be answered here; calls show their summary and next steps. */
@@ -85,7 +85,7 @@ function ConversationPane({ item, person, personStatus, workspace, roster, integ
   const channel = c.channel;
   // B3-06: a reply needs the person's contact preferences and the channel's connection to be known. If either lookup
   // failed, replying waits for a retry instead of guessing (the server refuses opted-out people in any case).
-  const blockedWhy = stopped ? { text: PAYMENT_STOP_READ_ONLY } : !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
+  const blockedWhy = stopped ? { text: <PaymentStopNote /> } : !conversationReady ? { text: "Conversation status unavailable. Replying is paused." } : replyBlock({ channel, person, personStatus, integrations });
   const send = (event) => {
     event.preventDefault();
     if (!body.trim()) return;

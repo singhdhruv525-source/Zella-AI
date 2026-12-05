@@ -11,6 +11,8 @@ import { useZoneDay } from "./lib/useZoneDay";
 import { formatMonthDay } from "./lib/format";
 import { useRoster } from "./BusinessLeads";
 import { timeAgoLabel } from "./businessTime";
+import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // Spam protection: one inbox for suspicious calls, texts, emails and bookings, with the reasons each was flagged,
 // review decisions, block and allow lists, and this business's settings. Everything is read with the member's own
@@ -155,6 +157,7 @@ function Overview({ data, loading, channels, onRetry }) {
 }
 
 function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
+  const stopped = useStopped();   // the failed payment stop: no review can be recorded (R12b)
   const [filters, setFilters] = useState({ q: "", channel: "", risk: "", status: "open", sort: "recent" });
   const [page, setPage] = useState(0);
   const [state, setState] = useState({ loading: true, rows: [], total: 0 });
@@ -229,7 +232,7 @@ function Inbox({ workspace, from, onChanged, onNotice, onOpenPerson }) {
         <select value={filters.sort} onChange={set("sort")} aria-label="Sort"><option value="recent">Most recent</option><option value="risk">Highest risk</option></select>
       </div>
 
-      {picked.length > 0 && (
+      {picked.length > 0 && !stopped && (
         <div className="sp-bulk" role="region" aria-label="Bulk actions">
           <strong>{picked.length} selected</strong>
           <button type="button" className="ba-btn sm" disabled={busy} onClick={() => bulk("under_review")}>Mark under review</button>
@@ -310,6 +313,7 @@ function useSource(incident) {
 }
 
 function IncidentPanel({ workspace, incident, person, roster, onClose, onChanged, onNotice, onOpenPerson }) {
+  const stopped = useStopped();   // the failed payment stop: the incident can be read, not changed (R12b)
   const [inc, setInc] = useState(incident);
   const [events, setEvents] = useState([]);
   const [note, setNote] = useState("");
@@ -388,7 +392,7 @@ function IncidentPanel({ workspace, incident, person, roster, onClose, onChanged
               <div className="bp-row"><dt>{inc.channel === "email" ? "Address" : "Number"}</dt><dd>{inc.sender_display || inc.sender}</dd></div>
               <div className="bp-row"><dt>Customer</dt><dd>{person ? <button type="button" className="ba-namebtn" onClick={() => onOpenPerson(person.id)}>{personName(person)}</button> : "Not a saved customer"}</dd></div>
               <div className="bp-row"><dt>Reviewer</dt><dd>
-                <select value={inc.assigned_to ?? ""} disabled={busy} aria-label="Reviewer"
+                <select value={inc.assigned_to ?? ""} disabled={busy || stopped} aria-label="Reviewer"
                   onChange={(e) => act(() => supabase.rpc("zella_spam_assign", { p_incident_id: inc.id, p_user_id: e.target.value || null }), "Reviewer updated.")}>
                   <option value="">Unassigned</option>
                   {roster.list.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
@@ -422,14 +426,14 @@ function IncidentPanel({ workspace, incident, person, roster, onClose, onChanged
                 </li>
               ))}
             </ul>
-            <div className="sp-add-note">
+            {!stopped && <div className="sp-add-note">
               <textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an internal note" aria-label="Internal note" />
               <button type="button" className="ba-btn sm" disabled={busy || !note.trim()} onClick={() => act(() => supabase.rpc("zella_spam_note", { p_incident_id: inc.id, p_note: note }), "Note added.").then((ok) => ok && setNote(""))}>Add note</button>
-            </div>
+            </div>}
           </section>
         </div>
 
-        <footer className="bp-foot">
+        {stopped ? <footer className="bp-foot"><span className="ba-muted"><PaymentStopNote /></span></footer> : <footer className="bp-foot">
           {inc.status !== "under_review" && <button type="button" className="ba-btn" disabled={busy} onClick={() => review("under_review")}><Icon name="visibility" size="sm" />Under review</button>}
           {inc.status !== "confirmed_spam" && <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setConfirming("confirm")}><Icon name="report" size="sm" />Confirm spam</button>}
           {inc.status !== "false_positive" && <button type="button" className="ba-btn" disabled={busy} onClick={() => review("false_positive")}><Icon name="verified" size="sm" />Not spam</button>}
@@ -438,7 +442,7 @@ function IncidentPanel({ workspace, incident, person, roster, onClose, onChanged
           {canBlock && !lookupFailed && (listed?.list === "block"
             ? <button type="button" className="ba-btn" disabled={busy} onClick={() => setConfirming("unblock")}><Icon name="lock_open" size="sm" />Unblock</button>
             : <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setConfirming("block")}><Icon name="block" size="sm" />Block sender</button>)}
-        </footer>
+        </footer>}
       </aside>
     </div></DialogFocus>
   );
@@ -516,6 +520,7 @@ const LIST_CHANNELS = [["call", "Calls"], ["sms", "Texts"], ["email", "Emails"],
 const DURATIONS = [["", "Until removed"], ["24", "24 hours"], ["168", "7 days"], ["720", "30 days"]];
 
 function Lists({ workspace, onNotice }) {
+  const stopped = useStopped();   // the failed payment stop: no sender can be added or removed (R12b)
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ list: "block", channel: "call", value: "", reason: "", hours: "" });
@@ -548,7 +553,7 @@ function Lists({ workspace, onNotice }) {
   const live = (rows ?? []).filter((r) => !r.expires_at || new Date(r.expires_at) > new Date());
   return (
     <section className="ba-panel sp-lists">
-      <form className="sp-list-form" onSubmit={add}>
+      {!stopped && <form className="sp-list-form" onSubmit={add}>
         <Field label="List"><select value={form.list} onChange={(e) => setForm({ ...form, list: e.target.value })}><option value="block">Block</option><option value="allow">Allow (never flag)</option></select></Field>
         <Field label="Channel"><select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>{LIST_CHANNELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <Field label="Number, email or domain"><input value={form.value} placeholder="+1 555 0100, name@x.com or x.com" required
@@ -562,7 +567,7 @@ function Lists({ workspace, onNotice }) {
         <Field label="For how long"><select value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })}>{DURATIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <Field label="Reason (optional)"><input value={form.reason} maxLength={300} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
         <button type="submit" className="ba-btn primary" disabled={busy || !form.value.trim()}><Icon name="add" size="sm" />Add</button>
-      </form>
+      </form>}
       <p className="ba-muted sp-small">Blocking is per channel: blocking a number for texts doesn't block its calls unless you choose all channels. Zella Voice's own platform rules also apply and aren't listed here.</p>
       <Notice error={error} onRetry={load} />
       {live.length ? (
@@ -578,7 +583,7 @@ function Lists({ workspace, onNotice }) {
                   <td>{timeAgoLabel(r.created_at)}{r.source !== "manual" && <small className="ba-muted">, {r.source === "auto" ? "automatic" : "from an incident"}</small>}</td>
                   <td>{r.expires_at ? formatDay(r.expires_at, workspace.timezone) : "Until removed"}</td>
                   <td>{r.reason || "None"}</td>
-                  <td><button type="button" className="ba-btn sm" onClick={() => setRemoving(r)}>Remove</button></td>
+                  <td>{!stopped && <button type="button" className="ba-btn sm" onClick={() => setRemoving(r)}>Remove</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -638,6 +643,7 @@ const NUM_BOUNDS = { repeat_call_limit: [2, 50], repeat_window_minutes: [5, 1440
 const clampNum = (k, v) => { const [lo, hi] = NUM_BOUNDS[k]; return Math.max(lo, Math.min(hi, Math.round(Number(v)) || lo)); };
 
 function Settings({ workspace, setup, loadError, onRetry, onSaved }) {
+  const stopped = useStopped();   // the failed payment stop: the settings can be read, not saved (R12b)
   const [form, setForm] = useState(setup?.settings ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -652,7 +658,7 @@ function Settings({ workspace, setup, loadError, onRetry, onSaved }) {
   }, [setup]);
   if (!setup && loadError) return <section className="ba-panel"><Notice error={`Couldn't load the settings. ${loadError}`} onRetry={onRetry} /></section>;
   if (!setup || !form) return <section className="ba-panel"><p className="ba-muted sp-quiet">Loading settings…</p></section>;
-  const can = setup.can_edit;
+  const can = setup.can_edit && !stopped;
   const ch = setup.channels ?? {};
   const auto = setup.automation ?? {};
   const set = (k, v) => setForm({ ...form, [k]: v });

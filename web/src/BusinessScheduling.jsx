@@ -8,7 +8,7 @@ import { PersonPicker } from "./BusinessWork";
 import { formatDay, formatTime, todayInput, zonedDateTime } from "./businessTime";
 import { JOB_STATUS, KIND_LABEL, RESOURCE_KINDS, WEEKDAY_OPTIONS, arrivalText, checklistProgress, describePlan, nextSteps, scheduleError } from "./schedulingLogic";
 import { useStopped } from "./paymentStopContext";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 const MANAGERS = ["owner", "admin", "manager"];
 const shiftDay = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -273,7 +273,7 @@ export function ResourcesPage({ workspace, refreshKey, onNotice }) {
         {canManage && <button type="button" className="ba-btn" onClick={() => setNeedsOpen(true)}>What services need</button>}
       </PageHead>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
-      {!canManage && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view resources. Owners, admins and managers set them up."}</p>}
+      {!canManage && <p className="ba-muted">{stopped ? <PaymentStopNote /> : "You can view resources. Owners, admins and managers set them up."}</p>}
       <LoadState load={list} what="resources">
         {list.data && (list.data.resources.length ? (
           <ul className="ba-stack" data-resources="ready">
@@ -400,7 +400,7 @@ export function RecurringPage({ workspace, refreshKey, onNotice }) {
         {canManage && d?.plans.some((p) => p.is_active) && <button type="button" className="ba-btn" disabled={busy} onClick={() => generate(null)}>Book the next 4 weeks</button>}
       </PageHead>
       {problem && <p className="ba-error" role="alert">{problem}</p>}
-      {!canManage && <p className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : "You can view plans. Owners, admins and managers set them up and book them."}</p>}
+      {!canManage && <p className="ba-muted">{stopped ? <PaymentStopNote /> : "You can view plans. Owners, admins and managers set them up and book them."}</p>}
       <LoadState load={load} what="plans">
         {d && (d.plans.length ? (
           <ul className="ba-stack" data-recurring="ready">

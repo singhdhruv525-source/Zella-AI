@@ -6,9 +6,10 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
-import { PAYMENT_PAUSED, PAYMENT_STOP_READ_ONLY, loadPaymentStop, pausedForPayment } from "./paymentStop";
+import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
    what needs a person. Zella Voice's own retries follow the business's rules (tries
@@ -142,7 +143,7 @@ function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinish
           </ul>
         )}
 
-        {!closed && stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
+        {!closed && stopped && <p className="ba-muted"><PaymentStopNote /></p>}
         {!closed && !stopped && (
           <>
             <h3 className="ba-sub">Assigned to</h3>
@@ -265,7 +266,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
         // "how did it go" form as on a desktop (it needs an outcome, so it is never done blind); the round button and
         // the "more" button on every row do the same without swiping.
         <>
-          {active !== "done" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
+          {active !== "done" && (stopped ? <p className="pn-hint"><PaymentStopNote /></p>
             : <p className="pn-hint"><Icon name="swipe_left" />Swipe a callback left to call or mark it called</p>)}
           <ul className="pn-list pn-swipes">
             {shown.map((c) => {

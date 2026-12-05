@@ -4,6 +4,8 @@ import { Field, Icon, Modal, Pill, personName } from "./BusinessUI";
 import { formatDay, timeAgoLabel } from "./businessTime";
 import { Empty, PageHead, explain, orThrow, useLoad } from "./BusinessShared";
 import { PersonPicker } from "./BusinessWork";
+import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // Money the team records: estimates, invoices, deposits, no-show fees and gift cards, and payments against them
 // (zella_money.sql). Zella Voice never takes card details and never charges anyone; payments here are what the team took
@@ -81,8 +83,9 @@ function NewCharge({ workspace, currency, onClose, onSaved }) {
 
 function ChargeDetail({ workspace, charge, onClose, onChanged }) {
   const role = workspace.role;
-  const canPay = ["owner", "admin", "manager"].includes(role);
-  const canRefund = ["owner", "admin"].includes(role);
+  const stopped = useStopped();   // the failed payment stop: no payment, refund or status can be recorded (R12b)
+  const canPay = ["owner", "admin", "manager"].includes(role) && !stopped;
+  const canRefund = ["owner", "admin"].includes(role) && !stopped;
   const [kind, setKind] = useState("payment");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("cash");
@@ -167,7 +170,7 @@ function ChargeDetail({ workspace, charge, onClose, onChanged }) {
             <div><button type="submit" className="ba-btn primary" disabled={busy}>Record</button></div>
           </form>
         )}
-        {payable && !canPay && <p className="ba-muted">Managers and above record payments.</p>}
+        {payable && !canPay && <p className="ba-muted">{stopped ? <PaymentStopNote /> : "Managers and above record payments."}</p>}
         <p className="ba-muted">Never type card numbers here. Zella Voice records payments; it doesn't take them.</p>
       </div>
     </Modal>
@@ -176,6 +179,7 @@ function ChargeDetail({ workspace, charge, onClose, onChanged }) {
 
 export function MoneyPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: no charge can be added (R12b)
   const [filter, setFilter] = useState("open");
   const [modal, setModal] = useState(null);
   const [version, setVersion] = useState(0);
@@ -200,7 +204,7 @@ export function MoneyPage({ workspace, refreshKey, onNotice, onOpenPerson }) {
   return (
     <>
       <PageHead crumb="CRM / Money" title="Money" sub="Estimates, invoices, deposits, fees and gift cards your team records. Zella Voice never takes card details or charges anyone.">
-        {workspace.role !== "viewer" && <button type="button" className="ba-btn primary" disabled={!currency.data || Boolean(currency.error) || currency.loading} onClick={() => setModal({ new: true })}><Icon name="add" size="sm" />Add</button>}
+        {workspace.role !== "viewer" && !stopped && <button type="button" className="ba-btn primary" disabled={!currency.data || Boolean(currency.error) || currency.loading} onClick={() => setModal({ new: true })}><Icon name="add" size="sm" />Add</button>}
       </PageHead>
       {currency.error && <div className="ba-banner error">{explain(currency.error)} <button type="button" className="ba-btn sm" onClick={currency.reload}>Try again</button></div>}
       <div className="ba-toolbar">

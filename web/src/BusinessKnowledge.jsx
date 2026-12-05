@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, Segment, changed, friendly, orThrow, plural, useLoad } from "./BusinessShared";
+import { useStopped } from "./paymentStopContext";
 
 // What the AI receptionist is allowed to say. An answer is only used once it
 // says "Ready": every change is checked and sent to your assistant first.
@@ -73,6 +74,7 @@ function AnswerModal({ title, description, initial, askKind, submitLabel, onClos
 }
 
 export function KnowledgePage({ workspace, refreshKey, onNotice }) {
+  const stopped = useStopped();   // the failed payment stop: no answer can be added, changed or removed (R12b)
   const [tab, setTab] = useState("gaps");
   const [gapFilter, setGapFilter] = useState("open");
   const [modal, setModal] = useState(null);
@@ -158,7 +160,7 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
         title="Knowledge base"
         sub="What your AI receptionist is allowed to say. It only uses an answer once it shows Ready."
       >
-        <button type="button" className="ba-btn primary" onClick={addItem}><Icon name="add" size="sm" />Add an answer</button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={addItem}><Icon name="add" size="sm" />Add an answer</button>}
         <Segment label="Knowledge view" value={tab} onChange={setTab} options={[["gaps", `Questions to review (${openGaps.length})`], ["items", `Approved answers (${items.length})`]]} />
       </PageHead>
       <Notice error={error || actionError} onRetry={reload} />
@@ -195,7 +197,7 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
                     {g.status === "open" && !g.suggested_answer && (
                       <p className="ba-muted">{g.suggested_at ? "Zella Voice couldn't find this in your information, so it needs your answer." : "Zella Voice is drafting an answer…"}</p>
                     )}
-                    {g.status === "open" && (
+                    {g.status === "open" && !stopped && (
                       <div className="ba-form-actions">
                         <button type="button" className="ba-btn primary sm" disabled={working === `d-${g.id}`} onClick={() => answerGap(g)}>{g.suggested_answer ? "Check and submit" : "Write the answer"}</button>
                         <button type="button" className="ba-btn sm" disabled={working === `d-${g.id}`} onClick={() => dismissGap(g)}>Dismiss</button>
@@ -225,11 +227,11 @@ export function KnowledgePage({ workspace, refreshKey, onNotice }) {
                   <p className="ba-item-text">{i.answer}</p>
                   {i.status === "failed" && <p className="ba-error">{i.error || "This couldn't be checked."} Edit it or try again.</p>}
                   <p className="ba-muted">Version {i.version}, updated {timeAgo(i.updated_at)}</p>
-                  <div className="ba-form-actions">
+                  {!stopped && <div className="ba-form-actions">
                     <button type="button" className="ba-btn sm" onClick={() => editItem(i)}>Edit</button>
                     {i.status === "failed" && <button type="button" className="ba-btn sm" disabled={working === `r-${i.id}`} onClick={() => retry(i)}>Try again</button>}
                     <button type="button" className="ba-btn sm danger-outline" disabled={working === `a-${i.id}`} onClick={() => archive(i)}>Remove</button>
-                  </div>
+                  </div>}
                 </div>
               </article>
             );

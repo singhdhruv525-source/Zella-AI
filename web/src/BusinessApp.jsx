@@ -62,7 +62,7 @@ import { PhoneUi, TodayTop } from "./navigation/phoneContext";
 import { BusinessButton, NeedsYouNow, QuickActionsSheet, SwitcherSheet, useCrmSignals } from "./navigation/CrmPhone";
 import { NewTaskModal } from "./BusinessWork";
 import { todayConfig } from "./todayConfig";
-import { PaymentStopped } from "./paymentStopContext";
+import { PaymentStopRole, PaymentStopped } from "./paymentStopContext";
 
 // The CRM each client business uses (Stitch design). Routes:
 //   /welcome  set password from an invitation or reset email
@@ -414,6 +414,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
 
   return (
     <PaymentStopped.Provider value={stopped}>
+    <PaymentStopRole.Provider value={workspace.role}>
     <PhoneUi.Provider value={phoneUi}>
     <TodayTop.Provider value={phone ? <NeedsYouNow signals={signals} onGo={setPage} /> : null}>
     <div className="ba-root" data-pn-action={action ? "" : undefined} data-pn-pull={pullable ? "" : undefined}>
@@ -537,7 +538,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
               )}
             </div>
           )}
-          <LiveNoticeBanner workspace={workspace} tick={refreshKey} canManage={["owner", "admin", "manager"].includes(workspace.role)} onNotice={setNotice} />
+          <LiveNoticeBanner workspace={workspace} tick={refreshKey} canManage={["owner", "admin", "manager"].includes(workspace.role) && !stopped} onNotice={setNotice} />
           {current.key !== "integrations" && <ReconnectBanner workspace={workspace} tick={refreshKey} onGo={setPage} />}
           {attentionWarning(attentionState) && current.key !== "attention" && (
             <div className="ba-banner" role="status" data-attention={attentionState.status}>
@@ -655,6 +656,7 @@ function Workspace({ workspace, workspaces, onSwitch, email, userId, fallbackNam
     </div>
     </TodayTop.Provider>
     </PhoneUi.Provider>
+    </PaymentStopRole.Provider>
     </PaymentStopped.Provider>
   );
 }

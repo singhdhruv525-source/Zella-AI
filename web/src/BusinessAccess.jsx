@@ -8,6 +8,7 @@ import { MEMBER_ROLES, humanize } from "./copy/labels";
 import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
 import { keepBrand } from "./ui/popupLogic";
+import { useStopped } from "./paymentStopContext";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -52,6 +53,7 @@ const ROLES = MEMBER_ROLES.map((r) => [r.value, r.label]);
 
 /* ---------- Approvals ---------- */
 export function ApprovalsPage({ workspace, refreshKey, onNotice }) {
+  const stopped = useStopped();   // the failed payment stop: an approval can't be recorded (R12b)
   const { data, error, loading, reload } = useLoad(async () => {
     const { data: rows, error: e } = await supabase.rpc("zella_pending_approvals", { p_business_id: workspace.id });
     if (e) throw e;
@@ -86,7 +88,7 @@ export function ApprovalsPage({ workspace, refreshKey, onNotice }) {
                   <small>Asked {timeAgo(a.created_at)}{a.mine ? " by you" : ""}, expires {timeAgo(a.expires_at)}</small>
                 </div>
                 <div className="ba-thread-meta">
-                  {a.mine ? <Pill tone="warning">Needs another person</Pill> : (
+                  {a.mine ? <Pill tone="warning">Needs another person</Pill> : stopped ? null : (
                     <>
                       <button type="button" className="ba-btn sm" disabled={busy === a.id} onClick={() => decide(a, false)}>Decline</button>
                       <button type="button" className="ba-btn primary sm" disabled={busy === a.id} onClick={() => decide(a, true)}>Approve</button>
@@ -220,7 +222,9 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
   const [modal, setModal] = useState(null);
   const resendLock = useRef(null);
   const [resending, setResending] = useState(null);
+  const stopped = useStopped();   // the failed payment stop: no invitation or hand over (R12b); removing access stays allowed
   const canAdmin = ["owner", "admin"].includes(workspace.role);
+  const canInvite = canAdmin && !stopped;
   const { data, error, loading, reload } = useLoad(async () => {
     const roster = orThrow(await supabase.rpc("zella_team_roster", { p_business_id: workspace.id }));
     let invites = [];
@@ -264,8 +268,8 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
   return (
     <>
       <PageHead crumb="Team and staff / Team access" title="Team access" sub="Who can sign in, what they can do, and who is waiting to join.">
-        <button type="button" className="ba-btn" onClick={() => setModal({ kind: "handover" })}><Icon name="swap_horiz" size="sm" /><span>Hand over work</span></button>
-        {canAdmin && <button type="button" className="ba-btn primary" onClick={() => setModal({ kind: "invite" })}><Icon name="person_add" size="sm" /><span>Invite someone</span></button>}
+        {!stopped && <button type="button" className="ba-btn" onClick={() => setModal({ kind: "handover" })}><Icon name="swap_horiz" size="sm" /><span>Hand over work</span></button>}
+        {canInvite && <button type="button" className="ba-btn primary" onClick={() => setModal({ kind: "invite" })}><Icon name="person_add" size="sm" /><span>Invite someone</span></button>}
       </PageHead>
       <Notice error={error} onRetry={reload} />
 
@@ -291,17 +295,17 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
         <section className="ba-panel ba-gap">
           <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Waiting to join</h2><p>Invitations that haven't been accepted yet.</p></div></div></div>
           {loading || error || !data ? <p className="ba-muted">{loading ? "Loading…" : "Invitations unavailable"}</p> : !data.invites.length ? (
-            <div className="ba-panel-body"><Empty title="No open invitations">Invite someone to give them access.{canAdmin && <div className="ba-empty-actions"><button type="button" className="ba-btn sm" onClick={() => setModal({ kind: "invite" })}><Icon name="person_add" size="sm" /><span>Invite someone</span></button></div>}</Empty></div>
+            <div className="ba-panel-body"><Empty title="No open invitations">Invite someone to give them access.{canInvite && <div className="ba-empty-actions"><button type="button" className="ba-btn sm" onClick={() => setModal({ kind: "invite" })}><Icon name="person_add" size="sm" /><span>Invite someone</span></button></div>}</Empty></div>
           ) : (
             <ul className="ba-threads">
               {data.invites.map((i) => (
                 <li key={i.id}>
                   <span className="ba-thread-icon"><Icon name="mail" size="sm" /></span>
                   <div><strong>{i.email}</strong><small>{words(i.role)}, invited {timeAgo(i.invited_at)}{notEmailedYet(i.status)}{i.status === "expired" ? ", expired" : ""}{i.last_error ? `, ${i.last_error}` : ""}</small></div>
-                  <div className="ba-thread-meta">
+                  {!stopped && <div className="ba-thread-meta">
                     <button type="button" className="ba-btn sm" data-resend={i.id} disabled={resending === i.id} onClick={() => resend(i)}>Send again</button>
                     <button type="button" className="ba-btn sm" disabled={resending === i.id} onClick={() => act("zella_cancel_invitation", { p_invitation_id: i.id }, "Invitation canceled.")}>Cancel</button>
-                  </div>
+                  </div>}
                 </li>
               ))}
             </ul>
@@ -325,6 +329,8 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
 const FAILED = [["tasks", "task", "Follow up"], ["reminders", "reminder", "Appointment reminder"], ["social", "social", "Social message"]];
 
 export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
+  // the failed payment stop: a follow up task can't be queued again (R12b); reminders and social messages can
+  const stopped = useStopped();
   const { data, error, loading, reload } = useLoad(async () => {
     const { data: d, error: e } = await supabase.rpc("zella_failed_work", { p_business_id: workspace.id });
     if (e) throw e;
@@ -359,7 +365,7 @@ export function FailedWorkPage({ workspace, refreshKey, onNotice }) {
               <li key={`${r.kind}-${r.id}`}>
                 <span className="ba-thread-icon"><Icon name="error" size="sm" /></span>
                 <div><strong>{r.label}{r.channel ? ` by ${humanize(r.channel).toLowerCase()}` : ""}</strong><small>{words(r.outcome || r.error || r.kind)}, {timeAgo(r.at || r.due_at)}</small></div>
-                <div className="ba-thread-meta"><button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => retry(r)}>{sending.has(`${r.kind}-${r.id}`) ? "Sending again…" : "Send again"}</button></div>
+                {!(stopped && r.kind === "task") && <div className="ba-thread-meta"><button type="button" className="ba-btn sm" disabled={sending.has(`${r.kind}-${r.id}`)} onClick={() => retry(r)}>{sending.has(`${r.kind}-${r.id}`) ? "Sending again…" : "Send again"}</button></div>}
               </li>
             ))}
           </ul>

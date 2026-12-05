@@ -11,6 +11,7 @@ import { EmailField, PhoneField } from "./formFields";
 import { OnCallPanel } from "./BusinessOnCall";
 import { checkEmail, validatePhone } from "./formValidation";
 import { formatPhone } from "./lib/format";
+import { useStopped } from "./paymentStopContext";
 
 // Team: the people customers book with (stylists, dentists, servers,
 // technicians... the words follow the industry), their weekly hours and
@@ -121,6 +122,7 @@ function StaffModal({ workspace, member, count, onClose, onSaved }) {
 
 export function TeamPage({ workspace, email, refreshKey, onNotice }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: no team member, hours or time off can be changed (R12b)
   const term = makeTerm(workspace);
   const [me, setMe] = useState(null);
   const [editing, setEditing] = useState(null); // member, "new" or null
@@ -171,8 +173,8 @@ export function TeamPage({ workspace, email, refreshKey, onNotice }) {
         title={term("staff_plural")}
         sub={`${term("staff_plural")}, their hours and breaks, and who is away. Your AI receptionist only books people who are available.`}
       >
-        <button type="button" className="ba-btn" onClick={() => setBlockFor("")}><Icon name="block" size="sm" /><span>Block time</span></button>
-        <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="person_add" size="sm" /><span>Add {term("staff").toLowerCase()}</span></button>
+        {!stopped && <button type="button" className="ba-btn" onClick={() => setBlockFor("")}><Icon name="block" size="sm" /><span>Block time</span></button>}
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setEditing("new")}><Icon name="person_add" size="sm" /><span>Add {term("staff").toLowerCase()}</span></button>}
       </PageHead>
 
       <Notice error={error} onRetry={reload} />
@@ -199,8 +201,8 @@ export function TeamPage({ workspace, email, refreshKey, onNotice }) {
                   </div>
                   <span className={`ba-who ${a.state}`}><i /><small>{a.label}</small></span>
                   <div className="ba-staff-actions">
-                    {m.is_active && <button type="button" className="ba-btn sm" onClick={() => setBlockFor(m.id)}>Time off</button>}
-                    <button type="button" className="ba-btn sm" onClick={() => setEditing(m)}>Edit hours</button>
+                    {m.is_active && !stopped && <button type="button" className="ba-btn sm" onClick={() => setBlockFor(m.id)}>Time off</button>}
+                    {!stopped && <button type="button" className="ba-btn sm" onClick={() => setEditing(m)}>Edit hours</button>}
                   </div>
                 </li>
               );
@@ -226,7 +228,7 @@ export function TeamPage({ workspace, email, refreshKey, onNotice }) {
                   <strong>{b.title}: {b.staff_id ? nameOf[b.staff_id] ?? "Team member" : "Whole business"}</strong>
                   <small>{b.all_day ? `${formatDay(b.start_time, tz)} to ${formatDay(new Date(new Date(b.end_time).getTime() - 60000), tz)}, all day` : `${formatDay(b.start_time, tz)}, ${formatTime(b.start_time, tz)} to ${formatTime(b.end_time, tz)}`}{b.reason ? `, ${b.reason}` : ""}</small>
                 </div>
-                <div className="ba-thread-meta"><button type="button" className="ba-btn sm" onClick={() => removeBlock(b)}>Remove</button></div>
+                {!stopped && <div className="ba-thread-meta"><button type="button" className="ba-btn sm" onClick={() => removeBlock(b)}>Remove</button></div>}
               </li>
             ))}
           </ul>

@@ -7,7 +7,7 @@ import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, use
 import { useServerPages, useSettled } from "./crm/paging";
 import { formatPhone } from "./lib/format";
 import { useStopped } from "./paymentStopContext";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 /* The lead pipeline: a board by status, or a list, with who owns each lead and
    when the next follow-up is due. Details open in a panel so this page stays calm. */
@@ -306,7 +306,7 @@ function LeadPanel({ person, workspace, roster, onClose, onChanged, onNotice, on
         </div>
         {stage === "lost" && person.lost_reason && <p className="ba-item-text">Lost: {person.lost_reason}</p>}
 
-        {stopped && <p className="ba-muted">{PAYMENT_STOP_READ_ONLY}</p>}
+        {stopped && <p className="ba-muted"><PaymentStopNote /></p>}
         {!stopped && (
         <div className="ba-form-actions wrap" role="group" aria-label="Move lead">
           {COLUMNS.filter((c) => c.key !== col.key).map((c) => (

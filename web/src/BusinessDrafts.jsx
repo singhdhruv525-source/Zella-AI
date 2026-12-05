@@ -3,6 +3,8 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal } from "./BusinessUI";
 import { timeAgoLabel } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, plural, useLoad } from "./BusinessShared";
+import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // Suggested messages that wait for a person, the review link, and live notices ("full tonight").
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -22,6 +24,7 @@ const say = (error) => {
 
 /* ---------- Suggested messages ---------- */
 function DraftRow({ draft, onDone, onNotice }) {
+  const stopped = useStopped();   // the failed payment stop: a draft can't be sent or dismissed (R12b)
   const [text, setText] = useState(draft.body);
   const [busy, setBusy] = useState(false);
 
@@ -41,11 +44,13 @@ function DraftRow({ draft, onDone, onNotice }) {
         <small>{draft.reason ? `${draft.reason}, ` : ""}{timeAgoLabel(draft.created_at)}</small>
       </div>
       <textarea rows={3} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} aria-label={`Message to ${draft.customer ?? "customer"}`} />
+      {stopped ? <p className="ba-muted"><PaymentStopNote /></p> : (
       <div className="ba-draft-foot">
         <small>{text.length}/300</small>
         <button type="button" className="ba-btn sm" disabled={busy} onClick={() => decide(false)}>Dismiss</button>
         <button type="button" className="ba-btn primary sm" disabled={busy || !text.trim()} onClick={() => decide(true)}>{busy ? "Sending…" : "Send message"}</button>
       </div>
+      )}
     </li>
   );
 }
@@ -78,7 +83,8 @@ export function DraftsPage({ workspace, refreshKey, onNotice }) {
 
 /* ---------- Review link (Settings) ---------- */
 export function ReviewLinkPanel({ workspace }) {
-  const canEdit = ["owner", "admin"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: the link can't be saved (R12b)
+  const canEdit = ["owner", "admin"].includes(workspace.role) && !stopped;
   const { data, error, reload } = useLoad(async () => {
     const { data: link, error: e } = await supabase.rpc("zella_get_review_link", { p_business_id: workspace.id });
     if (e) throw e;

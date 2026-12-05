@@ -15,7 +15,7 @@ import { createPendingStore, deferChange, pendingToastText, undoAll } from "./na
 import { keepaliveReady, sendKeepalive } from "./navigation/keepalive";
 import { loadRead, mergeBellNotes, needsNowNotes, pruneRead, saveRead } from "./crm/needsNowNotes";
 import { useStopped } from "./paymentStopContext";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -283,7 +283,7 @@ export function TasksPage({ workspace, refreshKey, onNotice, onOpenPerson, onCha
         <Empty title={filter === "open" ? "All caught up" : "Nothing done yet"}>{filter === "open" ? "New tasks show up here." : "Finished tasks are kept here."}</Empty>
       ) : ui.phone ? (
         <>
-          {filter === "open" && (stopped ? <p className="pn-hint">{PAYMENT_STOP_READ_ONLY}</p>
+          {filter === "open" && (stopped ? <p className="pn-hint"><PaymentStopNote /></p>
             : <p className="pn-hint"><Icon name="swipe_left" />Swipe a task left to call back or mark it done</p>)}
           <ul className="pn-list pn-swipes">
             {shown.map((t) => {

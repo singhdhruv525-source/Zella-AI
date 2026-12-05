@@ -15,7 +15,10 @@ export function makeTerm(workspace) {
 // it never reads as Online (UX-1, NN-11).
 export function receptionistState(workspace, stop) {
   if (stop?.paused) {
-    return { label: "Paused for payment", tone: "warning", live: false, note: "Calls are being forwarded to your own phone until the plan is paid." };
+    // calls go to the business's fallback number (D-76); no money or billing words below admin (D-152)
+    return ["owner", "admin"].includes(workspace?.role)
+      ? { label: "Paused for payment", tone: "warning", live: false, note: "Calls are going to your fallback number until the plan bill is paid." }
+      : { label: "Service paused", tone: "warning", live: false, note: "Calls are going to the business's fallback number." };
   }
   const status = workspace.receptionist?.status;
   if (status === "active" && workspace.phone_connected) return { label: "Online", tone: "success", live: true };

@@ -9,6 +9,8 @@ import { RescheduleModal } from "./BusinessForms";
 import { MoreReports } from "./BusinessReports";
 import { humanize } from "./copy/labels";
 import { formatPhone } from "./lib/format";
+import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // Needs attention, Check-ins, Unified Inbox, Lead sources, Reports and
 // Integrations. Everything is calculated from the business's own records.
@@ -471,7 +473,8 @@ const STORE_ERRORS = { bad_shop_domain: "Enter the store's address ending in .my
   rate_limited: "Too many attempts. Wait a minute and try again.",
   not_configured: "Store connections aren't switched on for Zella Voice yet. Contact Zella Voice support." };
 function StoreCard({ workspace, onNotice }) {
-  const canManage = ["owner", "admin"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: no service can be connected or changed (R12b)
+  const canManage = ["owner", "admin"].includes(workspace.role) && !stopped;
   const [version, setVersion] = useState(0);
   const [shop, setShop] = useState("");
   const [token, setToken] = useState("");
@@ -527,7 +530,8 @@ function StoreCard({ workspace, onNotice }) {
 
 function GoogleLeadsCard({ workspace, onNotice }) {
   const canSee = ["owner", "admin", "manager"].includes(workspace.role);
-  const canManage = ["owner", "admin"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: no key can be made or stopped (R12b)
+  const canManage = ["owner", "admin"].includes(workspace.role) && !stopped;
   const [version, setVersion] = useState(0);
   const [fresh, setFresh] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -580,13 +584,14 @@ function GoogleLeadsCard({ workspace, onNotice }) {
           <button type="button" className="ba-btn" disabled={busy} onClick={create}>{st.has_key ? "Make a new key" : "Set up Google leads"}</button>
           {live && <button type="button" className="ba-btn danger-text" onClick={revoke}>Stop</button>}
         </div>
-      ) : !live && <p className="ba-muted">An owner or admin can set this up.</p>}
+      ) : stopped ? <p className="ba-muted"><PaymentStopNote /></p> : !live && <p className="ba-muted">An owner or admin can set this up.</p>}
     </section>
   );
 }
 
 export function IntegrationsPage({ workspace, refreshKey, onNotice }) {
-  const canManage = ["owner", "admin", "manager"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: no service can be turned on, off or removed (R12b)
+  const canManage = ["owner", "admin", "manager"].includes(workspace.role) && !stopped;
   const { data, error, loading, reload } = useLoad(async () =>
     orThrow(await supabase.from("integrations").select("id, provider, status, account_email").eq("business_id", workspace.id)), [workspace.id, refreshKey]);
   const rowFor = (item) => (data ?? []).find((r) => {

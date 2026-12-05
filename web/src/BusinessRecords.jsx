@@ -11,6 +11,8 @@ import { RecordWorkflow, WorkflowSettings } from "./RecordWorkflow";
 import { WORKFLOW_EVENT_LABELS } from "./workflowLogic";
 import { useServerPages, useSettled } from "./crm/paging";
 import { linkIdsOf, linkTitle, LINK_BATCH } from "./crm/links";
+import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // One set of screens for every industry. The business's record types
 // (fields, statuses, names) come from crm_record_types.
@@ -110,8 +112,9 @@ function FieldInput({ field, value, onChange, tz }) {
 // remove. Private files are seen by managers and the staff assigned.
 const FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
 function RecordFiles({ workspace, record }) {
-  const canAdd = workspace.role !== "viewer";
-  const canRemoveAny = ["owner", "admin", "manager"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: no file can be added or removed (R12b)
+  const canAdd = workspace.role !== "viewer" && !stopped;
+  const canRemoveAny = ["owner", "admin", "manager"].includes(workspace.role) && !stopped;
   const [version, setVersion] = useState(0);
   const [caption, setCaption] = useState("");
   const [priv, setPriv] = useState(false);
@@ -213,7 +216,7 @@ function RecordFiles({ workspace, record }) {
                 {f.thumb ? <img src={f.thumb} alt={f.caption || f.file_name} loading="lazy" /> : <Icon name={f.kind === "photo" ? "image" : "description"} />}
               </button>
               <div><strong>{f.caption || f.file_name}</strong><small>{timeAgoLabel(f.created_at)}{f.private ? ", private" : ""}</small></div>
-              {(canRemoveAny || (f.uploaded_by === me.data && Date.now() - new Date(f.created_at).getTime() < 864e5)) && (
+              {!stopped && (canRemoveAny || (f.uploaded_by === me.data && Date.now() - new Date(f.created_at).getTime() < 864e5)) && (
                 <button type="button" className="ba-btn ghost sm" onClick={() => remove(f)} aria-label={`Remove ${f.file_name}`}><Icon name="delete" size="sm" /></button>
               )}
             </li>
@@ -246,8 +249,10 @@ function RecordFiles({ workspace, record }) {
   );
 }
 
-function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSaved, onOpenExisting, onOpenPerson }) {
+function RecordModal({ workspace, type, record, canManage: canManageRole, onBook, onClose, onSaved, onOpenExisting, onOpenPerson }) {
   const tz = workspace.timezone;
+  const stopped = useStopped();   // the failed payment stop: the record can be read, not saved (R12b)
+  const canManage = canManageRole && !stopped;
   const isNew = !record;
   const [title, setTitle] = useState(record?.title ?? "");
   const [status, setStatus] = useState(record?.status ?? type.statuses[0]?.key);
@@ -262,7 +267,7 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
   const [secrets, setSecrets] = useState(null);
   const [secretEdits, setSecretEdits] = useState({});
   const roster = useRoster(workspace);
-  const canChangeSecrets = ["owner", "admin", "manager"].includes(workspace.role);
+  const canChangeSecrets = ["owner", "admin", "manager"].includes(workspace.role) && !stopped;
   const related = useLoad(async () => {
     if (isNew) return [];
     const res = await supabase.rpc("zella_record_related", { p_record_id: record.id });
@@ -321,7 +326,8 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
         {!isNew && canManage && <button type="button" className="ba-btn ghost danger" disabled={busy}
           onClick={() => window.confirm(`Archive this ${type.singular.toLowerCase()}? It will be hidden from the list.`) && run(() => supabase.rpc("zella_archive_record", { p_id: record.id }), `${type.singular} archived.`)}>Archive</button>}
         <button type="button" className="ba-btn" onClick={onClose} disabled={busy}>Close</button>
-        <button type="submit" form="ba-record-form" className="ba-btn primary" disabled={busy}>{busy ? "Saving…" : isNew ? `Add ${type.singular.toLowerCase()}` : "Save changes"}</button>
+        {stopped && <span className="ba-muted"><PaymentStopNote /></span>}
+        {!stopped && <button type="submit" form="ba-record-form" className="ba-btn primary" disabled={busy}>{busy ? "Saving…" : isNew ? `Add ${type.singular.toLowerCase()}` : "Save changes"}</button>}
       </>}>
       <form id="ba-record-form" className="ba-modal-body" onSubmit={save}>
         {error && (
@@ -365,11 +371,11 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
       {!isNew && (
         <div className="ba-modal-body ba-record-history">
           <h3 className="ba-h3">Notes and history</h3>
-          <div className="ba-inline-form">
+          {!stopped && <div className="ba-inline-form">
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" maxLength={2000} />
             <button type="button" className="ba-btn sm" disabled={busy || !note.trim()}
               onClick={async () => { const text = note; setNote(""); await run(() => supabase.rpc("zella_add_record_note", { p_id: record.id, p_note: text }), "Note added."); }}>Add note</button>
-          </div>
+          </div>}
           <RecordFiles workspace={workspace} record={record} />
           <h3 className="ba-h3">People &amp; consent</h3>
           <PeopleAndConsent key={`${workspace.id}:${record.id}`} workspace={workspace} subject={{ recordId: record.id, typeKey: type.key, title: record.title }} />
@@ -418,6 +424,7 @@ function RecordModal({ workspace, type, record, canManage, onBook, onClose, onSa
  * Failed list refreshes retain the last results with a retry notice.
  */
 export function RecordsPage({ workspace, type, query, refreshKey, canManage, onNotice, onOpenPerson, onBook, operationsLabel }) {
+  const stopped = useStopped();   // the failed payment stop: no record can be added (R12b)
   // The line above the title names the sidebar group the page sits in: the business's own operations label when the
   // app passes it, else the same default the sidebar falls back to (navigation/useWorkspaceNavigation.js).
   const groupLabel = operationsLabel || (workspace.industry ? `${workspace.industry} operations` : "Business operations");
@@ -467,7 +474,7 @@ export function RecordsPage({ workspace, type, query, refreshKey, canManage, onN
   return (
     <>
       <PageHead crumb={`${groupLabel} / ${type.plural}`} title={type.plural} sub={type.notice ?? `Everything your team tracks as ${type.plural.toLowerCase()}.`}>
-        <button type="button" className="ba-btn primary" onClick={() => setModal({ new: true })}><Icon name="add" size="sm" /> Add {type.singular.toLowerCase()}</button>
+        {!stopped && <button type="button" className="ba-btn primary" onClick={() => setModal({ new: true })}><Icon name="add" size="sm" /> Add {type.singular.toLowerCase()}</button>}
       </PageHead>
       <Notice error={error} onRetry={reload} />
       <section className="ba-panel">

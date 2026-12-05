@@ -17,8 +17,8 @@ import { BookingPanel } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 import { useStopped } from "./paymentStopContext";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -620,7 +620,7 @@ export function CalendarPage({ workspace, industry, stopped = false, refreshKey,
         />
       )}
       {!loading && data && total === 0 && !blocks.length && view !== "agenda" && (
-        <Empty title={`No ${term("appointments").toLowerCase()} here`}>{canEdit ? "Click an empty time to book one, or let your AI receptionist fill the calendar." : PAYMENT_STOP_READ_ONLY}</Empty>
+        <Empty title={`No ${term("appointments").toLowerCase()} here`}>{canEdit ? "Click an empty time to book one, or let your AI receptionist fill the calendar." : <PaymentStopNote />}</Empty>
       )}
 
       {open && (

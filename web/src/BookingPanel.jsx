@@ -9,7 +9,7 @@ import { RescheduleModal } from "./BusinessForms";
 import { BookingMessages } from "./BookingMessages";
 import { bookingFields, fieldValue, todayConfig } from "./todayConfig";
 import { formatPhone } from "./lib/format";
-import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
+import { PaymentStopNote } from "./PaymentStopNote";
 
 // The side panel a booking opens in, from the calendar. Sections: booking details, customer, assignment, activity
 // and actions. Everything is read and changed with the member's own session (row level security keeps it to this
@@ -323,7 +323,7 @@ export function BookingPanel({ workspace, industry, stopped = false, appt, perso
             {open && new Date(appt.start_time) < new Date() && !arrived && <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setStatus("no_show")}>No show</button>}
             {(open || requested) && <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={() => setStatus("cancelled")}>Cancel</button>}
           </footer>
-        ) : <footer className="bp-foot"><span className="ba-muted">{stopped ? PAYMENT_STOP_READ_ONLY : `Your role can view ${term("appointments").toLowerCase()} but not change them.`}</span></footer>}
+        ) : <footer className="bp-foot"><span className="ba-muted">{stopped ? <PaymentStopNote /> : `Your role can view ${term("appointments").toLowerCase()} but not change them.`}</span></footer>}
       </aside>
     </div>
   );

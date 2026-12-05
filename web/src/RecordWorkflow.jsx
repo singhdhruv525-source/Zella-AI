@@ -8,6 +8,7 @@ import { formatDay, timeAgo } from "./businessTime";
 import { humanize } from "./copy/labels";
 import { Empty, Notice, PageHead, useLoad } from "./BusinessShared";
 import { showMoney, toMinor } from "./BusinessMoney";
+import { useStopped } from "./paymentStopContext";
 import {
   APPROVAL_KINDS, APPROVAL_LABEL, APPROVAL_METHODS, APPROVAL_STATUS, EXCEPTION_LABEL, INSPECTION_RESULTS, MANUAL_EXCEPTION_KINDS, METHOD_LABEL,
   MILESTONE_KINDS, MILESTONE_LABEL, creditBalance, dueText, inspectionProgress, nextYear, reconcileWorkflowForm, workflowError, workflowForm, workflowParts,
@@ -40,8 +41,9 @@ export function RecordWorkflow({ workspace, type, record, onNotice }) {
   const tz = workspace.timezone;
   const today = todayIn(tz);
   const parts = workflowParts(type);
-  const canWork = ["owner", "admin", "manager", "staff"].includes(workspace.role);
-  const canManage = ["owner", "admin", "manager"].includes(workspace.role);
+  const stopped = useStopped();   // the failed payment stop: no step can be recorded (R12b)
+  const canWork = ["owner", "admin", "manager", "staff"].includes(workspace.role) && !stopped;
+  const canManage = ["owner", "admin", "manager"].includes(workspace.role) && !stopped;
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   // done is a message, or { text, moved } when the action may have changed the record's status: the record panel then
