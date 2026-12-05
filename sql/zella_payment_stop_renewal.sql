@@ -46,7 +46,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "253aa7202afc35e2098e2c5d7dc821f1"],
+    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "669c501322c63aa7c7a9a495f0ec4693"],
     "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "b5b60ebef9ca75f380451c7299e61814"],
     "public.zella_payment_stop_state(uuid)": ["eda0102fbb76c48652a04c45eae1f231", "5c18e5d16c84b5208e9823b8166c86a9"]
   }';
@@ -76,23 +76,20 @@ alter table public.payment_stop_events add constraint payment_stop_events_reason
 -- 1. the one check (D-123, D-137, D-142)
 create or replace function public.zella_payment_stop(p_business uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare s public.subscriptions; v_reason text; v_since timestamptz;
+declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean;
 begin
   select * into s from public.subscriptions x where x.business_id = p_business;
-  if s.status in ('past_due', 'paused_nonpayment') then
-    v_reason := s.status; v_since := coalesce(s.past_due_since, s.status_changed_at);
-    -- automatic payment off and the renewal moment passed: Stripe marking the unpaid renewal bill past due later is the
-    -- same stop, so it keeps its reason and start (never a second, "payment failed" notice, NN-11)
-    if s.provider = 'stripe' and s.metadata ->> 'collection_method' = 'send_invoice'
-       and s.current_period_end is not null and now() >= s.current_period_end then
-      v_reason := 'renewal_unpaid'; v_since := s.current_period_end;
-    end if;
   /* zella_payment_stop_renewal (D-137): automatic payment off and the renewal moment passed with the new plan bill
      unpaid; only a paid plan bill moves current_period_end. G-03 (the 7-day early bill, D-138) extends this so a paid
      early bill for the period starting at current_period_end is not stopped. */
-  elsif s.provider = 'stripe' and s.status in ('active', 'renewal_due') and s.metadata ->> 'collection_method' = 'send_invoice'
-        and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
-        and s.current_period_end is not null and now() >= s.current_period_end then
+  v_renewal := coalesce(s.provider = 'stripe' and s.metadata ->> 'collection_method' = 'send_invoice'
+        and s.current_period_end is not null and now() >= s.current_period_end, false);
+  if s.status in ('past_due', 'paused_nonpayment') then
+    v_reason := s.status; v_since := coalesce(s.past_due_since, s.status_changed_at);
+    -- Stripe marking that unpaid renewal bill past due later is the same stop, so it keeps its reason and start (never
+    -- a second, "payment failed" notice, NN-11)
+    if v_renewal then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
+  elsif v_renewal and s.status in ('active', 'renewal_due') and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then
     v_reason := 'renewal_unpaid'; v_since := s.current_period_end;
   end if;
   return jsonb_build_object(
