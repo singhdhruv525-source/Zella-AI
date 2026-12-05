@@ -646,6 +646,11 @@ most often needed:
   CodeAnt I (5 Dec 2026, lead-approved): held changes go one at a time, oldest first. Merging G-03's CodeAnt fixes, G-23's
   own copies (step, failed, sweep, manual grant) carry them too (a lost top-up step raises `prepaid_step_held`), and the
   lead approved an md5 map of all 26 functions G-23 creates, checked by its apply and rollback (as E and H on #703).
+  CodeAnt round 5 (lead's picks, 5 Dec 2026): an unknown credit on the bill for the coming renewal refuses a confirm
+  `CHANGE_BLOCKED_BILLING` {"reason": "credit_unknown"} (no gate alert: the refusal rolls back; the bill's
+  `prepaid_credit_unknown` alert says changes are refused); held changes on a withdrawn bill are released for auto pay on
+  and dropped for cancel or a subscription ended (row `cancelled`, audit `billing.prepaid_change_dropped`, urgent alert);
+  an unpaid reissue voids first and deletes the credit only after Stripe confirmed the void (#689 A7.3).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

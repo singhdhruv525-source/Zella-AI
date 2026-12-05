@@ -19,9 +19,16 @@
 --          {"renews_at": <the renewal on the business's clock>, "renews_at_utc": <timestamptz>}; nothing is queued or held
 --          and the change stays previewed (its quote is valid 15 minutes and would be stale after the renewal; lead
 --          review of b19171a9, replacing the earlier "wait for the renewal" rule);
+--        - an early bill's credit is 'unknown' (its reply lost) and that bill covers the coming renewal: the confirm is
+--          refused CHANGE_BLOCKED_BILLING, detail {"reason": "credit_unknown"}; nothing is queued or held and the change
+--          stays previewed. The refusal rolls the confirm back, so no alert is written there; the bill's urgent
+--          prepaid_credit_unknown alert says plan changes are refused until it is settled (CodeAnt round 5 on #708);
 --        - anything else: queued at once, as before.
 --   3. Once Stripe deleted the credit, the held changes are queued under their original keys one at a time, oldest
---      first, each only after the one before it was answered or refused (CodeAnt I). If Stripe refuses the delete
+--      first, each only after the one before it was answered or refused (CodeAnt I). A bill withdrawn with changes held:
+--      automatic payment turned on releases them this way; the business cancelling or its subscription ending drops
+--      each unsent one (its row 'cancelled', audit billing.prepaid_change_dropped, urgent alert prepaid_change_dropped),
+--      never sent (CodeAnt round 5 on #708). If Stripe refuses the delete
 --      because the renewal already used the credit, the credit is recorded as applied and the change is queued at once.
 --   4. Once Stripe answered the change (its invoice exists: zella_stripe_after_upgrade, new; zella_stripe_after_extra_update,
 --      one exact line), the credit is re-created for the bill's current total (key ...:v<n>:credit_r<k>). No other
@@ -29,7 +36,9 @@
 --   5. The sweep moves on a bill whose next step waits on Stripe's events (a correction whose change is not settled yet,
 --      a change Stripe refused, so the credit comes back).
 --   6. The correction, once the change is paid (zella_stripe_grant_subscription_update, one exact line):
---        - bill unpaid: v<n> is voided and its credit deleted; only after Stripe confirmed both is v<n+1> issued for the
+--        - bill unpaid: v<n> is voided first and its credit deleted only after Stripe confirmed the void (a payment that
+--          lands in between makes Stripe refuse the void: the paid bill keeps its credit and swaps it for the new total,
+--          as below; #689 A7.3); only after both is v<n+1> issued for the
 --          new total, with its own credit (the email says which bill it replaces);
 --        - bill paid, higher total: the credit is swapped for the new total and a top-up bill for the difference is
 --          issued (keys ...:v<n>:topup_invoice | topup_item | topup_finalize); the period opens only when both are paid;
@@ -109,10 +118,10 @@ declare s text; d text;
     "public.zella_prepaid_after_change(public.billing_outbox)": "aca9578611ab1d9cae873103c9c5a045",
     "public.zella_prepaid_bill_of_invoice(uuid,text)": "123027bd8d121cb139d32bca225848fc",
     "public.zella_prepaid_bill_step(uuid)": "6c2029638e7d13591d9dada3b5ac1521",
-    "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "a51785a6b35c8d0db8cc97a7b19db6fd",
+    "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "2f28479222fbb3d4d97e39bc30fa9828",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "aea39fcb5761ac2b6eebff3664e430a4",
-    "public.zella_prepaid_correct(uuid)": "f268490549905147c8f91d2cb63e91cc",
+    "public.zella_prepaid_changes_tick(uuid)": "8615f7d84b271b1cda875f5d7d2b31f7",
+    "public.zella_prepaid_correct(uuid)": "790a42e0072c91cd12a03ff4cd9f6b9b",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
     "public.zella_prepaid_fully_paid(public.prepaid_bills)": "d2deb80cabfc8a8311cc1ca3773b3544",
@@ -294,6 +303,14 @@ declare b public.prepaid_bills; v_cmd jsonb;
 begin
   if p_kind not in ('upgrade', 'extra_update') then raise exception 'INVALID_INPUT'; end if;
   perform 1 from public.subscriptions where business_id = p_business for update;   -- the subscription, then the bill (as the grants)
+  -- an early bill's credit whose reply was lost ('unknown') may still be pending at Stripe, where this change's invoice
+  -- would sweep it: refused while that bill covers the coming renewal (after it, Stripe's renewal invoice took every
+  -- pending item). Nothing is queued or held; the change stays previewed. No alert is written here: the refusal rolls
+  -- the confirm back; the bill's urgent prepaid_credit_unknown alert says changes are refused (CodeAnt round 5 on #708).
+  if exists (select 1 from public.prepaid_bills p join public.subscriptions s on s.business_id = p.business_id
+              where p.business_id = p_business and p.credit_status = 'unknown' and p.period_start >= s.current_period_end) then
+    raise exception 'CHANGE_BLOCKED_BILLING' using detail = jsonb_build_object('reason', 'credit_unknown')::text;
+  end if;
   b := public.zella_prepaid_live_bill(p_business);
   if b.id is null then
     perform public.zella_billing_outbox_add(p_business, p_kind, p_key, p_method, p_path, p_body, p_local_kind, p_local_id);
@@ -400,9 +417,36 @@ end $$;
 create or replace function public.zella_prepaid_changes_tick(p_bill uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare b public.prepaid_bills; e jsonb; v_list jsonb := '[]'::jsonb; v_free boolean; v_busy boolean; v_amt bigint; v_out text := 'none'; v text;
+  v_drop text;
 begin
   select * into b from public.prepaid_bills where id = p_bill for update;
   if b.id is null then return 'missing'; end if;
+  -- 0. the business is cancelling or its subscription ended (CodeAnt round 5 on #708; lead's pick): a held change that
+  -- never reached Stripe is dropped, never released. Its row becomes 'cancelled' (the plan change's existing value, the
+  -- extra line's with no failure code), an audit row billing.prepaid_change_dropped keeps the reason, and an urgent alert
+  -- names it. Automatic payment turned on is not a reason: the change is released by the normal path below.
+  select case when s.status in ('cancelled', 'expired') then 'subscription_ended'
+              when coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then 'cancel' end
+    into v_drop from public.subscriptions s where s.business_id = b.business_id;
+  if v_drop is not null and exists (select 1 from jsonb_array_elements(b.waiting_changes) x where not (x ->> 'sent')::boolean) then
+    for e in select * from jsonb_array_elements(b.waiting_changes) x where not (x ->> 'sent')::boolean loop
+      if e ->> 'local_kind' = 'plan_change' then
+        update public.billing_plan_changes set status = 'cancelled', updated_at = now()
+         where id = (e ->> 'local_id')::uuid and business_id = b.business_id and status = 'confirmed';
+      elsif e ->> 'local_kind' = 'extra_line' then
+        update public.billing_extra_lines set status = 'cancelled', closed_at = coalesce(closed_at, now()), updated_at = now()
+         where id = (e ->> 'local_id')::uuid and business_id = b.business_id and status = 'confirmed';
+      end if;
+      insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+      values (b.business_id, 'billing.prepaid_change_dropped', 'prepaid_bill', b.id,
+              jsonb_build_object('kind', e ->> 'kind', 'key', e ->> 'key', 'local_kind', e ->> 'local_kind', 'local_id', e ->> 'local_id', 'reason', v_drop));
+      perform public.zella_platform_alert('prepaid_change_dropped', 'A held plan change was dropped: the business is leaving',
+        (e ->> 'kind') || ' ' || (e ->> 'key') || ' was never sent to Stripe (' || v_drop || ')', 'urgent', b.business_id, 'prepaid_change_dropped:' || (e ->> 'key'));
+    end loop;
+    update public.prepaid_bills set waiting_changes = (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements(waiting_changes) x where (x ->> 'sent')::boolean),
+           updated_at = now() where id = b.id returning * into b;
+    v_out := 'dropped';
+  end if;
   -- no credit of ours is at Stripe or on its way, and no reissue or swap is between its delete and its new credit
   v_free := b.status <> 'issuing' and (b.status <> 'replacing' or b.replace_stage = 'change') and b.credit_status in ('none', 'deleted', 'applied')
             and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
@@ -448,6 +492,12 @@ begin
       v_out := 'changed';
     elsif b.replace_stage = 'reissue' then
       if b.invoice_state not in ('void', 'deleted') then return 'replacing'; end if;
+      -- void first (#689 A7.3): v<n>'s credit is deleted only once Stripe confirmed the void, so a payment that lands
+      -- before the void keeps its credit; v<n+1> only after the delete is answered
+      if b.credit_status = 'placed' then
+        perform public.zella_prepaid_credit_delete(b.id);
+        return 'replacing';
+      end if;
       -- the renewal already used the old credit: v<n+1> bills what that credit netted, the renewal invoice the rest
       v_amt := case when b.credit_status = 'applied'
                     then (select -l.expected_amount_minor from public.billing_stripe_links l where l.stripe_id = b.stripe_credit_item_id)
@@ -463,6 +513,13 @@ begin
       perform public.zella_prepaid_bill_step(b.id);
       return 'reissued';
     elsif b.replace_stage = 'swap' then
+      -- a reissue turned into a swap by a payment before the void (void first): the credit is still v<n>'s, for the old
+      -- total; it is deleted now (one command at a time, after the void's answer) and re-created for the new total
+      if b.credit_status = 'placed' and (select l.expected_amount_minor from public.billing_stripe_links l where l.stripe_id = b.stripe_credit_item_id
+                                            and l.business_id = b.business_id) is distinct from -public.zella_prepaid_total(b) then
+        perform public.zella_prepaid_credit_delete(b.id);
+        return 'replacing';
+      end if;
       if b.credit_status = 'deleted' then
         v := public.zella_prepaid_credit_again(b.id);
         if v in ('credit_r', 'waiting') then return v; end if;
@@ -563,12 +620,15 @@ begin
   values (b.business_id, 'billing.prepaid_bill_corrected', 'prepaid_bill', b.id,
           jsonb_build_object('from_minor', v_old, 'to_minor', v_new, 'paid', b.paid_at is not null, 'change_kind', b.change_kind, 'change_id', b.change_id));
   if b.paid_at is null then
-    -- unpaid: void v<n> and delete its credit; v<n+1> only after Stripe confirmed both (zella_prepaid_changes_tick)
+    -- unpaid: void v<n> first; its credit is deleted only after Stripe confirmed the void (a payment that lands in
+    -- between makes Stripe refuse the void and the paid bill keeps its credit; #689 A7.3), then v<n+1>
+    -- (zella_prepaid_changes_tick)
     update public.prepaid_bills set status = 'replacing', replace_stage = 'reissue', total_minor = v_new, correct_due = false, updated_at = now() where id = b.id;
-    perform public.zella_prepaid_credit_delete(b.id);
     if b.invoice_state = 'open' then
       perform public.zella_billing_outbox_add(b.business_id, 'prepay_void', 'prepay_void:' || b.stripe_invoice_id, 'POST',
         '/v1/invoices/' || b.stripe_invoice_id || '/void', '{}'::jsonb, 'prepaid_bill', b.id);
+    else
+      perform public.zella_prepaid_credit_delete(b.id);
     end if;
     return 'reissue';
   end if;

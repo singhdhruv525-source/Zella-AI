@@ -12,7 +12,8 @@
 # with both paid); the last hour (the confirm refused CHANGE_AFTER_RENEWAL with renews_at, nothing queued or held); a
 # confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
 # refund alert); in the last hour no swap and the renewal "over-credited" alert; held changes released one at a time
-# (CodeAnt I); server only; the rollback refuses while
+# (CodeAnt I); CodeAnt round 5: an unknown credit refuses a confirm, held changes after a withdrawal (auto pay on:
+# released; cancel, subscription ended: dropped), void first with a payment landing before the void's answer; server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -166,18 +167,21 @@ srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 sent "$BU" prepay_credit_r ii_UR1 '{"invoice":null}' > /dev/null
 [ "$(bill "$BU" "status || '|' || credit_status || '|' || stripe_credit_item_id || '|' || coalesce(replace_stage, '-')")" = "open|placed|ii_UR1|-" ] \
   && ok "the credit is back: the bill is open again with its credit placed" || bad "U back $(bill "$BU" "status || credit_status")"
-# the upgrade paid: the unpaid bill is voided and v2 issued for the new total, only after Stripe confirmed the void
+# the upgrade paid: the unpaid bill is voided first; its credit is deleted only after Stripe confirmed the void (a payment
+# may still land on v1 in between, #689 A7.3), and v2 is issued for the new total only after both
 paid_change "$BU" "$CU" U > /dev/null
-[ "$(bill "$BU" "status || '|' || replace_stage || '|' || total_minor || '|' || credit_status")" = "replacing|reissue|129900|deleting" ] \
-  && [ "$(cmd "$BU" prepay_void idempotency_key)" = "prepay_void:in_U1" ] && [ "$(ncmdk "prepay:sub_U:$EU:v2:invoice")" = 0 ] \
-  && ok "the upgrade paid, bill unpaid: v1 is voided and its credit deleted; nothing of v2 yet" || bad "reissue U $(bill "$BU" "status || coalesce(replace_stage,'') || credit_status")"
+[ "$(bill "$BU" "status || '|' || replace_stage || '|' || total_minor || '|' || credit_status")" = "replacing|reissue|129900|placed" ] \
+  && [ "$(cmd "$BU" prepay_void idempotency_key)" = "prepay_void:in_U1" ] && [ "$(ncmdk "prepay_credit_delete:ii_UR1")" = 0 ] && [ "$(ncmdk "prepay:sub_U:$EU:v2:invoice")" = 0 ] \
+  && ok "the upgrade paid, bill unpaid: v1 is voided first, its credit is left in place until Stripe confirms the void; nothing of v2 yet" \
+  || bad "reissue U $(bill "$BU" "status || coalesce(replace_stage,'') || credit_status") $(ncmdk "prepay_credit_delete:ii_UR1")"
 [ "$(paystatus in_U1)" = "BILL_REPLACED {\"replaced_by\": null}" ] && ok "Pay now on v1 while it is being replaced: BILL_REPLACED (replaced_by null for now)" || bad "pay U1 $(paystatus in_U1)"
-sent "$BU" prepay_credit_delete ii_UR1 '{"deleted":true}' > /dev/null
-[ "$(ncmdk "prepay:sub_U:$EU:v2:invoice")" = 0 ] && ok "the credit deleted but the void not confirmed: still no v2 (never two payable bills)" || bad "v2 early"
 sent "$BU" prepay_void in_U1 '{"status":"void"}' > /dev/null
+[ "$(cmd "$BU" prepay_credit_delete idempotency_key)/$(bill "$BU" credit_status)/$(ncmdk "prepay:sub_U:$EU:v2:invoice")" = "prepay_credit_delete:ii_UR1/deleting/0" ] \
+  && ok "the void confirmed: then the credit delete; still no v2 (never two payable bills, one command at a time)" || bad "U after void $(bill "$BU" credit_status) $(ncmdk "prepay_credit_delete:ii_UR1")"
+sent "$BU" prepay_credit_delete ii_UR1 '{"deleted":true}' > /dev/null
 [ "$(bill "$BU" "version || '|' || status || '|' || replaces_invoice_id || '|' || amount_minor")" = "2|issuing|in_U1|129900" ] \
   && [ "$(cmd "$BU" prepay_invoice idempotency_key)" = "prepay:sub_U:$EU:v2:invoice" ] \
-  && ok "void confirmed: v2 for \$1,299 is issued on the same row, every key :v2:" || bad "v2 U $(bill "$BU" "version || status")"
+  && ok "the void and the credit delete confirmed: v2 for \$1,299 is issued on the same row, every key :v2:" || bad "v2 U $(bill "$BU" "version || status")"
 sent "$BU" prepay_invoice in_U2 '{"status":"draft","customer":"cus_U"}' > /dev/null; sent "$BU" prepay_item ii_U2 '{"invoice":"in_U2"}' > /dev/null
 [ "$(cmd "$BU" prepay_credit "(body ->> 'amount') || '|' || idempotency_key")" = "-129900|prepay:sub_U:$EU:v2:credit" ] && ok "v2's credit for the new total (one credit only)" || bad "v2 credit"
 sent "$BU" prepay_credit ii_U2C '{"invoice":null}' > /dev/null; sent "$BU" prepay_finalize in_U2 '{"status":"open","total":129900,"amount_due":129900}' > /dev/null
@@ -416,6 +420,92 @@ sent "$BJ" prepay_credit_delete ii_JC '{"deleted":true}' > /dev/null
 [ "$(ncmd "$BJ" upgrade)/$(ncmd "$BJ" extra_update)" = "1/0" ] || bad "J first release $(ncmd "$BJ" upgrade) $(ncmd "$BJ" extra_update)"
 refused "$BJ" upgrade > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(ncmd "$BJ" extra_update)" = 1 ] && ok "a refused first change still frees the next one (the sweep releases it)" || bad "J after refusal $(ncmd "$BJ" extra_update)"
+
+# ---- CodeAnt round 5 on #708 (lead's picks, 5 Dec 2026)
+claim() { local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
+  q "select id from public.zella_billing_outbox_claim(1, '$id')"; }
+refuse_sending() { # business kind [error]: Stripe refuses the command that is on its way
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'sending' order by created_at limit 1")
+  q "select public.zella_billing_outbox_result('$id', false, null, '{}', '${3:-invalid_request_error}', false, false, (select attempts from public.billing_outbox where id = '$id'))"; }
+lost() { # business kind: the command's reply lost past Stripe's idempotency window (the claim holds it)
+  local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending'")
+  q "select id from public.zella_billing_outbox_claim(1, '$id')" > /dev/null
+  q "update public.billing_outbox set first_sent_at = now() - interval '24 hours', lease_until = now() - interval '1 minute' where id = '$id'" > /dev/null
+  q "select count(*) from public.zella_billing_outbox_claim(1, '$id')" > /dev/null; q "select status from public.billing_outbox where id = '$id'"; }
+nheld() { q "select count(*) from public.prepaid_bills p, jsonb_array_elements(p.waiting_changes) e where p.business_id = '$1' and not (e ->> 'sent')::boolean"; }
+# P1: an early bill's credit whose reply was lost (unknown) may still be pending at Stripe, where a change's invoice would
+# sweep it: the confirm is refused CHANGE_BLOCKED_BILLING {"reason": "credit_unknown"}, nothing is queued or held, and
+# the change stays previewed. No alert is written at the gate (the refusal rolls the confirm back); the bill's own urgent
+# prepaid_credit_unknown alert says plan changes are refused until it is settled.
+BCB=$(newbiz Catalpa CB '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BCB" prepay_invoice in_CB1 '{"status":"draft","customer":"cus_CB"}' > /dev/null; sent "$BCB" prepay_item ii_CB1 '{"invoice":"in_CB1"}' > /dev/null
+[ "$(lost "$BCB" prepay_credit)" = held ] || bad "CB lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BCB" "status || '|' || credit_status")" = "failed|unknown" ] || bad "CB setup $(bill "$BCB" "status || '|' || credit_status")"
+[[ "$(q "select detail from public.platform_alerts where kind = 'prepaid_credit_unknown' and business_id = '$BCB' and severity = 'urgent'")" == *"plan changes are refused until this is settled"* ]] \
+  && ok "the unknown credit's urgent alert says plan changes are refused until it is settled" || bad "CB alert $(q "select detail from public.platform_alerts where kind = 'prepaid_credit_unknown' and business_id = '$BCB'")"
+CCB=$(upgrade "$BCB" CB)
+[ "$(confirm_err "$BCB" "$CCB")" = 'CHANGE_BLOCKED_BILLING {"reason": "credit_unknown"}' ] \
+  && [ "$(ncmd "$BCB" upgrade)/$(nheld "$BCB")/$(q "select status from public.billing_plan_changes where id = '$CCB'")" = "0/0/previewed" ] \
+  && ok "a confirm while the early bill's credit is unknown: refused CHANGE_BLOCKED_BILLING credit_unknown; nothing queued or held, the change stays previewed (CodeAnt round 5)" \
+  || bad "CB refuse $(confirm_err "$BCB" "$CCB") $(ncmd "$BCB" upgrade) $(nheld "$BCB") $(q "select status from public.billing_plan_changes where id = '$CCB'")"
+# after the renewal Stripe has swept every pending item into the renewal invoice: a change can't carry the credit any more
+q "update public.subscriptions set current_period_end = (select period_start from public.prepaid_bills where business_id = '$BCB') + interval '30 days' where business_id = '$BCB'" > /dev/null
+[ "$(confirm_err "$BCB" "$CCB")/$(ncmd "$BCB" upgrade)" = "OK/1" ] && ok "once the renewal that would carry that credit has passed, a confirm is no longer blocked" \
+  || bad "CB after renewal $(confirm_err "$BCB" "$CCB") $(ncmd "$BCB" upgrade)"
+# P2: held changes after the bill is withdrawn. Auto pay turned on: released once, by the normal path, after the credit
+# delete is answered. The business cancelling or its subscription ending: each unsent held change is dropped (its row
+# 'cancelled', an audit row billing.prepaid_change_dropped, an urgent alert) and never released.
+BAO=$(newbiz Aronia AO '5 days'); BCN=$(newbiz Cornus CN '5 days'); BSE=$(newbiz Sorbus SE '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+chain "$BAO" AO 109900; chain "$BCN" CN 109900; chain "$BSE" SE 109900; pay1 "$BSE" SE in_SE1 109900 > /dev/null
+CAO=$(upgrade "$BAO" AO); confirm "$BAO" "$CAO" > /dev/null; CCN=$(upgrade "$BCN" CN); confirm "$BCN" "$CCN" > /dev/null; CSE=$(upgrade "$BSE" SE); confirm "$BSE" "$CSE" > /dev/null
+[ "$(nheld "$BAO")$(nheld "$BCN")$(nheld "$BSE")/$(bill "$BSE" "status || credit_status")" = "111/replacingdeleting" ] || bad "P2 setup $(nheld "$BAO")$(nheld "$BCN")$(nheld "$BSE") $(bill "$BSE" "status || credit_status")"
+q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BAO'" > /dev/null
+sent "$BAO" prepay_credit_delete ii_AOC '{"deleted":true}' > /dev/null
+sent "$BAO" upgrade sub_AO '{"latest_invoice":"in_AOX"}' > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BAO" status)/$(ncmd "$BAO" upgrade)/$(nheld "$BAO")/$(q "select count(*) from public.audit_logs where business_id = '$BAO' and action = 'billing.prepaid_change_dropped'")" = "voiding/1/0/0" ] \
+  && ok "auto pay turned on while a change is held: the change is released once, after the credit delete is answered (CodeAnt round 5)" \
+  || bad "AO $(bill "$BAO" status) $(ncmd "$BAO" upgrade) $(nheld "$BAO")"
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BCN'" > /dev/null
+sent "$BCN" prepay_credit_delete ii_CNC '{"deleted":true}' > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(ncmd "$BCN" upgrade)/$(nheld "$BCN")/$(q "select status from public.billing_plan_changes where id = '$CCN'")" = "0/0/cancelled" ] \
+  && [ "$(q "select count(*) || '|' || string_agg(new_data ->> 'reason', ',') || '|' || string_agg(new_data ->> 'key', ',') from public.audit_logs where business_id = '$BCN' and action = 'billing.prepaid_change_dropped'")" = "1|cancel|upgrade:$CCN" ] \
+  && [ "$(nalert "$BCN" prepaid_change_dropped)" = 1 ] \
+  && ok "the business cancels while a change is held: the change is dropped, never sent; its row cancelled, an audit row with the reason, an urgent alert (CodeAnt round 5)" \
+  || bad "CN $(ncmd "$BCN" upgrade) $(nheld "$BCN") $(q "select status from public.billing_plan_changes where id = '$CCN'") $(q "select count(*) from public.audit_logs where business_id = '$BCN' and action = 'billing.prepaid_change_dropped'") $(nalert "$BCN" prepaid_change_dropped)"
+[ "$(q "select public.zella_prepaid_recurring('$BCN') ? 'total'")" = t ] && ok "a dropped change is no longer counted as open by zella_prepaid_recurring" \
+  || bad "CN recurring $(q "select public.zella_prepaid_recurring('$BCN')")"
+q "update public.subscriptions set status = 'cancelled' where business_id = '$BSE'" > /dev/null
+sent "$BSE" prepay_credit_delete ii_SEC '{"deleted":true}' > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(ncmd "$BSE" upgrade)/$(nheld "$BSE")/$(q "select status from public.billing_plan_changes where id = '$CSE'")/$(q "select string_agg(new_data ->> 'reason', ',') from public.audit_logs where business_id = '$BSE' and action = 'billing.prepaid_change_dropped'")/$(nalert "$BSE" prepaid_change_dropped)" = "0/0/cancelled/subscription_ended/1" ] \
+  && ok "a paid bill's subscription ends while a change is held: the change is dropped the same way (CodeAnt round 5)" \
+  || bad "SE $(ncmd "$BSE" upgrade) $(nheld "$BSE") $(q "select status from public.billing_plan_changes where id = '$CSE'") $(nalert "$BSE" prepaid_change_dropped)"
+# void first (#689 A7.3, CodeAnt P1 on #689): the owner pays v1 between our void request and Stripe's answer. Stripe
+# refuses the void; the credit was never deleted, so the paid bill keeps a credit, swapped for the new total one step at
+# a time, and the renewal is $0.
+BVF=$(newbiz Viburnum VF '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BVF" VF 109900
+EVF=$(bill "$BVF" "extract(epoch from period_start)::bigint")
+CVF=$(upgrade "$BVF" VF); confirm "$BVF" "$CVF" > /dev/null
+sent "$BVF" prepay_credit_delete ii_VFC '{"deleted":true}' > /dev/null; sent "$BVF" upgrade sub_VF '{"latest_invoice":"in_VFX"}' > /dev/null
+sent "$BVF" prepay_credit_r ii_VFR1 '{"invoice":null}' > /dev/null
+paid_change "$BVF" "$CVF" VF > /dev/null
+claim "$BVF" prepay_void > /dev/null
+pay1 "$BVF" VF in_VF1 109900 > /dev/null
+[ "$(bill "$BVF" "status || '|' || credit_status || '|' || coalesce(paid_at is not null, false)")/$(ncmdk "prepay_credit_delete:ii_VFR1")" = "replacing|placed|true/0" ] \
+  && ok "v1 paid while our void is on its way: the payment is recorded and the credit is not touched while the void is unanswered" \
+  || bad "VF paid $(bill "$BVF" "status || '|' || credit_status") $(ncmdk "prepay_credit_delete:ii_VFR1")"
+refuse_sending "$BVF" prepay_void 'invalid_request_error: You can only void open invoices' > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null   # the sweep moves a replacing bill on (no failure step for a void)
+[ "$(bill "$BVF" "credit_status || '|' || invoice_state || '|' || topup_state || '|' || coalesce(topup_amount_minor, 0)")/$(cmd "$BVF" prepay_credit_delete idempotency_key)" = "deleting|open|issuing|20000/prepay_credit_delete:ii_VFR1" ] \
+  && ok "Stripe refuses the void (v1 was paid): the bill is paid, then its credit is swapped for the new total (delete first) and a \$200 top-up follows" \
+  || bad "VF refused $(bill "$BVF" "credit_status || '|' || invoice_state || '|' || topup_state") $(ncmdk "prepay_credit_delete:ii_VFR1")"
+sent "$BVF" prepay_credit_delete ii_VFR1 '{"deleted":true}' > /dev/null; sent "$BVF" prepay_credit_r ii_VFR2 '{"invoice":null}' > /dev/null
+[ "$(bill "$BVF" "status || '|' || credit_status || '|' || stripe_credit_item_id")/$(cmd "$BVF" prepay_credit_r "body ->> 'amount'")" = "paid|placed|ii_VFR2/-129900" ] \
+  && ok "then the credit is placed again for \$1,299" || bad "VF swap $(bill "$BVF" "status || '|' || credit_status")"
+move "$BVF" '-10 minutes'; EVF=$(bill "$BVF" "extract(epoch from period_start)::bigint")
+evt invoice.paid "$(inv in_VFR paid subscription_cycle cus_VF sub_VF 0 0 "$EVF" price_VF2:129900 item:ii_VFR2:-129900)" > /dev/null
+[ "$(bill "$BVF" "credit_status || '|' || coalesce(renewal_invoice_id, '-')")" = "applied|in_VFR" ] && ok "the renewal is \$0 with that credit (the paid bill was never charged twice)" \
+  || bad "VF renewal $(bill "$BVF" "credit_status || '|' || coalesce(renewal_invoice_id, '-')")"
 
 # ---- server only, and the rollback guard
 while read -r f; do

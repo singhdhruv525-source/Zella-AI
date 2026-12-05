@@ -2529,9 +2529,17 @@ original keys one at a time, oldest first, each only after the one before it was
 of the subscription in flight), and once Stripe answered every change the credit is re-created for the bill's total (`...:v<n>:credit_r<k>`). A delete
 Stripe refuses because the renewal used the credit releases the change at once. Inside the last hour nothing is swapped:
 a confirm is refused `CHANGE_AFTER_RENEWAL` (detail `renews_at` on the business's clock), nothing is queued or held, and
-the owner makes the change after the renewal (a held change would carry a stale 15-minute quote). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
-line ends (R2), the bill is corrected: unpaid, v<n> is voided and its credit deleted, and only then v<n+1> is issued on
-the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
+the owner makes the change after the renewal (a held change would carry a stale 15-minute quote). While an early
+bill's credit is `unknown` (its reply lost) and that bill covers the coming renewal, a confirm is refused
+`CHANGE_BLOCKED_BILLING` (detail `{"reason": "credit_unknown"}`), nothing is queued or held; the refusal rolls the confirm
+back, so no alert is written there, and the bill's urgent `prepaid_credit_unknown` alert says plan changes are refused
+until it is settled. When a bill is withdrawn with changes held: automatic payment turned on releases them by the normal
+path once the credit delete is answered; the business cancelling or its subscription ending drops each unsent held
+change (its row `cancelled`, audit `billing.prepaid_change_dropped` with the reason, urgent alert
+`prepaid_change_dropped`), never sent. When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
+line ends (R2), the bill is corrected: unpaid, v<n> is voided first, its credit is deleted only after Stripe confirmed
+the void (a payment that lands in between makes Stripe refuse the void; the paid bill keeps its credit, then swaps it
+for the new total as below), and only then v<n+1> is issued on the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
 paid, the credit is swapped for the new total (delete first, never two credits) and a top-up bill is issued for the
 difference (`...:topup_invoice | topup_item | topup_finalize`; the period opens only when both are paid) or, for a lower
 total, an urgent refund alert (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). A later change that lowers the total to what was paid withdraws an unpaid top-up
