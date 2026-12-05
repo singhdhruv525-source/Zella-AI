@@ -30,7 +30,7 @@ end $$;
 do $$
 declare a record;
   mine constant jsonb := jsonb_build_object('public.zella_call_gate(uuid)', '91549aa5a536820f8bc3cd4e1090551a',
-                                            'public.zella_assistant_for_call(text,text,text)', '6727ddc4448bfeedace8287344a7116b');
+                                            'public.zella_assistant_for_call(text,text,text)', 'dbc9b0f423d1c82c358b1a3b69c2d2f0');
 begin
   if to_regclass('public.zella_function_archive') is null
      or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_calls') then

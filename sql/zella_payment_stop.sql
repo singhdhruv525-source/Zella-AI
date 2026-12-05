@@ -52,7 +52,15 @@ begin
   end loop;
 end $$;
 
--- 1. the switch, off; an existing value (the owners' choice) is never changed
+-- 1. the switch, off; an existing value (the owners' choice) is never changed. On the first install (no catalog row
+-- yet) a value already there that isn't false was never approved by the two owners: the file stops, changing nothing,
+-- rather than make it an enforced stop (CodeAnt on #671). A re-run keeps the owners' value.
+do $$ begin
+  if not exists (select 1 from public.live_switch_catalog where key = 'payment_stop_live')
+     and exists (select 1 from public.platform_settings where key = 'payment_stop_live' and value is distinct from 'false'::jsonb) then
+    raise exception 'SWITCH_PRESET: payment_stop_live is already set (not off) before this file adds the switch; set it to false or remove it first';
+  end if;
+end $$;
 insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 190) on conflict (key) do nothing;
 insert into public.platform_settings (key, value) values ('payment_stop_live', 'false'::jsonb) on conflict (key) do nothing;
 
