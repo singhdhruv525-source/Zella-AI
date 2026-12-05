@@ -53,6 +53,11 @@ r="$(list "${U}03" "$BA")/$(list "${U}04" "$BA")/$(list "${U}05" "$BA")/$(list "
 M2=$(prep "$NA2" "$BB" "'Approved by Birchwood Diner on a call'")
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M2" '.[] | select(.id == $m) | .consent_note')" = null ] && ok "a consent note that names the receiving business is held back" || bad "note held"
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '.[] | select(.id == $m) | .consent_note')" = "Owner Pat agreed by email, ticket 1001" ] && ok "a consent note that doesn't is shown as recorded" || bad "note shown"
+# the name written another way (CodeAnt, PR #275): "&" as "and", other spacing, case and punctuation still name it
+BD=$(mkbiz 'Test Hart & Bloom' 'America/Chicago'); NA5=$(num "$BA" +15555550106); NA6=$(num "$BA" +15555550107)
+M6=$(prep "$NA5" "$BD" "'Test Hart and Bloom agreed on a call'"); M7=$(prep "$NA6" "$BB" "'Approved by BIRCHWOOD  DINER.'")
+[ "$(list "${U}01" "$BA" | jq -r --arg a "$M6" --arg b "$M7" '[.[] | select(.id == $a or .id == $b) | .consent_note] | map(tostring) | join("/")')" = "null/null" ] \
+  && ok "a note naming the receiver with \"and\" for \"&\", or other spacing and case, is held back too" || bad "note spelled another way: $(list "${U}01" "$BA" | jq -c '[.[] | .consent_note]')"
 
 # ---- every open move is listed (CodeAnt, PR #275): one open move per number, so the list is bounded by the business's
 # numbers and none is cut off; the server says whether the 24 hour hold is still on (never the device's clock)
@@ -76,7 +81,9 @@ r="$(stop "${U}03" "$M1")/$(stop "${U}04" "$M1")/$(stop "${U}05" "$M1")/$(stop "
 [ "$(q "select status || '/' || (stopped_at is not null) || '/' || stopped_by from public.number_moves where id = '$M1'")" = "cancelled/true/${U}02" ] && ok "the move is cancelled, with when and who stopped it" || bad "row"
 [ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_move_stopped' and entity_id = '$M1' and business_id = '$BA' and user_id = '${U}02' and new_data ->> 'by' = 'admin'")/$(q "select count(*) from public.audit_logs where action = 'telephony.number_move_stopped' and entity_id = '$M1' and business_id = '$BB' and user_id is null")" = "1/1" ] \
   && ok "audited once on each business; the receiving business's row names no person (DB-13, TEN-8)" || bad "audit"
-! q "select new_data::text from public.audit_logs where action = 'telephony.number_move_stopped' and business_id = '$BB'" | grep -q -e "$BA" -e "${U}02" -e "We never agreed" && ok "the receiving business's audit row doesn't carry the other business, the person or the reason" || bad "audit leak"
+# the row is read first, so a failed query never passes as "no leak" (CodeAnt nitpick, PR #275)
+AB=$(q "select new_data::text from public.audit_logs where action = 'telephony.number_move_stopped' and business_id = '$BB' and entity_id = '$M1'")
+[ -n "$AB" ] && ! grep -q -e "$BA" -e "${U}02" -e "We never agreed" <<< "$AB" && ok "the receiving business's audit row doesn't carry the other business, the person or the reason" || bad "audit leak or unread: $AB"
 [ "$(q "select count(*) from public.platform_alerts where kind = 'number_move_stopped' and business_id = '$BA' and dedupe_key = 'number_move_stopped:$M1'")" = 1 ] && ok "a platform alert asks Zella Voice to follow up" || bad "alert"
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '[.[] | select(.id == $m)] | length')" = 0 ] && ok "a stopped move leaves the list" || bad "list after"
 
@@ -94,6 +101,13 @@ srv "select public.zella_number_move_complete('${U}07', '$M4')" > /dev/null
 [ "$(prep "$NA3" "$BB" "'Pat agreed'" "now() - interval '1 hour'")" = CONSENT_BEFORE_STOP ] && ok "consent from before the stop is refused for a new move" || bad "old consent"
 [[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "now()")" =~ ^[0-9a-f-]{36}$ ]] && ok "new consent after the stop is accepted" || bad "new consent"
 [[ "$(prep "$NC" "$BB")" =~ ^[0-9a-f-]{36}$ ]] && ok "another business's number is not affected by A's stops" || bad "other number"
+# the admin form records consent to the minute (datetime-local), so consent given in the minute of the stop is new
+# consent; a minute earlier is still from before it (CodeAnt, PR #275)
+[ "$(stop "${U}01" "$M6")" = true ] || bad "stop M6"
+q "update public.number_moves set stopped_at = date_trunc('minute', now()) + interval '30 seconds' where id = '$M6'" > /dev/null
+SM="(select date_trunc('minute', stopped_at) from public.number_moves where id = '$M6')"
+[ "$(prep "$NA5" "$BD" "'Pat agreed'" "$SM - interval '1 minute'")" = CONSENT_BEFORE_STOP ] && ok "consent recorded a minute before the stop's minute is refused" || bad "minute before"
+[[ "$(prep "$NA5" "$BD" "'Pat agreed after the stop'" "$SM")" =~ ^[0-9a-f-]{36}$ ]] && ok "consent recorded in the stop's own minute (the form has no seconds) is accepted" || bad "same minute: $(prep "$NA5" "$BD" "'x'" "$SM")"
 
 # ---- two step sign in; anonymous
 M5=$(q "select id from public.number_moves where phone_number_id = '$NA3' and status = 'prepared'")

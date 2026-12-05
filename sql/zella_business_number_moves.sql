@@ -8,7 +8,8 @@
 --      (one per number at most, so none is cut off), for its active owners and admins (two step sign in once set up):
 --      the number, the state, when the hold ends and whether it is still on by the server's clock (on_hold),
 --      when consent was recorded and the consent note. Never the receiving business: not its name, not its id (TEN-8);
---      a consent note that names it is left out (null), with the same rule as the M8 email.
+--      a consent note that names it is left out (null), with the M8 email's rule made wider ("&" as "and", case,
+--      spacing and punctuation ignored).
 --   3. zella_business_number_move_stop(p_move, p_reason): the business is the one the move takes the number FROM (read
 --      from the move, never named by the caller, TEN-3); an active owner or admin of it; any time until Zella Voice
 --      completes the move (prepared or approved, during or after the 24 hour hold; D-93). The move becomes cancelled
@@ -16,14 +17,14 @@
 --      row names the person and the role; the receiving business's row names no person, business or reason (TEN-8). A
 --      platform alert (number_move_stopped) asks Zella Voice to follow up. Stopping twice changes nothing
 --      (changed false); a completed, rejected or cancelled move: NOT_STOPPABLE.
---   4. zella_number_move_prepare: a new version that refuses consent given at or before the number's last stop by
---      its business (CONSENT_BEFORE_STOP): trying again needs the business's new consent (D-93). Nothing else changes.
+--   4. zella_number_move_prepare: a new version that refuses consent given before the minute of the number's last stop
+--      by its business (CONSENT_BEFORE_STOP; the admin form records minutes): trying again needs the business's new consent (D-93). Nothing else changes.
 -- Dependencies: sql/zella_number_moves.sql (built, not applied). Absent or a different version: VERSION_MISMATCH.
 -- Who can do what after it: owners and admins of the business that holds the number see and stop its open moves;
 --   managers, staff, viewers, the receiving business and everyone else get NOT_ALLOWED. Zella Voice's own rights are
 --   unchanged.
 -- Version guard (DB-3): zella_number_move_prepare is de7d699899131b925a2e059fb3d79085 (sql/zella_number_moves.sql) or
---   this file's c6352f4ef6aed9337cd197b448ac01e6; the new functions absent or this file's. Safe to run twice (DB-2).
+--   this file's 3e641bc7e0030cfba38e0f7905ef2a4f; the new functions absent or this file's. Safe to run twice (DB-2).
 -- Verify: tests/business_number_moves/run.sh. Rollback: sql/rollback/zella_business_number_moves_rollback.sql (exact;
 --   refused once a stop is recorded: stops are the business's record; roll forward).
 -- Needs the owner's approval before production (NN-4). Nothing calls a provider; nothing is sent.
@@ -44,11 +45,11 @@ begin
     raise exception 'VERSION_MISMATCH: number_moves is missing: apply sql/zella_number_moves.sql first';
   end if;
   v := md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));
-  if v not in ('de7d699899131b925a2e059fb3d79085', 'c6352f4ef6aed9337cd197b448ac01e6') then
+  if v not in ('de7d699899131b925a2e059fb3d79085', '3e641bc7e0030cfba38e0f7905ef2a4f') then
     raise exception 'VERSION_MISMATCH: public.zella_number_move_prepare is not a version this file was written for (%)', v;
   end if;
   for f in select * from (values
-      ('public.zella_number_move_note_names_receiver(text,uuid)', '2d9c5164e33fec673a1d655a1de9110b'),
+      ('public.zella_number_move_note_names_receiver(text,uuid)', '5b14049cdaa00a4fd68971610cba8c12'),
       ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
       ('public.zella_business_number_move_stop(uuid,text)', '0d1807fed362c1fcbb38e43195327d81')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
@@ -68,17 +69,20 @@ end $$;
 comment on column public.number_moves.stopped_at is 'When the business whose number it is stopped this move (D-93); null unless it did';
 comment on column public.number_moves.stopped_by is 'The owner or admin of that business who stopped it (D-93); null unless the business did';
 
--- the receiving business's name in a consent note (the M8 email's rule, sql/zella_email_number_moves.sql): anywhere in
--- the note, and a name under 3 characters only as a whole word; an empty name never matches
+-- the receiving business's name in a consent note (the M8 email's rule, sql/zella_email_number_moves.sql, made wider):
+-- anywhere in the note as typed (a name of 3 characters or more), or as whole words once both are plain words: "&" read
+-- as "and", case ignored, every run of other characters one space, so "A&B" is caught in "A and B agreed" and
+-- "Birchwood Diner" in "BIRCHWOOD  DINER." (CodeAnt, PR #275). A name under 3 characters only as a whole word, so "AB"
+-- is caught in "Approved move to AB" but not in "about"; an empty name never matches
 create or replace function public.zella_number_move_note_names_receiver(p_note text, p_to uuid) returns boolean
 language plpgsql stable security definer set search_path = public as $$
-declare v_to text; v_word text;
+declare v_to text; v_word text; v_note text := lower(coalesce(p_note, ''));
 begin
   select lower(btrim(b.name)) into v_to from public.businesses b where b.id = p_to;
-  v_word := btrim(regexp_replace(coalesce(v_to, ''), '[^[:alnum:]]+', ' ', 'g'));
-  return coalesce(v_to, '') <> '' and strpos(lower(coalesce(p_note, '')), v_to) > 0
-     and (length(v_to) >= 3 or v_word = ''
-          or strpos(' ' || btrim(regexp_replace(lower(coalesce(p_note, '')), '[^[:alnum:]]+', ' ', 'g')) || ' ', ' ' || v_word || ' ') > 0);
+  v_word := btrim(regexp_replace(replace(coalesce(v_to, ''), '&', ' and '), '[^[:alnum:]]+', ' ', 'g'));
+  return coalesce(v_to, '') <> '' and (
+       ((length(v_to) >= 3 or v_word = '') and strpos(v_note, v_to) > 0)
+    or (v_word <> '' and strpos(' ' || btrim(regexp_replace(replace(v_note, '&', ' and '), '[^[:alnum:]]+', ' ', 'g')) || ' ', ' ' || v_word || ' ') > 0));
 end $$;
 
 create or replace function public.zella_business_number_moves(p_business uuid) returns jsonb
@@ -150,9 +154,10 @@ begin
   if t.id = n.business_id then raise exception 'SAME_BUSINESS'; end if;
   if t.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
   if exists (select 1 from public.number_moves where phone_number_id = n.id and status in ('prepared', 'approved')) then raise exception 'MOVE_OPEN'; end if;
-  -- a move the business stopped needs its new consent: consent given at or before its last stop is refused (D-93)
+  -- a move the business stopped needs its new consent: consent given before the minute of its last stop is refused
+  -- (D-93); the admin form records consent to the minute, so consent in the stop's own minute counts as new
   if exists (select 1 from public.number_moves s where s.phone_number_id = n.id and s.from_business = n.business_id
-               and s.stopped_at is not null and s.stopped_at >= p_consent_at) then raise exception 'CONSENT_BEFORE_STOP'; end if;
+               and s.stopped_at is not null and date_trunc('minute', s.stopped_at) > p_consent_at) then raise exception 'CONSENT_BEFORE_STOP'; end if;
   if exists (select 1 from public.number_orders where e164 = n.e164 and status in ('requested', 'approved', 'placing', 'needs_check')) then raise exception 'ORDER_OPEN'; end if;
   insert into public.number_moves (phone_number_id, e164, from_business, to_business, reason, consent_note, consent_at, prepared_by)
   values (n.id, n.e164, n.business_id, t.id, v_reason, v_consent, p_consent_at, p_actor) returning * into m;
