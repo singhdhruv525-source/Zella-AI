@@ -62,12 +62,12 @@ export function PaymentsExtras({ onOpenBusiness }) {
     <>
       {paymentsLive === false && <p className="op-muted">{PAYMENTS_OFF} An approval is recorded as a dry run and adds nothing.</p>}
       <h3 className="op-gap-top">Waiting for a decision</h3>
-      {missing(locs.error) ? <Empty>{NOT_ON_DB}</Empty> : approverOnly ? <p className="op-muted">Requests waiting for a decision are shown only to the owner and the partner.</p> : <>
+      {missing(locs.error) ? <Empty>{NOT_ON_DB}</Empty> : approverOnly ? <p className="op-muted">Requests waiting for a decision are shown only to the two Zella Voice owners.</p> : <>
         <ErrorNote error={locs.error} onRetry={locs.reload} />
         <ExtrasTable rows={rows} loading={locs.loading && !locs.data} error={Boolean(locs.error) && !locs.data} withBusiness onOpenBusiness={onOpenBusiness}
           date={(v) => whenText(v, "Not available")} empty="Nothing waiting for a decision." onDecide={setDeciding} />
       </>}
-      {!approverOnly && refusedCode(nums.error) && <p className="op-muted op-gap-top">Extra numbers waiting for a decision are shown only to the owner and the partner.</p>}
+      {!approverOnly && refusedCode(nums.error) && <p className="op-muted op-gap-top">Extra numbers waiting for a decision are shown only to the two Zella Voice owners.</p>}
       {nums.error && !refusedCode(nums.error) && !missing(nums.error) && <ErrorNote error={`Extra numbers didn't load. ${nums.error}`} onRetry={nums.reload} />}
       <h3 className="op-gap-top">Invoices and paid extras</h3>
       <PaymentsList onOpenBusiness={onOpenBusiness} />
@@ -133,7 +133,7 @@ export function Decide({ row, approve, paymentsLive, onClose, onDone }) {
           { icon: "receipt_long", label: "Then", value: `${usdCents(price)} a month on each bill` }]}
         stamp="Nothing is charged until the business owner confirms" />
       <Approvals>
-        <ApprovalSlot name="Owner or partner" note={approve ? "Approves now" : "Declines now"} state={approve ? "yours" : "no"} />
+        <ApprovalSlot name="Either Zella Voice owner" note={approve ? "Approves now" : "Declines now"} state={approve ? "yours" : "no"} />
         <ApprovalSlot name="Business owner" note="Confirms the exact charge" state="waiting" alt />
       </Approvals>
     </ConfirmPopup>
