@@ -85,9 +85,10 @@ q "insert into public.usage_records (business_id, usage_type, quantity, unit, pe
   || bad "usage month: test data"
 [ "$(q "select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = t ] \
   && ok "usage month: minutes outside A's own month are not counted against its plan (10 of 10 would refuse one more)" || bad "usage month: $(q "select public.zella_usage_counts('$BA', m.month_start, m.month_end) from public.zella_business_month('$BA', now()) m")"
-q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
-   values ('$BA', 'ai_call', 10, 'minutes', now(), now(), now(), 'recorded', 'test-call-2', 600, 600, '{}')" > /dev/null
-[ "$(q "select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = f ] && ok "usage month: 10 minutes inside it reach the plan's 10 (fails closed past it)" || bad "usage month: in-month usage not counted"
+# one call, so the record and the check read the same now() (the transaction's start): never a month apart
+[ "$(q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
+   values ('$BA', 'ai_call', 10, 'minutes', now(), now(), now(), 'recorded', 'test-call-2', 600, 600, '{}');
+   select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = f ] && ok "usage month: 10 minutes inside it reach the plan's 10 (fails closed past it)" || bad "usage month: in-month usage not counted"
 
 # ---- languages: which ones, not only how many
 ref() { q "select coalesce(public.zella_language_plan_refusal('$1', '$2', $3), 'ok')"; }
