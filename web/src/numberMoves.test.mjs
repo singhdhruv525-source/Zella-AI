@@ -35,3 +35,13 @@ test("a failed load is never 'no move'", () => {
   assert.equal(moveLoadProblem({ message: "boom" }).kind, "error");
   assert.match(moveLoadProblem({ message: "boom" }).text, /can't say whether a number move is waiting/);
 });
+
+// CodeAnt (PR #275): a device clock ahead of the database must not say the move can go ahead while the server still
+// holds it (completing it then fails with ON_HOLD). The server's on_hold decides; the device's clock only when it is
+// missing (an older server).
+test("the server's on_hold decides the hold, not the device's clock", () => {
+  const ahead = new Date("2026-12-06T13:00:00Z");   // the device thinks the hold is over
+  assert.equal(moveStage({ status: "approved", hold_until: "2026-12-06T12:00:00Z", on_hold: true }, ahead).label, "Approved: on hold");
+  const behind = new Date("2026-12-06T11:00:00Z");
+  assert.equal(moveStage({ status: "approved", hold_until: "2026-12-06T12:00:00Z", on_hold: false }, behind).label, "Approved: can move at any time now");
+});

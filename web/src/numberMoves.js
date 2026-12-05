@@ -8,7 +8,8 @@ export const canStopMove = (role) => role === "owner" || role === "admin";
 export function moveStage(move, now = new Date()) {
   if (move?.status === "prepared") return { label: "Waiting for Zella Voice to approve", when: null };
   if (move?.status === "approved") {
-    const held = move.hold_until && new Date(move.hold_until) > now;
+    // the server's clock (on_hold) decides; the device's clock only when an older server doesn't say
+    const held = typeof move.on_hold === "boolean" ? move.on_hold : Boolean(move.hold_until && new Date(move.hold_until) > now);
     return { label: held ? "Approved: on hold" : "Approved: can move at any time now", when: move.hold_until ?? null };
   }
   return { label: "Unknown", when: null };

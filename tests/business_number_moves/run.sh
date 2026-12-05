@@ -54,6 +54,20 @@ M2=$(prep "$NA2" "$BB" "'Approved by Birchwood Diner on a call'")
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M2" '.[] | select(.id == $m) | .consent_note')" = null ] && ok "a consent note that names the receiving business is held back" || bad "note held"
 [ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '.[] | select(.id == $m) | .consent_note')" = "Owner Pat agreed by email, ticket 1001" ] && ok "a consent note that doesn't is shown as recorded" || bad "note shown"
 
+# ---- every open move is listed (CodeAnt, PR #275): one open move per number, so the list is bounded by the business's
+# numbers and none is cut off; the server says whether the 24 hour hold is still on (never the device's clock)
+for i in $(seq 10 34); do
+  n=$(num "$BA" "+155555502$i"); mv=$(prep "$n" "$BC")
+  [ "$i" = 10 ] && { approve "$mv"; HELD=$mv; }
+  [ "$i" = 11 ] && { approve "$mv"; q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$mv'" > /dev/null; FREE=$mv; }
+done
+L=$(list "${U}01" "$BA")
+[ "$(jq -r 'length' <<< "$L")" = "$(q "select count(*) from public.number_moves where from_business = '$BA' and status in ('prepared', 'approved')")" ] \
+  && [ "$(jq -r 'length' <<< "$L")" -gt 20 ] && ok "every open move is listed, more than 20 too ($(jq -r 'length' <<< "$L"))" || bad "open moves cut off: $(jq -r 'length' <<< "$L")"
+[ "$(jq -r --arg m "$HELD" '.[] | select(.id == $m) | .on_hold' <<< "$L")/$(jq -r --arg m "$FREE" '.[] | select(.id == $m) | .on_hold' <<< "$L")/$(jq -r --arg m "$M1" '.[] | select(.id == $m) | .on_hold' <<< "$L")" = "true/false/false" ] \
+  && ok "the server says whether the hold is still on: held, ended, not approved" || bad "on_hold $(jq -c '[.[] | {status, on_hold}] | unique' <<< "$L")"
+q "update public.number_moves set status = 'cancelled', hold_until = null, decided_at = coalesce(decided_at, now()) where to_business = '$BC' and from_business = '$BA'" > /dev/null
+
 # ---- who may stop it
 r="$(stop "${U}03" "$M1")/$(stop "${U}04" "$M1")/$(stop "${U}05" "$M1")/$(stop "${U}06" "$M1")/$(stop "${U}11" "$M1")"
 [ "$r" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] && ok "manager, staff, viewer and the receiving business's owner and admin can't stop it" || bad "stop refusals $r"

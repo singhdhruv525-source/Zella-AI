@@ -27,7 +27,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_number_move_note_names_receiver(text,uuid)', '2d9c5164e33fec673a1d655a1de9110b'),
-      ('public.zella_business_number_moves(uuid)', '2e9792b7a7f5548969a4dc56c057dec0'),
+      ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
       ('public.zella_business_number_move_stop(uuid,text)', '0d1807fed362c1fcbb38e43195327d81')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % is not the version zella_business_number_moves.sql made', f.sig;
