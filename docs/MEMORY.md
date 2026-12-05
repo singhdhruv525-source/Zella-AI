@@ -633,7 +633,8 @@ most often needed:
   refuses for good (owner, 5 Dec 2026: the difference is always paid, never given away; the service stays on when the
   failure is ours, BIL-4): withdrawn, `topup_state` `owed` with the exact amount, urgent alert "Bill this difference",
   the credit stays at the new total. Billing it again and keeping the new plan's allowances until it is paid is G-38
-  (its own PR, a go-live blocker); until then the renewal grant raises "Owed top-up at renewal: G-38 not built". R2 runs the same from
+  (its own PR, a go-live blocker); until then the renewal grant raises "Owed top-up at renewal: G-38 not built". A later change back to the paid total clears an owed top-up
+  (`void`; amount, audit and alert kept, alert resolved; CodeAnt on #708). R2 runs the same from
   a downgrade's schedule and an extra line ending. R4 (owner, 3 Dec) still refuses an extra line with auto pay off, so
   the extra line case reaches the gate only after auto pay was turned on with a paid early bill (consistent with D-144).
   CodeAnt I (5 Dec 2026, lead-approved): held changes go one at a time, oldest first. Merging G-03's CodeAnt fixes, G-23's

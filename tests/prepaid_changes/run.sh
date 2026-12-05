@@ -369,6 +369,29 @@ move "$BK" '-10 minutes'; EK=$(bill "$BK" "extract(epoch from period_start)::big
   && [ "$(nalert "$BK" prepaid_topup_owed_renewal)" = 1 ] \
   && ok "the \$0 renewal with an owed top-up raises the urgent alert \"owed top-up at renewal: G-38 not built\"" || bad "K renewal $(nalert "$BK" prepaid_topup_owed_renewal)"
 
+# Q: an owed top-up, then a downgrade back to what the bill paid (CodeAnt on #708): the owed state is cleared, the
+# history of the refusal is kept
+BQ=$(newbiz Quince Q '5 days'); topup_to "$BQ" Q item
+refused "$BQ" prepay_topup_finalize > /dev/null; sent "$BQ" prepay_draft_delete in_QT '{"deleted":true}' > /dev/null; sent "$BQ" prepay_item_delete ii_QT '{"deleted":true}' > /dev/null
+[ "$(bill "$BQ" topup_state)" = owed ] || bad "Q setup $(bill "$BQ" topup_state)"
+QP=$(q "insert into public.business_plans select (jsonb_populate_record(null::public.business_plans, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(),
+     'version', p.version + 1, 'idempotency_key', 'g23q-' || p.id, 'price_cents', 109900))).* from public.business_plans p where p.business_id = '$BQ' order by version desc limit 1 returning id")
+q "select public.zella_stripe_link_add('price_Q0', 'price', '$BQ', false, 'plan_price', '$QP', 109900)" > /dev/null
+QD=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, created_by, reason)
+        select '$BQ', s.id, (select id from public.business_plans where business_id = '$BQ' and id <> '$QP' order by version desc limit 1), '$QP', 'down', 'preparing', '${U}07', 'Test downgrade'
+          from public.subscriptions s where s.business_id = '$BQ' returning id")
+q "select public.zella_billing_outbox_add('$BQ', 'schedule', 'downgrade:$QD:phases', 'POST', '/v1/subscription_schedules/sub_sched_Q', '{}', 'plan_change', '$QD')" > /dev/null
+sent "$BQ" schedule sub_sched_Q '{}' > /dev/null
+sent "$BQ" prepay_credit_delete ii_QR2 '{"deleted":true}' > /dev/null; sent "$BQ" prepay_credit_r ii_QR3 '{"invoice":null}' > /dev/null
+[ "$(bill "$BQ" "status || '|' || total_minor || '|' || credit_status || '|' || topup_state || '|' || topup_amount_minor")" = "paid|109900|placed|void|20000" ] \
+  && [ "$(q "select count(*) from public.audit_logs where business_id = '$BQ' and action = 'billing.prepaid_topup_owed_cleared'")/$(q "select count(*) from public.audit_logs where business_id = '$BQ' and action = 'billing.prepaid_topup_owed'")" = "1/1" ] \
+  && [ "$(q "select count(*) || '|' || bool_and(status = 'resolved') from public.platform_alerts where kind = 'prepaid_topup_owed' and business_id = '$BQ'")" = "1|true" ] \
+  && ok "a later change brings the total back to what was paid: the owed top-up is cleared (credit at the new total, nothing billed), the refusal's audit row and alert kept, the alert resolved" \
+  || bad "Q $(bill "$BQ" "status || '|' || coalesce(total_minor::text,'-') || '|' || credit_status || '|' || topup_state") $(q "select string_agg(action, ',') from public.audit_logs where business_id = '$BQ' and action like 'billing.prepaid_topup%'") $(q "select string_agg(status, ',') from public.platform_alerts where kind = 'prepaid_topup_owed' and business_id = '$BQ'")"
+move "$BQ" '-10 minutes'; EQ=$(bill "$BQ" "extract(epoch from period_start)::bigint")
+evt invoice.paid "$(inv in_QR paid subscription_cycle cus_Q sub_Q 0 0 "$EQ" price_Q0:109900 item:ii_QR3:-109900)" > /dev/null
+[ "$(nalert "$BQ" prepaid_topup_owed_renewal)" = 0 ] && [ -n "$(bill "$BQ" granted_at)" ] && ok "then the renewal raises no owed alert and opens the period" || bad "Q renewal $(nalert "$BQ" prepaid_topup_owed_renewal) $(bill "$BQ" "coalesce(granted_at::text,'-')")"
+
 # ---- held changes are released one at a time (CodeAnt I on #708): an upgrade, then an extra line, never both in flight
 xgate() { srv "select public.zella_prepaid_change_gate('$1', 'extra_update', 'extra:test-$2:1', 'POST', '/v1/subscriptions/sub_$2', '{\"proration_behavior\":\"always_invoice\"}', null, null)"; }
 xanswered() { # the extra line's answer, as its after-send hands it to the bill (its own line checks are not part of this test)

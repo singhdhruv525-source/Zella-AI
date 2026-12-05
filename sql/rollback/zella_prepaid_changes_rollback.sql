@@ -46,7 +46,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_step(uuid)": "bcfe576b8985544852d902c149f1e725",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "a51785a6b35c8d0db8cc97a7b19db6fd",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "98199f092e56096413673b4f486f70b2",
+    "public.zella_prepaid_changes_tick(uuid)": "aea39fcb5761ac2b6eebff3664e430a4",
     "public.zella_prepaid_correct(uuid)": "f268490549905147c8f91d2cb63e91cc",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",

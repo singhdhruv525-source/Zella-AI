@@ -2533,7 +2533,8 @@ total, an urgent refund alert (no automatic refunds: a Zella Voice owner refunds
 (voided, or its draft and then its item deleted). A top-up Stripe refuses for good is withdrawn and recorded `owed` with
 its exact amount, with an urgent alert to bill it; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
 and keeping the new plan's allowances until it is paid is G-38, a go-live blocker; until then each renewal with an
-owed top-up raises "Owed top-up at renewal: G-38 not built". Inside the last hour the renewal invoice carries the difference, and one that
+owed top-up raises "Owed top-up at renewal: G-38 not built". A later change that brings the total back to what the bill
+paid clears an owed top-up (`void`, the amount, audit row and alert kept as history, the alert resolved). Inside the last hour the renewal invoice carries the difference, and one that
 comes back below 0 raises "renewal over-credited". The owner's invoice list adds `prepaid`, `covers_from`, `replaces`.
 The G-03 cleanup order, refusal classes and lost-reply handling hold in G-23's own copies of those steps (a lost top-up
 step raises `prepaid_step_held`), and each of the 26 functions G-23 creates is md5-guarded in its apply and rollback.

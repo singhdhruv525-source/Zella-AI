@@ -38,6 +38,8 @@
 --        - the change's payment fails: nothing more (the credit was re-created for the unchanged total);
 --        - a later change lowers the total to what the bill paid: an unpaid top-up is withdrawn (voided, or its draft and
 --          then its item deleted), never left payable (CodeAnt on #708);
+--        - an owed top-up (below) that a later change makes unneeded (the total back to what the bill paid) is cleared:
+--          'void', its amount, audit row and alert kept as history, the alert resolved (CodeAnt on #708);
 --        - Stripe refuses a top-up step for good (owner, 5 Dec 2026: the difference is always paid, never given away,
 --          and the service stays on when the failure is ours, BIL-4): the top-up is withdrawn and recorded 'owed' with
 --          its exact amount, the credit stays at the new total, and an urgent alert says "Bill this difference". G-38
@@ -109,7 +111,7 @@ declare s text; d text;
     "public.zella_prepaid_bill_step(uuid)": "bcfe576b8985544852d902c149f1e725",
     "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "a51785a6b35c8d0db8cc97a7b19db6fd",
     "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
-    "public.zella_prepaid_changes_tick(uuid)": "98199f092e56096413673b4f486f70b2",
+    "public.zella_prepaid_changes_tick(uuid)": "aea39fcb5761ac2b6eebff3664e430a4",
     "public.zella_prepaid_correct(uuid)": "f268490549905147c8f91d2cb63e91cc",
     "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
     "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
@@ -462,6 +464,18 @@ begin
        where id = b.id returning * into b;
       v_out := 'swapped';
     end if;
+  end if;
+  -- 3b. an owed top-up (Stripe refused it) the period no longer needs: a later change brought the total back to what the
+  -- bill paid, so nothing is owed (CodeAnt on #708). The credit is already at the new total (the swap); the amount, the
+  -- refusal's audit row and its alert stay as history; the alert is resolved with a note; G-38 never bills it.
+  if b.status = 'paid' and b.paid_at is not null and b.topup_state = 'owed' and public.zella_prepaid_total(b) <= b.amount_minor then
+    update public.prepaid_bills set topup_state = 'void', updated_at = now() where id = b.id returning * into b;
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+    values (b.business_id, 'billing.prepaid_topup_owed_cleared', 'prepaid_bill', b.id,
+            jsonb_build_object('amount_minor', b.topup_amount_minor, 'total_minor', public.zella_prepaid_total(b), 'paid_minor', b.amount_minor));
+    perform public.zella_resolve_platform_alerts('prepaid_topup_owed', b.business_id, 'prepaid_topup_owed:' || b.id,
+      'A later plan change brought the total back to what was paid: nothing is owed');
+    v_out := 'topup_cleared';
   end if;
   -- 3a. an unpaid top-up the period no longer needs is withdrawn, never left payable (CodeAnt on #708): its waiting
   -- commands are cancelled; not made yet -> void; a draft -> deleted (then its item); open -> voided
