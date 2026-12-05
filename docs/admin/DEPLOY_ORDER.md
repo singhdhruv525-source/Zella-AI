@@ -502,3 +502,15 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026)
+
+1. `sql/zella_checkout_never_sent.sql` (needs only `billing_checkouts` and `billing_outbox`, both applied). It adds two
+   server-only functions and changes none; it runs only at read committed and takes the billing chain lock
+   (`zella_billing_chain`), so it never overlaps a step of the billing chain above.
+2. Deploy `billing-api` and the billing worker (`billing-worker`, which runs `_shared/billingWorker.ts`). Either order
+   is safe: before step 1 their calls to the new functions fail softly and nothing is released.
+
+Rollback: billing-api and the billing worker first, then `sql/rollback/zella_checkout_never_sent_rollback.sql` (drops
+the two functions; every checkout, command and audit row stays as it is).
+

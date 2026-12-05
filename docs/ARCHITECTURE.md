@@ -3434,6 +3434,12 @@ Knowledge, Automations, Reports, Team, Settings.
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 
+### 23.1g Decided by the owner (5 Dec 2026)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-121 | **A checkout that never reached Stripe no longer holds the plan.** billing-api reserves a checkout as "preparing" before it checks the owner's agreement; when it refuses then (a consent mismatch) or the request stops, the reservation is released (failed), and a sweep releases "preparing" checkouts older than an hour that sent nothing to Stripe. Anything that may have reached Stripe (a session command tried, a session id) keeps the hold (option B; its own billing pull request, not the plan step's) | `sql/zella_checkout_never_sent.sql`, billing-api, the billing worker |
+
 ### 23.3 Rulebook alignment
 
 `ZELLA_VOICE_RULES.md` is aligned with this document on the owner's instruction. The two must always agree; a change

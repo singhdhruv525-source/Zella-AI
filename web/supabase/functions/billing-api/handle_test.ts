@@ -25,6 +25,8 @@ type Db = { checkout: Record<string, unknown> | null; payment: Record<string, un
   startSeq?: Record<string, unknown>[]; packBuys?: Record<string, unknown>[]; cardChecks?: Record<string, unknown>[];
   // the attempts clear (review round 3): how many agreements the database cleared, and what Pay now's start answers after
   cleared?: number; afterClear?: Answer; submitError?: Error;
+  // D-121: the preparation call fails (the request stops before Stripe)
+  continueFails?: boolean;
   // stored outbox commands for a checkout (its expiry), claimed and resulted as the database would
   commands?: { id: string; idempotency_key: string; method: "POST"; path: string; body: Record<string, unknown>; attempts: number; status: string; checkout_id: string }[] };
 // what the database's start answers by default: the amount it computed and the figures of the agreement's words
@@ -91,6 +93,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   }
   if (ap && fn === "zella_stripe_apply_event") { ap.applied.add(args.p_event_id); ap.on = args.p_object.collection_method !== "send_invoice"; return json("applied"); }
   if (fn === "zella_billing_invoice_attempts_clear") { const n = db.cleared ?? 1; if (n > 0 && db.afterClear !== undefined) { db.invoiceStart = db.afterClear; db.submitError = undefined; } return json(n); }
+  if (fn === "zella_billing_checkout_continue" && db.continueFails) return json({ message: "upstream failed" }, 500);
   if (db.commands && fn === "zella_billing_checkout_next_command") return json(db.commands.find((c) => c.checkout_id === args.p_checkout_id && c.status === "pending")?.id ?? null);
   if (db.commands && fn === "zella_billing_outbox_claim") { const c = db.commands.find((x) => x.id === args.p_id && x.status === "pending"); if (c) c.status = "sending"; return json(c ? [c] : []); }
   if (db.commands && fn === "zella_billing_outbox_result") { const c = db.commands.find((x) => x.id === args.p_id)!; c.status = args.p_ok ? "sent" : "retry_wait"; return json(c.status); }
@@ -724,5 +727,38 @@ Deno.test("review: customer.updated is fetched from Stripe (a card set on Stripe
   const got = await fetchEventObject(stripe, { id: "e1", type: "customer.updated", object_type: "customer", object_id: cus.id, livemode: false, payload: null } as never) as Record<string, any>;
   assertEquals([got.id, got.object], [cus.id, "customer"]);
 });
+
+// D-121 (owner, 5 Dec 2026): a checkout billing-api refuses before Stripe never keeps holding the business's plan
+Deno.test("a checkout refused before Stripe is released: consent mismatch and a stopped preparation, by the server, with the reason", async () => {
+  const sess = await newSession();
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  calls.length = 0;
+  const wrong = await hashOf({ kind: "plan", todayMinor: 12300, autopay: true, renewalMinor: 12300 });
+  const r = await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-001", consent: true, consent_hash: wrong });
+  assertEquals([r.status, r.body.code], [409, "CONSENT_MISMATCH"]);
+  const rel = calls.filter((c) => c.fn === "zella_billing_checkout_release");
+  assertEquals(rel.map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch" }, "server"]]);
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), "nothing is prepared at Stripe");
+  // an open checkout (a session at Stripe) is never released by a refusal
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "open", ...START_FIGURES } };
+  calls.length = 0;
+  await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-002", consent: true, consent_hash: wrong });
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "an open checkout is left as it is");
+  // the preparation stops (the database call fails): released as interrupted, and the owner sees the plain error
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, continueFails: true };
+  calls.length = 0;
+  const stopped = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-003" }));
+  assertEquals(stopped.status, 500);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+  // CodeAnt on #604: the browser key missing or in the other mode stops the start before Stripe: released too
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", "pk_live_handle0001");
+  calls.length = 0;
+  const closed = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-004" }));
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
+  assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+});
+
 
 Deno.test({ name: "cleanup", sanitizeResources: false, sanitizeOps: false, fn: async () => { globalThis.fetch = realFetch; await fake.stop(); } });
