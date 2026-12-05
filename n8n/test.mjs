@@ -2140,17 +2140,26 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
     assert.deepEqual(n(tok).credentials, { httpCustomAuth: { id: '', name: 'Zella Google profile client' } }, tok);
     assert.ok(JSON.stringify(n(tok).parameters.bodyParameters).includes('grant_type') && JSON.stringify(n(tok).parameters.bodyParameters).includes('refresh_token'), tok);
   }
-  for (const name of ['Get Google reviews', 'Post reply on Google']) {
-    assert.deepEqual(n(name).parameters.headerParameters.parameters, [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }], name);
-    assert.equal(n(name).parameters.authentication, 'none', name);
-  }
+  assert.deepEqual(n('Get Google reviews').parameters.headerParameters.parameters, [{ name: 'Authorization', value: '=Bearer {{ $json.access_token }}' }]);
+  // the post runs after the final check, so it reads the token from the node that read it (the check's answer has none)
+  assert.deepEqual(n('Post reply on Google').parameters.headerParameters.parameters, [{ name: 'Authorization', value: "=Bearer {{ $('Read post token').item.json.access_token }}" }]);
+  for (const name of ['Get Google reviews', 'Post reply on Google']) assert.equal(n(name).parameters.authentication, 'none', name);
   assert.ok(!JSON.stringify(w).includes('googleOAuth2Api'), 'no shared Google OAuth2 credential anywhere');
   // the order: claim -> plan -> key -> token -> Google; failures go to the database, a refused sign-in is reported
   assert.deepEqual(next('Can fetch'), ['Get fetch key']); assert.deepEqual(next('Fetch key ok'), ['Get fetch token']); assert.deepEqual(next('Fetch key ok', 1), ['Read reviews']);
   assert.deepEqual(next('Fetch token ok'), ['Get Google reviews']); assert.deepEqual(next('Fetch token ok', 1), ['Fetch sign-in refused']);
   assert.deepEqual(next('Fetch sign-in refused'), ['Report fetch refused']); assert.deepEqual(next('Fetch sign-in refused', 1), ['Read reviews']);
   assert.deepEqual(next('Can post'), ['Get post key']); assert.deepEqual(next('Post key ok'), ['Get post token']); assert.deepEqual(next('Post key ok', 1), ['Read result']);
-  assert.deepEqual(next('Post token ok'), ['Post reply on Google']); assert.deepEqual(next('Post token ok', 1), ['Post sign-in refused']);
+  assert.deepEqual(next('Post token ok'), ['Final check']); assert.deepEqual(next('Post token ok', 1), ['Post sign-in refused']);
+  // the dispatch boundary (ARC-4, D-90): the database's last word just before Google; only its go posts, anything else
+  // stops (a refused check has already put the reply back to approved; a failed one times out as an unsent claim)
+  assert.ok(n('Final check').parameters.url.endsWith('/rpc/zella_review_post_begin'));
+  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id }) }}");
+  assert.equal(n('Final check').parameters.options.response.response.neverError, true);
+  assert.equal(n('Final check ok').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 200 && $json.body?.go === true }}');
+  assert.deepEqual(next('Final check'), ['Final check ok']);
+  assert.deepEqual(next('Final check ok'), ['Post reply on Google']); assert.deepEqual(next('Final check ok', 1), []);
+  assert.equal(w.nodes.filter((x) => String(x.parameters.url).endsWith('/rpc/zella_review_post_begin')).length, 1);
   assert.deepEqual(next('Post sign-in refused'), ['Report post refused']); assert.deepEqual(next('Report post refused'), ['Release reply']);
   assert.deepEqual(next('Post sign-in refused', 1), ['Read result']);
   for (const r of ['Report fetch refused', 'Report post refused']) {
