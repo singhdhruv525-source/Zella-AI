@@ -239,16 +239,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 ## 4. Open problems
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
-  on origin/main applies 93 of the 114 pending files in deploy order (`docs/admin/deploy-order.txt`), each run twice and
-  rolled back exactly. 21 fail at their apply, from 10 causes: `zella_business_email_send` is written for a
-  `zella_prepare_email` that production no longer has; three pairs of pending files change the same production
-  function and neither accepts the other's version (`zella_live_switches` and `zella_texting_sender`,
-  `zella_usage_month` and `zella_plan_limits_closed`, `zella_plan_catalog_lock` and `zella_stripe_plan_guard`);
-  `zella_contact_window` waits for its rebuild on live switches (#237), and the date files with it; four email files
-  need files from branches not on main, and `zella_email_emergency_ack` pins the branch draft of
-  `zella_emergency_ack_check`. Three security tests fail after `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED).
-  Open for the owner: which file of each pair is rebuilt, and each fix as its own pull request
-  (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal").
+  on origin/main (bcc1d044) applies 102 of the 122 pending files in deploy order (`docs/admin/deploy-order.txt`), each
+  run twice. 20 fail at their apply, from 9 causes: `zella_business_email_send` is written for a `zella_prepare_email`
+  that production no longer has; four pairs of pending files change the same production function and neither accepts
+  the other's version (`zella_live_switches` and `zella_texting_sender`, `zella_usage_month` and
+  `zella_plan_limits_closed`, `zella_plan_catalog_lock` and `zella_stripe_plan_guard`, `zella_closures_local_day` and
+  `zella_business_clock`), and the date files wait for `zella_business_clock`; four email files need files from
+  branches not on main, and `zella_email_emergency_ack` pins the branch draft of `zella_emergency_ack_check`. Three
+  security tests fail after `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED). `zella_partner_equal_owner`'s
+  rollback refuses on the schema-only copy (no admin holds the owner role, which it checks on purpose), so the
+  rollbacks it changed refuse too; every other file rolls back exactly. Open for the owner: which file of each pair is
+  rebuilt, how the rehearsal gets an owner admin, and each fix as its own pull request (`docs/admin/DEPLOY_ORDER.md`,
+  "Release rehearsal").
 
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
@@ -665,6 +667,10 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Emergency alerts and team texts (owner, 4 Dec 2026):** an emergency reaches the business by email from Zella Voice
+  and the in-app pop-up, never by text. All other urgent alerts keep today's texts to team members who turned text
+  alerts on, from the Zella Voice platform number. While texting is off, each such alert is recorded as a dry run with
+  its reason, never left to expire (`sql/zella_staff_sms_dry_run.sql`, built, not applied).
 - **Emergencies and passing calls to a person (owner decisions D-81 and D-83, 4 Dec 2026):** while passing calls to
   a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
   the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
@@ -1302,7 +1308,7 @@ most often needed:
   person needs security.manage (or is another owner). Recordings at Vapi are not deleted (provider copy, needs Vapi).
 
 - **Business purge (BIZ-13d, built 16 Nov 2026, not deployed):** a cancelled business is deleted only by an approved
-  purge run (two people, one a Zella Voice owner), after a recorded final export offer at least 14 days old (default
+  purge run (one approval from a Zella Voice owner who did not ask; owner decision 4 Dec 2026, sql/zella_partner_equal_owner.sql), after a recorded final export offer at least 14 days old (default
   taken), with its name typed and purges switched on. It waits for: legal approval of the cancelled business period,
   lane B's `zella_draft_delete.sql` and the owner's ACC-10 decision (`audit_logs.business_id` to ON DELETE SET NULL, so
   its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
@@ -1346,6 +1352,14 @@ most often needed:
   pop-up is `Popup` (`web/src/ui/Popup.jsx`), and every confirm is `ConfirmPopup` with presets that keep each old
   dialog's rules; only the look changed (NN-6). The business CRM keeps its own pop-ups. Built on `claude/popup-system`
   (PR #182); architecture REQ-ADM-22, design system "Pop-ups". Recorded here 3 Dec 2026.
+- **Onboarding add-on packs last 90 days (owner-approved fix, 4 Dec 2026, PR #230):** packs ticked at the onboarding
+  Pay step end 90 days after purchase and never roll over, like every other pack (P9 on D-42).
+  `zella_billing_checkout_addons_grant` records `purchased_at` plus 90 days (`sql/zella_onboarding_pack_90_days.sql`,
+  built, not applied). It refuses until `sql/zella_pack_90_days.sql` is applied, so a 90-day end is never recorded
+  without the carry into the next month. Order in `docs/admin/DEPLOY_ORDER.md`.
+- **Pack refund window (owner decision, 4 Dec 2026):** a pack is refundable only if unused and within 24 hours of
+  purchase with no work started (was 14 days). Recorded in `docs/PAYMENTS_ARCHITECTURE.md` (the `pack_purchases` row).
+  Not built yet: refund eligibility in `sql/zella_stripe_refunds.sql` still uses 14 days.
 
 Waiting on the owner:
 

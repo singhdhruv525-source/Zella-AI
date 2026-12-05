@@ -2,7 +2,9 @@
 # Owner decisions D1 and D8 (docs/admin/TEXTING_SENDER.md) on an ISOLATED copy of production's database
 # (tests/lib/build_live.sh). Never production. Test data and fake numbers only; nothing is sent anywhere.
 # Files, in order: sql/zella_texting_registration.sql, zella_texting_sender.sql, zella_texting_range_guard.sql,
-# zella_texting_inbound.sql. Checks:
+# zella_texting_inbound.sql, on top of the messaging safety order (sql/zella_live_switches.sql, then
+# sql/zella_contact_window.sql, with what each needs first; docs/admin/DEPLOY_ORDER.md). Checks:
+#   order: the sender file refuses on production's zella_prepare_sms (VERSION_MISMATCH naming the files to apply first);
 #   before: every customer text gets the shared platform number as its sender (the gap);
 #   each file applies, and applies again;
 #   registration: admin read (a page, the reason a business can't text), audited admin update with a reason, a
@@ -20,17 +22,27 @@
 #     alert and no full number in it; an unmatched STOP raises an urgent alert; START to the shared number opts nobody
 #     in; a number nobody owns is quarantined; bad input refused;
 #   grants: server functions are server only; admin functions need a signed-in admin; new tables have row security;
-#   rollbacks: refuse out of order and on drift, run twice, restore production's functions exactly, keep recorded
-#     rows; everything applies again after them; apply refuses drift (VERSION_MISMATCH);
-#   deploy order (docs/admin/deploy-order.txt): after sql/zella_live_switches.sql the sender file applies on its
-#     zella_prepare_sms too, keeps both checks (message only, then the business's own sender), the range guard applies
-#     after it, and both rollbacks give live switches' version back exactly.
+#   rollbacks: refuse out of order and on drift, run twice, restore the functions exactly as before the four files
+#     (contact window's zella_prepare_sms, production's zella_log_outbound_sms), keep recorded rows; everything applies
+#     again after them; apply refuses drift (VERSION_MISMATCH).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zella_fixb}
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
+# production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs)
+CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window)
+build() {
+  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }
+  [ "${1:-}" = production ] && return 0
+  for m in "${CHAIN[@]}"; do "${P[@]}" -f "$REPO/sql/$m.sql" > /dev/null 2>&1 || { echo "build: $m failed"; exit 1; }; done
+}
+build production
+out=$("${P[@]}" -f "$REPO/sql/zella_texting_sender.sql" 2>&1)
+[[ "$out" == *"VERSION_MISMATCH"*"apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first"* ]] && [ -z "$("${P[@]}" -c "select to_regprocedure('public.zella_text_sender(uuid)')")" ] \
+  && echo "PASS order: the sender file refuses on production's zella_prepare_sms, naming the files to apply first; nothing changed" || { echo "FAIL order: [$out]"; exit 1; }
+build
 q() { "${P[@]}" -c "$1"; }
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 as() { printf '%s\n' "begin; set local role authenticated;" \
@@ -261,35 +273,9 @@ out=$("${P[@]}" -f "$F3" 2>&1); o2=$(rb "$R3"); [[ "$out" == *VERSION_MISMATCH* 
 out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "the sender file refuses to run over the range guard's version (apply in order)" || bad "drift 2: $out"
 q "create or replace function public.zella_admin_texting_registrations(p_status text default null, p_business uuid default null, p_limit integer default 50, p_offset integer default 0) returns jsonb language sql as \$x\$ select '{}'::jsonb \$x\$" > /dev/null
 out=$("${P[@]}" -f "$F1" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed registration read stops the file" || bad "drift 1: $out"
-# production's prepare changed by someone else: the sender file refuses on a fresh copy
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-out=$("${P[@]}" -f "$F1" 2>&1) || bad "prepare drift setup: $(echo "$out" | grep -m1 ERROR)"
+# contact window's prepare changed by someone else: the sender file refuses on a fresh copy
+build
 q "create or replace function public.zella_prepare_sms(p_business_id uuid, p_customer_id uuid, p_template_key text, p_vars jsonb default '{}'::jsonb, p_purpose text default 'transactional') returns jsonb language sql stable as \$x\$ select '{}'::jsonb \$x\$" > /dev/null || bad "prepare drift setup: the changed prepare is not in place"
-out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_prepare_sms* ]] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] && ok "a changed production prepare stops the sender file, nothing changed" || bad "drift prepare: $out"
-
-# ---- deploy order: after sql/zella_live_switches.sql (its zella_prepare_sms d4d29b8c...) ----
-"$REPO/tests/lib/build_live.sh" "$DB" || exit 1
-PS=public.zella_prepare_sms\(uuid,uuid,text,jsonb,text\)
-psm() { q "select md5(pg_get_functiondef('$PS'::regprocedure))"; }
-for f in "$REPO/sql/zella_admin_access_safety.sql" "$REPO/sql/zella_live_switches.sql" "$F1"; do
-  out=$("${P[@]}" -f "$f" 2>&1) || bad "deploy order setup $(basename "$f"): $(echo "$out" | grep -m1 ERROR)"
-done
-[ "$(psm)" = d4d29b8c4ae326b01873024e20180de1 ] || bad "deploy order: zella_prepare_sms is not live switches' version"
-for i in 1 2; do out=$("${P[@]}" -f "$F2" 2>&1) || bad "deploy order: sender apply $i: $(echo "$out" | grep -m1 ERROR)"; done
-[ "$(psm)" = 217d514d46d9fddda1f1bb7aef9cd16f ] && ok "after live switches the sender file applies twice on its zella_prepare_sms" || bad "deploy order: version $(psm)"
-q "insert into public.businesses (id, name, timezone) values ('$A', 'A Test Salon', 'America/New_York'), ('$B', 'B Test Plumbing', 'America/New_York');
-   insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15555550101', 'active'), ('$B', '+15555550102', 'active');
-   insert into public.texting_registrations (business_id, status, approved_at) values ('$A', 'approved', now()), ('$B', 'approved', now());
-   insert into public.business_message_only (business_id, reason, set_by) values ('$B', 'Test containment', '$OWN');
-   insert into public.message_templates (key, channel, purpose, locale, body) values ('no_show_follow_up', 'sms', 'transactional', 'en-US', 'Hi {{first_name}}, {{business}} missed you. Reply STOP to opt out.')" > /dev/null \
-  || bad "deploy order: test data"
-CA=$(cust "$A" '+15555550110'); CB=$(cust "$B" '+15555550111')
-[ "$(prep "$A" "$CA" from)" = "+15555550101" ] && [ "$(prep "$B" "$CB" reason)" = message_only ] \
-  && ok "both checks hold: own number for a business in full service, message only refused first" || bad "deploy order: $(prep "$A" "$CA" reason) $(prep "$B" "$CB" reason)"
-out=$("${P[@]}" -f "$F3" 2>&1) && ok "the range guard applies after it" || bad "deploy order: range guard: $(echo "$out" | grep -m1 ERROR)"
-q "delete from public.business_message_only" > /dev/null
-for i in 1 2; do for f in "$R3" "$R2"; do out=$(rb "$f") || bad "deploy order: rollback $(basename "$f") $i: $out"; done; done
-[ "$(psm)" = d4d29b8c4ae326b01873024e20180de1 ] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] \
-  && ok "the rollbacks (twice) give live switches' zella_prepare_sms back exactly" || bad "deploy order: rollback version $(psm)"
+out=$("${P[@]}" -f "$F2" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_prepare_sms* ]] && [ -z "$(q "select to_regprocedure('public.zella_text_sender(uuid)')")" ] && ok "a changed prepare (not contact window's version) stops the sender file, nothing changed" || bad "drift prepare: $out"
 
 echo "$fails failed"; [ $fails -eq 0 ]
