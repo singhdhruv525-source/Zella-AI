@@ -29,7 +29,7 @@ do $$
 declare a record;
 begin
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'e0faec91f2fb0774b6754e28382a0b1f' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'c4312b3fd449bd6b1407155d0d26083d' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_state(uuid) is not the version sql/zella_payment_stop_automations.sql installed';
   end if;
   if to_regclass('public.zella_function_archive') is not null then
