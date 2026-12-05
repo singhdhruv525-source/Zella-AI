@@ -2832,7 +2832,9 @@ saved, not emailed." while the switch is off (read from `live_switches`), its ro
 invitation still pending, and its Send again (D-168) opens a pop-up while the switch is off (D-187): "Invitation emails
 are off", nothing was sent or changed, the invitation's current expiry, and, for a Zella Voice owner, Open Switches (AI
 and phone, Switches; never turned on from there, `NN-3`), for any other admin who can turn it on; while on, the Send
-again pop-up says what will happen and its chip reads "Invitation emails on"; the Create business done screen says the owner hasn't been emailed and where the switch
+again pop-up says what will happen and its chip reads "Invitation emails on"; when the page's switch read was unknown
+or stale and the server answers that the resend was held, the same off pop-up opens; a finish with emails off is
+recorded as finished (never failed), whatever an earlier attempt left on the invitation; the Create business done screen says the owner hasn't been emailed and where the switch
 is (AI and phone > Switches); Settings, Business onboarding shows "Saved, not emailed" instead of Missing; the business
 app's Team page adds "not emailed yet" to a pending row and, after Invite or Send again, says "Zella Voice hasn't turned
 invitation emails on yet" (a business can't turn it on, so the switch is never named there). On the Team page Send
