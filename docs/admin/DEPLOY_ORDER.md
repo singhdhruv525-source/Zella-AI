@@ -182,12 +182,29 @@ check the md5s again, and record what is there.
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
-`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`. Each refuses to
+`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql` (which needs
+`sql/zella_shared_number_stop.sql` first: see the next section, "STOP to the shared texting number"). Each refuses to
 run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zella_live_switches.sql` and then
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
+
+## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
+
+One migration and one workflow change, each its own approval (`NN-4`), in this order:
+
+1. `sql/zella_shared_number_stop.sql`. Before: `select to_regprocedure('public.zella_route_inbound_sms_event(uuid)')`
+   is null (nothing to check against customer data; it adds functions and an empty table). After: the same query
+   returns the function, and the five md5s match the file's guard.
+2. The n8n Event Router (`n8n/workflows/zella-event-router.json`, built from `n8n/src/router-route.js`): inbound texts
+   go to `zella_route_inbound_sms_event` with the event id only. Deploy only after step 1, or every inbound text
+   dead-letters.
+
+`sql/zella_texting_inbound.sql` calls the rule, so in the texting sender order below it needs step 1 first
+(`VERSION_MISMATCH` otherwise). Rollback, newest first: the router back to its previous version, then
+`sql/rollback/zella_texting_inbound_rollback.sql` if applied, then `sql/rollback/zella_shared_number_stop_rollback.sql`
+(refuses with `IN_USE` while another function calls the rule). Opt-outs it recorded stay recorded (`NN-8`).
 
 ## Team text alerts (owner decisions, 4 Dec 2026; branch `claude/staff-sms-dry-run`)
 
@@ -326,18 +343,41 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
 7. `sql/zella_plans_offers_reads.sql` (every business's discount and price; needs 6).
 8. `sql/zella_discount_controls.sql` (claims kept while payments are off, codes, report, preview, support view; needs 7).
 9. `sql/zella_pricing_versions.sql` (O5 price list versions; needs 8).
+9a. `sql/zella_plan_step_guard.sql` (the plan step; owner approval of the design and owner decisions of 4 Dec 2026;
+    needs 9). It supersedes `sql/zella_stripe_plan_guard.sql`, which is never applied: that file and step 6 refuse each
+    other in either order (`VERSION_MISMATCH`). It adds the Stripe refusal (`STRIPE_PLAN_MANAGED`) to the save and to
+    Custom approval, the plan step's read (`stripe_managed`, `read_only_reason`, `options`, `custom_request`, version
+    ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs and
+    profit for the Zella Voice owner and the partner only (D-72; the owner only until `sql/zella_platform_approvers.sql`
+    is applied), and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
+    `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6. It and its rollback run only at
+    read committed (`ISOLATION_REQUIRED`) and take the billing chain lock
+    (`pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`) first, so an apply and a rollback that overlap
+    run one after the other.
+    Before applying (read only): run `tests/plan_step_guard/pre_apply_check.sql`. It lists each waiting Custom request
+    that lacks what 9a requires (the business's size and "Why Custom"), with what it lacks, and changes nothing. After
+    9a such a request can't be approved as it is. For each one, the owner decides before 9a: approve or decline it now,
+    or decline it with a note asking for the request to be sent again with the size and the reason. Apply 9a only when
+    the check returns no rows. A missing below-minimum reason alone is not listed: from 9a the approver can write it
+    while approving. The check is a snapshot: from the check until 9a commits, no new Custom request is sent (tell the
+    billing admins; a request sent in between needs the same decision), and the check is run again right before 9a.
+    Known issue (owner decision D-121, 5 Dec 2026): a Stripe Checkout that billing-api refused before reaching Stripe
+    (a consent mismatch, an interrupted request) stays "preparing" and holds the plan (`CHECKOUT_IN_PROGRESS`) until the
+    owner starts a checkout again. The fix is its own billing PR ("Checkout that never reached Stripe no longer locks
+    the plan"): billing-api marks such a checkout failed, and old "preparing" rows that never reached Stripe are cleared.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
-11. Deploy the web app.
+11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).
 
 Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
 and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
 
-Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount above 10% or claims an
+Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount (from step 9a every
+discount above 0% waits for an approver; before it, above 10%) or claims an
 offer that needs approval, the owner grants `approvals.decide` to at least one other admin, or every request the owner
 makes waits: nobody approves their own request (R1).
 
-Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
+Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
@@ -494,6 +534,48 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Caller lead match guard (CodeRabbit finding, PR #241; 4 Dec 2026)
+
+`sql/zella_caller_lead_match_guard.sql` changes one block of `zella_ai_tool` (the phone assistant's `update_caller`).
+Nothing needs deploying with it. Needs the owner's approval (`NN-4`).
+
+- It applies to production's `zella_ai_tool` or to PR #235's version (`sql/zella_tool_policy_shared.sql`). #235's file
+  accepts only production's version, so if both go in, apply #235's file first, then this one. Applied the other way
+  round, #235's file stops with VERSION_MISMATCH and nothing changes.
+- Verify: `select md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure));` returns
+  `21a2b3204066d002304eb282cdccea10` (on production's version) or `6de80e5f1af8537c9192fdf2290735e2` (on #235's).
+- Rollback if needed: `sql/rollback/zella_caller_lead_match_guard_rollback.sql` through `sql/rollback/run.sh`. Roll it back
+  before rolling back #235's file.
+
+## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
+
+`sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
+owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
+
+1. Deploy the `provider-deletions` and `owner-provision-business` edge functions from this pull request.
+   - Until step 3 the worker's dispatch call has no function to ask, so it sends nothing (it fails closed); claimed rows
+     are picked up again after 10 minutes, and from step 3 on such a claim uses no attempt.
+   - Until step 3 the new `provider_deletion_retry` action fails with a server error (its database function doesn't
+     exist yet). From step 3 only a Zella Voice owner can use it, with a fresh two step code (D-118).
+2. Wait at least 10 minutes after step 1, so no run of the earlier worker (which sends a claimed row without the
+   dispatch step) is still going: it never runs with this file (CodeAnt on #232).
+3. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
+   Rows already in sending are stamped: they may have been sent (the file can't tell an earlier worker's claim from an
+   unsent one, so it assumes the worst: a later hold alerts for them and never cancels them silently). A business
+   already on hold has its queued and failed deletions cancelled now, its rows in sending marked held, and one urgent
+   "may have been sent" alert raised (D-111). A tenth failure the earlier code left as failed becomes a dead letter with
+   its alert, so a Zella Voice owner can retry it (D-118). Verify:
+   `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));` returns
+   `c9e3588829277923f422ac0e2e3bde52`, and `select count(*) from public.provider_deletions d where d.status in
+   ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
+4. Rollback, if needed, in this order (review 6201847052):
+   1. `sql/rollback/zella_legal_hold_deletions_rollback.sql` first, while the guarded worker from step 1 stays in place.
+      It refuses while any deletion is cancelled or a dead letter (a person decides about those first), while a deletion
+      a hold left in flight is still sending, and when a function, the trigger or the status check changed since.
+   2. Only if it succeeded: put the earlier `provider-deletions` function back. Until then the guarded worker sends
+      nothing (no dispatch step any more, it fails closed).
+   3. If the SQL rollback refused: keep the guarded worker. The earlier one would send rows the hold sweep cancelled.
+
 ## Inbound email sender (pull request replacing #209)
 
 `sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
@@ -507,3 +589,36 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Work envelope: reminders (tenant isolation F-06, queue 1)
+
+`sql/zella_envelope_reminders.sql` is built, not applied. The database change and the two workflow imports go
+together: after the file, the old SMS Sender and Email Sender can no longer claim or finish a reminder. Each step needs
+the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
+
+1. Switch off (deactivate) the n8n workflows `Zella Voice - SMS Sender` and `Zella Voice - Email Sender`, then wait
+   5 minutes (their run time limit is 300 seconds), so no run is in the middle of a reminder.
+2. Read only, before applying. Each must hold, otherwise stop and report:
+   - `select count(*) from public.appointment_reminders where status = 'sending';` returns 0 (a reminder a run left in
+     sending can't be finished after the change; a person checks whether it was sent first);
+   - `select md5(pg_get_functiondef('public.zella_complete_reminder(uuid,boolean,text)'::regprocedure)),
+     md5(pg_get_functiondef('public.zella_skip_reminder(uuid,text)'::regprocedure));` returns
+     `d94c4eaa8b17c5d9320d98a8711efd98` and `1145a569071c989b66c511dbd0593016`.
+3. Apply `sql/zella_envelope_reminders.sql` (read committed; it takes the schema change lock). Verify:
+   `select to_regprocedure('public.zella_claim_reminders_enveloped(integer,text)') is not null,
+   has_function_privilege('service_role', 'public.zella_claim_reminders(integer,text)', 'execute');` returns `t`, `f`.
+4. Import the rebuilt `n8n/workflows/zella-sms-sender.json` and `n8n/workflows/zella-email-sender.json`, keeping each
+   workflow's credentials and webhook IDs (`AUT-7`), then switch both on again. Verify with one run while `sms_live` and
+   `email_live` stay off (dry run): its last node, Check finish, reports `outcome: ok`.
+5. Rollback, if needed, in this order:
+   1. Switch both workflows off and wait 5 minutes (their run time limit is 300 seconds).
+   2. Run `sql/rollback/zella_envelope_reminders_rollback.sql`.
+   3. Only if it succeeded: import the previous versions of the two workflows and switch them on.
+   4. If it refused with `ROWS_CLAIMED`: the envelope is still installed, so never switch the previous workflows on
+      (their claim and finish calls are refused). A reminder still in `sending` after the 5 minutes was left by a run
+      that stopped. Stop and report it: a person checks whether it was sent (its message log entry
+      `reminder:<id>`), and finishing it is a production data change for the owner to approve. Then run step 2
+      again. Until then, switch the rebuilt workflows back on if reminders must keep going.
+
+`sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
+enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).

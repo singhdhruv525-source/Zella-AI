@@ -46,7 +46,8 @@ export const SAFETY_PERMISSIONS: Record<string, string> = {
 // and zella_access_decide check that the actor is the owner or the partner). For these, when the role lacks the
 // permission, index.ts asks the database whether the signed in admin is the owner or the partner, so the two checks
 // admit the same people.
-export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide"];
+// provider_deletion_retry (retention.ts, owner decision D-118): the owner or the partner retries a stuck deletion
+export const APPROVER_ACTIONS = ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "provider_deletion_retry"];
 
 export async function approverMayAct(admin: SupabaseClient, action: string, userId: string): Promise<boolean> {
   if (!APPROVER_ACTIONS.includes(action)) return false;
