@@ -205,7 +205,7 @@ Not found (no record anywhere).
 | [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
 | [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
-| [D-187](#d-187) | 5 Dec 2026 | Decided | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
+| [D-187](#d-187) | 5 Dec 2026 | Decided (made exact by D-199) | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
 | [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
 | [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live |
@@ -217,6 +217,7 @@ Not found (no record anywhere).
 | [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
 | [D-197](#d-197) | 5 Dec 2026 | Decided | Keep the D4 final notice; retire only D5 | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
 | [D-198](#d-198) | 5 Dec 2026 | Decided | One-time hand edit of the call intelligence workflow | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
+| [D-199](#d-199) | 5 Dec 2026 | Decided | "Send again" changes nothing unless emails are on at the last check | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 
 ## Each decision
 
@@ -966,7 +967,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-187
 
-**"Send again" while invitation emails are off.** While invitation emails are switched off, "Send again" extends nothing and changes nothing. Pressing it shows a pop-up saying emails are off and where they are turned on; Zella Voice turns them on, never automatically. Refines D-145. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-1, UX-2; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_ Owner's words: "nothing should be extending if the switch is off; whenever they try to send it, it will give a pop up to turn it on" (5 Dec 2026).
+**"Send again" while invitation emails are off.** While invitation emails are switched off, "Send again" extends nothing and changes nothing. Pressing it shows a pop-up saying emails are off and where they are turned on; Zella Voice turns them on, never automatically. Refines D-145. _(5 Dec 2026; Decided (made exact by D-199); rules: ARC-8, NN-3, UX-1, UX-2; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_ Owner's words: "nothing should be extending if the switch is off; whenever they try to send it, it will give a pop up to turn it on" (5 Dec 2026).
 
 ### D-188
 
@@ -1011,6 +1012,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-198
 
 **One-time hand edit of the call intelligence workflow.** The hand edit of `n8n/workflows/zella-call-intelligence.json` in commit 74b4e116, which only removes an AI model name, is a one-time exception to AUT-6, because that workflow has no source file in `n8n/src`. The held follow-up is to give that workflow a source file. _(5 Dec 2026; Decided; rules: AUT-6, REL-11, REL-10; [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open))_
+
+### D-199
+
+**"Send again" changes nothing unless emails are on at the last check.** "Send again" on a staff invitation re-dates it, counts the limits and writes an audit row only after the final "invitation emails on" check passes. A server-only step does this, called by staff-invite after that check, and zella_resend_invitation stops re-dating. So "Send again" while emails are off changes nothing, even if the switch turns off mid-press. Closes the gap in D-187. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-2, DB-13; [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open))_
 
 ## Needs a number or conflicts
 
@@ -1105,4 +1110,5 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules with the dashboard-design plugin and the superpowers skills (UXKIN references for phone). (3) UX and content, with the frontend-design plugin, write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
 | `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
 | `NN-8` | D-178 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it." |
-| `REL-4` | D-122 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only." |
+| `BIL-10` | D-190 | Add: "No refund is ever made automatically. When a business asks for one, Zella Voice first calls it and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. The server still decides whether a payment is refundable under the published policy." |
+| `REL-4` | D-122, D-171, D-189, D-194 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only. Every head that changed after CodeAnt's last completed review gets a new review request; CodeAnt's answer to that request counts as its final review when it comes after the latest push. A pull request is done only when that answer finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list." |
