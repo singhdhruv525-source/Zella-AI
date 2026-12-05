@@ -8,8 +8,10 @@
 --      business has no valid fallback number: creation can't finish without one;
 --   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one;
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
---      cleared or made invalid, and that receptionist's settings can't be deleted while it holds the number.
--- All three refuse with FALLBACK_NUMBER_REQUIRED. "Valid" is the call gate's rule (sql/zella_call_limits.sql): the
+--      cleared or made invalid, and that receptionist's settings can't be deleted while it holds the number;
+--   4. on a live business, the default receptionist can't be switched, unset or deleted so that the default left has no
+--      valid number (checked when the change commits, so swapping the default in two updates works; review of #681).
+-- All four refuse with FALLBACK_NUMBER_REQUIRED. "Valid" is the call gate's rule (sql/zella_call_limits.sql): the
 -- receptionist's escalation_rules.fallback_number in E.164 (zella_strict_e164), never a Zella Voice number and never
 -- the business line that forwards to Zella Voice (the call would loop).
 -- Existing rows are never checked: a live business that has no number today keeps working and its other settings still
@@ -34,7 +36,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "15ef0482679c3677ecac9033a894dd5a"
+    "public.zella_fallback_number_guard()": "59963a5f4c9760815075a3ea25e3060f"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -78,6 +80,19 @@ begin
     end if;
     return new;
   end if;
+  if tg_table_name = 'ai_agents' then
+    -- checked when the change commits (two updates usually swap the default): a live business whose default
+    -- receptionist changed must still have a valid number; status alone doesn't move it (the call gate reads the default)
+    if coalesce(old.is_default, false) or coalesce(new.is_default, false) then
+      for v_business in select distinct b from unnest(array[old.business_id, new.business_id]) b where b is not null loop
+        if exists (select 1 from public.businesses x where x.id = v_business and x.onboarding_status = 'active')
+           and public.zella_fallback_number(v_business) is null then
+          raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s default receptionist must have a valid fallback number.';
+        end if;
+      end loop;
+    end if;
+    return null;
+  end if;
   if tg_table_name = 'businesses' then
     if new.onboarding_status = 'active' and (tg_op = 'INSERT' or old.onboarding_status is distinct from 'active')
        and public.zella_fallback_number(new.id) is null then
@@ -112,6 +127,9 @@ create trigger zella_fallback_number_guard before insert on public.business_invi
 drop trigger if exists zella_fallback_number_guard on public.businesses;
 create trigger zella_fallback_number_guard before insert or update of onboarding_status on public.businesses
   for each row execute function public.zella_fallback_number_guard();
+drop trigger if exists zella_fallback_number_guard on public.ai_agents;
+create constraint trigger zella_fallback_number_guard after insert or update of is_default, business_id or delete on public.ai_agents
+  deferrable initially deferred for each row execute function public.zella_fallback_number_guard();
 drop trigger if exists zella_fallback_number_guard on public.ai_agent_configs;
 create trigger zella_fallback_number_guard before update of escalation_rules or delete on public.ai_agent_configs
   for each row execute function public.zella_fallback_number_guard();

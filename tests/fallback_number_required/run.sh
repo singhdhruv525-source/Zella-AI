@@ -31,7 +31,7 @@ q "update public.businesses set setup_data = jsonb_build_object('integrations', 
 setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitations where email = 'owner0@aiphone.test'" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 3 ] && ok "applies again (three triggers)" || bad "twice"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 4 ] && ok "applies again (four triggers)" || bad "twice"
 
 # 1. creation can't finish without the number
 [ "$(invite "$S" owner1@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "the owner invitation is refused without a fallback number" || bad "owner invite"
@@ -58,6 +58,21 @@ for v in null '""' '"not a number"' '"+15125550202"' '"+15125550101"'; do
 [ "$(q "update public.ai_agent_configs set escalation_rules = '{\"emergency_enabled\": true}' where agent_id = '$GB'" 2>&1 | head -1)" = "" ] && ok "a live business with no number today still saves other settings (checked on write only)" || bad "existing"
 [ "$(setfb "$GB" '"+15125550995"')" = "" ] && [ "$(setfb "$GB" null)" = FALLBACK_NUMBER_REQUIRED ] && ok "once it adds one, it can't clear it" || bad "B add then clear"
 [ "$(setfb "$GX" null)" = "" ] && ok "a non-default receptionist isn't checked" || bad "non default"
+# which receptionist is the default (review of #681): the end of the change must still have a valid number
+qe() { q "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
+[ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GA'; update public.ai_agents set is_default = true where id = '$GX'; commit;")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(q "select is_default from public.ai_agents where id = '$GA'")" = t ] && ok "switching the default to a receptionist without a number is refused (nothing changed)" || bad "switch default"
+[ "$(qe "update public.ai_agents set is_default = false where id = '$GA'")" = FALLBACK_NUMBER_REQUIRED ] && ok "leaving a live business with no default is refused" || bad "unset default"
+[ "$(qe "delete from public.ai_agents where id = '$GA'")" = FALLBACK_NUMBER_REQUIRED ] && [ "$(q "select count(*) from public.ai_agents where id = '$GA'")" = 1 ] && ok "deleting the default receptionist is refused" || bad "delete default"
+[ "$(qe "update public.ai_agents set status = 'disabled' where id = '$GA'")" = "" ] && ok "deactivating it keeps its number (the call gate still forwards to it)" || bad "deactivate"
+q "update public.ai_agents set status = 'active' where id = '$GA'" > /dev/null
+setfb "$GX" '"+15125550993"' > /dev/null
+[ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GA'; update public.ai_agents set is_default = true where id = '$GX'; commit;")" = "" ] \
+  && [ "$(q "select is_default from public.ai_agents where id = '$GX'")" = t ] && ok "switching the default to one with a valid number is allowed" || bad "switch ok"
+[ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GX'; update public.ai_agents set is_default = true where id = '$GA'; commit;")" = "" ] && ok "and back" || bad "switch back"
+N=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Two', 'started') returning id" | head -1)
+GN=$(agent "$N" true '{}' | head -1)
+[ "$(qe "update public.ai_agents set is_default = false where id = '$GN'")" = "" ] && ok "a business in setup isn't checked" || bad "setup switch"
 agent "$C" true '{"fallback_number": "+15125550994"}' > /dev/null
 [ -z "$(q "$VERIFY")" ] && ok "the verify query is empty once every live business has a number" || bad "verify after"
 
