@@ -604,8 +604,24 @@ turns the stop on.
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
    dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
    'payment_stopped';` answers.
-4. The later parts (R12d, R12e) come after step 3, each with its own approval.
-5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1 and `sql/zella_live_switches.sql`. It changes only
+   `zella_message_only` (live switches' version) and adds `zella_payment_stop_state`. While it is applied, roll it back
+   before `sql/rollback/zella_live_switches_rollback.sql` (which refuses on drift). Deploy the web build with it (the
+   CRM's "Paused: plan payment needed").
+   **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
+   `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
+   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
+4a. `sql/zella_payment_stop_sends.sql` (owner decision D-209 (d)), after step 4. It changes, by one exact text each
+   (archived first, `VERSION_MISMATCH` otherwise), production's `zella_meta_claim_outbox` (`bcf30b46…` to `fdacfd89…`),
+   `zella_review_claim_posts` (`80818e86…` to `cf902679…`) and `zella_retry_failed` (`40a628f3…` to `c561eae9…`), so a
+   stopped business's social replies are cancelled and its review replies skipped with the reason `payment_stopped` (a
+   skipped reply stays skipped after payment; the owner approves it again, its text kept),
+   and its Send again is refused `PAYMENT_REQUIRED`. No worker or web deploy is needed (the screens should word
+   `payment_stopped` and `payment_stopped_unconfirmed`; the screen team's follow-up). Roll it back before step 4's
+   rollback. Verify: `select md5(pg_get_functiondef('public.zella_retry_failed(uuid,text,uuid)'::regprocedure));` gives
+   `c561eae9…`.
+5. R12e comes after step 4, with its own approval.
+6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
