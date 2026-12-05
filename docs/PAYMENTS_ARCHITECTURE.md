@@ -80,6 +80,9 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | built as decided (no change) |
 | **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill | A7.3 | not built (G-23) |
 | **D-144 (5 Dec 2026)** | an upgrade or a new extra line while a prepaid renewal credit is waiting is allowed, prorated and paid with the change; the change never absorbs the credit; the early bill is corrected (void and reissue if unpaid, a top-up bill if paid) | A7.3 | not built (G-23) |
+| **D-160 (5 Dec 2026)** | downgrades start only from the business's own app, effective at the next period | A11.2 | not built (G-35) |
+| **D-161 (5 Dec 2026)** | an admin-started upgrade only when the business asked; the prorated bill is paid at once by the business owner on the confirm screen (D-159); the plan changes only when paid; unpaid, the pending upgrade ends within the preview window | A11.1 | not built (G-33) |
+| **D-162 (5 Dec 2026)** | a downgrade over the new plan's limits shows the lost benefits and the price to keep the extras; accepted extras are added to the bill | A11.2 | not built (G-34) |
 | **D-153 (5 Dec 2026)** | turning automatic payment back on while stopped charges the open plan bill at once (idempotent); service resumes when it is paid | A9 | not built (G-28) |
 | **D-154 (5 Dec 2026)** | grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | A8 | not built (G-29) |
 | **D-155 (5 Dec 2026)** | paid extras added from the admin dashboard: requested by the team, approved by a Zella Voice owner, and the business owner is told before being charged | §6.6a | partly built (G-30) |
@@ -495,30 +498,82 @@ auto reload is off too; nothing is charged automatically (not built, G-22). Buyi
 
 ## A11. Upgrade and downgrade
 
+**Owner decisions (5 Dec 2026):**
+- **D-160:** a downgrade starts only from the business's own app (the business owner), and takes effect at the next
+  period.
+- **D-161:** an upgrade started by a Zella Voice admin happens only when the business asked for it. The prorated bill is
+  made at once and the business owner pays it at once, on the confirm screen with the exact amount (D-159). The plan
+  changes only when that payment succeeds. Unpaid means nothing changes, and the pending upgrade ends within the preview
+  window (about 15 minutes).
+- **D-162:** a downgrade below what the business uses today (locations, numbers, seats, languages and other limits)
+  first shows a pop-up listing the benefits that will be lost and the monthly charge to keep the extras. If the owner
+  accepts, those extras are added to the bill from the next period.
+
+### A11.1 Upgrade (D-161): proposed changes to the built flow
+
 ```mermaid
 sequenceDiagram
   autonumber
+  actor BO as Business owner
   actor ZA as Zella Voice admin
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  BO->>DB: asks for a higher plan (in the app, or recorded by the team with the request's source)
+  ZA->>DB: zella_admin_plan_change_start, naming that request (refused without one)
+  WK->>ST: POST /v1/invoices/create_preview (proration_date T) · key preview:{change}:{T}
+  ST-->>DB: the exact prorated amount, valid 15 minutes
+  BO->>DB: confirm screen (D-159): the exact amount, "I agree" words, Pay
+  WK->>ST: POST /v1/subscriptions/{id} (new Price, always_invoice, proration_date T, pending_if_incomplete) · key upgrade:{change}
+  ST-->>BO: the proration invoice's PaymentIntent, confirmed in our page (saved card or another card, 3-D Secure in Stripe's frame)
+  alt paid within the window
+    ST-->>DB: invoice.paid (subscription_update) = the preview → new plan now, prorated extra allowance
+  else not paid when the window ends
+    WK->>ST: POST /v1/invoices/{id}/void · key upgrade_void:{change}
+    ST-->>DB: the pending update is dropped → change expired, nothing changed, the owner is told
+  end
+```
+
+Changes to the built flow (`sql/zella_stripe_plan_change.sql`):
+- **The request comes first.** `zella_admin_plan_change_start` for an upgrade needs a recorded business request (who
+  asked, when, how); without one it refuses (`NO_BUSINESS_REQUEST`).
+- **Paid at once, on our page.** After the owner confirms, the proration invoice's own PaymentIntent opens in the glass
+  checkout (as Pay now, A15), whatever the auto pay setting. "Upgraded" shows only after the verified `invoice.paid`.
+- **The window is ours.** Stripe keeps a pending update much longer than 15 minutes, so when the preview window ends
+  unpaid the worker voids the proration invoice (`upgrade_void:{change}`) and marks the change expired. A payment
+  Stripe takes in the same moment wins: a void refused because the invoice was paid follows the paid path. Sandbox proof
+  needed: that voiding the invoice drops the pending update (A18).
+
+### A11.2 Downgrade (D-160, D-162): proposed changes to the built flow
+
+```mermaid
+sequenceDiagram
+  autonumber
   actor BO as Business owner
   participant DB as Postgres
   participant WK as billing-worker
   participant ST as Stripe
-  ZA->>DB: zella_admin_plan_change_start (new plan version)
-  alt upgrade
-    WK->>ST: POST /v1/invoices/create_preview (proration_date T) · key preview:{change}:<T>
-    ST-->>DB: prorated amount, valid 15 minutes
-    BO->>DB: zella_owner_plan_change_confirm (sees the exact amount)
-    WK->>ST: POST /v1/subscriptions/:id (new Price, always_invoice, proration_date T, pending_if_incomplete) · key upgrade:{change}
-    ST-->>DB: invoice.paid (subscription_update) = the preview → new plan now, prorated extra allowance
-    Note over ST: unpaid: Stripe drops the pending update, the plan stays
-  else downgrade
-    WK->>ST: POST /v1/subscription_schedules (next phase lower Price) · key downgrade:{change}
-    Note over DB: the lower plan starts at the period end, no refund now
+  BO->>DB: chooses a lower plan in the app (owner only)
+  DB->>DB: zella_owner_downgrade_preview: today's use vs the lower plan's limits
+  alt within the lower plan's limits
+    DB-->>BO: confirm: the new price from the next period
+  else over the limits
+    DB-->>BO: pop-up: the benefits that will be lost, and the monthly price to keep each extra (price list)
+    BO->>DB: keep the extras (I agree to $X a month) or let them go
   end
+  BO->>DB: zella_owner_downgrade_confirm (key, consent)
+  WK->>ST: POST /v1/subscription_schedules (next phase: lower Price + kept extras) · key downgrade:{change}
+  Note over DB,ST: nothing is charged now · the lower plan and any kept extras start at the next period · extras let go end then
 ```
 
-Built, off (`sql/zella_stripe_plan_change.sql`). The owner's confirm screen in the CRM is not built. Monthly to yearly
-is refused (`INTERVAL_CHANGE_NOT_BUILT`).
+- **Only the business owner starts a downgrade**, from the app; the admin path refuses downgrades
+  (`DOWNGRADE_BY_OWNER_ONLY`).
+- **The pop-up's figures come from the server**: the lost benefits from the lower plan's limits against today's use,
+  and each extra's monthly price from the price list (`pricing_addon_plans`). Kept extras become extra lines in the
+  schedule's next phase (`zella_extra_schedule_phases`), so they are on the bill from the next period, never charged now.
+- With an early bill already issued for the next period (auto pay off, A7.2), the downgrade corrects it (A7.3).
+
+---
 
 ---
 
@@ -777,6 +832,11 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-28 | High | D-153: turning auto pay back on while stopped must charge the open bill at once. | Backend: after Stripe confirms `charge_automatically`, queue `POST /v1/invoices/{id}/pay` (key `autopay_pay:{invoice}:{version}`) for the open current plan bill, with the owner's agreement to the amount recorded first; tests for repeat, two tabs, decline. Frontend: the auto pay dialog shows the amount charged now and the "I agree" words, then confirming until the server says paid. |
 | G-29 | High | D-154: grace for a stopped business is not built. | Backend: `payment_stop_grace` (business, until, days, granted_by, role, reason), `zella_admin_payment_grace_grant` (Zella Voice owner any days, other admins at most 2, two-step sign in, audit, cancels or replaces an earlier grant), `zella_payment_stop` honors it (reason grace), the stop starts again when it ends. Frontend: the admin dashboard action (rule 27: owner-reviewer, designer, UX writer's mock-up, owner approval) and the business's banner "Service is on until {date} while you pay". |
 | G-30 | Medium | D-155: paid extras added from the admin dashboard. Mostly built (§6.6a: approval by either of the two owners, never on their own request; the business owner confirms Stripe's amount before any charge, E10). Missing: a request action for team members, and a check that every path tells the business owner before a charge. | Backend: `zella_admin_extra_line_request` for team members (permission named), then the existing approval and confirm; a test that no extra is charged without the owner's confirm. Frontend: the request form and the approval queue (rule 27). |
+| G-33 | High | D-161: an admin can start an upgrade without the business asking, and the upgrade's bill is charged by Stripe without being paid on our page within a window. | Backend: a recorded business request required by `zella_admin_plan_change_start` (`NO_BUSINESS_REQUEST`); the proration invoice's PaymentIntent handed to the confirm screen; the window enforced by voiding the invoice (`upgrade_void:{change}`), the paid-meanwhile path, tests. Frontend: the confirm screen (D-159) pays the exact amount in the glass checkout; "Upgraded" only after the server confirms; "Nothing changed" when the window ends (rule 27). |
+| G-34 | High | D-162: no warning before a downgrade below today's use, and no way to keep extras. | Backend: `zella_owner_downgrade_preview` (lost benefits, extras with monthly prices from the price list) and `zella_owner_downgrade_confirm` (key, consent, kept extras into the schedule's next phase). Frontend: the pop-up with the lost benefits and the keep-extras choice, the "I agree to $X a month" words (rule 27). |
+| G-35 | Medium | D-160: downgrades are started by an admin today (`zella_admin_plan_change_start`), not from the business's own app. | Backend: an owner-only start for downgrades, the admin path refuses them (`DOWNGRADE_BY_OWNER_ONLY`). Frontend: the plan choice in the CRM (rule 27), effective at the next period. |
+| G-31 | High | The early bill's go-live emails are not built: the 3-day reminder, "Paid in advance, thank you" and "Your service is paused until your bill is paid" (D-138 says "with the email and reminders"; #703 queues only C1, C5 at 1 day and C3). | Backend: new codes and their data in the email intents, one per bill and occurrence (`email:prepay:{bill}:d3`, `:paid`, `:stopped`); words and templates in `_shared/businessEmails.js` with email screenshots (rule 27 for the words). Go-live blocker. Not yet in the v2 document (added to this list on 5 Dec 2026). |
+| G-32 | Medium | While paused, the owner's one needed action (Pay now) sits below the alert, under Invoices (`UX-7`). Kept out of #702 by main's ruling (5 Dec 2026). | Frontend, its own small PR after the screen team (owner-reviewer, designer, UX writer's mock-up, owner approval): a Pay now button in the paused alert, opening the open plan bill's pay page, only when a payable bill is listed. |
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
 | G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
 | G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
@@ -786,11 +846,12 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 
 | Order | Backend engineer | Frontend engineer |
 |---|---|---|
+| 0 | G-23 | |
 | 1 | G-29 grace (the stop check depends on it) | G-27 stop state from the server |
 | 2 | G-28 auto pay back on charges the open bill | G-28 the auto pay dialog with the amount and agreement |
 | 3 | G-30 admin-requested extras | G-29 admin grace action and the business banner (rule 27) |
-| 4 | G-25, G-26 stop words in admin reads and emails | G-30 request form and approval queue (rule 27) |
-| 5 | G-08, G-06, G-22, G-21, then the rest by severity | G-21, G-22, G-03/G-23 screens, G-25 screen, G-13, G-17 |
+| 4 | G-31 early-bill emails (go-live blocker); G-25 and G-26 are covered by #701 (#169 rebuild R10) | G-30 request form and approval queue (rule 27) |
+| 5 | G-33, G-34, G-35 (D-160 to D-162), then G-08, G-06, G-22, G-21 and the rest by severity | G-32, G-33 and G-34 screens (rule 27), G-35 plan choice, G-21, G-22, G-03/G-23 screens, G-13, G-17 |
 
 Screens follow rule 27: the owner-reviewer, the designer, the UX writer's mock-up, then the owner's approval, before
 the PR.
@@ -2283,6 +2344,8 @@ stateDiagram-v2
 | Credit for a correction to billed usage | one negative invoice item on the next renewal draft, or a reduced yearly pay-as-you-go PaymentIntent; after the subscription ended, a refund (§6.7) | `credit:<renewal invoice id>`; the PaymentIntent's own `payg:<period id>`; `refund:<refund id>` | one ledger credit per correcting row (`credit:<row id>`), split into allocation lines (`credit:<row id>:<charge id>`), each consumed once, returned to open if the renewal invoice that claimed it is voided unpaid; a yearly charge reduced to zero is `settled_by_credit`, one below Stripe's minimum is carried (`carry:<period id>`) or written off (`writeoff:<period id>`) | the invoice's lines, the PaymentIntent, refunds per original payment (each line once); a charge's funding (payment + consumed lines) |
 | Final invoices after a cancel | invoice item + `POST /v1/invoices` + finalize + pay | `final:<period id>:<main\|late>:<item\|invoice\|finalize\|pay>` | unique (period, kind) | invoices by `metadata.final_kind` |
 | Upgrade | `POST /v1/subscriptions/:id` | `upgrade:<change id>` | one pending change per subscription | subscription `pending_update`, latest invoice |
+| Upgrade window ended unpaid (D-161, **not built**) | `POST /v1/invoices/:id/void` (the proration invoice) | `upgrade_void:<change id>` | one per change | the invoice; a refusal because it was paid follows the paid path |
+| Downgrade with kept extras (D-162, **not built**) | `POST /v1/subscription_schedules` (next phase: lower Price + kept extras) | `downgrade:<change id>` | one scheduled change per subscription | the subscription's schedule |
 | Extra line Price | `POST /v1/prices` | `price:<kind>:<business>:<cents>` | one per business, kind and amount | prices by `metadata.business_id` and `metadata.kind` |
 | Extra line preview | `POST /v1/invoices/create_preview` | `extra_preview:<line>:<proration time>` | one change in flight per business | (a read: repeat) |
 | Extra line added | `POST /v1/subscriptions/:id` | `extra:<line>:<proration time>` | one change in flight per business | subscription `pending_update`, latest invoice |
