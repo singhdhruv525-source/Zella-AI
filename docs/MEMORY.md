@@ -664,7 +664,7 @@ most often needed:
 - **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
   live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
   is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
-  business, a dry run while off). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
+  business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a

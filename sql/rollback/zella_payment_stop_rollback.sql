@@ -21,7 +21,7 @@ do $$
 declare f record; v_users text;
   owned constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-    "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
+    "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop

@@ -80,8 +80,12 @@ srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner
 # paying ends it at once; a new failure is a new stop
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(stop "'$A'" stopped)" = false ] && [ "$(note "$A" calls)" = false ] && ok "paid: not stopped at once, nothing more recorded" || bad "paid"
+# CodeAnt on #671: the record says the stop is over (ended_at, set by the first check after it), its counts kept
+[ "$(q "select (ended_at is not null)::text || '|' || mode || '|' || (counts -> 'stopped' ->> 'calls') from public.payment_stop_events where business_id = '$A'")" = "true|stopped|1" ] \
+  && ok "paid: the record is marked ended, its counts kept as history" || bad "ended: $(q "select coalesce(ended_at::text, 'null') from public.payment_stop_events where business_id = '$A'")"
 q "update public.subscriptions set status = 'past_due', past_due_since = now() where business_id = '$A'" > /dev/null
-[ "$(note "$A" writes)" = true ] && [ "$(rec "$A")" = 'stopped|past_due|{"stopped": {"writes": 1}}' ] && ok "a new failed payment starts a new record" || bad "new stop $(rec "$A")"
+[ "$(note "$A" writes)" = true ] && [ "$(rec "$A")" = 'stopped|past_due|{"stopped": {"writes": 1}}' ] && [ "$(q "select ended_at is null from public.payment_stop_events where business_id = '$A'")" = t ] \
+  && ok "a new failed payment starts a new record, open again" || bad "new stop $(rec "$A")"
 
 # rollback
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
