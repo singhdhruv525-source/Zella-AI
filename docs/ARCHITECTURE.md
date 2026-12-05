@@ -3453,6 +3453,13 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-171 | The main session posts `@codeant-ai: review` on any pull request whose head changed after CodeAnt's last completed review. | process |
 | D-172 | The business owner is always told when a Zella Voice admin changes a member's role. | REQ-LC-06, §28 |
 | D-173 | Zella Voice admins set roles up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path; REQ-LC-06 stays as written. | REQ-LC-06 |
+| D-174 | The R8 v2 staff invitations mock-up is approved and built exactly as approved. | REQ-LC-06 |
+| D-175 | A business export needs no Zella Voice approval: it runs at once after the business owner confirms with a fresh two step code; the Zella Voice owners are told. Replaces the approval in D-88. | §10.20, §20 |
+| D-176 | A cancelled business's final export is prepared automatically on cancelling and the link is emailed to the owner. | §10.20 |
+| D-177 | The owner can open the export in the CRM when signed in; transcripts and recordings are left out, and the screens say so, until the plan setting exists; one file per table, not a ZIP; the owner sees each download, with a notice on the first. | §10.20, §20 |
+| D-178 | A STOP to the shared Zella Voice texting number stops texts from every business that texted that person; its own fix. | §9, `NN-8` |
+| D-179 | The G4 work envelope is rolled out one queue at a time; once a queue has moved, a completion without a claim token is refused. | §6.9, `TEN-13` |
+| D-180 | A failed call report is never dropped: with a known number, the urgent callback task is created for that business and the unknown call ID recorded for investigation; with no number, a platform alert. | §11, `TEN-12` |
 
 ### 23.3 Rulebook alignment
 

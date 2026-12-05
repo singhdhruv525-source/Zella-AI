@@ -106,11 +106,11 @@ Not found (no record anywhere).
 | [D-85](#d-85) | 4 Dec 2026 | Decided | Plan costs in admin | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
 | [D-86](#d-86) | 4 Dec 2026 | Decided | Billing history inside a business | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
 | [D-87](#d-87) | 4 Dec 2026 | Decided | Google Business Profile sign-in | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
-| [D-88](#d-88) | 4 Dec 2026 | Decided | Who receives a business export | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
+| [D-88](#d-88) | 4 Dec 2026 | Decided (approval step superseded by D-175) | Who receives a business export | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
 | [D-89](#d-89) | 4 Dec 2026 | Decided | Reusing a released phone number | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
 | [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
 | [D-91](#d-91) | 4 Dec 2026 | Decided | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-92](#d-92) | 4 Dec 2026 | Decided | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
+| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
 | [D-93](#d-93) | 4 Dec 2026 | Decided | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open, draft); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
 | [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
 | [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open, draft) |
@@ -192,6 +192,13 @@ Not found (no record anywhere).
 | [D-171](#d-171) | 5 Dec 2026 | Decided | Main asks CodeAnt to review every changed head | working process |
 | [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
 | [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
+| [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)), being built |
+| [D-175](#d-175) | 5 Dec 2026 | Decided | Exports need no Zella Voice approval | being built (D-170) |
+| [D-176](#d-176) | 5 Dec 2026 | Decided | Final export prepared on cancelling | being built (D-170) |
+| [D-177](#d-177) | 5 Dec 2026 | Decided | Opening an export in the CRM; what it holds | being built (D-170) |
+| [D-178](#d-178) | 5 Dec 2026 | Decided | STOP to the shared Zella Voice texting number | its own fix PR, not built yet |
+| [D-179](#d-179) | 5 Dec 2026 | Decided | G4 work envelope rollout | G4 work, being built |
+| [D-180](#d-180) | 5 Dec 2026 | Decided | A failed call report is never dropped (F-17) | not built yet |
 
 ## Each decision
 
@@ -545,7 +552,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-88
 
-**Who receives a business export.** A Zella Voice owner may approve that an export runs but never opens or downloads it. Only the business owner who asked gets it, by a secure expiring email link, then sees "Your export has been mailed." Only the business owner can ask for an export. Not built yet. _(4 Dec 2026; Decided; rules: PRV-3, SEC-18, TEN-6; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Who receives a business export.** A Zella Voice owner may approve that an export runs but never opens or downloads it. Only the business owner who asked gets it, by a secure expiring email link, then sees "Your export has been mailed." Only the business owner can ask for an export. Not built yet. D-175 removes the Zella Voice approval step; D-176 and D-177 add the cancellation export and opening it in the CRM. _(4 Dec 2026; Decided (approval step superseded by D-175); rules: PRV-3, SEC-18, TEN-6; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
 
 ### D-89
 
@@ -561,7 +568,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-92
 
-**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided; rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_ Owner's words: "No extra signin" (4 Dec 2026).
+**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_ Owner's words: "No extra signin" (4 Dec 2026).
 
 ### D-93
 
@@ -887,6 +894,34 @@ This number was never given to a decision. _(Not used; none)_
 
 **Zella Voice admins set roles up to Manager only.** Zella Voice admins may set a member's role up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path and keeps ARCHITECTURE REQ-LC-06 (only owners invite admins) as written. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18, TEN-6; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
 
+### D-174
+
+**R8 v2 staff invitations mock-up approved.** The owner approved the R8 v2 staff invitations mock-up; it is built exactly as approved (D-149). _(5 Dec 2026; Decided; rules: UX-1, AGT-7; R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)), being built)_
+
+### D-175
+
+**Exports need no Zella Voice approval.** A business export has no Zella Voice approval step. It runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told. Replaces the approval in D-88. _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, SEC-18; being built (D-170))_
+
+### D-176
+
+**Final export prepared on cancelling.** When a business cancels, its final export is prepared automatically and the download link is emailed to the business owner. _(5 Dec 2026; Decided; rules: PRV-4, SUP-5; being built (D-170))_
+
+### D-177
+
+**Opening an export in the CRM; what it holds.** The business owner can also open the export in the CRM while signed in. Transcripts and recordings are left out, and the screens say so, until the plan setting for them exists (D-84). One file per table, not one ZIP. The owner sees each download, with a notice on the first one. _(5 Dec 2026; Decided; rules: PRV-3, UX-1, SEC-18; being built (D-170))_
+
+### D-178
+
+**STOP to the shared Zella Voice texting number.** A STOP sent to the shared Zella Voice texting number stops texts from every business that texted that person from it. Brought forward as its own fix. _(5 Dec 2026; Decided; rules: NN-8, COM-1, PRV-6; its own fix PR, not built yet)_
+
+### D-179
+
+**G4 work envelope rollout.** The verified work envelope (G4) is rolled out one queue at a time; once a queue has moved to it, a completion without a claim token is refused. _(5 Dec 2026; Decided; rules: TEN-13, ARC-4; G4 work, being built)_
+
+### D-180
+
+**A failed call report is never dropped (F-17).** A failed call report is never dropped. When the caller's phone number is known, the urgent callback task is created for that business and the unknown call ID is recorded for investigation. When no number is known, a platform alert is raised. _(5 Dec 2026; Decided; rules: AUT-4, TEN-12, AI-20, OBS-2; not built yet)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -966,7 +1001,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `TEN-3 / TEN-4 / TEN-11` | D-167 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
 | `PRV-5` | D-139, D-135 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept." |
-| `PRV-3` | D-84, D-88, D-92 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it and receives it, through a one-time, expiring link; Zella Voice staff may approve it but never open it." |
+| `PRV-3` | D-84, D-88, D-92, D-175 to D-177 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically." |
 | `PRV-4 / COM-11` | D-102, D-97 to D-101 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number) and only records are kept." |
 | `SEC-14 / UX-10` | D-107 | Add to `SEC-14`: "A business sees a plain apology when its receptionist can't be served or synced; the technical reason stays with Zella Voice admins." |
 | `DB-4` | D-119 | Add: "A rollback that undoes a security rule runs only after a Zella Voice owner approved that specific rollback with a fresh two-step code and a reason; the approval is used once and expires in 24 hours." |
@@ -975,4 +1010,5 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `QA-5` | D-134 | Add: "The rehearsal may load sample data on its isolated copy and removes it after every run." |
 | `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules (UXKIN references for phone). (3) UX and content write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
 | `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
+| `NN-8` | D-178 | Add: "A STOP sent to a shared Zella Voice number, which no single business owns, stops texts from every business that texted that person from it." |
 | `REL-4` | D-122 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only." |
