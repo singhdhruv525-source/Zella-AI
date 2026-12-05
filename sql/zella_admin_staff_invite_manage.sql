@@ -43,10 +43,14 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "37d8091ab7ffb78d50a27c4786199b7c",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "c746e3e05b5be10b3786b4c914ff6b15",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
+  -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
+  if to_regprocedure('public.zella_payment_stop(uuid)') is null or to_regprocedure('public.zella_payment_stop_note(uuid,text)') is null then
+    raise exception 'PAYMENT_STOP_MISSING: D-150 needs the failed payment stop check (sql/zella_payment_stop.sql, #671) applied first';
+  end if;
   if to_regclass('public.business_invitations_one_open_staff') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
      or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
      or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null then
@@ -74,6 +78,8 @@ begin
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
+  -- D-150: refused while the business is paused for payment (a dry run is recorded and goes ahead, D-125)
+  if coalesce((public.zella_payment_stop_note(i.business_id, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   -- D-187: while invitation emails are off, Send again changes nothing (no row change, no audit row, no limit counted).
   -- The switch's own lock, shared, as zella_resend_invitation takes it (sql/zella_invite_email_gate.sql)
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
@@ -133,7 +139,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '37d8091ab7ffb78d50a27c4786199b7c'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'c746e3e05b5be10b3786b4c914ff6b15'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

@@ -29,6 +29,7 @@ st() { q "select status from public.business_invitations where id = '$1'"; }
 
 [ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
+"${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_invite_email_gate.sql first (the switch Send again checks, D-187)" || bad "gate dependency"
 "${P[@]}" -f "$REPO/sql/zella_invite_email_gate.sql" > /dev/null 2>&1 || { bad "gate file"; finish; exit 1; }
@@ -71,6 +72,16 @@ BF=$(ROW "$OFFF"); BS=$(ROW "$OFFS"); BA=$(q "select count(*) from public.audit_
   && ok "emails off: Send again is refused (INVITE_EMAILS_OFF) and changes nothing: the row, the audit log and the limits stay (D-187)" || bad "emails off: $(resend "${U}3" "$A" "$OFFF")"
 [ "$(cancel "${U}3" "$A" "$OFFS")" = revoked ] && ok "emails off: an invitation can still be cancelled" || bad "cancel while off"
 emails true
+
+# D-150: Send again on a business paused for payment is refused and changes nothing; Cancel still works (it frees a seat)
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$B', 'paused_nonpayment', now() - interval '1 day', now() + interval '29 days');
+   insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
+PB=$(mk "$B" paused.b@staffmanage.test failed staff); PB2=$(mk "$B" paused.b2@staffmanage.test sent viewer)
+BEF=$(ROW "$PB"); BAU=$(q "select count(*) from public.audit_logs where entity_id = '$PB'")
+[ "$(resend "${U}3" "$B" "$PB")/$(ROW "$PB")/$(q "select count(*) from public.audit_logs where entity_id = '$PB'")/$(q "select count(*) from public.rate_limits where key like 'invite:business:$B:%'")" = "PAUSED_FOR_PAYMENT/$BEF/$BAU/0" ] \
+  && ok "Send again on a business paused for payment is refused and changes nothing (D-150)" || bad "paused resend: $(resend "${U}3" "$B" "$PB")"
+[ "$(cancel "${U}3" "$B" "$PB2")" = revoked ] && ok "a paused business's invitation can still be cancelled" || bad "paused cancel"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$B'" > /dev/null
 
 # Send again
 JUST=$(mk "$A" just@staffmanage.test sent viewer "now() - interval '2 minutes'")

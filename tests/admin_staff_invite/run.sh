@@ -28,6 +28,10 @@ invs() { q "select count(*) from public.business_invitations where business_id =
 fin() { srv "select public.zella_admin_staff_invite_finalize('$1', '$2', '$3', false)"; }
 
 [ "$(fns)/$(idx)" = "0/0" ] && ok "before: an admin can't invite a staff member from the business page" || bad "before"
+# D-150: a hard gate, not only a written hold: the file refuses until the failed payment stop check exists (#671)
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"PAYMENT_STOP_MISSING"* ]] && [ "$(fns)/$(idx)" = "0/0" ] \
+  && ok "refuses to apply until the failed payment stop check (zella_payment_stop, #671) exists, changing nothing (D-150)" || bad "payment stop gate"
+"${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 
@@ -65,6 +69,17 @@ done
 q "update public.businesses set cancelled_at = now() where id = '$S'" > /dev/null
 [ "$(invite "${U}3" "$S" a1@staffinvite.test staff)" = BUSINESS_CLOSED ] && ok "a closed business can't get new invitations" || bad "closed"
 q "update public.businesses set cancelled_at = null where id = '$S'" > /dev/null
+# D-150: a business stopped for non-payment gets no new invitation while the stop is enforced; nothing saved, no notice,
+# no limit counted. While the stop is a dry run (payment_stop_live off) it is allowed and the check is recorded.
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$C', 'past_due', now() - interval '1 day', now() + interval '29 days');
+   insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
+[ "$(invite "${U}3" "$C" stop1@staffinvite.test staff)/$(invs stop1@staffinvite.test "$C")/$(q "select count(*) from public.staff_notifications where business_id = '$C'")/$(q "select count(*) from public.rate_limits where key like 'invite:business:$C:%'")" = "PAUSED_FOR_PAYMENT/0/0/0" ] \
+  && ok "a business paused for payment can't get an invitation: nothing saved, no notice, no limit counted (D-150)" || bad "paused: $(invite "${U}3" "$C" stop1@staffinvite.test staff)"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'" > /dev/null
+[ "$(invite "${U}3" "$C" stop2@staffinvite.test staff)/$(q "select count(*) from public.zr_test_payment_stop_notes where business_id = '$C' and area = 'writes'")" = "pending/1" ] \
+  && ok "while the stop is a dry run the invitation is saved and the check recorded (ARC-8, D-125)" || bad "dry run: $(q "select count(*) from public.zr_test_payment_stop_notes")"
+q "update public.business_invitations set status = 'revoked' where business_id = '$C' and email = 'stop2@staffinvite.test';
+   delete from public.subscriptions where business_id = '$C'; delete from public.rate_limits where key like 'invite:business:$C:%'; delete from public.staff_notifications where business_id = '$C'" > /dev/null
 
 # the invitation
 ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)

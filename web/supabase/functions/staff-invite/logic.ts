@@ -18,6 +18,8 @@ export interface Deps {
   businessOpen(businessId: string): Promise<boolean>;
   findUser(email: string): Promise<AuthUser | null>;
   isActiveMember(businessId: string, userId: string): Promise<boolean>;
+  // #169 rebuild R8 (D-115, D-173): an owner or Admin of the business, whatever their status (admin path only)
+  protectedMember(businessId: string, userId: string): Promise<boolean>;
   inviteNewUser(email: string, name: string | null): Promise<AuthUser>;      // Supabase invitation email (new or never-confirmed account)
   sendSignInLink(email: string): Promise<void>;                               // email link for an existing account
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
@@ -116,6 +118,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   try {
     target = await deps.findUser(email);
     if (target && (await deps.isActiveMember(invitation.business_id, target.id))) return err(409, "That person is already on your team.");
+    // the admin path never emails an owner or Admin of the business, whatever their status; the finalizer checks it again
+    // for a change at the same moment (CodeAnt on #705)
+    if (platform && target && (await deps.protectedMember(invitation.business_id, target.id))) {
+      return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
+    }
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.
     const onlyInvited = Boolean(target && !target.email_confirmed_at && !target.last_sign_in_at);

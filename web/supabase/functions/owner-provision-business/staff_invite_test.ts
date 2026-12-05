@@ -117,3 +117,8 @@ Deno.test("an owner or Admin of the business, whatever their status, and Send ag
     ["This email belongs to an owner or Admin of this business, so it can't be invited here. Only the business owner changes their role. Nothing was saved.", 409]);
   assertEquals(STAFF_INVITE_ERRORS.INVITE_EMAILS_OFF, ["Invitation emails are off, so nothing was sent. Nothing was changed.", 409]);
 });
+
+Deno.test("D-150: a business paused for payment has its own words (the R8 words, section H)", () => {
+  assertEquals(STAFF_INVITE_ERRORS.PAUSED_FOR_PAYMENT,
+    ["This business is paused for payment, so no one can be invited until its plan bill is paid. Nothing was saved.", 409]);
+});

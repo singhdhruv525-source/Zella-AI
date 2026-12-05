@@ -98,6 +98,11 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw error;
       return data?.status === "active";
     },
+    async protectedMember(businessId, userId) {
+      const { data, error } = await admin.from("business_members").select("role").eq("business_id", businessId).eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return data?.role === "owner" || data?.role === "admin";
+    },
     async inviteNewUser(email, name) {
       const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: name ?? null }, redirectTo: `${appUrl}/welcome` });
       if (error || !data?.user) throw new Error(error?.message ?? "The invitation email could not be sent");

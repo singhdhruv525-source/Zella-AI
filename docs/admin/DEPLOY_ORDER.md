@@ -624,13 +624,13 @@ already changed stay as they are).
 
 ## Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-150, D-151)
 
-**Hold (D-150, owner-reviewer, 5 Dec 2026): nothing in this section is applied or deployed until the D-150 refusal
-exists.** These files don't yet refuse an admin invitation or Send again while the business is stopped for
-non-payment, and the payment stop write guard (#676, `sql/zella_payment_stop_writes.sql`) lets Zella Voice admins and
-the server key through on purpose. Follow-up, after R12a and R12b (#671, #676) merge: "R8 D-150: refuse staff
-invitations while stopped for non-payment", a new version-guarded migration for `zella_admin_staff_invite` and
-`zella_admin_staff_invite_resend`. Its test: on a stopped business both are refused, nothing is saved and no notice is
-sent. Only then do the steps below run, together with it.
+**Gate (D-150, owner-reviewer and CodeAnt, 5 Dec 2026): nothing in this section is applied or deployed before
+`sql/zella_payment_stop.sql` (R12a, #671) is applied.** The payment stop write guard (#676) lets Zella Voice admins
+and the server key through on purpose, so the R8 functions check the stop themselves: invite and Send again refuse
+`PAUSED_FOR_PAYMENT` while the stop is enforced (nothing saved, no notice, no limit counted) and record a dry run while
+it isn't. `sql/zella_admin_staff_invite.sql` and `sql/zella_admin_staff_invite_manage.sql` stop with
+`PAYMENT_STOP_MISSING`, changing nothing, until `zella_payment_stop` and `zella_payment_stop_note` exist, so the gate
+can't be skipped.
 
 1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_admin_staff_invite.sql`, then
    `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told

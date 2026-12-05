@@ -51,10 +51,14 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "58c63433153b0b81af8f87fdfe30df12",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "ea956bd245fb0655c3a1727c8e779fad",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "b329cfe2935f02ebd343f8cf53fb04d9"
   }';
 begin
+  -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
+  if to_regprocedure('public.zella_payment_stop(uuid)') is null or to_regprocedure('public.zella_payment_stop_note(uuid,text)') is null then
+    raise exception 'PAYMENT_STOP_MISSING: D-150 needs the failed payment stop check (sql/zella_payment_stop.sql, #671) applied first';
+  end if;
   if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
      or to_regclass('public.business_invitations') is null or to_regclass('public.business_members') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
@@ -90,6 +94,9 @@ begin
   select id, cancelled_at into b from public.businesses where id = p_business for update;
   if b.id is null then raise exception 'NOT_FOUND'; end if;
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
+  -- D-150: refused while the business is paused for payment, the same rule for everyone (D-132); while the stop is a dry
+  -- run (payment_stop_live off) the check is recorded and the invitation goes ahead (D-125, ARC-8)
+  if coalesce((public.zella_payment_stop_note(p_business, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
               where m.business_id = p_business and lower(u.email) = v_email and m.status = 'active') then
     raise exception 'ALREADY_A_MEMBER';
@@ -167,7 +174,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '58c63433153b0b81af8f87fdfe30df12'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'ea956bd245fb0655c3a1727c8e779fad'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b329cfe2935f02ebd343f8cf53fb04d9' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

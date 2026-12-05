@@ -13,6 +13,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     businessOpen: async () => true,
     findUser: async () => null,
     isActiveMember: async () => false,
+    protectedMember: async () => false,
     inviteNewUser: async (email) => { calls.push(`invite:${email}`); return { id: "u-new", email }; },
     sendSignInLink: async (email) => { calls.push(`link:${email}`); },
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
@@ -283,4 +284,22 @@ Deno.test("platform admin mode: the finalizer's MEMBER_ROLE_PROTECTED says why, 
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.status, r.body.code], [409, "MEMBER_ROLE_PROTECTED"]);
   assertEquals(r.body.error, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change.");
+});
+
+Deno.test("platform admin mode: an owner or Admin of the business, whatever their status, gets no email; checked before the send (CodeAnt on #705)", async () => {
+  const { deps, calls } = fake({
+    findUser: async () => ({ id: "u-old-admin", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    protectedMember: async (b, u) => { calls.push(`protected:${b}:${u}`); return true; },
+  }, { role: "manager" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code], [409, "MEMBER_ROLE_PROTECTED"]);
+  assertEquals(calls.filter((c) => /^(invite|link|admin-finalize|finalize|fail):/.test(c)), []);
+  assertEquals(calls.includes("protected:b1:u-old-admin"), true);
+});
+
+Deno.test("business app mode doesn't ask the admin path's protected check (its own rules are unchanged)", async () => {
+  const { deps, calls } = fake({ protectedMember: async () => { calls.push("protected"); return true; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals(r.status, 200);
+  assertEquals(calls.includes("protected"), false);
 });

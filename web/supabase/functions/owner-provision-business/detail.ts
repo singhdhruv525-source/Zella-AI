@@ -108,6 +108,7 @@ export const STAFF_INVITE_ERRORS: Record<string, [string, number]> = {
   OWNER_NOT_HERE: ["Owners can't be invited here. The owner joins through the owner invitation. Nothing was saved.", 409],
   ADMIN_OWNER_ONLY: ["Only the business owner can invite someone as an Admin. Nothing was saved.", 403],
   MEMBER_ROLE_PROTECTED: ["This email belongs to an owner or Admin of this business, so it can't be invited here. Only the business owner changes their role. Nothing was saved.", 409],
+  PAUSED_FOR_PAYMENT: ["This business is paused for payment, so no one can be invited until its plan bill is paid. Nothing was saved.", 409],
   INVITE_EMAILS_OFF: ["Invitation emails are off, so nothing was sent. Nothing was changed.", 409],
   BAD_ROLE: ["Choose Manager, Staff or Viewer. Nothing was saved.", 400],
   BAD_EMAIL: ["Enter a full email address, like name@example.com. Nothing was saved.", 400],
