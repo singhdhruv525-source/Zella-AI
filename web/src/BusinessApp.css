@@ -1967,7 +1967,7 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 .rv-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px;
   border: 0; background: var(--ba-surface); color: var(--ba-text); font: inherit; text-align: left; cursor: pointer; }
 .rv-choice:hover:not(:disabled) { background: var(--ba-subtle); }
-.rv-choice:focus-visible { outline: 2px solid var(--ba-primary-ring); outline-offset: -2px; }
+.rv-choice:focus-visible { outline: 2px solid var(--ba-primary); outline-offset: -2px; }
 .rv-choice > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rv-choice small { color: var(--ba-muted); font-size: 12.5px; }
 .rv-choice.is-off { cursor: default; background: var(--ba-subtle); }

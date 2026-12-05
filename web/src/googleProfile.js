@@ -5,6 +5,7 @@
 // button this hides is also refused there (UX-3).
 
 const OWNER_ONLY = "Only the business owner can connect Google, because replies are posted on Google in the business's name. Ask the owner to connect it.";
+const OWNER_CHANGES = "Only the business owner can change or disconnect Google, because replies are posted on Google in the business's name.";
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // The card at the top of the page: a badge, its tone, one sentence, and the one action this person may take
@@ -23,12 +24,14 @@ export function googleCard(s, role) {
 
   if (st === "connected" && verified) {
     const when = s.live ? "Reviews are read every 6 hours." : "Reviews come in once the Zella Voice team switches Google reviews on.";
-    return { ...out("Connected", "success", `Linked to ${link.title ?? "your Google profile"}, signed in as ${s.google_email ?? "your Google account"}. ${when}`, "manage"), why: null };
-  }
-  if (st === "connected") {
-    return out("Choose your profile", "warning", `Signed in as ${s.google_email ?? "your Google account"}. Choose which Google profile belongs to this business.`, "choose");
+    // the owner sees Disconnect (or nothing to explain); anyone else is told who can change it
+    return { ...out("Connected", "success", `Linked to ${link.title ?? "your Google profile"}, signed in as ${s.google_email ?? "your Google account"}. ${when}`, "manage"),
+      why: role === "owner" ? null : OWNER_CHANGES };
   }
   const wait = waiting ? ` ${plural(waiting, "approved reply is", "approved replies are")} waiting` : "";
+  if (st === "connected") {
+    return out("Choose your profile", "warning", `Signed in as ${s.google_email ?? "your Google account"}. Choose which Google profile belongs to this business.${wait ? `${wait} to post.` : ""}`, "choose");
+  }
   if (st === "needs_reconnect") {
     return out("Reconnect needed", "danger",
       `Google stopped accepting the sign in, so reviews aren't read and replies aren't posted. Connect Google again.${wait ? `${wait} to post.` : ""}`, "connect");
@@ -89,6 +92,16 @@ const REASONS = {
   not_configured: "Google reviews aren't available yet. Contact Zella Voice support.",
 };
 export function googleReason(code) { return REASONS[code] ?? "Something went wrong. Nothing was changed. Try again."; }
+
+// google-profile's finish answer, on the page of the business that is open: the list only for the business that
+// started the sign in (the answer names it), otherwise a notice and nothing shown
+export function finishResult(r, businessId) {
+  if (!r?.ok) return { banner: { tone: "error", text: googleReason(r?.error) } };
+  if (r.business_id !== businessId) {
+    return { banner: { tone: "warning", text: "That Google sign in was for another business on your account. Open that business to choose its profile. Nothing was linked here." } };
+  }
+  return { choices: r.candidates ?? [] };
+}
 
 // back from Google's page with ?google=cancelled|error&reason=...
 export function googleReturn(search) {

@@ -90,3 +90,38 @@ test("the return notice is read once: google and reason leave the address, anyth
   assert.equal(withoutGoogleReturn("?tab=all"), "?tab=all");
   assert.equal(withoutGoogleReturn(""), "");
 });
+
+// CodeAnt (PR #271): connected and linked, someone who isn't the owner still sees why there is no button (UX-3 words),
+// and the Google list's keyboard focus ring is opaque (UX-17, UX-19: never the translucent ring token alone).
+test("connected and linked: a non owner is told only the owner changes or disconnects Google", () => {
+  const s = { ...base, status: "connected", google_email: "o***@example.com", link: { title: "Shop A", verification: "google_sign_in" } };
+  for (const role of ["admin", "manager", "staff", "viewer"]) {
+    const c = googleCard(s, role);
+    assert.equal(c.action, null, role);
+    assert.equal(c.why, "Only the business owner can change or disconnect Google, because replies are posted on Google in the business's name.", role);
+  }
+  assert.equal(googleCard(s, "owner").why, null);
+});
+test("the profile list's focus ring is an opaque color", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./BusinessApp.css", import.meta.url), "utf8");
+  const rule = css.match(/\.rv-choice:focus-visible\s*\{([^}]*)\}/);
+  assert.ok(rule, "a focus rule for the profile list");
+  assert.match(rule[1], /outline:\s*2px solid var\(--ba-primary\)/);
+});
+
+// CodeAnt (PR #271): the finish answer belongs to the business that started the sign in (google-profile says which);
+// after a switch to another business the list is not shown there. And a sign in waiting for its profile still counts
+// the approved replies waiting to post.
+test("the finish answer is shown only on the business that started the sign in", async () => {
+  const { finishResult } = await import("./googleProfile.js");
+  const list = [{ id: "c1", title: "Shop A", can_link: true }];
+  assert.deepEqual(finishResult({ ok: true, business_id: "b1", candidates: list }, "b1"), { choices: list });
+  assert.deepEqual(finishResult({ ok: true, business_id: "b2", candidates: list }, "b1"),
+    { banner: { tone: "warning", text: "That Google sign in was for another business on your account. Open that business to choose its profile. Nothing was linked here." } });
+  assert.equal(finishResult({ ok: false, error: "link_expired" }, "b1").banner.tone, "error");
+});
+test("signed in, choosing a profile: approved replies waiting are counted", () => {
+  const c = googleCard({ ...base, status: "connected", google_email: "o***@example.com", waiting: 2 }, "owner");
+  assert.equal(c.text, "Signed in as o***@example.com. Choose which Google profile belongs to this business. 2 approved replies are waiting to post.");
+});

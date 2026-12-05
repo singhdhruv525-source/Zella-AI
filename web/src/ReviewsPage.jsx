@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
 import { formatDay, timeAgo } from "./businessTime";
-import { candidateRows, disconnectWords, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
+import { candidateRows, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
 
 // Reviews: every review gets a reply draft at once (a short standard reply, or an AI rewrite when switched on).
 // Nothing is posted until an owner, admin or manager approves the exact words. Google reviews come in and approved
@@ -191,8 +191,9 @@ function GoogleCard({ workspace, onNotice, onLinked }) {
       if (!live) return;
       setBusy("");
       finishing = null;
-      if (r?.ok) setChoices(r.candidates ?? []);
-      else setBanner({ tone: "error", text: googleReason(r?.error) });
+      const f = finishResult(r, workspace.id);   // only the business that started the sign in shows its profiles
+      if (f.choices) setChoices(f.choices);
+      else setBanner(f.banner);
       status.reload();
     });
     return () => { live = false; };
