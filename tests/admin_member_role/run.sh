@@ -80,7 +80,7 @@ q "update public.business_invitations set status = 'sent' where auth_user_id = '
 # no person and no email address (UX-24); a refused change tells nobody
 [ "$(q "select count(*) || '/' || min(user_id::text) || '/' || min(severity) || '/' || min(entity_id::text) from public.staff_notifications where business_id = '$A' and kind = 'member_role_changed_by_zella_voice' and entity_id = '$ST'")" = "1/$O/info/$ST" ] \
   && ok "the business's owner is told in the app, once (L1)" || bad "owner notice: $(q "select count(*) from public.staff_notifications where kind = 'member_role_changed_by_zella_voice'")"
-[ "$(q "select title || ' | ' || body from public.staff_notifications where business_id = '$A' and kind = 'member_role_changed_by_zella_voice' and entity_id = '$ST'")" = "Zella Voice changed a role on your team | A Zella Voice admin changed a team member's role from staff member to manager. Open Team access to see who." ] \
+[ "$(q "select title || ' | ' || body from public.staff_notifications where business_id = '$A' and kind = 'member_role_changed_by_zella_voice' and entity_id = '$ST'")" = "Zella Voice changed a role on your team | A Zella Voice admin changed a team member's role from Staff to Manager. Open Team access to see who." ] \
   && ok "the notice says what changed in plain words, with no name or email address (UX-24)" || bad "notice words: $(q "select body from public.staff_notifications where kind = 'member_role_changed_by_zella_voice'")"
 [ "$(q "select count(*) from public.staff_notifications where business_id <> '$A' and kind = 'member_role_changed_by_zella_voice'")" = 0 ] \
   && ok "only that business's owners are told (TEN-1)" || bad "notice other business"

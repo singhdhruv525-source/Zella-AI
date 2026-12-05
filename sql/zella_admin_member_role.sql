@@ -36,7 +36,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
   end if;
   if to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '6c3c063c4ec080d57ce9f531c5e03307' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '2c1ba7b4ebfc1a844f45221f28d5ab2e' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_member_set_role already exists';
   end if;
 end $$;
@@ -75,8 +75,10 @@ begin
   -- L1 (owner, 5 Dec 2026): the business's owners are always told, in the app, one notification each, as for an
   -- invitation (D-151); no name or email address in it, so a push carries no personal data (UX-24)
   perform public.zella_notify(p_business, 'member_role_changed_by_zella_voice', 'Zella Voice changed a role on your team',
-                              'A Zella Voice admin changed a team member''s role from ' || case m.role when 'staff' then 'staff member' else m.role end
-                                || ' to ' || case p_role when 'staff' then 'staff member' else p_role end || '. Open Team access to see who.',
+                              -- the role names as the glossary writes them (Admin, Manager, Staff, Viewer); no "and why": the business app shows owners no
+                              -- audit reason for a role change (UX-1)
+                              'A Zella Voice admin changed a team member''s role from ' || initcap(m.role) || ' to ' || initcap(p_role)
+                                || '. Open Team access to see who.',
                               'info', 'settings', p_user, o.user_id)
      from public.business_members o where o.business_id = p_business and o.role = 'owner' and o.status = 'active';
   return jsonb_build_object('user_id', p_user, 'role', p_role, 'before', m.role, 'status', m.status);
@@ -85,7 +87,7 @@ revoke all on function public.zella_admin_member_set_role(uuid, uuid, uuid, text
 grant execute on function public.zella_admin_member_set_role(uuid, uuid, uuid, text, text, text) to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '6c3c063c4ec080d57ce9f531c5e03307' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '2c1ba7b4ebfc1a844f45221f28d5ab2e' then
     raise exception 'VERSION_MISMATCH: zella_admin_member_set_role after the change is not this file''s version';
   end if;
 end $$;
