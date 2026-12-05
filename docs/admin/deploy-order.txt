@@ -17,10 +17,10 @@
 # How this order was made (5 Dec 2026): the order of each file's first commit, constrained by every order written in
 # docs/admin/DEPLOY_ORDER.md (admin redesign, admin safety, AI and phone, texting, billing chain, plans and offers,
 # contact window after live switches per PR #237, money_dates last), the locations order (tests/locations/lib.sh), and
-# each file's own "apply ... first" prerequisites. Where two files edit the same production function and neither
-# accepts the other's version, the file more others build on comes first and the other one fails in the rehearsal
-# until it is rebuilt: zella_live_switches before zella_texting_sender, zella_usage_month before
-# zella_plan_limits_closed, zella_plan_catalog_lock before zella_stripe_plan_guard (DEPLOY_ORDER.md, "Release
+# each file's own "apply ... first" prerequisites. Where two files edit the same production function, the file more
+# others build on comes first and the second accepts its version (rebuilt 5 Dec 2026): zella_live_switches before
+# zella_texting_sender, zella_usage_month before zella_plan_limits_closed, zella_plan_catalog_lock before
+# zella_stripe_plan_guard, zella_email_action_buttons before zella_live_switches (DEPLOY_ORDER.md, "Release
 # rehearsal"). Change it in the same pull request as a new migration, or as a file moving to sql/MANIFEST.
 
 zella_event_dispatch

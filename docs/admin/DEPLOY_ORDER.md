@@ -251,11 +251,14 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition; the reason is printed) or
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only those objects are left out of the exact
   comparison, and they are printed). Eleven rollbacks keep a table or a column with its rows; each says so in its header.
-- Where two pending files change the same production function and neither accepts the other's version, one of them
-  must be rebuilt on the other. Until then the order puts first the file more others build on:
-  `zella_live_switches` before `zella_texting_sender` (`zella_prepare_sms`), `zella_usage_month` before
-  `zella_plan_limits_closed` (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard`
-  (`zella_admin_plan_save`). Which one is rebuilt is the owner's decision.
+- Where two pending files change the same production function, the order puts first the file more others build on,
+  and the second accepts the first's version (rebuilt on it, pull request "Pending migrations apply in deploy order",
+  5 Dec 2026): `zella_live_switches` before `zella_texting_sender` (`zella_prepare_sms`), `zella_usage_month` before
+  `zella_plan_limits_closed` and then `zella_extra_number_capacity` (`zella_entitlement_allows`),
+  `zella_plan_catalog_lock` before `zella_stripe_plan_guard` (`zella_admin_plan_save`, `zella_admin_plan_get`), and
+  `zella_email_action_buttons` before `zella_live_switches` (`zella_prepare_email`). Each keeps both files' behavior.
+  `zella_email_emergency_ack` and `zella_email_switch_on_cutoff` (`zella_claim_platform_emails`) are not rebuilt yet:
+  see the table below.
 
 **Result on origin/main (e4430847, 5 Dec 2026, `--keep-going`): FAILED.** 93 of 114 files apply, run twice and roll
 back exactly (with the 11 declared keeps), and apply again to the same state. 21 files fail at their apply (10 causes;
@@ -278,6 +281,32 @@ pending files. Nothing was fixed here; each needs its own pull request:
 | `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
+
+**Result on `claude/pending-migration-conflicts` (5 Dec 2026, `--keep-going`): FAILED, 100 of 114 files apply**, run
+twice and roll back exactly (with the 11 declared keeps), and apply again to the same state; no security test that
+passes on production fails after the pending files (the same 10 fail on production's own state). Fixed there, each
+with its own tests:
+
+- `zella_business_email_send` and `zella_email_action_buttons`: rebuilt on production's `zella_prepare_email`
+  (4e6e89a8…); `zella_live_switches` then also accepts the buttons' version (ee7dbc4c…), which now comes before it.
+- The three pairs above: the second file accepts the first's version; `zella_texting_range_guard` and
+  `zella_extra_number_capacity` apply after them.
+- `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
+  (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
+- `zella_industry_launch_gate`: the three security tests' fixtures launch the industries their businesses use (where
+  the gate's column exists), and each test also checks that a business in an industry that is not launched is
+  refused (`INDUSTRY_NOT_LAUNCHED`). `call_privacy`, `caller_and_courtesy` and `record_files` also stop at
+  `INDUSTRY_NOT_LAUNCHED` after the gate, but they already fail on production's own state.
+
+Still failing (14), each waiting for its own pull request or decision:
+
+| File | Cause |
+|---|---|
+| `zella_contact_window` and 8 that need it: `zella_business_clock`, `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | `zella_contact_window` is rebuilt on `zella_live_switches` in pull request #237, not merged |
+| `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
+| `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
+| `zella_email_texting_registration` | fixed in pull request #277, not merged |
+| `zella_email_switch_on_cutoff` | new, seen once `zella_email_emergency_ack` applies: both replace `zella_claim_platform_emails` in full and change the same statements (the dry run update and the claim's selection). Combining them needs a decision: an M6 email that was queued before email was switched on and whose call was then acknowledged ends either as withdrawn (suppressed) or as a dry run. Not rebuilt here; the owner decides |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
 production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending
