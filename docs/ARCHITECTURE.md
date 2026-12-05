@@ -2421,7 +2421,12 @@ renewal is less than 7 days ahead, one `prepaid_bills` row per business and peri
 WHOLE recurring renewal (the plan Price and every active extra line, from our own price links; pay as you go stays on
 the renewal invoice). The worker sends, one command at a time: the invoice (owner-paid, due on the renewal date,
 excluding every other pending item), its item, a credit of minus the same total pending on our subscription, then
-finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. Stripe's renewal is then $0; it opens the new
+finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. If Stripe refuses the finalize, or its reply is
+lost past Stripe's idempotency window (the outbox holds it and the sweep finds it), the bill is `failed` with an urgent
+alert: its credit is deleted (`prepay_credit_delete:<item>`) and its draft deleted (or voided when Stripe did finalize
+it), and Stripe's normal owner-paid renewal invoice becomes the bill. If the renewal used the credit first, an urgent
+alert says "A renewal was covered by a credit with no bill"; a failed bill paid before its void keeps the payment and
+raises an urgent alert. Stripe's renewal is then $0; it opens the new
 period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
 `zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
 turned on or a cancel withdraws an unpaid bill (void, credit deleted); a paid bill keeps its credit when auto pay is

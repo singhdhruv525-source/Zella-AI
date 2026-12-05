@@ -10,7 +10,7 @@ import { type Rpc, sendOutboxRow } from "../../web/supabase/functions/_shared/bi
 
 type Json = Record<string, any>;
 const DB = Deno.env.get("ZP_DB") ?? "";
-if (!/^zpc_[a-z0-9_]*$/.test(DB)) throw new Error("REFUSED: this test runs only on a zpc_ test database");
+if (!/^zp[cd]_[a-z0-9_]*$/.test(DB)) throw new Error("REFUSED: this test runs only on a zpc_ or zpd_ test database");
 const PG_HOST = Deno.env.get("ZPG_HOST") ?? "/var/lib/postgresql/zella-sec", PG_PORT = Deno.env.get("ZPG_PORT") ?? "55433";
 if (!/^\/[A-Za-z0-9/._-]+$/.test(PG_HOST) || !/^[0-9]{1,5}$/.test(PG_PORT)) throw new Error("REFUSED: ZPG_HOST must be a local socket directory");
 const psql = async (db: string, text: string) => {

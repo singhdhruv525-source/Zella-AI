@@ -595,7 +595,11 @@ most often needed:
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **G-03, the plan bill 7 days early (owner decision D-138; lead review 5 Dec 2026; built, not applied):**
   `sql/zella_prepaid_bills.sql`. The bill covers the whole recurring renewal (plan + active extra lines). Step order
-  invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The renewal grant opens
+  invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The lead's condition
+  for that order: a finalize that Stripe refuses or that is lost makes the bill `failed` (urgent alert), deletes the
+  credit (`prepay_credit_delete:<item>`) and the draft (a void if Stripe did finalize it), and Stripe's normal
+  owner-paid renewal invoice becomes the bill; a renewal that used the credit first raises the urgent alert "A renewal
+  was covered by a credit with no bill". The renewal grant opens
   a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
   applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
   go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in

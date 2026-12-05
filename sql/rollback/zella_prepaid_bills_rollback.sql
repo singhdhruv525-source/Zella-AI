@@ -65,7 +65,9 @@ drop function if exists public.zella_stripe_failed_prepay_item(public.billing_ou
 drop function if exists public.zella_stripe_failed_prepay_credit(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_prepay_finalize(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_prepay_credit_delete(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_prepay_draft_delete(public.billing_outbox);
 drop function if exists public.zella_prepaid_failed(public.billing_outbox);
+drop function if exists public.zella_prepaid_fail(uuid, text);
 drop function if exists public.zella_stripe_after_prepay_invoice(public.billing_outbox);
 drop function if exists public.zella_stripe_after_prepay_item(public.billing_outbox);
 drop function if exists public.zella_stripe_after_prepay_credit(public.billing_outbox);
@@ -78,7 +80,10 @@ drop function if exists public.zella_prepaid_bill_sweep(integer);
 drop function if exists public.zella_prepaid_bill_issue(uuid);
 drop function if exists public.zella_prepaid_bill_advance(uuid);
 do $$ begin   -- its argument type goes with the table: only while the table is there (a second run finds neither)
-  if to_regclass('public.prepaid_bills') is not null then drop function if exists public.zella_prepaid_key(public.prepaid_bills, text); end if;
+  if to_regclass('public.prepaid_bills') is not null then
+    drop function if exists public.zella_prepaid_key(public.prepaid_bills, text);
+    drop function if exists public.zella_prepaid_credit_no_bill(public.prepaid_bills);
+  end if;
 end $$;
 drop function if exists public.zella_prepaid_recurring(uuid);
 drop table if exists public.prepaid_bills;   -- empty (checked above)
