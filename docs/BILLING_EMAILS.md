@@ -70,9 +70,18 @@ can turn it off in Settings › Billing › Emails).
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
-| C5 | Invoice due soon (auto-debit off) | 1 day before the due date, if still unpaid | amount, due date, Pay now (link or in the app) | M |
+| C5 | Invoice due soon (auto-debit off) | 1 day before the due date, if still unpaid; for the early bill (A7.2), 1 day before the renewal date (its due date) | amount, due date, Pay now (link or in the app); early bill: "Pay by {date} to keep your service on" | M |
 | C6 | Replacement invoice | an admin re-bills usage after an invoice was cancelled (§6.9) | which invoice it replaces, what changed | M |
 | C7 | Credit note | an issued invoice is reduced by a credit note | invoice number, amount reduced, new total, PDF | M |
+| C8 | Plan bill due in 3 days (early bill, auto-debit off; **not built, G-31**) | 3 days before the renewal date, if the early bill is still unpaid; one per bill (`email:prepay:{bill}:d3`) | amount, renewal date, "Pay by {date} to keep your service on", Pay now (link or in the app) | M |
+| C9 | Paid in advance (early bill; **not built, G-31**) | the early bill's `invoice.paid`, paid before the renewal date; one per bill (`email:prepay:{bill}:paid`); it replaces C3 for that bill (until G-31 is built, C3 is sent) | "Paid in advance, thank you", amount, the period it covers, card or method, PDF receipt | M |
+| C10 | Service stopped: plan bill unpaid (auto-debit off; **not built, G-31**) | on the renewal date, if the early bill is unpaid; one per bill (`email:prepay:{bill}:stopped`), only when the one check reports the stop enforced (NN-11) | service stopped until the bill is paid, where calls go (or what callers hear), Pay now; paying turns everything back on at once (then D6) | M |
+
+**The early bill (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2) in one place:** issued 7 days before the renewal date →
+C1 (owner-paid words); 3 days before → C8; 1 day before → C5; paid before the renewal date → C9; unpaid on the renewal
+date → C10; paid after that → D6. A bill voided and reissued on a plan change (A7.3) → C4 for the old one and C1 for the
+new one, which says it replaces the earlier bill and keeps the same renewal date. The $0 renewal invoice covered by the
+credit → no C1 and no C3. Auto-debit on → none of these; Stripe charges at renewal.
 
 ### D. Failed payment and pause
 
@@ -230,8 +239,9 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
   (tests/billing_stop_words/run.sh, #699).
 - A $0 renewal invoice covered by a prepaid early bill's credit sends no C1 and no C3.
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date with its reminders; paid by the
-  renewal date, no stop; unpaid on the renewal date, service stops at once and comes back as soon as it is paid. (Replaces
+- Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date (C1) with its reminders (C8 at 3
+  days, C5 at 1 day); paid by the renewal date, C9 and no stop; unpaid on the renewal date, C10, service stops at once
+  and comes back as soon as it is paid (D6). Each is sent once per bill; a reissued bill (A7.3) sends C4 and a new C1. (Replaces
   the old test of a 3-day due date, an overdue path on day 4 and a pause on day 5.)
 - Auto-debit on (D-63, D-142): service keeps running during Stripe's charge window and stops at once when the charge
   fails; D4 warns the day before Stripe's last automatic try; no day 5 pause.
