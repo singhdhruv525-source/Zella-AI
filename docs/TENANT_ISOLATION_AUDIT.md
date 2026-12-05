@@ -233,17 +233,38 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-13 | Sev3 | owner brief | Mismatches are refused by raising an error, which rolls back any record of it: nothing is kept for investigation. | by design of every guard | One shared mismatch log and alert, written outside the refused transaction (group REC). |
 | F-14 | Sev3 | ARC-11, NN-11 | ARCHITECTURE §6.4 and §6.9 describe composite FKs and a signed work envelope as built; neither exists in production. | catalog counts above | Mark them "required, not built" until the groups below land. |
 | F-15 | Sev3 | TEN-5 | Members may write `blocked_times.connection_id` (no FK) naming another business's calendar connection; that business's calendar refresh or disconnect then deletes the row. | proof F-15 | Composite FK to `calendar_connections`; revoke the column from signed in users (only sync writes it). |
+| F-17 | Sev3 | AUT-4 | `zella_report_call_failure` writes no callback when the call ID is wrong or missing, even with a phone given (found by the F-01 engineer; no n8n workflow calls it today). Not a cross business gap. | test in PR #710 pins today's behavior | Decide what a failure report without a known call should do; never drop it silently. |
 | F-16 | Sev3 | TEN-5 | Members may insert `knowledge_items.gap_id` (no FK) naming another business's question. | proof F-16 | Reset on insert in `zella_knowledge_guard` (only the answer function sets it); composite FK. |
 
-**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 8 Sev3 (F-09 to F-16).
+**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 9 Sev3 (F-09 to F-17).
+
+## 4a. Status of each finding (kept current)
+
+| ID | Status | Group | Pull request |
+|---|---|---|---|
+| F-01 | fix in review | G1 | #710 (`claude/callback-call-tenant-fk`) |
+| F-02 | fix being built | G3 (moved from G1: same parent key) | |
+| F-03 | fix in review | G2 | #711 (`claude/tenant-record-suggestion`) |
+| F-04, F-09, F-15, F-16 | fix being built | G3 | |
+| F-05 | fix being built | G5 | |
+| F-06 | design first | G4 | |
+| F-07 | fix being built; the shared platform number keeps today's handling (owner, option a) and stays open until `sql/zella_texting_inbound.sql` is applied | G6 | |
+| F-08 | built fix waits for the owner's apply decision (`sql/zella_call_routing_conflict.sql`) | none | |
+| F-10 | waits for G1 and G3 to settle the pattern | G7 | |
+| F-11, F-12, F-13 | fix being built (F-13 first) | G6 | |
+| F-14 | each fix updates ARCHITECTURE | DOC | |
+| F-17 | open, needs a product answer | none | |
+
+The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
+`suite/<group>_test.sql`.
 
 ## 5. Fix groups
 
 | Group | Findings | Can run in parallel with | Note |
 |---|---|---|---|
-| G1 Callback links | F-01, then F-02 | all | F-01 in progress (`claude/callback-call-tenant-fk`). |
-| G2 Record suggestion | F-03 | all | Sev1, first. |
-| G3 Server writer link checks | F-04, F-09, F-15, F-16 and the other unguarded writers of section 2 | G1, G2, G5, G6 | Same pattern as G1 per table. |
+| G1 Callback links | F-01 | all | PR #710. F-02 moved to G3. |
+| G2 Record suggestion | F-03 | all | Sev1, first. PR #711. |
+| G3 Server writer link checks | F-02, F-04, F-09, F-15, F-16 and the other unguarded writers of section 2 | G1, G2, G5, G6 | Same pattern as G1 per table. |
 | G4 Work envelope | F-06 | G1, G2, G3 | Needs a design note first (changes every worker's complete call). |
 | G5 Dispatch boundary destination | F-05 | G1 to G3, G6 | Together with the built texting sender files. |
 | G6 Provider binding and quarantine | F-07, F-08, F-11, F-12 | G1 to G3, G5 | F-08 is an apply of a built file (owner approval). |
