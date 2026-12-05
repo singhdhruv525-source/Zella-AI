@@ -623,6 +623,9 @@ most often needed:
   (lead-approved): an item whose reply was lost or is in flight keeps the draft (no delete; urgent alert
   `prepaid_item_unknown` with the item key and the draft; a resend can't reconcile it, Stripe's key window is past);
   Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5b (owner's approval).
+  CodeAnt round 5 (lead-approved): a bill withdrawn while an issuing step is on its way keeps cleaning up when that step
+  ends (refused: never created, the next step goes on; lost invoice or finalize reply: `prepaid_step_held` and the
+  cleanup goes on; a draft delete refused because Stripe finalized it: the void).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
