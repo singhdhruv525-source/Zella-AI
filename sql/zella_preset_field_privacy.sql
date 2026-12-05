@@ -12,8 +12,8 @@
 --   PRIVATE_FIELD_STAYS_PRIVATE (detail "<type key>.<field key>", never a value) when a field marked private in the
 --   reference config is still there (same record type key, same field key) without "sensitive": true (boolean). The
 --   reference is the row's current config on update and the general set (key 'other') on insert, which is what a new
---   industry preset is copied from. The row lock of the update makes the reference the latest committed config, so
---   two saves at once can't drop a flag either. Removing a field or a record type is allowed (as today: businesses
+--   industry preset is copied from. The row lock of the update, and on insert a share lock on the general set's row,
+--   make the reference the latest committed config, so a save at the same time can't drop a flag either. Removing a field or a record type is allowed (as today: businesses
 --   keep their own copies). Rows already stored are not changed.
 -- Dependencies: public.industry_crm_presets (production's columns key, match, config, updated_at). Nothing replaced.
 -- Who can do what after it: unchanged: only server code writes presets (the edge function with the service key, and
@@ -39,7 +39,7 @@ begin
     raise exception 'VERSION_MISMATCH: industry_crm_presets is missing';
   end if;
   if to_regprocedure('public.zella_preset_field_privacy_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_preset_field_privacy_trg()'))) <> '0455d55081ccc6dc2fe7aa5b6ce42198' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_preset_field_privacy_trg()'))) <> '6edeece112925a89a8e3caf678bc3a4b' then
     raise exception 'VERSION_MISMATCH: zella_preset_field_privacy_trg() exists and is not this file''s version';
   end if;
   if exists (select 1 from pg_trigger where tgrelid = 'public.industry_crm_presets'::regclass and tgname = 'zella_preset_field_privacy'
@@ -53,7 +53,8 @@ language plpgsql security definer set search_path = '' as $$
 declare ref jsonb; bad text;
 begin
   if tg_op = 'UPDATE' then ref := old.config;
-  else select p.config into ref from public.industry_crm_presets p where p.key = 'other' and p.key <> new.key;
+  -- a new preset: the general set, locked so a save of it at the same time finishes first and its flags count
+  else select p.config into ref from public.industry_crm_presets p where p.key = 'other' and p.key <> new.key for share;
   end if;
   if jsonb_typeof(ref -> 'types') is distinct from 'array' then return new; end if;
   select (rt ->> 'key') || '.' || (rf ->> 'key') into bad

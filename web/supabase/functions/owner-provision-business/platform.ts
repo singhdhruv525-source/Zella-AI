@@ -346,6 +346,13 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const refused = (error: { message?: string }) => /PRIVATE_FIELD_STAYS_PRIVATE/.test(error?.message ?? "")
       ? new InputError("A private field must stay private. Reload the page and try again.", 409) : error;
     const changedMeanwhile = () => new InputError("Someone changed these record types while you were saving. Reload the page and try again.", 409);
+    // The version the editor loaded (industry_records_get's updatedAt, null for the general set). When it is sent, a
+    // save from a page loaded before someone else's save is refused, even though this save reads the newer row.
+    if (fields.updatedAt !== undefined) {
+      const loaded = fields.updatedAt;
+      if (loaded !== null && (typeof loaded !== "string" || loaded.length > 40 || Number.isNaN(Date.parse(loaded)))) throw new InputError("updatedAt must be a time or null");
+      if (loaded !== (preset?.updated_at ?? null)) throw changedMeanwhile();
+    }
     if (preset) {
       const before = obj(preset.config).types ?? [];
       // Written only over the copy this save read (never over a change saved in between), with a newer time.
@@ -367,6 +374,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
     const { error } = await admin.from("industry_crm_presets").insert({ key, match: [name], config: { types }, updated_at: new Date().toISOString() });
+    // another first save took the same key at the same moment: the same answer as any change saved in between
+    if ((error as { code?: string } | null)?.code === "23505") throw changedMeanwhile();
     if (error) throw refused(error);
     return { industryId: industry.id, presetKey: key, created: true, before: [], after: types.map((t) => t.key) };
   };

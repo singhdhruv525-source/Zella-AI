@@ -16,7 +16,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 begin
   if to_regprocedure('public.zella_preset_field_privacy_trg()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_preset_field_privacy_trg()'))) <> '0455d55081ccc6dc2fe7aa5b6ce42198' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_preset_field_privacy_trg()'))) <> '6edeece112925a89a8e3caf678bc3a4b' then
     raise exception 'VERSION_MISMATCH: zella_preset_field_privacy_trg() has changed since zella_preset_field_privacy';
   end if;
   if to_regclass('public.industry_crm_presets') is not null and exists (select 1 from pg_trigger

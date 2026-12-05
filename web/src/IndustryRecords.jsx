@@ -72,7 +72,7 @@ export default function IndustryRecords({ industryId, industryName }) {
     setError("");
     setNotice("");
     try {
-      const r = await callOwnerFunction("industry_records_save", { industryId, types: forSave(types) });
+      const r = await callOwnerFunction("industry_records_save", { industryId, updatedAt: data?.updatedAt ?? null, types: forSave(types) });
       setNotice(r.created ? `${industryName} now has its own record types.` : "Record types saved.");
       await load();
     } catch (err) {

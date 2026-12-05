@@ -11,3 +11,9 @@ test("forSave keeps a field's private flag", () => {
   assert.ok(save.length > 0, "forSave found");
   assert.match(save, /\.\.\.\(f\.sensitive === true \? \{ sensitive: true \} : \{\}\)/);
 });
+
+// The save says which version the editor loaded, so a page left open over someone else's save is refused, not
+// written over it (CodeAnt, PR #264).
+test("the save sends the version the editor loaded", () => {
+  assert.match(editor, /callOwnerFunction\("industry_records_save", \{ industryId, updatedAt: data\?\.updatedAt \?\? null, types: forSave\(types\) \}\)/);
+});

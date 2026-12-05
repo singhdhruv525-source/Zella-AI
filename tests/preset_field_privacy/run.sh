@@ -43,6 +43,22 @@ wait $a
 "${P[@]}" -c "delete from public.industry_crm_presets where key = 'zpfp_race'"
 pass "two saves at once: the stale one waits, then is refused (PRIVATE_FIELD_STAYS_PRIVATE), and the flag stays"
 
+# a new preset at the same time as a save of the general set: A marks "notes" private in 'other' and holds its
+# transaction; B inserts a new preset copied from 'other' before A, with "notes" ordinary. B waits for A's row lock on
+# 'other', then reads A's committed flag and is refused (CodeAnt, PR #264).
+saved_other=$("${P[@]}" -c "select coalesce((select config::text from public.industry_crm_presets where key = 'other'), '')")
+"${P[@]}" -c "insert into public.industry_crm_presets (key, match, config) values ('other', '{}', '{\"types\": []}') on conflict (key) do nothing"
+"${P[@]}" -c "update public.industry_crm_presets set config = '{\"types\": [{\"key\": \"jobs\", \"fields\": [{\"key\": \"notes\", \"type\": \"text\"}]}]}' where key = 'other'"
+"${P[@]}" -c "begin; update public.industry_crm_presets set config = '{\"types\": [{\"key\": \"jobs\", \"fields\": [{\"key\": \"notes\", \"type\": \"text\", \"sensitive\": true}]}]}' where key = 'other'; select pg_sleep(3); commit;" > /dev/null & a=$!
+sleep 1
+out=$("${P[@]}" -c "insert into public.industry_crm_presets (key, match, config) values ('zpfp_race2', '{zpfprace2}',
+  '{\"types\": [{\"key\": \"jobs\", \"fields\": [{\"key\": \"notes\", \"type\": \"text\"}]}]}')" 2>&1) && { wait $a; echo "FAIL a new preset copied before a flag was set went through"; exit 1; }
+wait $a
+[[ "$out" == *PRIVATE_FIELD_STAYS_PRIVATE* ]] || { echo "FAIL expected PRIVATE_FIELD_STAYS_PRIVATE, got: $out"; exit 1; }
+if [ -n "$saved_other" ]; then "${P[@]}" -c "update public.industry_crm_presets set config = \$z\$$saved_other\$z\$::jsonb where key = 'other'"
+else "${P[@]}" -c "delete from public.industry_crm_presets where key = 'other'"; fi
+pass "a new preset at the same time as a save of the general set waits, then is refused (PRIVATE_FIELD_STAYS_PRIVATE)"
+
 [ "$("${P[@]}" -c "select has_function_privilege('authenticated', $FN, 'execute') or has_function_privilege('anon', $FN, 'execute')")" = f ] \
   || { echo "FAIL a signed-in user or visitor can call the trigger function"; exit 1; }
 pass "the trigger function is not callable by signed-in users or visitors"
