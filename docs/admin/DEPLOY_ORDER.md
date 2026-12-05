@@ -321,18 +321,41 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
 7. `sql/zella_plans_offers_reads.sql` (every business's discount and price; needs 6).
 8. `sql/zella_discount_controls.sql` (claims kept while payments are off, codes, report, preview, support view; needs 7).
 9. `sql/zella_pricing_versions.sql` (O5 price list versions; needs 8).
+9a. `sql/zella_plan_step_guard.sql` (the plan step; owner approval of the design and owner decisions of 4 Dec 2026;
+    needs 9). It supersedes `sql/zella_stripe_plan_guard.sql`, which is never applied: that file and step 6 refuse each
+    other in either order (`VERSION_MISMATCH`). It adds the Stripe refusal (`STRIPE_PLAN_MANAGED`) to the save and to
+    Custom approval, the plan step's read (`stripe_managed`, `read_only_reason`, `options`, `custom_request`, version
+    ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs and
+    profit for the Zella Voice owner and the partner only (D-72; the owner only until `sql/zella_platform_approvers.sql`
+    is applied), and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
+    `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6. It and its rollback run only at
+    read committed (`ISOLATION_REQUIRED`) and take the billing chain lock
+    (`pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`) first, so an apply and a rollback that overlap
+    run one after the other.
+    Before applying (read only): run `tests/plan_step_guard/pre_apply_check.sql`. It lists each waiting Custom request
+    that lacks what 9a requires (the business's size and "Why Custom"), with what it lacks, and changes nothing. After
+    9a such a request can't be approved as it is. For each one, the owner decides before 9a: approve or decline it now,
+    or decline it with a note asking for the request to be sent again with the size and the reason. Apply 9a only when
+    the check returns no rows. A missing below-minimum reason alone is not listed: from 9a the approver can write it
+    while approving. The check is a snapshot: from the check until 9a commits, no new Custom request is sent (tell the
+    billing admins; a request sent in between needs the same decision), and the check is run again right before 9a.
+    Known issue (owner decision D-121, 5 Dec 2026): a Stripe Checkout that billing-api refused before reaching Stripe
+    (a consent mismatch, an interrupted request) stays "preparing" and holds the plan (`CHECKOUT_IN_PROGRESS`) until the
+    owner starts a checkout again. The fix is its own billing PR ("Checkout that never reached Stripe no longer locks
+    the plan"): billing-api marks such a checkout failed, and old "preparing" rows that never reached Stripe are cleared.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
-11. Deploy the web app.
+11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).
 
 Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
 and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
 
-Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount above 10% or claims an
+Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount (from step 9a every
+discount above 0% waits for an approver; before it, above 10%) or claims an
 offer that needs approval, the owner grants `approvals.decide` to at least one other admin, or every request the owner
 makes waits: nobody approves their own request (R1).
 
-Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
+Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
@@ -452,8 +475,9 @@ merged before this pull request. Its own approval (`NN-4`):
    a copy an earlier worker already queued as N1 is never sent again as N2.
 2. Apply `sql/zella_emergency_alert_email.sql`. If `sql/zella_business_clock.sql` is to be applied too, apply it first:
    it refuses after this file. From then on each emergency is emailed to the owners and admins (always; no preference
-   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now())
-   from public.businesses limit 1;` returns a time with the zone named.
+   stops it), as a dry run while `email_live` is off. Verify: `select public.zella_emergency_email_facts(id, null, now(),
+   null, null) from public.businesses limit 1;` returns a time with the zone named (the function takes the business,
+   call, time, notification and person; `tests/emergency_alert_email/run.sh` runs this query as written).
 3. Deploy the web app (the call view's "Emergency email" section and the link that opens a call). Before step 2 the
    section shows nothing.
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
@@ -518,3 +542,46 @@ Each step needs its own approval (`NN-4`).
 
 Rollback: the previous web build, the previous edge function, then
 `sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled.
+
+## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
+
+`sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
+owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
+
+1. Deploy the `provider-deletions` and `owner-provision-business` edge functions from this pull request.
+   - Until step 3 the worker's dispatch call has no function to ask, so it sends nothing (it fails closed); claimed rows
+     are picked up again after 10 minutes, and from step 3 on such a claim uses no attempt.
+   - Until step 3 the new `provider_deletion_retry` action fails with a server error (its database function doesn't
+     exist yet). From step 3 only a Zella Voice owner can use it, with a fresh two step code (D-118).
+2. Wait at least 10 minutes after step 1, so no run of the earlier worker (which sends a claimed row without the
+   dispatch step) is still going: it never runs with this file (CodeAnt on #232).
+3. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
+   Rows already in sending are stamped: they may have been sent (the file can't tell an earlier worker's claim from an
+   unsent one, so it assumes the worst: a later hold alerts for them and never cancels them silently). A business
+   already on hold has its queued and failed deletions cancelled now, its rows in sending marked held, and one urgent
+   "may have been sent" alert raised (D-111). A tenth failure the earlier code left as failed becomes a dead letter with
+   its alert, so a Zella Voice owner can retry it (D-118). Verify:
+   `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));` returns
+   `c9e3588829277923f422ac0e2e3bde52`, and `select count(*) from public.provider_deletions d where d.status in
+   ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
+4. Rollback, if needed, in this order (review 6201847052):
+   1. `sql/rollback/zella_legal_hold_deletions_rollback.sql` first, while the guarded worker from step 1 stays in place.
+      It refuses while any deletion is cancelled or a dead letter (a person decides about those first), while a deletion
+      a hold left in flight is still sending, and when a function, the trigger or the status check changed since.
+   2. Only if it succeeded: put the earlier `provider-deletions` function back. Until then the guarded worker sends
+      nothing (no dispatch step any more, it fails closed).
+   3. If the SQL rollback refused: keep the guarded worker. The earlier one would send rows the hold sweep cancelled.
+
+## Inbound email sender (pull request replacing #209)
+
+`sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads
+the From address. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`,
+`DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_receive_inbound_email(text,jsonb)'::regprocedure));`
+   must be `1f3faa7e6a9fe868b8fd87c4cf22c880`. Any other value: stop and report (the file refuses anyway).
+2. Apply `sql/zella_inbound_email_sender.sql`. Verify: the same query returns `6a50df0218c690b415494d843fbacdcc`.
+   No workflow, edge function or web change goes with it. Inbound email is switched off today, so no live email is
+   affected until it is switched on.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
+   function changed since; brings back the loose From parse).
