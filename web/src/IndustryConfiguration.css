@@ -46,7 +46,7 @@
 }
 
 /* How changes apply: two sentences, the rest behind a disclosure. The box itself is the shared info banner
-   (.ic-apply in styles/components.css); only its contents are styled here. */
+   (.banner-info in styles/components.css); only its contents are styled here. */
 .ic-apply .ic-apply-icon {
   flex: 0 0 auto;
   margin-top: 1px;
