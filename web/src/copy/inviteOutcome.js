@@ -75,7 +75,7 @@ export function inviteEmailsLive(answer) {
 export const INVITE_EMAILS_OFF_TEXT = "Invitation emails are off, so nothing was sent and nothing changed.";
 export const isEmailsOff = (error) => String(error?.message ?? "").includes("INVITE_EMAILS_OFF");
 const NEXT = {
-  crm: "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.",
+  crm: "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again, or contact Zella Voice support if it's urgent.",
   owner: "Turn invitation emails on in AI and phone, Switches, then use Send again. Turning them on takes two Zella Voice owners.",
   admin: "Only Zella Voice owners can turn invitation emails on. Ask one, then use Send again.",
 };

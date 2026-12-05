@@ -114,7 +114,7 @@ test("D-187: the CRM pop-up never names the switch and says the business can't t
   const p = emailsOffPopup("crm", "Dec 19, 2026");
   assert.equal(p.title, "Invitation emails are off");
   assert.equal(p.body, "Nothing was sent and nothing changed. The invitation still expires on Dec 19, 2026. "
-    + "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.");
+    + "Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again, or contact Zella Voice support if it's urgent.");
   assert.equal(p.close, "Close");
   assert.equal(p.open, undefined);
   assert.doesNotMatch(p.body, /14 days|Switches|auth_invite/);
@@ -137,7 +137,7 @@ test("D-187: the admin pop-up, for a Zella Voice owner (Open Switches) and for a
 test("D-187: with no expiry date the sentence is left out, never a blank or 14 days", () => {
   for (const missing of [undefined, null, ""]) {
     assert.equal(emailsOffPopup("crm", missing).body,
-      "Nothing was sent and nothing changed. Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again.");
+      "Nothing was sent and nothing changed. Zella Voice turns invitation emails on; your business can't. Once they're on, use Send again, or contact Zella Voice support if it's urgent.");
     assert.doesNotMatch(emailsOffPopup("owner", missing).body, /expires|14 days|undefined|null/);
   }
 });

@@ -7,6 +7,7 @@ import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./B
 import { humanize } from "./copy/labels";
 import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, isEmailsOff, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
+import { keepBrand } from "./ui/popupLogic";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -208,7 +209,7 @@ function EmailsOffModal({ invite, timeZone, onClose }) {
   return (
     <Modal icon="info" title={p.title} onClose={onClose}
       footer={<button type="button" className="ba-btn primary" onClick={onClose}>{p.close}</button>}>
-      <div className="ba-modal-body"><p>{p.body}</p></div>
+      <div className="ba-modal-body"><p>{keepBrand(p.body)}</p></div>
     </Modal>
   );
 }

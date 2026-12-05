@@ -10,8 +10,8 @@ import { ActionConfirm } from "../ui/ConfirmPopup";
 import { Icon } from "../BusinessUI";
 import { INVITATIONS_OFF_NOTE, emailsOffPopup, invitationStatusWord } from "../copy/inviteOutcome";
 import { CloseButton, Popup } from "../ui/Popup";
-import { Tag } from "../ui/PopupParts";
 import { navigate } from "../router";
+import { keepBrand } from "../ui/popupLogic";
 
 // inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
 // the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
@@ -64,13 +64,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
           switch is never turned on from here (NN-3) */}
       {off && (
         <Popup size="dialog" tint="calm" icon="info" title={off.title} onClose={() => setOffPopup(false)}
-          sub={<Tag tone="w">Invitation emails off</Tag>}
           footer={<>
             <CloseButton>{off.close}</CloseButton>
             <span className="zp-sp" />
             {off.open && <button type="button" className="zp-btn" onClick={() => { setOffPopup(false); navigate("/ai-phone/switches"); }}>{off.open}</button>}
           </>}>
-          <p className="zp-p">{off.body}</p>
+          <p className="zp-p">{keepBrand(off.body)}</p>
         </Popup>
       )}
       {notice && <div className="ic-notice" role="status">{notice}</div>}
