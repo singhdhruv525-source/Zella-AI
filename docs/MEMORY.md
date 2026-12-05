@@ -646,7 +646,12 @@ most often needed:
   (D-124); all of it behind the live switch `payment_stop_live`, off by default, recording a dry run only while off,
   turned on with the two-owner approval (D-125). **D-126:** a fallback (forwarding) number is mandatory when a
   business is created, so a stopped business always has one; no new caller-facing behavior for a missing number; if it
-  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c).
+  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c). **D-131:** the
+  database enforces the fallback number: a live business always has a valid one, replaced but never cleared, creation
+  refuses a business without one; checked on write (no constraint that would fail on existing businesses), with a
+  read-only query in DEPLOY_ORDER listing businesses missing one before the apply (own pull request after R12c).
+  **D-132:** while stopped, marking notifications read, support tickets, data requests, exports and cancel or delete
+  requests stay allowed; invitations are refused; removing or deactivating a member stays allowed (R12b).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
