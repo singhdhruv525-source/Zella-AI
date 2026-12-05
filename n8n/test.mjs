@@ -322,6 +322,15 @@ test('reminder and follow-up emails word a rate limit, a timeout and a refusal t
     assert.equal(eAfterSend(st, b).update.p_error, teAfterSendLater(st, b).update.p_error, String(st));
   }
 });
+// one copy of the email provider result (ARC-7, CodeAnt #334): the reminder and follow-up email workers inline it
+test('the email provider result comes from one part, inlined into the reminder and follow-up email workers', () => {
+  const part = readFileSync(new URL('./src/email-send-result.js', import.meta.url), 'utf8');
+  assert.match(part, /Rate limited \(429\)/);
+  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
+    assert.ok(readFileSync(new URL('./src/' + f, import.meta.url), 'utf8').includes('__EMAIL_SEND_RESULT__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(part) && !loadCode(f).includes('__EMAIL_SEND_RESULT__'), f + ' ships the shared part');
+  }
+});
 
 // ---------------- email workflow shape
 const emFile = JSON.parse(readFileSync(new URL('./workflows/zella-email-sender.json', import.meta.url), 'utf8'));
@@ -2469,16 +2478,6 @@ test('waitlist offer text: the offered time names the business\'s zone for a cus
 test('outbound call: the appointment time the assistant reads names the business\'s zone for a customer elsewhere', () => {
   assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
-});
-
-// one copy of the email provider result (ARC-7, CodeAnt #334): the reminder and follow-up email workers inline it
-test('the email provider result comes from one part, inlined into the reminder and follow-up email workers', () => {
-  const part = readFileSync(new URL('./src/email-send-result.js', import.meta.url), 'utf8');
-  assert.match(part, /Rate limited \(429\)/);
-  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
-    assert.ok(readFileSync(new URL('./src/' + f, import.meta.url), 'utf8').includes('__EMAIL_SEND_RESULT__'), f + ' uses the shared part');
-    assert.ok(loadCode(f).includes(part) && !loadCode(f).includes('__EMAIL_SEND_RESULT__'), f + ' ships the shared part');
-  }
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);
