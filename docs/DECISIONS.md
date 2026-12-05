@@ -212,6 +212,7 @@ Not found (no record anywhere).
 | [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 | [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
 | [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
+| [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
 
 ## Each decision
 
@@ -986,6 +987,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-193
 
 **Export file purge stays off until go-live.** The purge of ended business exports' stored files (`export_file_purge_live`) stays switched off because the product isn't live yet, and is turned on at go-live; it is on the go-live switch list in `docs/GO_LIVE.md`. Until then, an owner's export link made before a customer erasure keeps working up to its 7-day expiry. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, PRV-4, PRV-5; [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open))_ Owner's words: "its switched off bcz we are in production right now" (5 Dec 2026, meaning not yet live).
+
+### D-194
+
+**A PR is done only when CodeAnt finds no issues.** A pull request is done only when CodeAnt's latest answer after the last push finds no issues. Every P1 and P2 is fixed, or answered with a verified reason, before merge; there is no follow-up list. Goes with D-122, D-171 and D-189. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-2, QA-4; working process)_ Owner's words: "Fix everything" (5 Dec 2026, answering "How should we decide a PR is done?").
 
 ## Needs a number or conflicts
 

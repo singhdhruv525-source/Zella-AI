@@ -3543,6 +3543,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-191 | Applied migration files that mention an AI model stay unchanged as history (`DB-7`); new files and live code name no model (#717). | §21, `REL-11` |
 | D-192 | When staff reschedule a callback whose 2 AI attempts are used up, a new sequence starts: attempts reset and the AI gets up to 2 more calls; only an explicit, audited staff reschedule does this (#286). | §12, `COM-4` |
 | D-193 | The export file purge (`export_file_purge_live`) stays off until go-live, then is turned on (`docs/GO_LIVE.md`); until then an export link made before a customer erasure works to its 7-day expiry (#700). | §20, `PRV-4` |
+| D-194 | A pull request is done only when CodeAnt's latest answer after the last push finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list. | process, `REL-4` |
 
 ### 23.3 Rulebook alignment
 
