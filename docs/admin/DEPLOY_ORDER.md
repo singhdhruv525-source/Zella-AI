@@ -551,10 +551,20 @@ turns the stop on.
    `b5b60ebe…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5d. `sql/zella_payment_stop_fallback.sql` (G-37, D-76, D-126), after step 5a (it refuses with `VERSION_MISMATCH`
+   before it; independent of steps 5b and 5c). It replaces `zella_payment_stop_notify_due` (`b5b60ebe…` to `25a0e7ec…`)
+   and `zella_payment_stop_state` (`5c18e5d1…` to `03249354…`), both archived first: the state adds
+   `has_fallback_number` (the call gate's own answer) and the notice says calls are forwarded only when they are. No
+   table or grant changes. It takes `zella_schema_change` and then `zella_billing_chain`. A go-live blocker for step 6:
+   without it the paused words say calls go to the business's own phone when there is no number. Verify:
+   `select md5(pg_get_functiondef('public.zella_payment_stop_state(uuid)'::regprocedure));` gives `03249354dd2563a3d79a6b7f3eec03c8`
+   (tests/payment_stop_fallback/run.sh covers the answers on the isolated copy).
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+Rollback, newest part first (`sql/rollback/zella_payment_stop_fallback_rollback.sql` before
+`sql/rollback/zella_payment_stop_renewal_rollback.sql`: the renewal rollback refuses with `ROLLBACK_DRIFT` while step 5d's
+versions are in place; `sql/rollback/zella_payment_stop_renewal_rollback.sql` then: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). It refuses while the switch is on or
 a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
