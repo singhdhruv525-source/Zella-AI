@@ -106,6 +106,8 @@ export const SAMPLE = {
 
 const M = true, O = false;
 const e = (code, group, name, when, mandatory, build) => ({ code, group, name, when, mandatory, build });
+// a retired email: kept so earlier ones can still be previewed, never queued or sent, never "Always sent" (CodeAnt on #699)
+const retired = (x) => ({ ...x, retired: true });   // its preview renders as it was; the type says retired
 const L = (d, path) => `${d.appUrl}${path}`;
 // the saved card in words, only when the database knows one (hasCard); never a made up card
 const cardText = (d) => `${d.cardBrand} ending ${d.card}`;
@@ -161,6 +163,9 @@ export function noticeWords(kind, severity) {
 // ---------------------------------------------------------------------------------------------------------------
 // The catalogue: data only
 // ---------------------------------------------------------------------------------------------------------------
+// the words for an email's type, one place for the admin page (BRD-4): retired ones are never "Always sent"
+export const emailType = (x) => (x?.retired ? "Retired, never sent" : x?.mandatory ? "Always sent" : "Can be switched off");
+
 export const EMAILS = [
   // ---- notifications: the bell, emailed (daily summary, weekly review, warnings and urgent alerts), sent by
   // platform-emails for the notifications a person gets by email (zella_claim_notification_emails)
@@ -772,11 +777,11 @@ export const EMAILS = [
       summary: { text: `Unless ${d.total} is paid today, we try your card one last time tomorrow.${stoppedWords(d)}` },
       button: ["Pay now", PAY(d)], footer: BILL_FOOT };
   }),
-  e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
+  retired(e("D5", "billing_d", "Service paused", "retired 5 Dec 2026 (D-63): service stops at the first failed payment and D1 says so; never sent", M, (d) => ({
     tone: "urgent", icon: "pause", label: "Paused", subject: "Your service is paused: payment overdue", headline: "Your AI receptionist is paused",
     summary: { text: d.hasFallback ? `Calls now go to ${d.fallbackPhone}. Pay now and your AI receptionist answers again within a minute.`
       : "Callers hear a short message that the business can't take their call right now. Pay now and your AI receptionist answers again within a minute." },
-    button: ["Pay now", PAY(d)], footer: BILL_FOOT })),
+    button: ["Pay now", PAY(d)], footer: BILL_FOOT }))),
   e("D6", "billing_d", "Payment recovered", "the overdue invoice is paid", M, (d) => ({
     tone: "good", icon: "check", label: "Paid", subject: "Payment received: everything is back on", headline: "Welcome back",
     summary: { text: "Thank you. Your AI receptionist is answering calls again.", tiles: [["Paid", d.total, null, true], ...(d.hasCard ? [["Card", cardText(d)]] : [])] },

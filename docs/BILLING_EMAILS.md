@@ -150,9 +150,10 @@ can turn it off in Settings › Billing › Emails).
 
 ### SMS copies of the urgent ones
 
-D1 (payment failed / overdue), D4 (final notice), A5 (trial ended without payment) and
-E8 (data deletion warning) are also sent as a short SMS to the owner's
-mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
+D1 (payment failed / overdue), A5 (trial ended without payment) and E8 (data deletion warning) are also sent as a
+short SMS to the owner's mobile number (Settings › Billing), from the platform's own sender number, never the
+business's receptionist number. D4 (final notice) will have the same SMS copy once its producer is built (G-42); until
+then nothing queues D4, so no D4 SMS is sent.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
 `sms:<kind>:<object id>:<occurrence>`, the same object as the email: the invoice when there is one, otherwise
 our own row, e.g. the data-deletion schedule for E8), only to an owner who has given a mobile number, and never from development or tests.
@@ -225,7 +226,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
-- SMS copies: D1 and D4 send one SMS each (D5 is retired and never sent) to the owner's mobile, none when no mobile is set, none from tests.
+- SMS copies: D1 sends one SMS (and D4 once G-42 builds its producer; D5 is retired and never sent) to the owner's mobile, none when no mobile is set, none from tests.
 - D4 is sent only with automatic payment on (D-197): none with it off or unknown. Today this is tested on a D4 intent
   inserted by hand (rendering and the hold); the test that a real final notice is queued comes with G-42.
 - One test per email (every active email; D5 is retired): the right event sends exactly one email with the right
@@ -243,7 +244,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry, rely on Stripe's own expiring card email, or remove the template. If the owner chooses Stripe's own expiring card email, Zella Voice's B2 notice stays disabled.
 
 Decided by the owner (14 Nov 2026): owners can switch auto-debit off and pay by the email link or in the app;
-renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4) also by SMS.
+renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, and D4 once G-42 is built) also by SMS.
 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
