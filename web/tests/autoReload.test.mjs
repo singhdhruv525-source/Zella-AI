@@ -27,3 +27,31 @@ test("a resource with no packs on offer has none to choose, while others still d
   assert.deepEqual(c.packs, []);
   assert.equal(autoReloadChoices({ packs }, "minutes").packs.length, 1);
 });
+
+// The highest monthly limit is the plan's (owner decision PL4, 5 Dec 2026, D-106): zella_auto_reload_cap_max answers
+// { max_cents, source }; the database refuses above it, the form says so first.
+import { autoReloadCapCheck } from "../src/settings/autoReload.js";
+
+test("the monthly limit must allow one pack and stay within the plan's highest limit", () => {
+  const max = { max_cents: 10000, source: "plan" };
+  assert.equal(autoReloadCapCheck(5800, 2900, max).problem, "");
+  assert.equal(autoReloadCapCheck(10000, 2900, max).problem, "");
+  assert.equal(autoReloadCapCheck(2000, 2900, max).problem, "The monthly limit must be at least one pack ($29)");
+  assert.equal(autoReloadCapCheck(10100, 2900, max).problem, "Your plan allows up to $100 a month");
+  assert.equal(autoReloadCapCheck(5800, 2900, max).hint, "Your plan allows up to $100 a month.");
+});
+
+test("a limit a Zella Voice owner raised says so; an unknown maximum adds no rule of its own", () => {
+  assert.equal(autoReloadCapCheck(50000, 2900, { max_cents: 60000, source: "override" }).hint, "Zella Voice set your highest limit to $600 a month.");
+  for (const m of [null, undefined, {}, { max_cents: "x" }, { missing: true }]) {
+    const c = autoReloadCapCheck(500000, 2900, m);
+    assert.equal(c.problem, "");
+    assert.equal(c.hint, "");
+  }
+});
+
+test("a saved limit above the plan's highest is pointed out, never changed silently", () => {
+  const c = autoReloadCapCheck(5800, 2900, { max_cents: 10000, source: "plan" }, 25000);
+  assert.equal(c.savedAbove, "Your saved limit of $250 is above your plan's highest, $100. Save a limit of $100 or less.");
+  assert.equal(autoReloadCapCheck(5800, 2900, { max_cents: 10000, source: "plan" }, 9000).savedAbove, "");
+});
