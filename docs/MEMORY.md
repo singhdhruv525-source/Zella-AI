@@ -538,7 +538,7 @@ most often needed:
   name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
   counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
   never stops service, only an unpaid plan bill does; the paid renewal hour belongs to the new period (G-44, go-live
-  blocker); an uncollectible plan bill promises only contact; the default function grants fix and the entry-point
+  blocker); an uncollectible plan bill sends the owner to support, with no outcome promised; the default function grants fix and the entry-point
   auth gaps join the small-PR queue; one Vapi assistant per business for outbound calls is held (G-45); while
   paused for payment, add-on packs can't be bought, the payment alert offers Contact support, no customer text or
   email goes out except opt-out and consent messages (social and review replies included), and the payment-stop
