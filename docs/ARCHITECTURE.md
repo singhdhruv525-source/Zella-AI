@@ -2488,11 +2488,19 @@ renewal is less than 7 days ahead, one `prepaid_bills` row per business and peri
 WHOLE recurring renewal (the plan Price and every active extra line, from our own price links; pay as you go stays on
 the renewal invoice). The worker sends, one command at a time: the invoice (owner-paid, due on the renewal date,
 excluding every other pending item), its item, a credit of minus the same total pending on our subscription, then
-finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. If Stripe refuses the finalize, or its reply is
-lost past Stripe's idempotency window (the outbox holds it and the sweep finds it), the bill is `failed` with an urgent
-alert: its credit is deleted (`prepay_credit_delete:<item>`) and its draft deleted (or voided when Stripe did finalize
-it), then the deleted draft's item (`prepay_item_delete:<item>`, since Stripe may put it back to pending), and Stripe's
-normal owner-paid renewal invoice becomes the bill. If the renewal used the credit of an unpaid bill that bills nothing
+finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. The early bill uses the customer link in the
+subscription's own Stripe mode (none: an alert, no bill). If Stripe refuses the finalize, or the reply of any issuing
+step (invoice, item, credit, finalize) is lost past Stripe's idempotency window (the outbox holds it and the sweep finds
+it), the bill is `failed` with an urgent alert. The cleanup is one command at a time: first its credit is deleted
+(`prepay_credit_delete:<item>`); only once Stripe's answer settles the credit (deleted, not found, or already used by a
+renewal) is its draft deleted (or voided when Stripe did finalize it), then the deleted draft's item
+(`prepay_item_delete:<item>`, since Stripe may put it back to pending), and Stripe's normal owner-paid renewal invoice
+becomes the bill. Any other refusal of the credit delete keeps the cleanup there with an urgent alert
+(`prepaid_credit_unresolved`). A credit (or re-created credit) whose reply was lost is `unknown` with an urgent alert
+(`prepaid_credit_unknown`), and a renewal carrying it is held by the line binding; a lost cleanup step leaves the bill
+where it is with an urgent alert naming the step (`prepaid_step_held`); a failed bill paid while its credit delete is
+held raises the refund-or-void alert. Reading Stripe's pending items to settle these is G-40. The function guard
+covers every function the file creates (absent or this file's version), in the apply and the rollback. If the renewal used the credit of an unpaid bill that bills nothing
 (failed, being withdrawn, withdrawn or held), an urgent alert says "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and
 is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while
 the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
