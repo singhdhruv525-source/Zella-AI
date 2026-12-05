@@ -297,6 +297,29 @@ TMPD=$(mktemp -d)
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zpp1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 v=$(dec "${U}1" "$RE" true "'ON'" "'Owner agrees'" "->> 'status'"); wait; rm -rf "$TMPD"
 [ "$UP/$v/$(q "select status from public.live_switch_requests where id = '$RE'")" = "yes/expired/expired" ] && ok "a decision that waited past the deadline is expired (the time after the locks)" || bad "late decision: $UP $v"
+# Review 6195833250: the partner's decision waits for their own deactivation in flight without holding the switch's
+# lock, so the other owner's switch off (INC-1) goes straight through; the decision is then refused
+RD=$(req "${U}3" calls_live null "'Calls ready a third time'")
+dec "${U}1" "$RD" true "'ON'" "'Owner agrees'" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zdeact "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role service_role" \
+    -c "select public.zella_admin_access_set('${U}1', '${U}2', 'security_admin', false, null, null, 'security_admin', true) -> 'after' ->> 'is_active'" \
+    -c "reset role" -c "select pg_sleep(3)" -c "commit" > "$TMPD/deact" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdeact' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+( PGAPPNAME=zpdec "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" \
+    -c "select public.zella_live_switch_decide('${U}2', '$RD', true, 'ON', 'Partner agrees') ->> 'status'" > "$TMPD/dec" 2>&1 ) &
+AW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity a join pg_stat_activity b on b.pid = any(pg_blocking_pids(a.pid)) where a.datname = current_database() and a.application_name = 'zpdec' and b.application_name = 'zdeact'")" = 1 ] && { AW=yes; break; }; sleep 0.1; done
+OFFV=$("${P[@]}" -c "set client_min_messages = warning" -c "set statement_timeout = '1500ms'" -c "set role service_role" \
+    -c "select public.zella_live_switch_off('${U}6', 'calls_live', null, 'OFF', 'Stop calls now') ->> 'requests_cancelled'" 2>&1 | head -1)
+STILL=$([ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdeact'")" = 1 ] && echo yes || echo no)
+wait
+[ "$UP/$AW/$STILL" = yes/yes/yes ] && [ "$OFFV" = 1 ] && grep -qx false "$TMPD/deact" && grep -q 'ERROR:  APPROVER_REQUIRED' "$TMPD/dec" \
+  && [ "$(val calls_live)" = "false" ] && [ "$(q "select status from public.live_switch_requests where id = '$RD'")" = cancelled ] \
+  && ok "a switch off isn't held up by the partner's decision waiting for their deactivation; the decision is then refused" \
+  || bad "off during a deactivation wait: $UP/$AW/$STILL off=$OFFV $(cat "$TMPD/deact" "$TMPD/dec")"
+q "update public.platform_admins set is_active = true where user_id = '${U}2'" > /dev/null
+srv "select public.zella_live_switch_cancel('${U}3', '$RD')" > /dev/null   # only if the check above failed
+rm -rf "$TMPD"
 # a direct write that switches a listed switch off closes its open asks to stop and their alert; one that leaves it on doesn't
 q "update public.platform_settings set value = 'true' where key = 'email_live'" > /dev/null
 SD=$(ask "${U}4" email_live null "'Wrong emails'" "->> 'id'")

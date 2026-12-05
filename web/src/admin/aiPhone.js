@@ -71,9 +71,9 @@ export function viewBadges(today) {
 // Why the person looking can't decide this one, in words (AA1, AA2).
 export function approverNote(item, me) {
   if (item?.can_decide) return "";
-  if (item?.mine) return "You asked for this, so the other one approves.";
-  if (!me) return "Only the owner and the partner approve.";
-  return "You approved this or can't decide it. The other one decides.";
+  if (item?.mine) return "You asked for this, so the other Zella Voice owner approves.";
+  if (!me) return "Only the two Zella Voice owners approve.";
+  return "You approved this or can't decide it. The other Zella Voice owner decides.";
 }
 
 const ORDER_WORD = { purchase: "Buy", release: "Release" };
@@ -280,8 +280,8 @@ export function switchDecideWords(r, approve) {
 }
 // What an ask to stop did: the server says when someone had already asked, and both are alerted again.
 export function askStopWords(r) {
-  return r?.repeated ? "Someone had already asked. Yours is recorded too, and the owner and the partner were alerted again. Nothing has stopped yet."
-    : "Sent to the owner and the partner. Nothing has stopped yet.";
+  return r?.repeated ? "Someone had already asked. Yours is recorded too, and the two Zella Voice owners were alerted again. Nothing has stopped yet."
+    : "Sent to the two Zella Voice owners. Nothing has stopped yet.";
 }
 // A failed cancel is an error, and says "Nothing was changed" only for a server refusal (failureNote, UX-10).
 export function cancelFailWords(e) {
@@ -350,7 +350,7 @@ export function callFilterArgs(key) {
 }
 
 // ---------- Platform AI changes (AA4) ----------
-const STEP_LABELS = ["Evaluation passes", "Owner or partner approves", "One pilot business", "5% for 48 h", "Approved again", "Every business"];
+const STEP_LABELS = ["Evaluation passes", "Either owner approves", "One pilot business", "5% for 48 h", "Approved again", "Every business"];
 const AT = { proposed: 1, approved_for_pilot: 2, pilot: 2, canary: 3, held: 3, awaiting_owner: 4, approved_all: 6, done: 6, completed: 6 };
 export function rolloutSteps(r) {
   let at = AT[r?.status] ?? 0;

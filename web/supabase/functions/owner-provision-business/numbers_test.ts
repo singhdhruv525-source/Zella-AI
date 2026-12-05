@@ -11,7 +11,7 @@ const kit = {
   obj: (v: unknown) => v && typeof v === "object" ? v as Record<string, unknown> : {},
   requireId: (v: unknown) => String(v), InputError,
 } as never;
-const ctx = { userId: "signed-in-admin", role: "platform_operations", aal: "aal2", mfa: true };
+const ctx = { userId: "signed-in-admin", role: "platform_operations", platformOwner: false, aal: "aal2", mfa: true };
 
 // One number, owned by business-a (with a saved voice provider ID when vapi is given). Records every write and the
 // filters it carried; writeError is what the database answers to the write.

@@ -150,7 +150,7 @@ export default function PriceDraft({ catalog, counts, onClose }) {
   if (step === "edit") {
     return (
       <div className="po-stack">
-        <AreaTop title={`Price list ${label}, draft`} sub="Only the owner can edit this. Nothing changes for businesses while it's a draft.">
+        <AreaTop title={`Price list ${label}, draft`} sub="Only a Zella Voice owner can edit this. Nothing changes for businesses while it's a draft.">
           <button type="button" className="po-link" onClick={leave}>Back to plans</button>
           <button type="button" className="owner-secondary-button" onClick={discard} disabled={busy}>Discard draft</button>
         </AreaTop>
