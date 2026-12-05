@@ -10,14 +10,16 @@ function fakeAdmin(rows: Rows, failing: string[] = [], rpcs: Record<string, unkn
   const queries: { table: string; select?: string; filters: unknown[][] }[] = [];
   const looked: string[] = [];
   const called: string[] = [];
+  const rpcArgs: Record<string, unknown> = {};
   const inserts: { table: string; row: unknown }[] = [];
   const client = {
     auth: { admin: { getUserById: (id: string) => {
       looked.push(id);
       return Promise.resolve({ data: { user: { id, email: `${id}@people.test`, last_sign_in_at: "2026-11-15T10:00:00Z", factors: id === "u1" ? [{ status: "verified" }] : [] } } });
     } } },
-    rpc: (name: string) => {
+    rpc: (name: string, args?: unknown) => {
       called.push(name);
+      rpcArgs[name] = args;
       if (failing.includes(name)) return Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } });
       return Promise.resolve({ data: rpcs[name] ?? { from: name }, error: null });
     },
@@ -43,7 +45,7 @@ function fakeAdmin(rows: Rows, failing: string[] = [], rpcs: Record<string, unkn
       return chain;
     },
   };
-  return { client: client as unknown as SupabaseClient, queries, looked, called, inserts };
+  return { client: client as unknown as SupabaseClient, queries, looked, called, rpcArgs, inserts };
 }
 
 const BIZ = "3e000000-0000-0000-0000-00000000b000";
@@ -308,4 +310,38 @@ Deno.test("business_detail: no caller numbers at all, calls is [] and the count 
   const text = JSON.stringify(out);
   assertFalse(/from_number|to_number/.test(text), "no call number fields anywhere");
   assertFalse(queries.some((q) => q.table === "calls" && q.select?.includes("from_number")), "calls numbers are not read");
+});
+
+// #169 rebuild R5: the number and seat limits the database enforces, read for the signed in admin (zella_admin_business_limits)
+const LIMITS = { business_id: BIZ, status: "plan", plan_version: 2, team_seats: { limit: 5, used: 4, invitations: 2 }, phone_numbers: { limit: 3, used: 1 },
+  languages: { limit: 1, allowed: ["en"] }, open_number_requests: 2, open_invitations: 3 };
+
+Deno.test("R5 limits: read as the signed in admin, only the fields the page shows", async () => {
+  const { client, rpcArgs } = fakeAdmin(V2_ROWS, [], { zella_admin_business_limits: LIMITS });
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view"]), { ...deps, viewerId: "admin-1" });
+  assertEquals(rpcArgs.zella_admin_business_limits, { p_actor: "admin-1", p_business: BIZ });
+  assertEquals(out.limits, { available: true, status: "plan", numbers: { limit: 3, used: 1 }, seats: { limit: 5, used: 4, invitations: 2 },
+    openNumberRequests: 2, openInvitations: 3 });
+});
+
+Deno.test("R5 limits: a missing function or a failed read is not available, never 0", async () => {
+  const missing = await businessDetail(fakeAdmin(V2_ROWS, ["zella_admin_business_limits"]).client, BIZ, new Set(["businesses.view"]), { ...deps, viewerId: "admin-1" });
+  assertEquals(missing.limits, { available: false });
+  const odd = await businessDetail(fakeAdmin(V2_ROWS, [], { zella_admin_business_limits: { status: "plan", phone_numbers: { limit: "3" } } }).client, BIZ,
+    new Set(["businesses.view"]), { ...deps, viewerId: "admin-1" });
+  assertEquals(odd.limits, { available: false });
+  assert(odd.numbers.available);
+});
+
+Deno.test("R5 limits: no limit enforced (no saved plan) stays null, not 0", async () => {
+  const none = { ...LIMITS, status: "no_plan", team_seats: { limit: null, used: 1, invitations: 0 }, phone_numbers: { limit: null, used: 0 } };
+  const out = await businessDetail(fakeAdmin(V2_ROWS, [], { zella_admin_business_limits: none }).client, BIZ, new Set(["businesses.view"]), { ...deps, viewerId: "admin-1" });
+  assertEquals([out.limits.numbers?.limit, out.limits.seats?.limit, out.limits.status], [null, null, "no_plan"]);
+});
+
+Deno.test("R5 limits: without a signed in admin the read isn't made", async () => {
+  const { client, called } = fakeAdmin(V2_ROWS, [], { zella_admin_business_limits: LIMITS });
+  const out = await businessDetail(client, BIZ, new Set(["businesses.view"]), deps);
+  assertEquals(out.limits, { available: false });
+  assertFalse(called.includes("zella_admin_business_limits"));
 });

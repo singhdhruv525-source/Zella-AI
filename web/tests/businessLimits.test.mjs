@@ -1,0 +1,48 @@
+// #169 rebuild R5: the number and seat limits on the business page say what the database enforces, and "Not known" when
+// the read failed, never 0 (UX-1, NN-11).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { numbersSummary, seatsSummary, requestsLine, LIMITS_NOT_KNOWN } from "../src/business/limits.js";
+
+const plan = { available: true, status: "plan", numbers: { limit: 2, used: 1 }, seats: { limit: 5, used: 4, invitations: 2 }, openNumberRequests: 2, openInvitations: 3 };
+
+test("a failed or missing read is Not known, never 0", () => {
+  for (const l of [undefined, null, { available: false }]) {
+    assert.deepEqual(numbersSummary(l), { value: "Not known", detail: LIMITS_NOT_KNOWN, full: false });
+    assert.deepEqual(seatsSummary(l), { value: "Not known", detail: LIMITS_NOT_KNOWN, full: false });
+    assert.equal(requestsLine(l), null);
+  }
+  assert.doesNotMatch(LIMITS_NOT_KNOWN, /\b0\b/);
+});
+
+test("a saved plan: N of M, and full at the limit", () => {
+  assert.deepEqual(numbersSummary(plan), { value: "1 of 2", detail: "Numbers in use on the plan. Paused numbers don't count.", full: false });
+  const full = numbersSummary({ ...plan, numbers: { limit: 2, used: 2 } });
+  assert.equal(full.value, "2 of 2");
+  assert.equal(full.full, true);
+  assert.match(full.detail, /Assigning another number is refused/);
+  assert.deepEqual(seatsSummary(plan), { value: "4 of 5", detail: "Seats in use, including 2 open invitations.", full: false });
+  assert.equal(seatsSummary({ ...plan, seats: { limit: 5, used: 1, invitations: 0 } }).detail, "Seats in use.");
+  assert.equal(seatsSummary({ ...plan, seats: { limit: 5, used: 2, invitations: 1 } }).detail, "Seats in use, including 1 open invitation.");
+  assert.equal(seatsSummary({ ...plan, seats: { limit: 2, used: 2, invitations: 0 } }).full, true);
+});
+
+test("a saved plan that allows none says so (0 is a real limit here)", () => {
+  const z = numbersSummary({ ...plan, numbers: { limit: 0, used: 0 } });
+  assert.equal(z.value, "0 of 0");
+  assert.equal(z.full, true);
+});
+
+test("no limit enforced: the count only, and why", () => {
+  const none = { ...plan, status: "no_plan", numbers: { limit: null, used: 1 }, seats: { limit: null, used: 3, invitations: 0 } };
+  assert.deepEqual(numbersSummary(none), { value: "1 in use", detail: "No plan is saved, so no number limit is enforced.", full: false });
+  assert.deepEqual(seatsSummary(none), { value: "3 in use", detail: "No plan is saved, so no seat limit is enforced.", full: false });
+  const shared = { ...none, status: "shared_plan" };
+  assert.equal(numbersSummary(shared).detail, "The plan sets no number limit, so none is enforced.");
+});
+
+test("open number requests", () => {
+  assert.deepEqual(requestsLine(plan), { value: "2 open", detail: "Asked, approved or being placed. They are on AI and phone, Numbers, Orders and moves." });
+  assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 1 }), { value: "1 open", detail: "Asked, approved or being placed. It is on AI and phone, Numbers, Orders and moves." });
+  assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 0 }), { value: "None open", detail: null });
+});
