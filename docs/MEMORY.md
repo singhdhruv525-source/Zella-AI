@@ -580,6 +580,12 @@ most often needed:
   built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
   is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
   "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Check-ins: at most 1 per visit (owner, 5 Dec 2026, PL7, D-104):** the message policy's "after every visit" choice
+  (`after_visit` = `all`) is removed and every business gets at most one after-visit check-in per visit, also when the
+  visit's check-ins are further apart than its `check_in_hours`, or written at the same moment (a lock per
+  customer, `DB-8`). Saved values are not rewritten (`DB-5`); they have no
+  effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
+  the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.
 - **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
   unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
   hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a

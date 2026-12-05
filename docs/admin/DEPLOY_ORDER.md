@@ -512,6 +512,22 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Check-ins: at most 1 per visit (owner decision PL7, 5 Dec 2026, D-104)
+
+`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes three functions only and rewrites no row
+(`DB-5`). It depends only on production (md5 checked), so it can go at any time. Each step needs the owner's approval
+(`NN-4`):
+
+1. Read only, before applying: how many businesses saved "a check-in after every visit". It returns one count and
+   nothing else:
+   `select count(*) from public.businesses where setup_data -> 'message_policy' ->> 'after_visit' = 'all';`
+   Their saved value is kept as it is and has no effect after step 2: those businesses get one check-in per visit, like
+   every other business. Proposed: tell each of them (the owner or support, not an automatic message) before step 2.
+2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
+   `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
+3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the three functions
+   changed since, `ROLLBACK_DRIFT`).
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
