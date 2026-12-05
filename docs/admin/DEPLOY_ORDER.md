@@ -700,7 +700,7 @@ while the stop is enforced or can't be read.
 
 Rollback: the previous web build and edge functions, then `sql/rollback/zella_staff_joined_owners_rollback.sql`,
 `sql/rollback/zella_admin_staff_invite_manage_rollback.sql`, then `sql/rollback/zella_admin_staff_invite_rollback.sql`
-(every invitation, notice and audit row stays).
+(every invitation, notice and audit row stays; it puts production's `zella_team_capacity_trg` back exactly).
 
 ## Work envelope: reminders (tenant isolation F-06, queue 1)
 

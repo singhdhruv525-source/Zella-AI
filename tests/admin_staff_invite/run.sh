@@ -42,6 +42,8 @@ q "insert into public.business_invitations (business_id, email, owner_name, invi
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"OPEN_DUPLICATES: 1 "* ]] && [ "$(fns)/$(idx)" = "0/0" ] && ok "stops on open duplicate staff invitations, changing nothing" || bad "duplicates: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 q "update public.business_invitations set status = 'revoked' where business_id = '$C' and owner_name = 'Dup Two'" > /dev/null
 
+TRG() { q "select md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure))"; }
+TRG0=$(TRG)   # production's seat check
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "2/1" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(md "$SIG_I"); M2=$(md "$SIG_F")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_I")/$(md "$SIG_F")/$(idx)" = "$M1/$M2/1" ] && ok "applies again with no change" || bad "second apply"
@@ -170,7 +172,7 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 [ "$(fin "${U}3" "$EXP" "$NEWU")" = ALREADY_MEMBER ] && ok "finalizer: someone already a member is ALREADY_MEMBER" || bad "fin member already"
 
 ROWS=$(q "select count(*) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")
-"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "0/0" ] && ok "rollback removes both functions and the index" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)/$(TRG)" = "0/0/$TRG0" ] && ok "rollback removes both functions and the index, and puts production's seat check back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "0/0" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.business_invitations")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")" = "$AUD" ] \
   && ok "rollback keeps every invitation and audit row" || bad "rollback rows"

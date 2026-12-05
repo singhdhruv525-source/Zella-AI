@@ -26,6 +26,9 @@
 --      EXPIRED, NOT_ALLOWED (an owner invitation, or an Admin one: D-173), BUSINESS_CLOSED, EMAIL_MISMATCH,
 --      ALREADY_MEMBER; otherwise 'sent',
 --      tied to that account, audit staff_invitation.sent by the admin (no email address).
+--   4. zella_team_capacity_trg (the seat check every invitation insert runs, the business app's included) holds the
+--      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705).
+--      md5 guarded against production's version; the rollback puts production's back exactly.
 --   3. The unique index business_invitations_one_open_staff: one open (pending or sent) staff invitation per business
 --      and email, for every writer, the business app included (DB-8: a unique key, never only check then insert). If
 --      open duplicates already exist the file stops with OPEN_DUPLICATES and how many, changing nothing: a person
@@ -68,6 +71,10 @@ begin
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
     end if;
   end loop;
+  -- the seat check every invitation writer runs: production's version (sql/baseline) or this file's
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'a282dbdebfd1fdbc1132f8c909d3e609') then
+    raise exception 'VERSION_MISMATCH: zella_team_capacity_trg is not the version this file was written against';
+  end if;
   -- the index below needs no two open staff invitations for one business and email; never resolved by guessing
   if to_regclass('public.business_invitations_one_open_staff') is null then
     select count(*) into n from (select 1 from public.business_invitations where status in ('pending', 'sent') and role <> 'owner'
@@ -170,12 +177,28 @@ revoke all on function public.zella_admin_staff_invite(uuid, uuid, text, text, t
 grant execute on function public.zella_admin_staff_invite(uuid, uuid, text, text, text, text), public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean)
   to service_role;
 
+-- every invitation writer, the business app's zella_invite_staff included, takes a business's seats one at a time: the
+-- seat check holds the business row (as zella_admin_staff_invite and its Send again do) before it counts, so two
+-- writers can't both see the last seat free (CodeAnt on #705; DB-9). Owner invitations hold no seat and don't wait.
+create or replace function public.zella_team_capacity_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.role <> 'owner' then
+    perform 1 from public.businesses b where b.id = new.business_id for no key update of b;
+    if not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
+      raise exception 'TEAM_LIMIT_REACHED';
+    end if;
+  end if;
+  return new;
+end $$;
+
 create unique index if not exists business_invitations_one_open_staff on public.business_invitations (business_id, lower(email))
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'ea956bd245fb0655c3a1727c8e779fad'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b329cfe2935f02ebd343f8cf53fb04d9' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b329cfe2935f02ebd343f8cf53fb04d9'
+     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

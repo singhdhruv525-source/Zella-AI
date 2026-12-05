@@ -59,6 +59,11 @@ done
 OWN=$(mk "$A" owner.a@staffmanage.test pending owner)
 [ "$(resend "${U}3" "$A" "$OWN")/$(cancel "${U}3" "$A" "$OWN")" = "OWNER_NOT_HERE/OWNER_NOT_HERE" ] && [ "$(st "$OWN")" = pending ] \
   && ok "the owner's invitation isn't changed here (it has its own Resend and Cancel, D-115)" || bad "owner"
+# D-173: an Admin invitation the business app made is never sent again from the admin path; nothing changes (CodeAnt on #705)
+ADM=$(mk "$A" admin.inv@staffmanage.test failed admin)
+ADMB=$(q "select status || '/' || reminder_count || '/' || coalesce(last_error, '-') || '/' || expires_at || '/' || updated_at from public.business_invitations where id = '$ADM'")
+[ "$(resend "${U}3" "$A" "$ADM")/$(q "select status || '/' || reminder_count || '/' || coalesce(last_error, '-') || '/' || expires_at || '/' || updated_at from public.business_invitations where id = '$ADM'")/$(q "select count(*) from public.audit_logs where entity_id = '$ADM'")" = "ADMIN_OWNER_ONLY/$ADMB/0" ] \
+  && ok "an Admin invitation isn't sent again from the admin path: refused, the row and the audit log unchanged (D-173)" || bad "admin resend: $(resend "${U}3" "$A" "$ADM")"
 [ "$(resend "${U}3" "$A" "$SENT" short)/$(cancel "${U}3" "$A" "$SENT" short)" = "REASON_REQUIRED/REASON_REQUIRED" ] && ok "a reason of 10 to 300 characters is needed" || bad "reason"
 
 # D-187: while invitation emails are off, Send again changes nothing: no row change, no audit row, no limit counted
@@ -123,6 +128,22 @@ HOLDER=$!; sleep 1
 wait "$HOLDER"
 q "update public.business_invitations set status = 'revoked' where id = '$CSENT'" > /dev/null
 [ "$(resend "${U}3" "$C" "$CEXP")" = pending ] && ok "a seat freed: the expired invitation is reopened" || bad "seat freed"
+
+# every invitation writer takes the business's seats one at a time, the business app's included (CodeAnt on #705): while
+# Send again reopens an expired invitation (and holds the business row), a business app invitation for the last seat
+# waits, then sees that seat taken
+SM=${U}d
+q "insert into auth.users (id, email, invited_at) values ('$SM','sm@staffmanage.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$S','$SM','owner','active')" > /dev/null
+SEXP=$(mk "$S" race.expired@staffmanage.test expired staff)
+PLR=$(q "insert into public.plans (name, slug, limits) values ('Seats race', 'seats-race-r8m', '{\"team_members\": 2}') returning id" | head -1)
+q "insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end) values ('$S', '$PLR', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+"${P[@]}" -c "begin" -c "set local role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$S', '$SEXP', '$REASON')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+RACE=$("${P[@]}" -c "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$S', 'race.app@staffmanage.test', 'Race', '$SM', 'pending', 'staff', now() + interval '14 days')" 2>&1)
+wait "$HOLDER"
+[[ "$RACE" == *TEAM_LIMIT_REACHED* ]] && [ "$(st "$SEXP")/$(q "select count(*) from public.business_invitations where business_id = '$S' and email = 'race.app@staffmanage.test'")" = "pending/0" ] \
+  && ok "a business app invitation racing Send again for the last seat waits and is refused: the plan's seats hold" || bad "seat race: $RACE / $(st "$SEXP")"
 
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"

@@ -1,5 +1,6 @@
 -- Zella Voice: undo sql/zella_admin_staff_invite.sql exactly (#169 rebuild R8): drops zella_admin_staff_invite,
--- zella_admin_staff_invite_finalize and the index business_invitations_one_open_staff. Every invitation and audit row
+-- zella_admin_staff_invite_finalize and the index business_invitations_one_open_staff, and puts production's
+-- zella_team_capacity_trg back exactly. Every invitation and audit row
 -- is kept (DB-4): an invitation made while it was applied stays as it is and can still be accepted, cancelled or sent
 -- again from the business app. Roll back sql/zella_admin_staff_invite_manage.sql first (its functions use the index's
 -- rule), and deploy the previous owner-provision-business, staff-invite and web build first. A function that isn't
@@ -24,8 +25,29 @@ begin
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_admin_staff_invite.sql installed', s;
     end if;
   end loop;
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('a282dbdebfd1fdbc1132f8c909d3e609', '3cfa845dc9e75f1bc7ad6dd6b30dfe03') then
+    raise exception 'ROLLBACK_DRIFT: zella_team_capacity_trg is not the version sql/zella_admin_staff_invite.sql installed';
+  end if;
 end $$;
 drop function if exists public.zella_admin_staff_invite(uuid, uuid, text, text, text, text);
 drop function if exists public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean);
 drop index if exists public.business_invitations_one_open_staff;
+-- production's seat check, exactly (sql/baseline)
+create or replace function public.zella_team_capacity_trg()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if new.role <> 'owner' and not public.zella_entitlement_allows(new.business_id, 'team_members', 1) then
+    raise exception 'TEAM_LIMIT_REACHED';
+  end if;
+  return new;
+end $function$;
+do $$ begin
+  if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> '3cfa845dc9e75f1bc7ad6dd6b30dfe03' then
+    raise exception 'ROLLBACK_FAILED: zella_team_capacity_trg is not production''s version after the rollback';
+  end if;
+end $$;
 commit;

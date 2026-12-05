@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "8f6d508c9ca0f0048cd9a85c2be6a28c",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "60ff6953971a4169b021afc538bbd7d0",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -81,6 +81,8 @@ begin
   -- the business that owns the row, never only the one the page named (TEN-3)
   if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  -- D-173: an Admin invitation the business app made is never sent again from the admin path; nothing changes
+  if i.role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
   -- D-150: refused while the business is paused for payment (a dry run is recorded and goes ahead, D-125)
@@ -144,7 +146,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '8f6d508c9ca0f0048cd9a85c2be6a28c'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '60ff6953971a4169b021afc538bbd7d0'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
