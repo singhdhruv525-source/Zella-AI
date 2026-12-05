@@ -16,7 +16,7 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -d "$DB" -c "$1"; }
 MIG="$REPO/sql/zella_voice_model_list.sql"; RB="$REPO/sql/rollback/zella_voice_model_list_rollback.sql"
-LIVE=36ba71051bc6382c08e782d0a9754e20; MINE=2478f264400f6480a5e2a3751f24b52f
+LIVE=36ba71051bc6382c08e782d0a9754e20; MINE=6e2b144629b2d5b9adae64d2f0700e98
 cfg() { q "select md5(pg_get_functiondef('public.zella_assistant_config(uuid)'::regprocedure))"; }
 apply() { "${P[@]}" -d "$DB" -f "$1" 2>&1; }
 set_setting() { q "insert into platform_settings (key, value) values ('$1', '$2'::jsonb) on conflict (key) do update set value = excluded.value" > /dev/null; }
@@ -43,6 +43,8 @@ for v in '[]' '"not-a-list"' 'null' '["  "]' '["bad id!"]'; do
   out=$(apply "$MIG") && bad "applied with list $v" || {
     echo "$out" | grep -q 'SETTING_MISSING' && [ "$(cfg)" = $LIVE ] && ok "a list setting of $v is refused and nothing changes" || bad "list $v: $(echo "$out" | grep -m1 ERROR)"; }
 done
+set_setting voice_llm_vapi_models '[42]'
+[ "$(pre)" = "t|f|f|t|t" ] && ok "pre-apply check: a list with a number instead of a model id is not valid" || bad "pre-apply check, number in list: $(pre)"
 set_setting voice_llm_vapi_models '["test-llm-model"]'
 [ "$(pre)" = "t|t|f|t|t" ] && ok "pre-apply check: the model in use is not on the list" || bad "pre-apply check, model not listed: $(pre)"
 out=$(apply "$MIG") && bad "applied with the model in use missing from the list" || {
@@ -68,12 +70,15 @@ set_setting voice_llm_model '"test-unlisted-model"'
 q "delete from platform_settings where key = 'voice_llm_model'" > /dev/null
 [ "$(llm)" = "voice_llm_model null is not in Vapi's Anthropic model list" ] && ok "no model: the same problem as before" || bad "no model: $(llm)"
 set_setting voice_llm_model '"test-llm-model"'
-for v in DELETE '[]' '"test-llm-model"' 'null' '["", "  "]'; do
+for v in DELETE '[]' '"test-llm-model"' 'null' '["", "  "]' '["bad id!"]' '["test-llm-model", 42]' '["test-llm-model", null]' '["test-llm-model", ["x"]]'; do
   if [ "$v" = DELETE ]; then q "delete from platform_settings where key = 'voice_llm_vapi_models'" > /dev/null; else set_setting voice_llm_vapi_models "$v"; fi
-  [ "$(llm)" = "voice_llm_vapi_models is not set (the list of models the voice provider offers)" ] \
+  [ "$(llm)" = "voice_llm_vapi_models is not set or not valid (a JSON array of the model ids the voice provider offers)" ] \
     && [ "$(q "select public.zella_assistant_config('$B') ->> 'ready_to_send'")" = false ] \
     && ok "list setting $v: not ready, with the reason (fails closed)" || bad "list $v: $(llm)"
 done
+set_setting voice_llm_model '"42"'; set_setting voice_llm_vapi_models '[42]'
+[ "$(llm)" = "voice_llm_vapi_models is not set or not valid (a JSON array of the model ids the voice provider offers)" ] && ok "a number on the list is not a model id: not ready (checked each time the list is read)" || bad "numeric list: $(llm)"
+set_setting voice_llm_model '"test-llm-model"'
 set_setting voice_llm_vapi_models "[\"$OK_MODEL\", \"test-llm-model\"]"
 
 for i in 1 2; do out=$(apply "$RB") || { bad "rollback (run $i): $(echo "$out" | grep -m2 -E 'ERROR|CONTEXT' | tr '\n' ' ')"; break; }; done

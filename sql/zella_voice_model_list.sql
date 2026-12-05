@@ -6,9 +6,10 @@
 --   - A model on the list: accepted, exactly as before.
 --   - A model not on the list, or no model: the same problem as before ("voice_llm_model ... is not in Vapi's Anthropic
 --     model list"), so the assistant is not sent.
---   - The list missing, empty, not an array, or only blank entries: a new problem, "voice_llm_vapi_models is not set
---     (the list of models the voice provider offers)", and ready_to_send is false. It fails closed: never an empty list
---     that lets any model through.
+--   - The list missing, empty, not an array, or with any element that is not a string model id (letters, digits, dot,
+--     dash, underscore, colon; checked each time the function reads it, so a later bad edit of the setting is caught):
+--     a new problem, "voice_llm_vapi_models is not set or not valid (a JSON array of the model ids the voice provider
+--     offers)", and ready_to_send is false. It fails closed: never a list that lets any model through.
 -- Nothing else in the function changes. Who can do what after it: unchanged (service_role only, as before).
 -- This file names no model: the body is patched with patterns, and production's definition is kept in
 -- zella_function_archive (server only) for the exact rollback.
@@ -36,13 +37,15 @@ do $$
 declare
   sig constant text := 'public.zella_assistant_config(uuid)';
   v_prod constant text := '36ba71051bc6382c08e782d0a9754e20';
-  v_mine constant text := '2478f264400f6480a5e2a3751f24b52f';
+  v_mine constant text := '6e2b144629b2d5b9adae64d2f0700e98';
   -- the written list and its comment line (any ids; nothing here names one)
   p_list constant text := $r$  -- Vapi's Anthropic model list in [^\n]*\n  v_vapi_models text\[\] := array\[[^;]*\];$r$;
-  r_list constant text := $r$  -- the voice provider's model list: the platform setting voice_llm_vapi_models, a JSON array of model ids (AI-19)
-  v_vapi_models text[] := (select array_agg(btrim(x)) from jsonb_array_elements_text(case when jsonb_typeof(public.zella_setting('voice_llm_vapi_models', 'null'::jsonb)) = 'array' then public.zella_setting('voice_llm_vapi_models', 'null'::jsonb) end) x where btrim(x) <> '');$r$;
+  r_list constant text := $r$  -- the voice provider's model list: the platform setting voice_llm_vapi_models, a JSON array of model ids (AI-19),
+  -- checked each time it is read: any element that is not a string model id makes the whole list not valid (null)
+  v_vapi_models text[] := (select case when count(*) > 0 and bool_and(jsonb_typeof(e) = 'string' and (e #>> '{}') ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$') then array_agg(e #>> '{}') end
+    from jsonb_array_elements(case when jsonb_typeof(public.zella_setting('voice_llm_vapi_models', 'null'::jsonb)) = 'array' then public.zella_setting('voice_llm_vapi_models', 'null'::jsonb) end) e);$r$;
   p_check constant text := $r$  elsif v_model is null or not (v_model = any (v_vapi_models)) then$r$;
-  r_check constant text := $r$  elsif v_vapi_models is null then v_problems := v_problems || 'voice_llm_vapi_models is not set (the list of models the voice provider offers)'::text;
+  r_check constant text := $r$  elsif v_vapi_models is null then v_problems := v_problems || 'voice_llm_vapi_models is not set or not valid (a JSON array of the model ids the voice provider offers)'::text;
   elsif v_model is null or not (v_model = any (v_vapi_models)) then$r$;
   d text; v_new text; v_list jsonb; v_model text;
 begin
