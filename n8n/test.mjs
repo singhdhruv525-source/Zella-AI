@@ -2471,6 +2471,18 @@ test('the appointment date and time come from one place, inlined into the remind
   assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.time, eplan({ ...R, channel: 'email' }).prepare.p_vars.time);
   assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.date, eplan({ ...R, channel: 'email' }).prepare.p_vars.date);
 });
+const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join, relative } = await import('node:path');
+test('a worker checked out with Windows line endings still gets every shared part (CodeAnt, PR #608)', () => {
+  const src = new URL('./src/', import.meta.url).pathname;
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['sms-task-plan.js', 'sms-plan.js']) {
+    writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__FOLLOWUP_KINDS__') && !code.includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
+});
 
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
