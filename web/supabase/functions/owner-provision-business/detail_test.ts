@@ -311,7 +311,7 @@ Deno.test("business_detail: no caller numbers at all, calls is [] and the count 
 });
 
 // D-72 (owner, 4 Dec 2026): the Activity tab leaves out plan save rows unless the viewer is a Zella Voice owner.
-Deno.test("business_detail: plan save rows are read only for the Zella Voice owner; any other role, or none, leaves them out", async () => {
+Deno.test("business_detail: plan save rows are read only for a Zella Voice owner; any other role, or none, leaves them out", async () => {
   const neq = (qs: { table: string; filters: unknown[][] }[]) =>
     qs.filter((q) => q.table === "audit_logs").flatMap((q) => q.filters).filter((f) => f[0] === "neq" && f[1] === "action");
   const all = new Set(["businesses.view", "audit.view", "billing.view"]);

@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { endSessionsAfterChange, endsSessions, SESSIONS_NOT_ENDED } from "./access.ts";
+import { accessRole } from "./owner_flag.ts";
 
 const owner = { role: "zella_owner", is_active: true };
 const support = { role: "support_admin", is_active: true };
@@ -380,7 +381,7 @@ Deno.test("adminInvite checks readiness before inviteUserByEmail and reports a s
 
 // D-72 (owner, 4 Dec 2026): billing.plan_saved rows hold prices and Zella Voice's costs; only a Zella Voice owner reads
 // them on the admin pages. Every other admin role, and a missing role, never gets them (the rows are left out).
-Deno.test("audit rows: plan save rows are left out of the query for every role but the Zella Voice owner", () => {
+Deno.test("audit rows: plan save rows are left out of the query for every role but a Zella Voice owner", () => {
   const run = (role: string | null) => {
     const calls: unknown[][] = [];
     const q: Record<string, (...a: unknown[]) => unknown> = {};
@@ -388,7 +389,7 @@ Deno.test("audit rows: plan save rows are left out of the query for every role b
     applyAuditFilters(q, {}, null, role);
     return calls.filter((c) => c[0] === "neq");
   };
-  assertEquals(run("zella_owner"), [], "the Zella Voice owner reads every row");
+  assertEquals(run("zella_owner"), [], "a Zella Voice owner reads every row");
   for (const role of ["super_admin", "platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin", null, ""]) {
     assertEquals(run(role), [["neq", "action", "billing.plan_saved"]], `role ${role}`);
   }
@@ -422,4 +423,20 @@ Deno.test("audit export: a super admin's file has no plan save row; the owner's 
   assertEquals(superFile.includes("business.suspended"), true);
   const ownerFile = await fileFor("zella_owner");
   assertEquals(ownerFile.includes("billing.plan_saved") && ownerFile.includes("4900"), true, ownerFile);
+});
+
+// D-80 (owner, 4 Dec 2026): the partner is a Zella Voice owner too. index.ts passes ownerRole (owner_flag.ts accessRole),
+// so the partner reads plan save rows and an owner role the database doesn't count as an owner reads none (fails closed).
+Deno.test("audit rows: either Zella Voice owner reads plan save rows; an owner role the database refuses reads none", () => {
+  const neq = (role: string | null) => {
+    const calls: unknown[][] = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["order", "eq", "ilike", "gte", "lt", "or", "neq"]) q[m] = (...a: unknown[]) => { calls.push([m, ...a]); return q; };
+    applyAuditFilters(q, {}, null, role);
+    return calls.filter((c) => c[0] === "neq");
+  };
+  assertEquals(neq(accessRole("platform_operations", true)), [], "the partner");
+  assertEquals(neq(accessRole("zella_owner", true)), [], "the owner");
+  assertEquals(neq(accessRole("zella_owner", false)), [["neq", "action", "billing.plan_saved"]], "owner role without the database's flag");
+  assertEquals(neq(accessRole("billing_admin", false)), [["neq", "action", "billing.plan_saved"]], "another admin");
 });

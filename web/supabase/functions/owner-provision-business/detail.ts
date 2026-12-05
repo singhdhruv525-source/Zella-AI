@@ -19,7 +19,7 @@ export type DetailDeps = {
   // deno-lint-ignore no-explicit-any
   loadSetup: (admin: SupabaseClient, businessId: string) => Promise<any>;
   viewerId?: string;   // the signed in admin, for the support access record (BIZ-22)
-  viewerRole?: string | null;   // their platform role: plan save rows only for a Zella Voice owner (D-72); none = left out
+  viewerRole?: string | null;   // index.ts ownerRole (owner_flag.ts): plan save rows only for a Zella Voice owner (D-72, D-80); none = left out
 };
 
 type Row = Record<string, unknown>;

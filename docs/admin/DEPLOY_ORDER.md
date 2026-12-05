@@ -491,7 +491,8 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 ## Billing audit rows (pull request #257, replacing #211)
 
 `sql/zella_plan_audit_member_reads.sql` is built, not applied, and the `owner-provision-business` change is not
-deployed. Owner decisions of 4 Dec 2026: on the admin pages only the Zella Voice owner sees plan save rows (D-72);
+deployed. Owner decisions of 4 Dec 2026: on the admin pages only a Zella Voice owner (the owner or the
+partner, D-80) sees plan save rows (D-72);
 inside a business, staff and viewers see no billing row. Each step needs the owner's approval on its own, with a backup
 before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each other.
 
@@ -499,7 +500,7 @@ before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each oth
    `select polname, pg_get_expr(polqual, polrelid), polpermissive from pg_policy where polrelid = 'public.audit_logs'::regclass and polname like 'zella_audit_%';`
    returns `zella_audit_hide_plan_saves` with `(action <> 'billing.plan_saved'::text)` and `zella_audit_billing_roles`
    with the `starts_with` and `zella_has_role` expression, both `f`.
-2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't the Zella Voice
-   owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as the owner it shows them.
+2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
+   owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (refuses if
    either policy changed since; reopens the exposure), and redeploy the previous `owner-provision-business`.
