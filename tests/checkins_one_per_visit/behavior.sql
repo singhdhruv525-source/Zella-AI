@@ -88,4 +88,21 @@ do $$ begin
   assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000034') = 'pending', 'other messages are untouched';
 end $$;
 select 'PASS messages that are not check-ins are untouched';
+
+-- 6. a task that is not a check-in (on the same visit, just now) never holds a check-in back: only check-ins count
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000014', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011', 'Visit',
+   now() - interval '2 hours', now() - interval '1 hour', 'completed');
+delete from public.followup_tasks where business_id = 'c1000000-0000-0000-0000-000000000010' and id <> 'c1000000-0000-0000-0000-000000000035';
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000035', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000014', 'reschedule_confirmation', 'sms', now());
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000036', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000014', 'feedback_request', 'sms', now());
+do $$ begin
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000036') = 'pending',
+    'a check-in was held back by a task that is not a check-in';
+end $$;
+select 'PASS a task that is not a check-in, on the same visit, never holds a check-in back';
 rollback;
