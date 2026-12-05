@@ -38,6 +38,13 @@ declare s text;
     "public.zella_email_number_move_trg()": "b44d9626b5121b205e43232d6f5b4a0a"
   }';
 begin
+  -- sql/zella_business_number_moves.sql (PR #275) changes this file's consent note check to its wider rule when this
+  -- file is applied first; applied after it, this file would bring back the narrower check, so it refuses
+  -- (CodeAnt on #275, TEN-8). Its own function, already changed by that file, is accepted by the check further down.
+  if to_regprocedure('public.zella_number_move_note_names_receiver(text,uuid)') is not null
+     and to_regprocedure('public.zella_email_number_move_trg()') is null then
+    raise exception 'VERSION_MISMATCH: apply this file before sql/zella_business_number_moves.sql (its note rule replaces this one)';
+  end if;
   if to_regclass('public.number_moves') is null or not exists (
        select 1 from pg_description where objoid = to_regclass('public.number_moves') and objsubid = 0 and description like 'Zella Voice number moves%') then
     raise exception 'VERSION_MISMATCH: number_moves is missing: apply sql/zella_number_moves.sql (claude/aiphone-backend) first';
