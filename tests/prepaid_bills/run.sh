@@ -17,7 +17,8 @@
 # disputed subscription's renewal (A, proof that it was already handled); a new helper changed by hand (E, H).
 # CodeAnt round 5: a bill withdrawn while its invoice, item or finalize is on its way, then refused or its reply lost.
 # CodeAnt round 8: a refused credit on a withdrawn bill; an extra line price the binder refuses; the renewal with usage
-# opens on invoice.finalized, a $0 renewal and replays grant once (CodeAnt P1 on #689).
+# opens on invoice.finalized, a $0 renewal and replays grant once (CodeAnt P1 on #689); with the early bill unpaid,
+# a $0 renewal on invoice.finalized opens no period (CodeAnt round 13 on #689).
 # and on drift. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default
 # zpc_tpl), database ZT_DB (default zpc_prepaid). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -639,6 +640,21 @@ RAJ=$(inv in_AJR paid subscription_cycle cus_AJ sub_AJ 0 0 "$EAJ" price_AJ:10990
 evt invoice.finalized "$RAJ" > /dev/null; evt invoice.paid "$RAJ" > /dev/null; evt invoice.paid "$RAJ" > /dev/null
 [ "$(nper "$BAJ")/$(q "select (current_period_start = to_timestamp($EAJ)) from public.subscriptions where business_id = '$BAJ'")/$(bill "$BAJ" "granted_at is not null")" = "$((NAJ + 1))/t/t" ] \
   && ok "a \$0 renewal: finalized, then paid, then paid replayed: one grant" || bad "AJ $(nper "$BAJ")/$NAJ $(bill "$BAJ" "granted_at is not null")"
+# AK (CodeAnt round 13 on #689, §16.5 and A7.2): the early bill UNPAID, the $0 renewal carrying our credit arrives as
+# invoice.finalized: zella_prepaid_cycle_finalized runs the grant, which records the credit and the renewal on the bill
+# but opens no period (the stop holds until the bill is paid); the later invoice.paid of the same renewal opens none either
+BAK=$(mkbiz 'Test Kousa Salon' 'America/Chicago'); industry "$BAK" beauty-salon; plan "$BAK" apex 3 > /dev/null
+stripe_setup "$BAK" AK send_invoice '5 days'; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; full4 "$BAK" AK
+[ "$(bill "$BAK" "status || '|' || (paid_at is null)")" = "open|true" ] || bad "AK setup $(bill "$BAK" "status || '|' || (paid_at is null)")"
+move "$BAK" '-10 minutes'; EAK=$(bill "$BAK" "extract(epoch from period_start)::bigint"); NAK=$(nper "$BAK")
+RAK=$(inv in_AKR paid subscription_cycle cus_AK sub_AK 0 0 "$EAK" price_AK:109900 item:ii_AKC:-109900)
+evt invoice.finalized "$RAK" > /dev/null
+[ "$(q "select (current_period_start = to_timestamp($EAK)) from public.subscriptions where business_id = '$BAK'")/$(bill "$BAK" "credit_status || '|' || coalesce(renewal_invoice_id, '-') || '|' || (granted_at is null)")/$(nper "$BAK")/$(stop "$BAK" stopped)" = "f/applied|in_AKR|true/$NAK/true" ] \
+  && ok "the early bill unpaid, the \$0 renewal with our credit on invoice.finalized: the renewal is kept on the bill, no period opens, the stop holds (CodeAnt round 13 on #689)" \
+  || bad "AK finalized $(q "select current_period_start = to_timestamp($EAK) from public.subscriptions where business_id = '$BAK'") $(bill "$BAK" "credit_status || '|' || coalesce(renewal_invoice_id, '-') || '|' || (granted_at is null)") $(nper "$BAK")/$NAK $(stop "$BAK" stopped)"
+evt invoice.paid "$RAK" > /dev/null
+[ "$(q "select (current_period_start = to_timestamp($EAK)) from public.subscriptions where business_id = '$BAK'")/$(nper "$BAK")" = "f/$NAK" ] \
+  && ok "then the same renewal's invoice.paid: still no period while the early bill is unpaid" || bad "AK paid $(nper "$BAK")/$NAK"
 
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"
