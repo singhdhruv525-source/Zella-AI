@@ -393,7 +393,8 @@ Rules that make it safe:
     Nothing is refunded automatically (G-08).
 - **Emails.** The early bill uses the invoice email (C1) with owner-paid words; reminders at 3 days and 1 day before
   ("Pay by {date} to keep your service on"); "Paid in advance, thank you" on payment; on the renewal date, if unpaid,
-  "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice. Dates on the
+  "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice, whether the early bill is paid or not (the early bill's own
+  C9 or C10 says where things stand). Dates on the
   business's own clock (`DB-10`).
 - **Auto pay ON is unchanged**: no early bill; Stripe charges at renewal.
 - **Sandbox proofs** (A18): a subscription-scoped pending negative item lands on the renewal invoice; a $0

@@ -66,7 +66,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`), **except** a $0 renewal invoice covered by a paid early bill's credit (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2): no C1 and no C3 for it, because the early bill already had its own | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`), **except** a $0 renewal invoice carrying an early bill's credit (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2), whether that early bill is paid or not: no C1 and no C3 for it. The early bill has its own emails: C9 when paid, C10 when still unpaid on the renewal date. A "Paid" email for that $0 invoice would be untrue while the plan bill is unpaid (NN-11) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
@@ -80,8 +80,8 @@ can turn it off in Settings › Billing › Emails).
 **The early bill (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2) in one place:** issued 7 days before the renewal date →
 C1 (owner-paid words); 3 days before → C8; 1 day before → C5; paid before the renewal date → C9; unpaid on the renewal
 date → C10; paid after that → D6. A bill voided and reissued on a plan change (A7.3) → C4 for the old one and C1 for the
-new one, which says it replaces the earlier bill and keeps the same renewal date. The $0 renewal invoice covered by the
-credit → no C1 and no C3. Auto-debit on → none of these; Stripe charges at renewal.
+new one, which says it replaces the earlier bill and keeps the same renewal date. The $0 renewal invoice carrying the
+credit → no C1 and no C3, whether the early bill is paid or not. Auto-debit on → none of these; Stripe charges at renewal.
 
 ### D. Failed payment and pause
 
@@ -237,7 +237,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - One test per email (every active email; D5 is retired): the right event sends exactly one email with the right
   content; a repeated event sends none. D5: nothing queues it, and a D5 already queued is held
   (tests/billing_stop_words/run.sh, #699).
-- A $0 renewal invoice covered by a prepaid early bill's credit sends no C1 and no C3.
+- A $0 renewal invoice carrying an early bill's credit sends no C1 and no C3, with the early bill paid (then C9 only) or unpaid (then C10 only).
 - Paying the same invoice by the email link and in the app at once charges it once.
 - Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date (C1) with its reminders (C8 at 3
   days, C5 at 1 day); paid by the renewal date, C9 and no stop; unpaid on the renewal date, C10, service stops at once
