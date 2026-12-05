@@ -238,6 +238,18 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
+  on origin/main applies 93 of the 114 pending files in deploy order (`docs/admin/deploy-order.txt`), each run twice and
+  rolled back exactly. 21 fail at their apply, from 10 causes: `zella_business_email_send` is written for a
+  `zella_prepare_email` that production no longer has; three pairs of pending files change the same production
+  function and neither accepts the other's version (`zella_live_switches` and `zella_texting_sender`,
+  `zella_usage_month` and `zella_plan_limits_closed`, `zella_plan_catalog_lock` and `zella_stripe_plan_guard`);
+  `zella_contact_window` waits for its rebuild on live switches (#237), and the date files with it; four email files
+  need files from branches not on main, and `zella_email_emergency_ack` pins the branch draft of
+  `zella_emergency_ack_check`. Three security tests fail after `zella_industry_launch_gate.sql` (INDUSTRY_NOT_LAUNCHED).
+  Open for the owner: which file of each pair is rebuilt, and each fix as its own pull request
+  (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal").
+
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
@@ -1344,6 +1356,12 @@ Waiting on the owner:
   trial setup (REQ-BIL-12) instead of a first payment.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
+  so two files that edit the same function from production's version both pass alone and refuse each other in a
+  release, and a guard pinned to a draft passes until the real order runs (PR #277). Before a release run
+  `tests/release_rehearsal/run.sh`; when a migration is added, list it in `docs/admin/deploy-order.txt` in the same pull
+  request.
 
 - Callback scheduling follows the viewer read-only rule (TEN-9). A policy on the callback table cannot enforce it
   for a privileged RPC. Both staff scheduling entry points must check editing permission for the callback's business

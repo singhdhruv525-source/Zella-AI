@@ -229,3 +229,58 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+
+## Release rehearsal (QA-5; 5 Dec 2026)
+
+The order of every pending file is now also kept machine readable in `docs/admin/deploy-order.txt`, one file per line
+in apply order. The sections above stay the explanation in words; the two change together, in the same pull request
+as the migration they are about. The sections above give the order only for the files they cover, in prose, so they
+can't be parsed reliably; the text file is the one the rehearsal reads.
+
+- **Pending** means a file of `sql/` that is neither in `sql/MANIFEST` (applied after the baseline) nor in
+  `docs/admin/before-baseline.txt` (the files from before the 4 Nov 2026 baseline: every file of the repository's
+  first import that `sql/MANIFEST` doesn't list; none is "built, not applied" in `docs/SCHEMA_STATUS.md`). On 5 Dec 2026:
+  114 pending files, 133 applied, 124 before the baseline.
+- `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
+  unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
+  it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
+  read committed transaction and runs it a second time (DB-2), runs the security suite, rolls everything back newest
+  first and checks the schema after each rollback against the snapshot taken before that file's apply (functions with
+  their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
+  again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
+- A line may say `skip: <reason>` (a file that needs data or an external precondition; the reason is printed) or
+  `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only those objects are left out of the exact
+  comparison, and they are printed). Eleven rollbacks keep a table or a column with its rows; each says so in its header.
+- Where two pending files change the same production function and neither accepts the other's version, one of them
+  must be rebuilt on the other. Until then the order puts first the file more others build on:
+  `zella_live_switches` before `zella_texting_sender` (`zella_prepare_sms`), `zella_usage_month` before
+  `zella_plan_limits_closed` (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard`
+  (`zella_admin_plan_save`). Which one is rebuilt is the owner's decision.
+
+**Result on origin/main (e4430847, 5 Dec 2026, `--keep-going`): FAILED.** 93 of 114 files apply, run twice and roll
+back exactly (with the 11 declared keeps), and apply again to the same state. 21 files fail at their apply (10 causes;
+the other 11 fail because a file they build on failed), and 3 security tests that pass on production fail after the
+pending files. Nothing was fixed here; each needs its own pull request:
+
+| File | Step | Cause |
+|---|---|---|
+| `zella_business_email_send` | apply | `VERSION_MISMATCH` on `zella_prepare_email`: it accepts production's 18 Nov version (169dc4af…) or caller verification's (d0d67a38…), but production has 4e6e89a8… since `zella_message_gate_no_plan` (in `sql/MANIFEST`). Must be rebuilt on production's version |
+| `zella_email_action_buttons` | apply | builds on `zella_business_email_send`'s versions of `zella_prepare_email` (follows from the row above) |
+| `zella_texting_sender` | apply | `VERSION_MISMATCH` on `zella_prepare_sms`: it and `zella_live_switches` both change production's version and neither accepts the other's |
+| `zella_texting_range_guard` | apply | needs `zella_texting_sender` |
+| `zella_plan_limits_closed` | apply | `VERSION_MISMATCH` on `zella_entitlement_allows`: it and `zella_usage_month` both change production's version and neither accepts the other's |
+| `zella_extra_number_capacity` | apply | needs `zella_plan_limits_closed` |
+| `zella_stripe_plan_guard` | apply | `VERSION_MISMATCH` on `zella_admin_plan_save`: it and `zella_plan_catalog_lock` both change production's version and neither accepts the other's |
+| `zella_contact_window` | apply | `VERSION_MISMATCH` on `zella_claim_callbacks`: on main it is written for production's version, but `zella_live_switches` comes first (section "Billing chain": live switches first, contact window rebuilt on top in pull request #237, not on main yet) |
+| `zella_business_clock`, `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | apply | each needs `zella_contact_window` through `zella_business_clock` or `zella_ai_dates` (`zella_money_dates` also needs rebuilding, section "Billing chain") |
+| `zella_email_emergency_ack` | apply | `VERSION_MISMATCH` on `zella_emergency_ack_check`: written for the `claude/aiphone-backend` draft (45126269…); main's `zella_emergency_ack.sql` makes b09662f7… (the PR #277 pattern) |
+| `zella_email_industry_updates`, `zella_email_safety_lines` | apply | need `sql/zella_admin_industries.sql` (branch `claude/industries-backend`), which is not on main |
+| `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
+| `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
+| `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
+
+The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
+production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending
+file applied: `appointment_records`, `call_privacy`, `callback_scheduling`, `caller_and_courtesy`, `invitations`,
+`lifecycle`, `mfa`, `platform_alerts`, `platform_roles`, `record_files`. The rehearsal lists them every run and fails only
+on a test that passes on production and fails after the pending files. `callback_scheduling` passes after them.
