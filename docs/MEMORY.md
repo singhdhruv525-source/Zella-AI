@@ -627,6 +627,11 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
+  existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
+  a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
+  out or says which was wrong. The database checks the match, never the model. Otherwise the message becomes a new,
+  separate contact labeled with what the caller said, for staff to link. Not built yet: its own pull request.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
