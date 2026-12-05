@@ -497,6 +497,8 @@ html[data-zella-theme="glass"]:has(.ba-root) .zgc-panel::before { opacity: 0.06;
 .zgc-autopay-row { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-3); }
 .zgc-autopay-label { font-weight: 600; color: var(--zella-text); }
 .zgc-autopay-note { margin: 0; color: var(--zella-text-2); font-size: var(--zella-text-sm); }
+/* 44 px taps (UX-19): the switch keeps its 44 by 26 track; a clear layer around it takes taps 44 px tall */
+.zgc .ba-switch::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--zella-tap-min); transform: translateY(-50%); }
 
 /* ---- Add ons in the receipt panel (owner, 27 Nov 2026): tick box rows, grouped minutes, texts, emails ---- */
 .zgc-addons { display: grid; gap: var(--zella-space-3); margin-top: var(--zella-space-2); padding-top: var(--zella-space-3); border-top: 1px solid var(--zella-border); }

@@ -31,16 +31,14 @@ const SHOTS = process.env.SHOTS ?? path.join(process.cwd(), "crm-pay-shots");
 if (!["localhost", "127.0.0.1"].includes(new URL(APP).hostname)) { console.error("APP_URL must be a local preview"); process.exit(2); }
 fs.mkdirSync(SHOTS, { recursive: true });
 let fails = 0, passes = 0;
-// every button and link of the checkout is at least 44 px tall (UX-19)
-const smallTargets = (page) => page.evaluate(() => [...document.querySelectorAll(".zgc button, .zgc a")].filter((e) => e.offsetParent && !e.closest(".zgc-bank-preview, .zgc-mock"))
-  .map((e) => [e.textContent.trim().slice(0, 24), Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44));
-// the Payments panel: every button and link takes a tap 44 px tall and 44 px wide (UX-19, main's decision 5 Dec 2026).
-// Checked where a finger lands: the edges of a 44 px square around the control's center must hit the control, so the
-// Auto pay switch (a 44 by 26 track) passes only when its tap area really is 44 px tall.
-const smallPanelTargets = (page) => page.evaluate(() => {
+// 44 px taps (UX-19; main's decision, 5 Dec 2026: it applies to the CRM too). Checked where a finger lands: the edges of
+// a 44 px square around a control's center must hit the control, so a switch with a 26 px track passes only when its tap
+// area really is 44 px. A link inside a sentence is exempt, as in WCAG 2.5.8 (inline): the checkout's consent line.
+const smallTaps = (page, scope, skip = "") => page.evaluate(([scope, skip]) => {
   const out = [];
-  for (const e of document.querySelectorAll(".zpay button, .zpay a")) {
-    if (!e.offsetParent) continue;
+  for (const e of document.querySelectorAll(`${scope} button, ${scope} a`)) {
+    if (!e.offsetParent || (skip && e.closest(skip))) continue;
+    if (e.tagName === "A" && getComputedStyle(e).display === "inline" && e.closest("p, label")) continue;
     e.scrollIntoView({ block: "center", inline: "center" });
     const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const hits = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
@@ -49,7 +47,11 @@ const smallPanelTargets = (page) => page.evaluate(() => {
   }
   window.scrollTo(0, 0);
   return out;
-});
+}, [scope, skip]);
+// every button and link of the checkout (Stripe's picture and the bank's preview are Stripe's own)
+const smallTargets = (page) => smallTaps(page, ".zgc", ".zgc-bank-preview, .zgc-mock");
+// the Payments panel: the Auto pay switch, Update card, Pay now, View and Buy
+const smallPanelTargets = (page) => smallTaps(page, ".zpay");
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (ok) passes++; else fails++; };
 const BIZ = "00000000-0000-4000-8000-0000000000b1", OPEN = "00000000-0000-4000-8000-0000000000e2";
 const WIDTHS = [{ name: "1440", viewport: { width: 1440, height: 900 } }, { name: "390", viewport: { width: 390, height: 844 } }, { name: "320", viewport: { width: 320, height: 700 } }];
