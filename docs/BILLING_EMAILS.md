@@ -233,7 +233,9 @@ Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everyt
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
 adds its email here in the same change.
 
-**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Every billing email gets `hasCard` and, only when
+**Facts and dates (sql/zella_billing_email_fixes.sql, 2 Dec 2026).** Applied before `sql/zella_stripe_owner_pay.sql`,
+which adds `invoiceId` to the invoice emails on this file's trigger (owner decision, 4 Dec 2026;
+`docs/admin/DEPLOY_ORDER.md`). Every billing email gets `hasCard` and, only when
 Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
 never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
 is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
@@ -250,7 +252,7 @@ and 105% are always sent. The other Must emails that touch money are E14 (plan c
 D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
 needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
 queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
-the pause (5 days, `pause_after_days`) has not, with the unpaid invoice's number and amount due, the read only day and
+the pause (5 days, `pause_after_days`; the owner decided on 4 Dec 2026 that everything stops at the first failed plan payment, `BIL-6`, so the read only stage and this email must change) has not, with the unpaid invoice's number and amount due, the read only day and
 the pause moment on the business's clock; Stripe subscriptions only; no unpaid invoice on file means no email and an
 alert for a person; the start is audited (`billing.read_only_started`).
 

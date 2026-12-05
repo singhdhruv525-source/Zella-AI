@@ -7,7 +7,7 @@ import { clientIp } from "../_shared/client_ip.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PERMISSIONS, RESTRICTED_ROLES, settingsHandlers } from "./settings.ts";
 import { resolveUsers } from "./users.ts";
-import { freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
+import { codeEnteredAt, FRESH_CODE_MAX_AGE_SECONDS, freshCodeGate, mfaGate, tokenAal } from "./mfa_gate.ts";
 import { ONBOARDING_PERMISSIONS, cleanSpam, documentsReady, loadOnboarding, onboardingHandlers } from "./onboarding.ts";
 import { PLATFORM_PERMISSIONS, platformHandlers, APPROVER_ACTIONS } from "./platform.ts";
 import { PROVIDER_PERMISSIONS, providerHandlers } from "./providers.ts";
@@ -3307,7 +3307,9 @@ Deno.serve(withCors(async (req: Request) => {
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, role);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
-    const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role);
+    const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
+    const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role,
+      enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
     const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
     const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);

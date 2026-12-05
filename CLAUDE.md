@@ -20,8 +20,10 @@ Update them in the same pull request as the change:
 
 - **A new or changed feature or page:** update `docs/PRODUCT.md`, and `docs/ARCHITECTURE.md` when the design
   changes (`ARC-11`).
-- **A schema change:** regenerate `docs/BACKEND_SCHEMA.md` from an isolated copy of the production schema. Add the
-  purpose of any new table in the generator. Update `docs/SCHEMA_STATUS.md` once the migration is applied.
+- **A schema change:** add the purpose of any new table in `docs/generators/backend_schema.py` and list the file in
+  `docs/SCHEMA_STATUS.md` (built, not applied). `docs/BACKEND_SCHEMA.md` shows only what is live: regenerate it from the
+  isolated copy of production (`tests/lib/build_live.sh`, the baseline plus `sql/MANIFEST`) in the pull request that
+  records the migration as applied to production, never for built but unapplied work (owner, 4 Dec 2026).
 - **A UI change:** follow `docs/DESIGN_SYSTEM.md`, and update it if a token or component changes.
 - **Anything that changes what is live, a decision, or a lesson:** update `docs/MEMORY.md`.
 

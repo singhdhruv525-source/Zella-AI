@@ -28,6 +28,7 @@ GROUPS = [
         "platform_role_permissions": "Which named permissions each platform role has.",
         "platform_admin_grants": "Per-admin grants a Zella Voice owner gives (approvals.decide: may approve discounts and Custom prices); revoked, never deleted.",
         "platform_partner": "The Zella Voice owner's partner: at most one platform admin, named or cleared only by the owner with a reason; with the owner, the only approver (server only).",
+        "admin_mfa_permits": "A short lived permit to verify an admin's additional authenticator, written after a fresh code from an existing one and used up on verification (server only).",
         "live_switch_approvals": "Each yes to a request to switch a live switch on, with the role it was given in; on needs the owner's and the partner's (server only).",
         "live_switch_stop_asks": "An admin's ask to the owner and the partner to switch something off, open until switched off or dismissed with a reason (server only).",
         "sensitive_approvals": "Two-person approval for risky actions (exports, erasure, role changes).",
@@ -413,7 +414,9 @@ def main():
     w("triggers, and every function with who may call it. How the parts work together is in `docs/ARCHITECTURE.md`;\n")
     w("which migration is applied to production is in `docs/SCHEMA_STATUS.md`.\n\n")
     w("**Generated, do not edit by hand.** Run `docs/generators/backend_schema.py` against an isolated copy of the\n")
-    w("production schema and commit the result with the migration that changed it. Table purposes live in that script.\n")
+    w("production schema (`tests/lib/build_live.sh`: the baseline plus `sql/MANIFEST`). It shows only what is live: commit\n")
+    w("the result in the pull request that records a migration as applied to production, never for built but unapplied\n")
+    w("work. Table purposes live in that script.\n")
     w("It reads the catalog only, never rows.\n\n")
     npol = sum(len(t["pol"] or []) for t in tables.values())
     nrls = sum(1 for t in tables.values() if t["rls"])

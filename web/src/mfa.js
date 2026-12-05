@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { latestOnly } from "./crm/workspaceScreen.js";
 import { supabase } from "./supabase";
 import { gateState } from "./mfaGate.js";
+import { pendingFactorAction } from "./mfaPending.js";
 
 // Two-step sign-in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
@@ -71,12 +72,14 @@ export async function mfaStatus() {
 }
 
 // Starts setting up an authenticator app; returns the QR code (SVG data URL) and the secret to type in by hand.
-export async function startMfaEnrollment() {
+export async function startMfaEnrollment(existingCode = null) {
+  if (existingCode !== null) await verifyMfaCode(existingCode);
   // Remove any half-finished set-up first, so a retry works.
   const { data } = await supabase.auth.mfa.listFactors();
   for (const f of data?.all ?? []) if (f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   const { data: enrolled, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `Authenticator ${new Date().toISOString().slice(0, 19).replace("T", " ")}` });   // unique per person: Supabase refuses two with the same name
   if (error) throw new Error(/disabled|not enabled/i.test(error.message) ? "Two step sign in isn't switched on for this Zella Voice project yet (Supabase, Authentication, multi factor)." : error.message);
+  if (existingCode !== null) await adminAction("me_mfa_authorize_add", { factorId: enrolled.id });
   return { factorId: enrolled.id, qr: enrolled.totp.qr_code, secret: enrolled.totp.secret };
 }
 
@@ -104,7 +107,13 @@ export async function finishMfaEnrollment(factorId, code) {
     // dropped only when no attempt for it may have turned it on. Any other failure is remembered as such an attempt.
     if (!/invalid|expired/i.test(error.message)) markMaybeOn(owner, factorId);
     else if (!pending().some((p) => p.factorId === factorId && p.userId === owner && p.maybeOn)) dropPending(owner, factorId);
-    throw Object.assign(new Error(/invalid|expired/i.test(error.message) ? "That code didn't work. Try the newest one." : error.message), { maybeOn: !/invalid|expired/i.test(error.message) });
+    // An admin's extra authenticator is refused by the database once its permit (5 minutes after the code from the
+    // existing app) has run out; Supabase reports that as a database error, never with our words (UX-10).
+    const words = /invalid|expired/i.test(error.message) ? "That code didn't work. Try the newest one."
+      : admin !== false && /ADMIN_MFA_ADD_REQUIRES_FRESH_CODE|database error|internal/i.test(error.message)
+        ? "The new authenticator wasn't turned on. If you started more than 5 minutes ago, start again with a new code from your existing authenticator app."
+        : error.message;
+    throw Object.assign(new Error(words), { maybeOn: !/invalid|expired/i.test(error.message) });
   }
   if (admin !== false) await recordAdminMfaAdded(factorId, owner);
 }
@@ -155,6 +164,11 @@ async function recordAdminMfaAdded(factorId, owner) {
       dropPending(owner, factorId);
       return true;
     }
+    // only a verified authenticator can be confirmed; one never verified (a refused or abandoned set up) or gone
+    // leaves the list instead of being retried for ever (mfaPending.js)
+    const { data: mine, error: listError } = await supabase.auth.mfa.listFactors();
+    if (listError) throw listError;
+    if (pendingFactorAction(factorId, mine?.all) === "drop") { dropPending(owner, factorId); return true; }
     const done = await adminAction("me_mfa_added", { factorId });
     if (done?.factorId !== factorId) throw new Error("the server did not confirm the entry");
     if (!(await sameAccount())) throw new Error("another account signed in meanwhile");

@@ -32,13 +32,14 @@ export async function endSessionsAfterChange(admin: SupabaseClient, userId: stri
 
 // ACC-30: an admin's own two step sign in and password changes go through the server, so they are audited and the
 // "keep at least one authenticator" rule (ACC-01) holds on the server too. Any active admin, for their own account
-// only (index.ts lets SELF actions through for every role, like me_admin). me_mfa_remove and me_password_change also
-// need a fresh code (mfa_gate.ts FRESH_CODE_ACTIONS).
+// only (index.ts lets SELF actions through for every role, like me_admin). Authorizing an additional factor,
+// removing one, and setting a password also need a fresh code (mfa_gate.ts FRESH_CODE_ACTIONS).
 export const SELF = "self";
 export const ACCESS_PERMISSIONS: Record<string, string> = {
   security_refusals: "security.view",
   audit_export: "audit.view",
   me_mfa_added: SELF,
+  me_mfa_authorize_add: SELF,
   me_mfa_remove: SELF,
   me_password_change: SELF,
 };
@@ -189,7 +190,7 @@ export const actionText = (a: string) => LABELS[a] ?? a.replace(/[._]/g, " ");
 type Kit = { InputError: new (message: string, status?: number) => Error; requireId: (v: unknown, label?: string) => string };
 type Factor = { id: string; status?: string; factor_type?: string; friendly_name?: string | null };
 
-export function accessHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: Kit, role: string | null = null) {
+export function accessHandlers(admin: SupabaseClient, fields: Json, userId: string, kit: Kit, role: string | null = null, enrollmentExpiresAt: number | null = null) {
   const { InputError, requireId } = kit;
 
   const verifiedFactors = async (): Promise<Factor[]> => {
@@ -259,6 +260,16 @@ export function accessHandlers(admin: SupabaseClient, fields: Json, userId: stri
       }
       const stamp = new Date().toISOString().slice(0, 10);
       return { csv: lines.join("\r\n") + "\r\n", rows: rows.length, truncated, filename: `zella-voice-audit-log-${stamp}.csv`, filters };
+    },
+    me_mfa_authorize_add: async () => {
+      const factorId = requireId(fields.factorId, "authenticator");
+      if (enrollmentExpiresAt === null) throw new InputError("Enter a new code from your existing authenticator app.", 403);
+      const { data, error } = await admin.rpc("zella_authorize_admin_mfa_add", {
+        p_user_id: userId, p_factor_id: factorId, p_expires_at: new Date(enrollmentExpiresAt * 1000).toISOString(),
+      });
+      if (error) throw error;
+      if (data !== true) throw new InputError("This setup could not be approved. Start again with a new code from your existing authenticator app.", 403);
+      return { factorId };
     },
     // The browser has just verified a new authenticator (Supabase Auth); record it once it is really in the list.
     // Recorded once per authenticator: a retry after a lost answer finds its entry already there and writes nothing.

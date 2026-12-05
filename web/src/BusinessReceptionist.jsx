@@ -5,6 +5,8 @@ import { Field, Pill } from "./BusinessUI";
 import { Empty, Notice, friendly, orThrow, useLoad } from "./BusinessShared";
 import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
+import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
+import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -60,6 +62,16 @@ function Editor({ agent, base, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null); // { versionId, errors }
   const [problem, setProblem] = useState("");
+  // how the server handles emergencies (UX-1): "always" once sql/zella_tool_policy_shared.sql is applied, "setting"
+  // before (or after its rollback), "unknown" when it couldn't be asked, null while asking
+  const [emergencyPolicy, recheckEmergencyPolicy] = useEmergencyPolicy();
+  // Try again on the notice below asks the server again (UX-1): checking while it waits, then its answer
+  const [policyRetry, setPolicyRetry] = useState({ checking: false, tries: 0 });
+  const checkNotice = emergencyCheckNotice(emergencyPolicy, policyRetry);
+  async function retryEmergencyPolicy() {
+    setPolicyRetry((r) => ({ checking: true, tries: r.tries + 1 }));
+    try { await recheckEmergencyPolicy(); } finally { setPolicyRetry((r) => ({ ...r, checking: false })); }
+  }
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e });
 
   async function saveAndCheck(event) {
@@ -71,12 +83,22 @@ function Editor({ agent, base, onSaved }) {
     setProblem("");
     setResult(null);
     try {
+      // asked again right before saving: a screen opened before the migration never writes the setting it no longer uses
+      const policyNow = await recheckEmergencyPolicy();
+      // the owner changed the emergency switch but the server couldn't say whether it still uses it: save nothing rather
+      // than drop the change quietly (UX-1); "always" keeps the stored value as before
+      if (policyNow !== "setting" && policyNow !== "always" && form.emergency_enabled !== (rules.emergency_enabled !== false)) {
+        setProblem("Couldn't check how emergencies are handled, so nothing was saved. Try again.");
+        return;
+      }
       const config = {
         ...base,
         system_prompt: form.system_prompt.trim(), personality: form.personality.trim() || null, tone: form.tone.trim() || null,
         escalation_rules: {
           ...rules, transfer_enabled: form.transfer_enabled, transfer_number: form.transfer_enabled ? form.transfer_number : rules.transfer_number ?? null,
-          after_hours_mode: form.after_hours_mode, emergency_enabled: form.emergency_enabled,
+          after_hours_mode: form.after_hours_mode,
+          // written only while the business's setting still decides; otherwise the stored value passes through untouched
+          ...(policyNow === "setting" ? { emergency_enabled: form.emergency_enabled } : {}),
           triggers: form.triggers,
         },
         knowledge_base: { ...(base.knowledge_base ?? {}), restrictions: form.restrictions.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 50) },
@@ -128,11 +150,22 @@ function Editor({ agent, base, onSaved }) {
           {form.transfer_enabled && (
             <Field label="Pass calls to" bare full><PhoneField value={form.transfer_number} onChange={set("transfer_number")} label="Transfer number" /></Field>
           )}
-          <label className="ba-check full"><input type="checkbox" checked={form.emergency_enabled} onChange={set("emergency_enabled")} /><span>Treat emergencies as urgent (flag the call and alert the owners at once)</span></label>
+          {emergencyPolicy === "setting" && (
+            <label className="ba-check full"><input type="checkbox" checked={form.emergency_enabled} onChange={set("emergency_enabled")} /><span>Treat emergencies as urgent (flag the call and alert the owners at once)</span></label>
+          )}
+          {/* AI-4 (owner, 4 Dec 2026): said only when the server says so (zella_emergencies_always_on) */}
+          {emergencyPolicy === "always" && <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>}
+          {checkNotice && (
+            <div className="ba-banner full ba-check-notice" role="status" aria-live="polite">
+              <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
+              <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
+            </div>
+          )}
+          {emergencyPolicy === null && <p className="ba-muted full">Checking how emergencies are handled…</p>}
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
               <legend>Pass a call to a person only when</legend>
-              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead. Emergencies follow the setting above.</p>
+              <p className="ba-muted">Zella Voice checks this on every call: other calls get a message or a callback instead.{handoverEmergencyNote(emergencyPolicy) && ` ${handoverEmergencyNote(emergencyPolicy)}`}</p>
               {HANDOVER.map(([k, label]) => (
                 <label key={k} className="ba-check"><input type="checkbox" checked={form.triggers.includes(k)}
                   onChange={(e) => setForm({ ...form, triggers: e.target.checked ? [...form.triggers, k] : form.triggers.filter((t) => t !== k) })} /><span>{label}</span></label>
