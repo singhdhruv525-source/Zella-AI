@@ -41,6 +41,9 @@ before=$(state)
 check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
 [ -n "$check" ] && [ "$("${P[@]}" -d "$DB" -c "$check")" = "1|2" ] && ok "the DEPLOY_ORDER pre-apply check counts the existing rows (1 text, 2 emails)" \
   || bad "DEPLOY_ORDER pre-apply check: $("${P[@]}" -d "$DB" -c "$check" 2>&1 | tr '\n' ' ')"
+# the history counts run before the triggers are created, so they never hold the trigger locks during the scan
+cl=$(grep -n "existing outgoing rows that would not pass today" "$M" | head -1 | cut -d: -f1); tl=$(grep -n "^create trigger zella_dispatch_destination" "$M" | head -1 | cut -d: -f1)
+[ -n "$cl" ] && [ -n "$tl" ] && [ "$cl" -lt "$tl" ] && ok "the history counts run before the triggers are created" || bad "the counts run after the trigger DDL (count line $cl, trigger line $tl)"
 apply "$HERE/cases.sql" > /dev/null && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-05 is open)"
 out=$(apply "$M") && ok "applies" || bad "apply: $out"
 echo "$out" | grep -q "would not pass today (not changed): 1 texts, 2 emails" && ok "existing rows counted (1 text, 2 emails), the same as the DEPLOY_ORDER check" || bad "count: $out"

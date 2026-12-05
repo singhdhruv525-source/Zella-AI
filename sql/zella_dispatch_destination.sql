@@ -29,6 +29,9 @@
 --     (zella_complete_followup_task); an owner email is marked failed (zella_finish_owner_email). Growing delays and a
 --     dead letter queue (ARC-4) are not part of this file. A retry under the same dedupe key is checked too: the guard
 --     runs on the attempted insert before its duplicate key is found.
+--   - a retry under an existing dedupe key (the log functions requeue the stored row, and the worker sends to the
+--     destination it passed) must name exactly that row's customer and destination (same +E.164 or address); another
+--     customer, no customer, or another member's number is refused, and the stored row stays as it was.
 --   - on an update the guard runs only when the destination, the customer, the business or the direction changes: a
 --     status or receipt update is untouched, and clearing a destination (erasure) is allowed. A customer deleted later
 --     keeps its history: customer_id set to null by the foreign key (the customer row is already gone) passes; clearing
@@ -50,7 +53,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 076e1c91cd768e1b325ff17b159cc4ef
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 26e8bbc365c368f281c983d9b3dbc024
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -72,7 +75,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "076e1c91cd768e1b325ff17b159cc4ef"
+    "public.zella_dispatch_destination_guard()": "26e8bbc365c368f281c983d9b3dbc024"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -125,7 +128,7 @@ end $$;
 create or replace function public.zella_dispatch_destination_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_channel text := case when tg_table_name = 'sms_messages' then 'sms' else 'email' end;
-  v_new text; v_old text; v_same_customer boolean;
+  v_new text; v_old text; v_same_customer boolean; v_key text; v_found boolean; v_prev_customer uuid; v_prev_to text;
 begin
   if new.direction is distinct from 'outbound' then return new; end if;
   v_new := case when v_channel = 'sms' then to_jsonb(new) ->> 'to_number' else to_jsonb(new) ->> 'to_email' end;
@@ -144,6 +147,24 @@ begin
     raise exception 'DESTINATION_MISMATCH: an outgoing % goes only to the customer it names, or to an active member of its business', v_channel
       using errcode = 'check_violation';   -- 23514, as the other tenant guards
   end if;
+  -- a retry under an existing dedupe key (the log functions requeue the stored row and the worker sends to the value
+  -- it passed) must name that row's customer and destination exactly; anything else is refused
+  v_key := new.metadata ->> 'dedupe_key';
+  if tg_op = 'INSERT' and v_key is not null then
+    if v_channel = 'sms' then
+      select true, m.customer_id, m.to_number into v_found, v_prev_customer, v_prev_to from public.sms_messages m
+       where m.business_id = new.business_id and m.metadata ->> 'dedupe_key' = v_key;
+    else
+      select true, m.customer_id, m.to_email into v_found, v_prev_customer, v_prev_to from public.email_messages m
+       where m.business_id = new.business_id and m.metadata ->> 'dedupe_key' = v_key;
+    end if;
+    if v_found and (new.customer_id is distinct from v_prev_customer
+        or (case when v_channel = 'sms' then public.zella_sms_destination(v_prev_to) else lower(trim(v_prev_to)) end)
+           is distinct from (case when v_channel = 'sms' then public.zella_sms_destination(v_new) else lower(trim(v_new)) end)) then
+      raise exception 'DESTINATION_MISMATCH: a retry of an outgoing % goes only to the customer and destination it was first logged for', v_channel
+        using errcode = 'check_violation';
+    end if;
+  end if;
   return new;
 end $$;
 
@@ -151,14 +172,8 @@ revoke all on function public.zella_sms_destination(text) from public, anon, aut
 revoke all on function public.zella_dispatch_destination_ok(uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function public.zella_dispatch_destination_guard() from public, anon, authenticated;
 
-drop trigger if exists zella_dispatch_destination on public.sms_messages;
-create trigger zella_dispatch_destination before insert or update on public.sms_messages
-  for each row execute function public.zella_dispatch_destination_guard();
-drop trigger if exists zella_dispatch_destination on public.email_messages;
-create trigger zella_dispatch_destination before insert or update on public.email_messages
-  for each row execute function public.zella_dispatch_destination_guard();
-
--- Existing rows are never checked or changed; report how many outgoing rows would not pass today (DB-5).
+-- Existing rows are never checked or changed; report how many outgoing rows would not pass today (DB-5). Counted
+-- before the triggers are created, so the scan never holds the trigger locks that block writes to the two tables.
 do $$
 declare n_sms bigint; n_email bigint;
 begin
@@ -168,4 +183,11 @@ begin
    where m.direction = 'outbound' and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'email', m.to_email);
   raise notice 'zella_dispatch_destination: existing outgoing rows that would not pass today (not changed): % texts, % emails', n_sms, n_email;
 end $$;
+
+drop trigger if exists zella_dispatch_destination on public.sms_messages;
+create trigger zella_dispatch_destination before insert or update on public.sms_messages
+  for each row execute function public.zella_dispatch_destination_guard();
+drop trigger if exists zella_dispatch_destination on public.email_messages;
+create trigger zella_dispatch_destination before insert or update on public.email_messages
+  for each row execute function public.zella_dispatch_destination_guard();
 commit;

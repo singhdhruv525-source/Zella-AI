@@ -218,5 +218,41 @@ delete from public.customers where id = '7e000000-0000-4000-8000-0000000000cf';
 select pg_temp.ok((select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-fay' and customer_id is null and to_number = '+15555550104') = 1,
   'deleting a customer keeps the text, customer cleared by the foreign key');
 
+-- 45-49: a retry under an existing dedupe key is bound to that row's customer and destination: another customer of
+-- the same business with their own number, the same customer with no customer named, and another active member's
+-- number for a member text are each refused, and the stored row is unchanged; the exact retry is requeued
+insert into public.customers (id, business_id, first_name, phone) values
+ ('7e000000-0000-4000-8000-0000000000c1', '7e000000-0000-4000-8000-00000000000a', 'Gus', '+15555550105'),
+ ('7e000000-0000-4000-8000-0000000000c2', '7e000000-0000-4000-8000-00000000000a', 'Hal', '+15555550106');
+insert into auth.users (id, email, email_confirmed_at) values ('7e000000-0000-4000-8000-0000000000a4', 'admin-a@example.com', now());
+insert into public.profiles (id, phone) values ('7e000000-0000-4000-8000-0000000000a4', '+15555550113') on conflict (id) do update set phone = excluded.phone;
+insert into public.business_members (business_id, user_id, role, status) values
+ ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000a4', 'admin', 'active');
+set local role service_role;
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c1', '+15555550105', null, 'zt5', 'zt5-sms-retry-gus', 'queued', '{}');
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null, '+15555550111', null, 'zt5', 'zt5-sms-retry-owner', 'queued', '{}');
+reset role;
+update public.sms_messages set status = 'failed' where metadata ->> 'dedupe_key' in ('zt5-sms-retry-gus', 'zt5-sms-retry-owner');
+set local role service_role;
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c2',
+  '+15555550106', null, 'zt5', 'zt5-sms-retry-gus', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'a retry for another customer of the business');
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550111', null, 'zt5', 'zt5-sms-retry-gus', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'a retry of a customer text with no customer, to a member');
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550113', null, 'zt5', 'zt5-sms-retry-owner', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'a retry of a member text to another member');
+reset role;
+select pg_temp.ok((select string_agg(coalesce(customer_id::text, '-') || ' ' || to_number || ' ' || status, ',' order by metadata ->> 'dedupe_key')
+   from public.sms_messages where metadata ->> 'dedupe_key' in ('zt5-sms-retry-gus', 'zt5-sms-retry-owner'))
+  = '7e000000-0000-4000-8000-0000000000c1 +15555550105 failed,- +15555550111 failed', 'the stored rows are unchanged after the refused retries');
+set local role service_role;
+select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c1',
+  '(555) 555-0105', null, 'zt5', 'zt5-sms-retry-gus', 'queued', '{}') ->> 'status') = 'queued', 'the same customer and number (another format) is requeued');
+-- 50: the same binding for email: a retry for another customer of the business is refused
+insert into public.customers (id, business_id, first_name, email) values
+ ('7e000000-0000-4000-8000-0000000000c3', '7e000000-0000-4000-8000-00000000000a', 'Ida', 'ida@example.com');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c3',
+  'ida@example.com', null, 's', 't', null, 'zt5-email-ok', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'an email retry for another customer of the business');
+reset role;
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;

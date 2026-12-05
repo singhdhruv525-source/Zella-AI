@@ -672,8 +672,9 @@ Each step needs the owner's approval on its own, with a backup before and proof 
    After step 2 the same count is `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
    public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
    `email_messages` and `to_email`).
-2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock). Writes to the two
-   tables wait only for its short transaction. Verify: the three md5 values in the file's VERIFY line, and
+2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock). It counts the
+   history (the NOTICE) before it creates the triggers, so the scan blocks no writes; writes to the two tables wait
+   only for the two trigger statements at the end of its transaction. Verify: the three md5 values in the file's VERIFY line, and
    `select tgrelid::regclass from pg_trigger where tgname = 'zella_dispatch_destination';` returns both tables.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_dispatch_destination_rollback.sql ...` (refuses if a
    function it made changed since; drops the two triggers and three functions; changes no rows).
