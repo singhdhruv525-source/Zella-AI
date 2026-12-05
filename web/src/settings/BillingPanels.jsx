@@ -207,7 +207,6 @@ function AutoReloadForms({ w, o, reload }) {
 function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
   const form = useForm({ enabled: current?.enabled ?? false, threshold: String(current?.threshold ?? (resource === "minutes" ? 10 : resource === "texts" ? 50 : 500)),
     pack: current?.pack ?? packs[0]?.code ?? "", cap: current ? String(current.monthly_cap_cents / 100) : String((packs[0]?.price_cents ?? 0) / 100 * 2) });
-  const [error, setError] = useState("");
   const v = form.values;
   const pack = packs.find((p) => p.code === v.pack);
   const capCents = Math.round(Number(v.cap) * 100);
@@ -217,10 +216,9 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
   const capProblem = capMax.error ? "We couldn't check your highest monthly limit. Try again in a moment." : cap.problem;
   const problem = !(Number.isInteger(threshold) && threshold >= 0) ? "Enter a whole number, 0 or more" : capProblem;
   const save = () => form.save(async (x) => {
-    setError("");
     const { error: e } = await supabase.rpc("zella_auto_reload_save", { p_business_id: w.id, p_resource: resource, p_enabled: x.enabled,
       p_threshold: Number(x.threshold), p_pack_code: x.pack, p_monthly_cap_cents: Math.round(Number(x.cap) * 100) });
-    if (e) { setError(friendly(e)); throw e; }
+    if (e) throw new Error(friendly(e));   // plain words in the save bar, never the server's code (UX-10)
     onSaved?.();
   }, "Saved. Automatic reloads start once online payments are switched on.");
   return (
@@ -233,7 +231,6 @@ function AutoReloadForm({ w, resource, packs, current, capMax, onSaved }) {
       </div>
       <Banner tone="warn">{cap.savedAbove}</Banner>
       <Banner>This saves your preference only. Nothing is bought automatically until online payments are switched on.</Banner>
-      <Banner tone="error">{error}</Banner>
       <SaveBar form={form} disabled={Boolean(problem)} onSave={save} />
     </Card>
   );

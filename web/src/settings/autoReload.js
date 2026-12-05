@@ -21,8 +21,8 @@ export function autoReloadCapCheck(capCents, packCents, max, savedCents = null) 
   const hint = limit == null ? "" : max.source === "override" ? `Zella Voice set your highest limit to ${dollars(limit)} a month.`
     : max.source === "plan" ? `Your plan allows up to ${dollars(limit)} a month.` : "";
   const problem = !(capCents >= (packCents ?? 0)) ? `The monthly limit must be at least one pack (${dollars(packCents ?? 0)})`
-    : limit != null && capCents > limit ? `${max.source === "override" ? "Your highest limit is" : "Your plan allows up to"} ${dollars(limit)} a month` : "";
+    : limit != null && capCents > limit ? `${max.source === "plan" ? "Your plan allows up to" : "Your highest limit is"} ${dollars(limit)} a month` : "";
   const savedAbove = limit != null && Number.isInteger(savedCents) && savedCents > limit
-    ? `Your saved limit of ${dollars(savedCents)} is above your plan's highest, ${dollars(limit)}. Save a limit of ${dollars(limit)} or less.` : "";
+    ? `Your saved limit of ${dollars(savedCents)} is above ${max.source === "plan" ? "your plan's highest" : "your highest limit"}, ${dollars(limit)}. Save a limit of ${dollars(limit)} or less.` : "";
   return { problem, hint, savedAbove };
 }

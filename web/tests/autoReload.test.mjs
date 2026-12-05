@@ -55,3 +55,21 @@ test("a saved limit above the plan's highest is pointed out, never changed silen
   assert.equal(c.savedAbove, "Your saved limit of $250 is above your plan's highest, $100. Save a limit of $100 or less.");
   assert.equal(autoReloadCapCheck(5800, 2900, { max_cents: 10000, source: "plan" }, 9000).savedAbove, "");
 });
+
+// Design review (UX-1, UX-10): the words name the plan only when the plan set the highest limit.
+test("a highest limit Zella Voice or the platform set is never called the plan's", () => {
+  for (const source of ["override", "platform"]) {
+    const max = { max_cents: 10000, source };
+    assert.equal(autoReloadCapCheck(10100, 2900, max).problem, "Your highest limit is $100 a month");
+    assert.equal(autoReloadCapCheck(5800, 2900, max, 25000).savedAbove, "Your saved limit of $250 is above your highest limit, $100. Save a limit of $100 or less.");
+  }
+});
+
+// Design review (UX-10, SEC-14): a refused save shows plain words, never the server's code (CAP_ABOVE_PLAN).
+import { readFileSync } from "node:fs";
+test("the auto reload save turns a refusal into plain words before the save bar shows it", () => {
+  const src = readFileSync(new URL("../src/settings/BillingPanels.jsx", import.meta.url), "utf8");
+  const form = src.slice(src.indexOf("function AutoReloadForm("), src.indexOf("function AutoReloadForm(") + 3000);
+  assert.match(form, /zella_auto_reload_save[\s\S]*?if \(e\) throw new Error\(friendly\(e\)\);/);
+  assert.doesNotMatch(form, /throw e;/);
+});
