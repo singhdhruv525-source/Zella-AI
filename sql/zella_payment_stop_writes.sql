@@ -50,7 +50,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '0dab28374c0d1dcfb2d71d5cc49cb963' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> 'a0644a5ad98e4de7c0f2a9dc41c32aa1' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
 end $$;
@@ -284,6 +284,10 @@ begin
   -- the business that owns the row (before an update: the row's own business, never one the write names)
   v_business := (coalesce(v_old, v_new) ->> case when tg_table_name = 'businesses' then 'id' else 'business_id' end)::uuid;
   if v_business is null then return coalesce(new, old); end if;
+  -- only a member of that business is ever answered PAYMENT_REQUIRED: anyone else's write is left to row security, which
+  -- refuses it as before, so the answer never tells another business whether this one is stopped (tenant pass on #676,
+  -- TEN-3, NN-1, SEC-14). Before an insert, row security's check runs after this trigger.
+  if not public.zella_is_member(v_business) then return coalesce(new, old); end if;
   if tg_op = 'UPDATE' then
     -- an opt-out stays allowed (NN-8)
     if tg_table_name = 'customers' and v_new - v_optout = v_old - v_optout then return new; end if;
