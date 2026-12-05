@@ -31,7 +31,7 @@ test("every tier list in the app reads the one list (ARC-7), and none offers Bas
   for (const f of ["admin/plans.js", "businessList.js", "businessPlans.js", "PlanStep.jsx", "settings/BillingPanels.jsx", "onboarding/steps.js"]) {
     assert.doesNotMatch(src(f), /\[\s*"(base|pro)"\s*,\s*"(Base|Pro)"\s*\]|\b(base|pro):\s*"(Base|Pro)"|=== "pro" \? "Pro"/, f);
   }
-  assert.match(src("PlanStep.jsx"), /TIERS/);
+  assert.match(src("plan/planModel.js"), /TIERS/);
 });
 
 test("money objects, whole dollars without cents on the price list, and rates below a cent exactly", () => {
