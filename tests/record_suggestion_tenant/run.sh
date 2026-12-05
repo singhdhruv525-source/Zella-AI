@@ -18,6 +18,20 @@ after=$(md5s)
 "${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] && ok "safe to run twice" || bad "second run"
 out=$("${P[@]}" -d "$DB" -f "$HERE/cases.sql" 2>&1) && ok "${out#PASS }" || bad "cases: $(echo "$out" | grep -m1 -E 'ERROR|Assert')"
 echo "after: $after"
+# a changed trigger (functions unchanged) stops the rollback, and nothing changes
+"${P[@]}" -d "$DB" -c "drop trigger zella_appointment_record on public.appointments; create trigger zella_appointment_record before insert or update of record_id on public.appointments for each row execute function public.zella_appointment_record_trg()" > /dev/null
+drifted=$(md5s); out=$("${P[@]}" -d "$DB" -f "$RB" 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(md5s)" = "$drifted" ] && ok "a changed trigger stops the rollback and nothing changes" || bad "trigger drift: $out"
+"${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] || bad "re-apply after the drift case"
+# a member write still open on appointments: the file waits at most 10 s, then stops (LOCK_BUSY) before its check, so
+# no write can land between the mismatch check and the trigger
+"${P[@]}" -d "$DB" -f "$RB" > /dev/null
+( "${P[@]}" -d "$DB" -c "begin; update public.appointments set updated_at = updated_at where false; lock table public.appointments in row exclusive mode; select pg_sleep(14); commit;" > /dev/null 2>&1 ) &
+holder=$!; sleep 1
+t0=$(date +%s); out=$("${P[@]}" -d "$DB" -f "$M" 2>&1); t1=$(date +%s)
+[[ "$out" == *LOCK_BUSY* ]] && [ "$(md5s)" = "$before" ] && [ $((t1 - t0)) -le 13 ] && ok "an open write on appointments stops the file (LOCK_BUSY) and nothing changes" || bad "lock: $out"
+wait "$holder"
+"${P[@]}" -d "$DB" -f "$M" > /dev/null && [ "$(md5s)" = "$after" ] && ok "applies once appointments are free" || bad "apply after lock"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback restores both functions and the trigger exactly" || bad "rollback: $(md5s)"
 "${P[@]}" -d "$DB" -f "$RB" > /dev/null && [ "$(md5s)" = "$before" ] && ok "rollback is safe to run twice" || bad "second rollback"
 # an existing mismatch stops the file and changes nothing

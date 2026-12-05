@@ -28,7 +28,9 @@
 --   zella_appointment_record_trg()                     md5(pg_get_functiondef) a460bac212eae3a416891bea9425171a
 --   zella_appointments_needing_record(uuid,integer)    md5(pg_get_functiondef) 9d4945b4fc2e810fbf648e8f9f1e2224
 -- or exactly this file's (already applied, see VERIFY). Otherwise VERSION_MISMATCH and nothing changes.
--- SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock (docs/admin/DEPLOY_ORDER.md).
+-- SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock (docs/admin/DEPLOY_ORDER.md), then
+-- appointments is locked against writes until commit (reads go on), so no booking change lands between the mismatch
+-- check and the new trigger; after 10 s busy it stops with LOCK_BUSY and changes nothing.
 -- WHO CAN DO WHAT AFTER: unchanged, except that nobody can set a suggestion directly.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_appointment_record_trg()'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_appointments_needing_record(uuid,integer)'::regprocedure));
@@ -45,6 +47,26 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+-- No member write may land between the mismatch check below and the new trigger: appointments is locked against writes
+-- (reads go on) until commit. NOWAIT in a loop, so the file never waits holding a lock; after 10 s it stops (LOCK_BUSY).
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.appointments in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: appointments stayed busy for 10 seconds. Nothing was changed; run this file again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
+
 
 do $$
 declare h1 text; h2 text; n bigint;

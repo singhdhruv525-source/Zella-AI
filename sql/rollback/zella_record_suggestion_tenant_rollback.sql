@@ -3,7 +3,8 @@
 -- pg_get_functiondef a460bac212eae3a416891bea9425171a and 9d4945b4fc2e810fbf648e8f9f1e2224) and the trigger runs again
 -- only on record_id and customer_id. No rows change. After it, finding F-03 is open again (a member can point a
 -- booking's suggestion at another business's record).
--- Each function must be exactly the migration's version or already production's, otherwise ROLLBACK_DRIFT and nothing
+-- Each function, and the zella_appointment_record trigger, must be exactly the migration's version or already
+-- production's, otherwise ROLLBACK_DRIFT and nothing
 -- changes. Safe to run twice. Read committed, under the zella_schema_change lock. Needs the owner's approval on
 -- production (NN-4).
 begin;
@@ -13,6 +14,26 @@ do $$ begin
   end if;
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+-- No member write may land between this file's checks and the restored trigger: appointments is locked against writes
+-- (reads go on) until commit. NOWAIT in a loop, so the file never waits holding a lock; after 10 s it stops (LOCK_BUSY).
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.appointments in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: appointments stayed busy for 10 seconds. Nothing was changed; run the rollback again.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
+
 do $$
 declare h1 text; h2 text;
 begin
@@ -27,6 +48,13 @@ begin
   end if;
   if h2 not in ('9d4945b4fc2e810fbf648e8f9f1e2224', '0b630e56097e73191fceffdd1cf86cf4') then
     raise exception 'ROLLBACK_DRIFT: zella_appointments_needing_record has changed since this migration (%)', h2;
+  end if;
+  -- the trigger too: its column list is part of what this rollback restores
+  if (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) not in (
+       'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id, record_suggested_id, business_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()',
+       'CREATE TRIGGER zella_appointment_record BEFORE INSERT OR UPDATE OF record_id, customer_id ON public.appointments FOR EACH ROW EXECUTE FUNCTION zella_appointment_record_trg()')
+     or not exists (select 1 from pg_trigger where tgname = 'zella_appointment_record' and tgrelid = 'public.appointments'::regclass) then
+    raise exception 'ROLLBACK_DRIFT: the zella_appointment_record trigger has changed since this migration';
   end if;
   execute $def$CREATE OR REPLACE FUNCTION public.zella_appointment_record_trg()
  RETURNS trigger

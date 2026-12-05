@@ -572,7 +572,7 @@ file. Each step needs the owner's approval on its own, with a backup before and 
    -- 0 (any other number: list those bookings for the owner; the file stops with SUGGESTION_MISMATCH and changes nothing)
    ```
 2. Back up both function definitions (`pg_get_functiondef`) and the trigger definition (`pg_get_triggerdef`).
-3. Apply `sql/zella_record_suggestion_tenant.sql` (read committed; it takes the schema change lock). Verify: the two
+3. Apply `sql/zella_record_suggestion_tenant.sql` (read committed; it takes the schema change lock, then locks `appointments` against writes until it commits, so no booking change lands between its check and the new trigger; reads go on. If bookings stay busy for 10 seconds it stops with `LOCK_BUSY` and changes nothing: run it again). Verify: the two
    md5 values are `f7b8fd5b6154ce990cc42a17d59e2d08` and `0b630e56097e73191fceffdd1cf86cf4`.
 4. Rollback if needed: `sql/rollback/zella_record_suggestion_tenant_rollback.sql` (refuses drift; restores both functions
    and the trigger exactly).

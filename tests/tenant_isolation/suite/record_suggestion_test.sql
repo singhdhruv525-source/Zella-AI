@@ -15,7 +15,10 @@ select pg_temp.zti_as('7e000000-0000-4000-8000-0000000000a3');   -- A's manager
 do $$ declare j jsonb; begin
   update public.appointments set record_suggested_id = '7e000000-0000-4000-8000-0000000003cb' where id = '7e000000-0000-4000-8000-0000000002da';
   j := public.zella_appointments_needing_record('7e000000-0000-4000-8000-00000000000a', 7);
-  assert j::text not like '%PRIVATE PET OF B%', 'A''s manager must not read B''s record through the suggestion';
+  assert (select record_suggested_id from public.appointments where id = '7e000000-0000-4000-8000-0000000002da')
+         is distinct from '7e000000-0000-4000-8000-0000000003cb', 'A''s booking must never keep B''s record as its suggestion';
+  assert j::text not like '%PRIVATE PET OF B%' and j::text not like '%7e000000-0000-4000-8000-0000000003cb%',
+         'A''s manager must not read B''s record, its title or its ID, through the suggestion';
   assert j::text like '%Pet of A%', 'A still sees its own suggestion';
 end $$;
 select pg_temp.zti_as('7e000000-0000-4000-8000-0000000000c3');   -- C's manager, working at the same time
