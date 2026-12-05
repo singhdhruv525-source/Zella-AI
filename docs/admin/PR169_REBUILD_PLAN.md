@@ -64,7 +64,7 @@ Order: R1, R2, R3, then R12, then R4 to R8 and R10 (independent of each other ex
 | Q4, owner role from the admin page | **D-115:** role changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4). |
 | Q5, overlapping closed days in the business app | **D-117:** overlapping closed periods are refused everywhere, on the admin page and in the business app, by one shared database rule. |
 | Q6, admin plan change | **D-116:** included as its own small pull request (R11), to the 4 Dec catalog-plan decision, built after #227 merges, reusing its options read. |
-| R12 questions | **D-123:** stop at once (one check). **D-76:** forward callers to the business's own number. **D-124:** refuse members' writes to every business data table, with the exceptions above. **D-125:** behind `payment_stop_live`, off, dry run while off, two-owner approval to turn on. **D-126:** a fallback (forwarding) number is mandatory when a business is created; nothing new is built for a missing number: the gate keeps ending the call politely and raises a platform alert. |
+| R12 questions | **D-123:** stop at once (one check). **D-76:** forward callers to the business's own number. **D-124:** refuse members' writes to every business data table, with the exceptions above. **D-125:** behind `payment_stop_live`, off, dry run while off, two-owner approval to turn on. **D-126:** a fallback (forwarding) number is mandatory when a business is created; nothing new is built for a missing number: the gate keeps ending the call politely and raises a platform alert. **D-131:** the database enforces the fallback number (live businesses always have one, never cleared, creation refuses without one; checked on write), built as its own pull request after R12c. **D-132:** while stopped, notifications read, support, data requests, exports and cancel or delete requests stay allowed; invitations refused; removing a member allowed. |
 
 Also: R1 is #401, R2 #602, R3 #603, R4 #607.
 
@@ -96,6 +96,7 @@ stopped business always has a number to forward to. No new caller-facing behavio
 is missing anyway, R12c keeps the gate's safe behavior (it ends the call politely) and raises a platform alert. Check at
 build time (5 Dec 2026): the number is required by the edge function's Finish setup (`owner_invite.ts`) and shown in
 `zella_admin_setup_state`; no database constraint or creation function enforces it (reported to the main session).
+D-131 (owner, 5 Dec 2026) then decided that the database enforces it, as its own pull request after R12c.
 
 Apply order for `zella_call_gate` (engineering order from the main session, 5 Dec 2026, not an owner decision): R12c
 is built and guarded against production's call gate only (`zella_call_limits.sql`, md5 `90a0a69e06ec14294b9eb83a4dd1da34`) and applied
