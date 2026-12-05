@@ -27,13 +27,23 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
   export_request: "businesses.manage",
   export_decide: "businesses.manage",   // and the zella_owner role, never the requester (checked again in the database)
   export_status: "security.view",       // the Data lifecycle page's permission
-  export_download: "businesses.manage", // and the requester or a Zella Voice owner
+  // no export_download: Zella Voice staff never open or download a business's export (owner decision, 4 Dec 2026)
 };
 
 // SET-DL-EXPORT defaults (owner can change): an admin requests, a Zella Voice owner other than the requester
-// approves, and the export can be downloaded for EXPORT_DAYS through signed links that end with it.
+// approves, and the worker writes it to a private bucket where it is kept EXPORT_DAYS. The export is the business's
+// own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
-export const EXPORT_BUCKET = "business-exports";
+
+// The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
+// logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
+export function exportFailureText(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  const read = /^file read failed(?: \((\d{3})\))?:/.exec(raw);
+  if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
+  if (/^file upload failed:/.test(raw)) return "A stored file couldn't be copied.";
+  return raw;
+}
 
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
 // the timed job (switched off until the owner turns it on). The owner invitation email gets Send owner invite; steps
@@ -513,26 +523,15 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     }
     const jobs = ((data ?? []) as Json[]).map((j) => {
       const p = obj(j.progress);
-      return { ...j, progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
+      // named fields only: how far an export got and until when, never where its files are (BE-5)
+      const keep = ["id", "business_id", "business_name", "status", "requested_by", "request_reason", "decided_by", "decided_at", "decision_reason",
+        "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
+      return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
+        progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
     return { available: true, jobs, days: EXPORT_DAYS, canDecide: role === "zella_owner" };
   };
-  const exportDownload = async () => {
-    const id = kit.requireId(fields.id, "export");
-    const { data: j, error } = await admin.from("business_export_jobs").select("id, business_id, status, requested_by, progress, manifest_path, expires_at").eq("id", id).maybeSingle();
-    if (error) throw exportError(error);
-    if (!j) throw new InputError("Not found", 404);
-    if (j.requested_by !== userId && role !== "zella_owner") throw new InputError("Only the person who asked for it or a Zella Voice owner can download an export.", 403);
-    const left = Math.floor((Date.parse(String(j.expires_at ?? "")) - Date.now()) / 1000);
-    if (j.status !== "ready" || !(left > 0)) throw new InputError("This export isn't ready, or its 7 days are over.", 409);
-    const parts = [String(j.manifest_path), ...(Array.isArray(obj(j.progress).parts) ? obj(j.progress).parts as unknown[] : []).map(String)]
-      .filter((p, i, a) => p.startsWith(`${id}/`) && a.indexOf(p) === i);
-    const { data: signed, error: signError } = await admin.storage.from(EXPORT_BUCKET).createSignedUrls(parts, Math.min(left, EXPORT_DAYS * 86_400));
-    if (signError) throw signError;
-    return { id, businessId: j.business_id, expiresAt: j.expires_at, links: (signed ?? []).map((x) => ({ path: x.path, url: x.signedUrl })) };
-  };
-
   const handlers: Record<string, () => Promise<unknown>> = {
     setup_check_duplicates: checkDuplicates,
     business_delete_draft: deleteDraft,
@@ -542,14 +541,11 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     export_request: exportRequest,
     export_decide: exportDecide,
     export_status: exportStatus,
-    export_download: exportDownload,
   };
 
   // business_delete_draft and retry_step are audited by their database functions, in the same transaction.
   // export_request and export_decide are audited by their database functions.
   const audited: Record<string, (r: Json) => Json | null> = {   // null: already audited (no second row)
-    export_download: (r) => ({ action: "export.downloaded", business_id: r.businessId, entity_type: "business_export", entity_id: r.id,
-      new_data: { files: Array.isArray(r.links) ? r.links.length : 0, expires_at: r.expiresAt } }),
     // written by zella_request_documents itself, in the same transaction, once that migration is applied
     document_request: (r) => r.auditedInDatabase ? null : ({ action: "business.documents_requested", business_id: r.businessId, entity_type: "business", entity_id: r.businessId,
       new_data: { missing: r.missing, email: r.email, email_id: r.emailId } }),

@@ -512,6 +512,29 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Business exports: Zella Voice staff can't download (pull request #258)
+
+Owner decision, 4 Dec 2026: a business's export is its own; Zella Voice staff never open or download it. No database
+change: the database already gives staff no way in (`tests/export_staff_access/run.sh`). The change is in the edge
+function and the admin web app. Each step needs the owner's approval on its own (`NN-4`, `DEC-1`):
+
+1. Read only, before deploying: links the old `export_download` already signed stay usable until their export
+   expires (at most 7 days), and removing the action doesn't end them. This returns how many exports could still have
+   such a link and changes nothing:
+   `select count(*) from public.business_export_jobs where status = 'ready' and expires_at > now();`
+   Zero: nothing is left to close. Above zero, the owner decides before step 1: let those links run out with their
+   export, or end them now by removing those exports' files early (deleting a business's export is the owner's
+   decision, never a deploy step).
+2. Deploy `owner-provision-business` (removes `export_download`; `export_status` returns named fields only). Verify
+   with a harmless request: `export_download` answers "Unknown action" (400).
+3. Deploy the web app (the Whole business export card has no Download button and says Zella Voice can't open it).
+   Deploy step 2 first: the button's absence alone doesn't stop the old server from answering a download request.
+4. Rollback: redeploy the previous `owner-provision-business` and web app. That brings the staff download back, which
+   undoes the owner's decision, so it is its own owner approval, named as such, and only to undo a broken deploy;
+   fixing forward is preferred. Rolling back the web app alone is safe: its Download button gets "Unknown action".
+
+Until D-88 is built, nobody can download an export: a ready export expires after 7 days unopened.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the

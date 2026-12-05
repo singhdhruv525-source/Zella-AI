@@ -1240,6 +1240,13 @@ most often needed:
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
   owner can change.
+  **Changed by the owner on 4 Dec 2026:** a business's export is its own. Zella Voice staff can never open, download or
+  preview it or its content; each export stays in the audit log (PRV-3). The admin download was removed (PR #258,
+  built, not deployed). A business exporting its own data gets everything, including call summaries, transcripts and
+  call notes in sensitive industries; transcripts and call recordings only when the business's plan includes them.
+  That content rule is not built: no applied plan field says whether a plan includes transcripts and recordings (the
+  add-on `call_recordings` is only in `sql/zella_pricing_v11.sql`, not applied). Delivery to the business's owner by
+  email is D-88.
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
