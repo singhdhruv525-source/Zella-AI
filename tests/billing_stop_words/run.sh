@@ -112,6 +112,16 @@ N=$(note "$BA" payment_failed)
 [[ "$N" != *"stopped"* ]] && ok "the payment stop isn't installed or enforced here: no claim that service stopped (NN-11)" || bad "claims stop: $N"
 [ "$(q "select coalesce(data ->> 'stopped', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BA'")" = false ] && ok "D1 carries stopped false when the stop isn't enforced" || bad "D1 stopped fact"
 reset
+# CodeAnt on #699 (round of 16:40): no subscription row, so automatic payment is unknown: no retry is promised and D1
+# carries no autoPayOn (the renderer reads only autoPayOn === true as on)
+BN=$(mkbiz 'Test Nosub Salon' 'America/Chicago'); industry "$BN" beauty-salon; plan "$BN" apex 3 > /dev/null; member "$BN" "${U}01" owner > /dev/null
+q "select public.zella_stripe_link_add('cus_N', 'customer', '$BN', false); select public.zella_stripe_link_add('sub_N', 'subscription', '$BN', false, 'checkout', null, null)" > /dev/null
+R=$(evt evt_n1 invoice.payment_failed "$(inv in_N1 open subscription_cycle 109900 0 N insufficient_funds $NEXT)")
+N=$(note "$BN" payment_failed)
+[ "$R" = applied ] && [[ "$N" != *"try your card"* && "$N" == *"Pay the bill in Settings, Billing"* ]] \
+  && [ "$(q "select coalesce(data ->> 'autoPayOn', 'absent') from public.billing_email_intents where code = 'D1' and business_id = '$BN'")" = absent ] \
+  && ok "no subscription row: automatic payment unknown, so no retry is promised and D1 carries no autoPayOn" || bad "no sub: $R / $N / $(q "select data ->> 'autoPayOn' from public.billing_email_intents where code = 'D1' and business_id = '$BN'")"
+reset
 # CodeAnt on #699 (P1): the switch on but this business not stopped (stubbed) is never called a stop
 q "create or replace function public.zella_payment_stop(p_business uuid) returns jsonb language sql stable as \$\$ select jsonb_build_object('stopped', false, 'enforced', true) \$\$" > /dev/null
 evt evt_a0 invoice.payment_failed "$(inv in_A0 open subscription_cycle 109900 0 A insufficient_funds $NEXT)" > /dev/null

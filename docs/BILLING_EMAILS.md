@@ -68,15 +68,15 @@ can turn it off in Settings › Billing › Emails).
 | C6 | Replacement invoice | an admin re-bills usage after an invoice was cancelled (§6.9) | which invoice it replaces, what changed | M |
 | C7 | Credit note | an issued invoice is reduced by a credit note | invoice number, amount reduced, new total, PDF | M |
 
-### D. Failed payment and pause
+### D. Failed payment and the stop
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
-| D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
-| D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
-| D4 | Final notice | the day before the pause (day 4) | "service pauses tomorrow", pay link | M |
-| D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
+| D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link; the next retry date only with `autoPayOn: true`; "stopped answering" (and where calls go, only with `callsForwarded: true`) only with `stopped: true` | M |
+| D2 | Action needed: confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link; with `stopped: true`, "stopped answering until the payment is confirmed" (and where calls go, only with `callsForwarded: true`) | M |
+| D3 | Retry failed | each failed retry, with automatic payment on | attempt number, pay link; the next try on the card only with `autoPayOn: true`; "stopped answering" only with `stopped: true`; never a pause date | M |
+| D4 | Final notice | the day before the last try on the card, with automatic payment on | with `autoPayOn: true`, "we try your card one last time tomorrow"; otherwise "please pay today"; pay link; never "service pauses tomorrow" | M |
+| D5 | Service paused (retired) | never sent: retired 5 Dec 2026 (D-63), service stops at the first failed payment and D1 says so | (the row stays in the catalogue only) | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
 | D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
@@ -149,7 +149,7 @@ can turn it off in Settings › Billing › Emails).
 
 ### SMS copies of the urgent ones
 
-D1 (payment failed / overdue), D4 (final notice), D5 (service paused), A5 (trial ended without payment) and
+D1 (payment failed / overdue), D4 (final notice), A5 (trial ended without payment) and
 E8 (data deletion warning) are also sent as a short SMS to the owner's
 mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
@@ -175,8 +175,8 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - Dates in the business's own time zone; amounts as `$1,234.56`.
 - The stop at once (D-63, D-142; `sql/zella_billing_stop_words.sql`): D1 never says the receptionist keeps answering; it says
   it stopped only when the database passes `stopped: true` (an actual stop that is enforced), and the retry date only
-  when the database passes `autoPayOn: true` (D1 carries it from the same subscription row as the failure; a missing
-  fact promises no retry). It says calls go to the fallback number only when the database passes `callsForwarded:
+  when the database passes `autoPayOn: true` (D1 carries it from the same subscription row as the failure; with no
+  such row it is left out, and a missing fact promises no retry). It says calls go to the fallback number only when the database passes `callsForwarded:
   true` (the call gate's action is `forward`, D-76, D-126, G-37); otherwise only that the receptionist stopped
   answering. D2 says the same stop words, "until the payment is confirmed". D3 and D4 promise a card retry only with
   `autoPayOn: true` (no "pauses on"); without it D4 asks to pay today. D5 is retired (5 Dec 2026, D-63:
@@ -222,7 +222,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
-- SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
+- SMS copies: D1 and D4 send one SMS each (D5 is retired and never sent) to the owner's mobile, none when no mobile is set, none from tests.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
 - Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.
@@ -235,7 +235,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry, rely on Stripe's own expiring card email, or remove the template. If the owner chooses Stripe's own expiring card email, Zella Voice's B2 notice stays disabled.
 
 Decided by the owner (14 Nov 2026): owners can switch auto-debit off and pay by the email link or in the app;
-renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4, D5) also by SMS.
+renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4) also by SMS.
 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow

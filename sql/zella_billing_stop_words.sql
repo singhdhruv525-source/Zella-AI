@@ -40,7 +40,7 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "e6563b910078b03ef10b279f548abf93"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "d5b3cbd4f5347efc166678ec44b8685f"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
@@ -108,7 +108,10 @@ begin
   /* zella_billing_stop_words (D-63, D-136, D-142; NN-11): the words say service is stopped only while the one check
      really enforces it, and that the card is tried again only with automatic payment on (Stripe retries then) */
   select * into s from public.subscriptions where business_id = v_biz;
-  v_on := coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice';
+  -- known only from this business's Stripe subscription row (Checkout's default is charge_automatically); with no such
+  -- row it stays unknown (null): no retry is promised and D1/D2 carry no autoPayOn (CodeAnt on #699)
+  v_on := case when s.id is not null and s.provider = 'stripe'
+               then coalesce(s.metadata ->> 'collection_method', 'charge_automatically') <> 'send_invoice' end;
   if to_regprocedure('public.zella_payment_stop(uuid)') is not null then
     -- an actual stop that is enforced: both facts of the one check, never the switch alone (CodeAnt on #699)
     execute 'select coalesce((public.zella_payment_stop($1) ->> ''stopped'')::boolean, false) and coalesce((public.zella_payment_stop($1) ->> ''enforced'')::boolean, false)'
@@ -121,15 +124,15 @@ begin
   end if;
   -- D1 and D2, queued by this invoice's change above in this transaction, carry the same fact
   -- (autoPayOn from the same row, so D1 never promises a retry with auto pay off, D-136)
-  update public.billing_email_intents set data = data || jsonb_build_object('stopped', coalesce(v_stopped, false),
-                                                                             'callsForwarded', coalesce(v_fwd, false), 'autoPayOn', v_on)
+  update public.billing_email_intents set data = (data - 'autoPayOn') || jsonb_strip_nulls(jsonb_build_object('stopped', coalesce(v_stopped, false),
+                                                                             'callsForwarded', coalesce(v_fwd, false), 'autoPayOn', v_on))
    where business_id = v_biz and code in ('D1', 'D2') and dedupe_key in ('email:D1:' || (o ->> 'id') || ':1', 'email:D2:' || (o ->> 'id') || ':1')
      and created_at = now();
   perform public.zella_notify_owners(v_biz, 'payment_failed',
     case p_kind when 'action' then 'Your bank needs you to confirm a payment' else 'Your payment did not go through' end,
     case when v_stopped then case p_kind when 'action' then 'Service is stopped until the payment is confirmed. ' else 'Service is stopped until the bill is paid. ' end else '' end
       || case when p_kind = 'action' then 'Open the payment link in Settings, Billing to confirm it with your bank.'
-              when v_on then 'We will try your card again over the next few days. You can pay now or update your card in Settings, Billing.'
+              when v_on is true then 'We will try your card again over the next few days. You can pay now or update your card in Settings, Billing.'
               else 'Pay the bill in Settings, Billing.' end
       || case when v_stopped then ' Paying turns everything back on at once.' else '' end,
     'urgent', 'settings');
