@@ -29,7 +29,9 @@ CHECK=$(awk '/^ *<!-- callback-call-links-check -->$/ {f = 1; next} f && /^ *```
 counts() { "${P[@]}" -F' ' -c "$CHECK"; }
 
 build
-if "${P[@]}" -f "$T" > /dev/null 2>&1; then bad "the test passed without the migration"; else ok "the cross-business test fails without the migration (B's callback takes A's call)"; fi
+out=$("${P[@]}" -f "$T" 2>&1)
+[ $? -ne 0 ] && [[ "$out" == *"Expected TENANT_MISMATCH: create_callback for B with A's call"* ]] \
+  && ok "the cross-business test fails without the migration, at its first case (B's callback takes A's call)" || bad "without the migration: $(echo "$out" | grep -m1 ERROR)"
 before=$(fp)
 
 # ---- the pre-apply check: stops on mismatched rows, changes nothing, never rewrites them (DB-5)
