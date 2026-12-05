@@ -619,7 +619,7 @@ turns the stop on.
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
    and 5). It replaces `zella_payment_stop` (`4ee94156…` to `669c5013…`), `zella_payment_stop_notify_due` (`490bb602…` to
-   `b5b60ebe…`) and `zella_payment_stop_state` (`e0faec91…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
+   `b5b60ebe…`) and `zella_payment_stop_state` (`c4312b3f…` to `d43eab21…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    **It also needs the billing chain to `sql/zella_stripe_owner_pay.sql` applied first:** that file's
    `customer.subscription.updated` handler is the only writer of the subscription's `collection_method`, which this

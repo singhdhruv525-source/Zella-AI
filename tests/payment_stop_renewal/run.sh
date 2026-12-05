@@ -110,7 +110,9 @@ q "update public.subscriptions set status = 'active', past_due_since = null wher
 switch true
 [ "$(stop "$A" enforced)/$(stop "$C" enforced)" = "true/false" ] && ok "enforced only while payment_stop_live is on, and only for the stopped business" || bad "enforced"
 [ "$(as_member "$OWN" "select public.zella_payment_stop_state('$A') ->> 'reason'")" = renewal_unpaid ] \
-  && [ "$(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'paused'")" = true ] && ok "zella_payment_stop_state gives members the reason" || bad "state"
+  && [ "$(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'paused'")" = true ] && ok "zella_payment_stop_state gives an owner the reason, staff the pause" || bad "state"
+# D-152: staff (and managers and viewers) see the pause, never its reason, renewal_unpaid included
+[ "$(as_member "$STF" "select coalesce(public.zella_payment_stop_state('$A') ->> 'reason', 'none')")" = none ] && ok "staff get no reason (D-152)" || bad "staff reason: $(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'reason'")"
 [ "$(as_member "$OWN" "select public.zella_payment_stop_state('$B') ->> 'paused'")" = NOT_ALLOWED ] && ok "another business's state is refused (TEN-3)" || bad "state cross"
 
 # ---- the notice job
