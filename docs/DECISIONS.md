@@ -167,6 +167,7 @@ Not found (no record anywhere).
 | [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
+| [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
 
 ## Each decision
 
@@ -762,6 +763,10 @@ This number was never given to a decision. _(Not used; none)_
 
 **Admin dashboard first, then the CRM redesign.** Finish the Zella Voice admin dashboard first; the business CRM gets a full redesign after that. Until then CRM screens get functional and truthfulness fixes only, no visual polish. _(5 Dec 2026; Decided; rules: UX-1, BIZ-1; working plan (agents' conduct notes); no PR)_ Owner's words: "ohk keep like that once we are complete with the admin dashbord we will move to crf redesign" (5 Dec 2026).
 
+### D-149
+
+**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided; rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -841,4 +846,6 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `AI-4 / AI-20` | D-81, D-83 | Add to `AI-20`: "An emergency is never transferred when the business has switched off passing calls to a person; with passing calls on, an emergency outside transfer hours still tries the on-call person. Either way the business gets the emergency alert email and the in-app pop-up, never a text." |
 | `AI-5` | D-128 | Add: "A message from a caller not recognized by caller ID links to an existing customer only when the caller gives that customer's number and one more matching detail, checked by the database; the AI never reads a customer's details out." |
 | `QA-5` | D-134 | Add: "The rehearsal may load sample data on its isolated copy and removes it after every run." |
+| `AGT-10 (new)` | D-149 | Add: "`AGT-10` **Every screen is built by a four-step team, in order.** (1) An owner-controls reviewer, acting as the owner, says what to add, build or remove. (2) A dashboard designer designs it from the Zella Voice theme and design rules (UXKIN references for phone). (3) UX and content write every word and make a clickable phone and desktop mock-up; the owner approves it. (4) A backend engineer and a frontend builder build exactly the approved mock-up; the designer and the reviewer then check the real screen against it. No screen is built before its mock-up is approved." |
+| `AGT-9` | this log | Add: "Every owner decision also gets the next free D-number and a row in `docs/DECISIONS.md`, the single source for owner decisions." |
 | `REL-4` | D-122 | Add: "The automated reviewer is CodeAnt AI; it receives code and pull request text only." |
