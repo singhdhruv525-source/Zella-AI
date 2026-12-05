@@ -524,7 +524,8 @@ n8n never runs an automation without a verified tenant context. Every execution 
   records. At the dispatch boundary the database refuses any other destination the worker passes to
   `zella_log_outbound_sms` or `zella_log_outbound_email` (F-05, built, not applied: `sql/zella_dispatch_destination.sql`,
   a table guard that holds under every version of those functions). Not done there yet: the consent row lock of
-  REQ-AUT-06, and a structured mismatch record (the refusal is a worker failure, retried, then dead lettered and alerted).
+  REQ-AUT-06, and a structured mismatch record. The refusal is recorded as a failed item: a reminder is tried again in
+  10 minutes, then failed with a notice to the business; a follow-up task is retried up to its attempts, then failed.
 - **REQ-AUT-ISO-03** Retries re-use the same envelope and are re-verified; a retry can never run another business's
   work.
 - **REQ-AUT-ISO-04** Supabase stays the authority for rules and data; n8n only orchestrates.

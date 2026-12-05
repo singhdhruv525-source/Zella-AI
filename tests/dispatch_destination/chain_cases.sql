@@ -21,9 +21,9 @@ do $$ declare r jsonb; begin
     raise exception 'Assert email to B''s customer was accepted: %', r;
   exception when others then if sqlerrm not like 'DESTINATION_MISMATCH%' then raise; end if; end;
   r := public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', '+15555550101', null, 'zt5', 'zt5-chain-sms-ok', 'dry_run', '{}');
-  if r ->> 'duplicate' <> 'false' then raise exception 'Assert sms to A''s customer: %', r; end if;
+  if r ->> 'duplicate' is distinct from 'false' then raise exception 'Assert sms to A''s customer: %', r; end if;
   r := public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'ann@example.com', null, 's', 't', null, 'zt5-chain-email-ok', 'dry_run', '{}');
-  if r ->> 'duplicate' <> 'false' then raise exception 'Assert email to A''s customer: %', r; end if;
+  if r ->> 'duplicate' is distinct from 'false' then raise exception 'Assert email to A''s customer: %', r; end if;
   -- a failed email tried again under the same key, naming B's customer: refused; naming A's customer: requeued
   update public.email_messages set status = 'failed' where metadata ->> 'dedupe_key' = 'zt5-chain-email-ok';
   begin
@@ -31,8 +31,8 @@ do $$ declare r jsonb; begin
     raise exception 'Assert retry to B''s customer was accepted: %', r;
   exception when others then if sqlerrm not like 'DESTINATION_MISMATCH%' then raise; end if; end;
   r := public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'ann@example.com', null, 's', 't', null, 'zt5-chain-email-ok', 'queued', '{}');
-  if r ->> 'status' <> 'queued' then raise exception 'Assert retry to A''s customer: %', r; end if;
-  if (select to_email from public.email_messages where metadata ->> 'dedupe_key' = 'zt5-chain-email-ok') <> 'ann@example.com' then raise exception 'Assert stored destination'; end if;
+  if r ->> 'status' is distinct from 'queued' then raise exception 'Assert retry to A''s customer: %', r; end if;
+  if (select to_email from public.email_messages where metadata ->> 'dedupe_key' = 'zt5-chain-email-ok') is distinct from 'ann@example.com' then raise exception 'Assert stored destination'; end if;
 end $$;
 select 'PASS chain';
 rollback;

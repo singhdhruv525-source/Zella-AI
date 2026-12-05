@@ -25,10 +25,21 @@ before=$(state)
 # an outgoing row that would not pass, written before the file: counted, never changed
 "${P[@]}" -d "$DB" -c "insert into public.businesses (id, name) values ('7f000000-0000-4000-8000-00000000000a', 'Old A');
   insert into public.sms_messages (id, business_id, direction, status, to_number, message_body) values
-  ('7f000000-0000-4000-8000-0000000000aa', '7f000000-0000-4000-8000-00000000000a', 'outbound', 'sent', '+15555550177', 'old')" > /dev/null
+  ('7f000000-0000-4000-8000-0000000000aa', '7f000000-0000-4000-8000-00000000000a', 'outbound', 'sent', '+15555550177', 'old');
+  insert into public.customers (id, business_id, first_name, phone, email) values
+  ('7f000000-0000-4000-8000-0000000000ca', '7f000000-0000-4000-8000-00000000000a', 'Old', '(555) 555-0178', 'old@example.com');
+  insert into public.sms_messages (business_id, customer_id, direction, status, to_number, message_body) values
+  ('7f000000-0000-4000-8000-00000000000a', '7f000000-0000-4000-8000-0000000000ca', 'outbound', 'sent', '+15555550178', 'old, right');
+  insert into public.email_messages (business_id, customer_id, direction, status, to_email, subject, body_text) values
+  ('7f000000-0000-4000-8000-00000000000a', '7f000000-0000-4000-8000-0000000000ca', 'outbound', 'sent', ' OLD@example.com', 's', 'old, right'),
+  ('7f000000-0000-4000-8000-00000000000a', '7f000000-0000-4000-8000-0000000000ca', 'outbound', 'sent', 'other@example.com', 's', 'old, wrong')" > /dev/null
+# the read only pre-apply check in docs/admin/DEPLOY_ORDER.md finds the same rows the file will count (texts|emails)
+check=$(awk '/<!-- dispatch-destination-check -->/{f=1; next} f && /^ *```sql/{g=1; next} g && /^ *```/{exit} g' "$REPO/docs/admin/DEPLOY_ORDER.md")
+[ -n "$check" ] && [ "$("${P[@]}" -d "$DB" -c "$check")" = "1|1" ] && ok "the DEPLOY_ORDER pre-apply check counts the existing rows (1 text, 1 email)" \
+  || bad "DEPLOY_ORDER pre-apply check: $("${P[@]}" -d "$DB" -c "$check" 2>&1 | tr '\n' ' ')"
 apply "$HERE/cases.sql" > /dev/null && bad "the cases pass before the file (they must fail first)" || ok "the cases fail before the file (F-05 is open)"
 out=$(apply "$M") && ok "applies" || bad "apply: $out"
-echo "$out" | grep -q "would not pass today (not changed): 1 texts, 0 emails" && ok "existing rows counted (1 text)" || bad "count: $out"
+echo "$out" | grep -q "would not pass today (not changed): 1 texts, 1 emails" && ok "existing rows counted (1 text, 1 email), the same as the DEPLOY_ORDER check" || bad "count: $out"
 [ "$("${P[@]}" -d "$DB" -c "select to_number || status from public.sms_messages where id = '7f000000-0000-4000-8000-0000000000aa'")" = "+15555550177sent" ] \
   && ok "the existing row is unchanged" || bad "existing row changed"
 "${P[@]}" -d "$DB" -c "update public.sms_messages set status = 'delivered' where id = '7f000000-0000-4000-8000-0000000000aa'" > /dev/null \

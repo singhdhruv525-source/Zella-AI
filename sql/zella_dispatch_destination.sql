@@ -21,9 +21,12 @@
 --     Owner Emails through zella_log_outbound_email). Every customer message names its customer (zella_prepare_sms and
 --     zella_prepare_email refuse without one).
 --   - otherwise DESTINATION_MISMATCH (DB-12; errcode 23514, check_violation, as the other tenant guards): nothing is
---     logged and nothing is sent. The worker turns the refusal into a failed item, retried with growing delay, then a
---     dead letter and an alert (AUT-4, AUT-5). A retry under the same dedupe key is checked too: the guard runs on the
---     attempted insert before its duplicate key is found.
+--     logged and nothing is sent. The worker records the refusal on its item as it does any failed database call
+--     (AUT-4): a reminder is tried again in 10 minutes, then marked failed and the business told it could not be sent
+--     (zella_complete_reminder); a follow-up task is tried again in 15 minutes up to its attempts, then failed
+--     (zella_complete_followup_task); an owner email is marked failed (zella_finish_owner_email). Growing delays and a
+--     dead letter queue (ARC-4) are not part of this file. A retry under the same dedupe key is checked too: the guard
+--     runs on the attempted insert before its duplicate key is found.
 --   - on an update the guard runs only when the destination, the customer (to another customer), the business or the
 --     direction changes: a status or receipt update is untouched, a customer deleted later (customer_id set to null)
 --     keeps its history, and clearing a destination (erasure) is allowed.

@@ -154,11 +154,11 @@ insert into public.message_templates (business_id, key, channel, subject, body) 
 set local role service_role;
 do $$ declare r jsonb; begin
   r := public.zella_prepare_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', 'zt_dispatch_note', '{}');
-  if (r ->> 'allowed') <> 'true' or r ->> 'to' <> '+15555550103' then raise exception 'Assert prepare sms: %', r; end if;
+  if (r ->> 'allowed') is distinct from 'true' or r ->> 'to' is distinct from '+15555550103' then raise exception 'Assert prepare sms: %', r; end if;
   perform public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', r ->> 'to', null, 'zt5', 'zt5-sms-dan', 'dry_run', '{}');
   update zt5_n set n = n + 1;
   r := public.zella_prepare_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', 'zt_dispatch_note', '{}');
-  if (r ->> 'allowed') <> 'true' or r ->> 'to' <> 'dan@example.com' then raise exception 'Assert prepare email: %', r; end if;
+  if (r ->> 'allowed') is distinct from 'true' or r ->> 'to' is distinct from 'dan@example.com' then raise exception 'Assert prepare email: %', r; end if;
   perform public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', r ->> 'to', null, 's', 't', null, 'zt5-email-dan', 'dry_run', '{}');
   update zt5_n set n = n + 1;
 end $$;

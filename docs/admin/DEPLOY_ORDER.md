@@ -564,25 +564,51 @@ place in the messaging safety order: it applies before or after `sql/zella_texti
 `sql/zella_texting_range_guard.sql` and `sql/zella_business_email_send.sql`, whose version checks it does not touch.
 Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
-1. Read only, before applying: count the outgoing rows that would not pass today. The migration never checks or
-   changes them (`DB-5`); it reports the same two numbers as a NOTICE. A number above 0 is shown to the owner with the
-   rows (they show which worker sent where; nothing is rewritten). It is checked again after step 2, when the function
-   exists: `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
-   public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
-   `email_messages` and `to_email`). Before it exists:
+1. Read only, before applying: count the outgoing rows that would not pass today, with a customer (not that customer's
+   own number or address in the same business) and without one (not an active member's). The answer is
+   `texts|emails`. The migration never checks or changes these rows (`DB-5`); it reports the same two numbers as a
+   NOTICE (`tests/dispatch_destination/run.sh` checks they agree). A number above 0 is shown to the owner with the rows
+   (they show which worker sent where; nothing is rewritten). The query uses the same +E.164 rule as the guard,
+   written out because the function doesn't exist yet:
 
    <!-- dispatch-destination-check -->
    ```sql
-   select count(*) as texts_to_another_number
-     from public.sms_messages m left join public.customers c on c.id = m.customer_id and c.business_id = m.business_id
-    where m.direction = 'outbound' and m.customer_id is not null
-      and regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') is distinct from regexp_replace(coalesce(c.phone, ''), '\D', '', 'g');
-   select count(*) as emails_to_another_address
-     from public.email_messages m left join public.customers c on c.id = m.customer_id and c.business_id = m.business_id
-    where m.direction = 'outbound' and m.customer_id is not null
-      and lower(trim(coalesce(m.to_email, ''))) is distinct from lower(trim(coalesce(c.email, '')));
+   with n as (
+     select m.business_id, m.customer_id, d.v as dest
+       from public.sms_messages m,
+            lateral (select regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') as g) x,
+            lateral (select case when coalesce(m.to_number, '') like '+%' and length(x.g) between 8 and 15 then '+' || x.g
+                                 when length(x.g) = 10 then '+1' || x.g
+                                 when length(x.g) = 11 and left(x.g, 1) = '1' then '+' || x.g end as v) d
+      where m.direction = 'outbound'),
+   p as (
+     select c.business_id, c.id as customer_id, null::uuid as user_id, c.phone as raw from public.customers c
+     union all
+     select bm.business_id, null, bm.user_id, pr.phone from public.business_members bm join public.profiles pr on pr.id = bm.user_id
+      where bm.status = 'active'),
+   pn as (
+     select p.business_id, p.customer_id, p.user_id, d.v as dest
+       from p, lateral (select regexp_replace(coalesce(p.raw, ''), '\D', '', 'g') as g) x,
+            lateral (select case when coalesce(p.raw, '') like '+%' and length(x.g) between 8 and 15 then '+' || x.g
+                                 when length(x.g) = 10 then '+1' || x.g
+                                 when length(x.g) = 11 and left(x.g, 1) = '1' then '+' || x.g end as v) d)
+   select (select count(*) from n where n.dest is null or not exists (
+             select 1 from pn where pn.business_id = n.business_id and pn.dest = n.dest
+                and (pn.customer_id = n.customer_id or (n.customer_id is null and pn.user_id is not null))))
+          || '|' ||
+          (select count(*) from public.email_messages m
+            where m.direction = 'outbound' and (nullif(lower(trim(coalesce(m.to_email, ''))), '') is null or not exists (
+              select 1 from public.customers c where m.customer_id is not null and c.id = m.customer_id
+                 and c.business_id = m.business_id and lower(trim(c.email)) = lower(trim(m.to_email))
+              union all
+              select 1 from public.business_members bm join auth.users u on u.id = bm.user_id
+               where m.customer_id is null and bm.business_id = m.business_id and bm.status = 'active'
+                 and lower(trim(u.email)) = lower(trim(m.to_email)))));
    ```
-   (A rough count: it compares digits only, so a stored 10 digit number and its +1 form count as different.)
+
+   After step 2 the same count is `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
+   public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
+   `email_messages` and `to_email`).
 2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock). Writes to the two
    tables wait only for its short transaction. Verify: the three md5 values in the file's VERIFY line, and
    `select tgrelid::regclass from pg_trigger where tgname = 'zella_dispatch_destination';` returns both tables.
