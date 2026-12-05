@@ -194,7 +194,7 @@ Not found (no record anywhere).
 | [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
 | [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built |
 | [D-175](#d-175) | 5 Dec 2026 | Decided | Exports need no Zella Voice approval | being built (D-170) |
-| [D-176](#d-176) | 5 Dec 2026 | Decided | Final export prepared on cancelling | being built (D-170) |
+| [D-176](#d-176) | 5 Dec 2026 | Decided (confirmed by D-196) | Final export prepared on cancelling | being built (D-170) |
 | [D-177](#d-177) | 5 Dec 2026 | Decided | Opening an export in the CRM; what it holds | being built (D-170) |
 | [D-178](#d-178) | 5 Dec 2026 | Decided | STOP to the shared Zella Voice texting number | its own fix PR, not built yet |
 | [D-179](#d-179) | 5 Dec 2026 | Decided | G4 work envelope rollout | G4 work, being built |
@@ -214,6 +214,7 @@ Not found (no record anywhere).
 | [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
 | [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
 | [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
 
 ## Each decision
 
@@ -915,11 +916,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-175
 
-**Exports need no Zella Voice approval.** A business export has no Zella Voice approval step. It runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told. Replaces the approval in D-88. _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, SEC-18; being built (D-170))_
+**Exports need no Zella Voice approval.** A business export has no Zella Voice approval step. It runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told. Replaces the approval in D-88. The code confirms an owner's own request; a cancelled business's automatic final export (D-176) needs none (D-196). _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, SEC-18; being built (D-170))_
 
 ### D-176
 
-**Final export prepared on cancelling.** When a business cancels, its final export is prepared automatically and the download link is emailed to the business owner. The cancellation starts it, so the fresh two step code of D-175 (which confirms an owner's own request) is not asked to start it. The emailed link is protected as D-92 sets: a Zella Voice page with one "Download your export" button, valid 7 days, one business and one export, stored only as a hash, each download audited. This reading is listed for the owner to confirm under Needs a number or conflicts. _(5 Dec 2026; Decided; rules: PRV-4, SUP-5; being built (D-170))_
+**Final export prepared on cancelling.** When a business cancels, its final export is prepared automatically and the download link is emailed to the business owner. The cancellation starts it, so the fresh two step code of D-175 (which confirms an owner's own request) is not asked to start it. The emailed link is protected as D-92 sets: a Zella Voice page with one "Download your export" button, valid 7 days, one business and one export, stored only as a hash, each download audited. Confirmed by the owner as D-196. _(5 Dec 2026; Decided (confirmed by D-196); rules: PRV-4, SUP-5; being built (D-170))_
 
 ### D-177
 
@@ -997,6 +998,10 @@ This number was never given to a decision. _(Not used; none)_
 
 **D-103's data change also stops AI calls on used-up callbacks.** The owner's 5 Dec data-change approval for D-103 (DB-5) also covers turning automatic AI calls off on open callbacks that have already used all their attempts. A callback whose final attempt is in progress keeps its calls. Applying the file still needs the owner's approval of the deploy step (NN-4). _(5 Dec 2026; Decided; rules: DB-5, NN-4, COM-4; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_
 
+### D-196
+
+**A cancelled business's automatic export: the link alone is enough.** For a cancelled business's automatic final export (D-176), the link alone is enough: the owner gets no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, with each download audited (D-92). D-175's code applies only to an owner's own export request. _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-20; being built (D-170))_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1022,10 +1027,6 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open). If #296 closes
   unmerged, main keeps it open.
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
-- D-175 and D-176: D-175 makes an owner's own export request wait for a fresh two step code; D-176 prepares the
-  final export automatically when a business cancels. Read here as: the cancellation starts it with no code, and
-  the emailed link is protected as D-92 sets (one Download button on a Zella Voice page, 7 days, one business and one
-  export, stored as a hash, each download audited). Owner to confirm, or to require a fresh code to download it.
 - D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
   after a downgrade to Nova or Core, and what the business is told) stays open. Proposal for the owner: access ends
   when the downgrade takes effect, at the next billing period, and the owner is told when they choose the downgrade.
@@ -1084,7 +1085,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `TEN-3 / TEN-4 / TEN-11` | D-167 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
 | `PRV-5` | D-139, D-135 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept." |
-| `PRV-3` | D-84, D-88, D-92, D-175 to D-177, D-185 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically when the cancellation starts, without that code, and reaches the owner only through the same protected, expiring link. An export holds only the business's own data, from an explicit list of tables that is closed by default; Zella Voice's internal records about the business stay out unless counsel says a record must be included; a test fails when a table is not classified." |
+| `PRV-3` | D-84, D-88, D-92, D-175 to D-177, D-185, D-196 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically when the cancellation starts and needs no code: the link alone is enough, a Zella Voice page with one download button, valid 7 days, for one business and one export, stored as a hash, each download audited. An export holds only the business's own data, from an explicit list of tables that is closed by default; Zella Voice's internal records about the business stay out unless counsel says a record must be included; a test fails when a table is not classified." |
 | `PRV-4 / COM-11` | D-102, D-97 to D-101 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number, and a rejected port-out keeps it 7 days so the business can fix the details, a corrected carrier request in those days holding it again) and only records are kept." |
 | `SEC-14 / UX-10` | D-107 | Add to `SEC-14`: "A business sees a plain apology when its receptionist can't be served or synced; the technical reason stays with Zella Voice admins." |
 | `DB-4` | D-119 | Add: "A rollback that undoes a security rule runs only after a Zella Voice owner approved that specific rollback with a fresh two-step code and a reason; the approval is used once and expires in 24 hours." |
