@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useDialogFocus } from "../useDialogFocus";
+import { dialogBoxFocus, useDialogFocus } from "../useDialogFocus";
 import { Icon } from "../Icon";
 import { sheetRelease } from "./phoneHelpers.js";
 import { prefersReducedMotion } from "./usePhoneLayout.js";
@@ -25,7 +25,7 @@ export function BottomSheet({ title, description, onClose, busy = false, size = 
     setClosing(true);
     setTimeout(() => onClose?.(), prefersReducedMotion() ? 0 : 220);
   };
-  const ref = useDialogFocus(requestClose, busy);
+  const ref = useDialogFocus(requestClose, busy, { initial: dialogBoxFocus });
 
   useEffect(() => lockBodyScroll(), []);   // shared with the side panel (bodyScrollLock.js)
 
