@@ -1378,6 +1378,12 @@ Waiting on the owner:
 
 ## 6. Lessons learnt (don't repeat these)
 
+- **The rehearsal proves an undo never loses data (owner decision D-134, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
+  loads `tests/release_rehearsal/sample_data.sql` (two fake businesses: customers, bookings, text messages, consent and
+  an opt-out) into its own disposable copy, never a template, a shared database or production. After each apply and
+  each rollback every row of those businesses must still exist with every value it had (a lost row, a lost column or a
+  changed value fails the run). The copy is dropped at the end of every run and the run fails if anything of it is left
+  ("but later we have to remove them as well").
 - **Rehearse the whole release, not each file (5 Dec 2026):** each migration's own suite builds only the files it needs,
   so two files that edit the same function from production's version both pass alone and refuse each other in a
   release, and a guard pinned to a draft passes until the real order runs (PR #277). Before a release run

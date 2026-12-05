@@ -1,0 +1,3 @@
+# Fixture: an apply that deletes a sample row, and a rollback that changes one (D-134: an undo never loses data)
+zrrfx_trim
+zrrfx_rename

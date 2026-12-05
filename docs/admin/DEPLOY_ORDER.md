@@ -525,8 +525,15 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   a column with its rows; each says so in its header.
 - What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants) and,
   for each file's second run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
-  no customer rows, so whether a rollback keeps customer data (DB-4) is tested by each file's own suite, not here. A
-  security suite that exits without running any test is a failure of its own.
+  no customer rows of its own, so whether a rollback keeps customer data (DB-4) is also tested by each file's own
+  suite. A security suite that exits without running any test is a failure of its own.
+- Sample data (owner decision D-134): two fake businesses with customers, bookings, text messages, consent and an
+  opt-out (`tests/release_rehearsal/sample_data.sql`, `SEC-4` values) are loaded into the run's own copy only. After
+  each apply and each rollback every row of those businesses must still exist with every value it had; a lost row, a
+  lost column or a changed value fails the run. The copy and its sample data are removed at the end of every run, and
+  the run fails if anything of it is left. On main 9156f3f7 (5 Dec 2026): 22 sample rows in 8 tables; 210 data checks passed
+  and none failed (no apply or rollback lost or changed a sample row); removed with the copy, nothing left; the other
+  results are the same as without sample data (105 of 123 apply, 21 failures from the same causes).
 - The texting files follow the order above: registration, sender, range guard, inbound (the sender after contact
   window).
 - Where two pending files change the same production function and neither accepts the other's version, one of them
