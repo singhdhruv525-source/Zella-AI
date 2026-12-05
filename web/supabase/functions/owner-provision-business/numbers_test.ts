@@ -13,8 +13,9 @@ const kit = {
 } as never;
 const ctx = { userId: "signed-in-admin", role: "platform_operations", platformOwner: false, aal: "aal2", mfa: true };
 
-// One number, owned by business-a. Records every write and the filters it carried.
-function db() {
+// One number, owned by business-a (with a saved voice provider ID when vapi is given). Records every write and the
+// filters it carried; writeError is what the database answers to the write.
+function db(opts: { vapi?: string | null; writeError?: string } = {}) {
   const writes: { op: string; filters: [string, unknown][] }[] = [];
   const admin = {
     from: () => {
@@ -22,8 +23,11 @@ function db() {
       const c: Record<string, unknown> = {};
       c.select = () => c; c.eq = (col: string, v: unknown) => { filters.push([col, v]); return c; };
       c.update = () => { op = "update"; return c; }; c.insert = () => { op = "insert"; return c; };
-      c.maybeSingle = () => Promise.resolve({ data: { business_id: "business-a", e164: "+15125550201", status: "active" }, error: null });
-      c.single = () => { writes.push({ op, filters: [...filters] }); return Promise.resolve({ data: { id: "number-1" }, error: null }); };
+      c.maybeSingle = () => Promise.resolve({ data: { business_id: "business-a", e164: "+15125550201", vapi_phone_number_id: opts.vapi ?? null, status: "active" }, error: null });
+      c.single = () => {
+        writes.push({ op, filters: [...filters] });
+        return Promise.resolve(opts.writeError ? { data: null, error: { message: opts.writeError } } : { data: { id: "number-1" }, error: null });
+      };
       return c;
     },
   } as unknown as SupabaseClient;
@@ -43,4 +47,39 @@ Deno.test("number_assign still edits a number within its own business, and only 
   const h = settingsHandlers(d.admin, { id: "number-1", businessId: "business-a", e164: "+15125550201", label: "Main" }, ctx, kit);
   await h.handlers.number_assign();
   assertEquals(d.writes, [{ op: "update", filters: [["id", "number-1"], ["business_id", "business-a"]] }]);
+});
+
+// A registered number's routing identifiers never change in place (sql/zella_phone_routing_identity.sql): calls are
+// bound to a business by them, and a number changes business only through an approved number move.
+Deno.test("number_assign refuses to change a registered number in place (409), and writes nothing", async () => {
+  const d = db();
+  const h = settingsHandlers(d.admin, { id: "number-1", businessId: "business-a", e164: "+15125550299", label: "Main" }, ctx, kit);
+  const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
+  assertEquals(e.status, 409);
+  assertEquals(d.writes, []);
+});
+
+Deno.test("number_assign refuses to replace or clear a saved voice provider ID (409), and writes nothing", async () => {
+  for (const vapiPhoneNumberId of ["vapi-test-other", ""]) {
+    const d = db({ vapi: "vapi-test-saved" });
+    const h = settingsHandlers(d.admin, { id: "number-1", businessId: "business-a", e164: "+15125550201", vapiPhoneNumberId }, ctx, kit);
+    const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
+    assertEquals([e.status, d.writes], [409, []]);
+  }
+});
+
+Deno.test("number_assign still links a number to voice the first time, and keeps a saved ID it is sent again", async () => {
+  for (const vapi of [null, "vapi-test-saved"]) {
+    const d = db({ vapi });
+    const h = settingsHandlers(d.admin, { id: "number-1", businessId: "business-a", e164: "+15125550201", vapiPhoneNumberId: "vapi-test-saved" }, ctx, kit);
+    await h.handlers.number_assign();
+    assertEquals(d.writes, [{ op: "update", filters: [["id", "number-1"], ["business_id", "business-a"]] }]);
+  }
+});
+
+Deno.test("number_assign answers the database's refusal with the same plain 409", async () => {
+  const d = db({ writeError: "PHONE_ROUTING_ID_IMMUTABLE" });
+  const h = settingsHandlers(d.admin, { id: "number-1", businessId: "business-a", e164: "+15125550201", vapiPhoneNumberId: "vapi-test-new" }, ctx, kit);
+  const e = await assertRejects(() => h.handlers.number_assign() as Promise<unknown>, InputError) as InputError;
+  assertEquals(e.status, 409);
 });

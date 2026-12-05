@@ -512,6 +512,17 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Phone routing identity (CodeRabbit finding, PR #243; 4 Dec 2026)
+
+Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_phone_routing_identity.sql` at read committed. Verify:
+   `select tgname from pg_trigger where tgname = 'zella_phone_routing_identity_guard';` returns one row.
+2. Deploy `owner-provision-business` (its `number_assign` refuses the same edits first, in plain words). Before this
+   step the deployed function still works; an edit the database refuses comes back as an error without the plain words.
+3. Rollback if needed: deploy the previous `owner-provision-business`, then run
+   `sql/rollback/zella_phone_routing_identity_rollback.sql` through `sql/rollback/run.sh`.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
