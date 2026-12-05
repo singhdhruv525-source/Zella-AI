@@ -2121,7 +2121,10 @@ test('reviews: the token box answer: an access token, a refused sign-in, or a fa
   const read = (json) => runCode('review-token-read.js', { json, nodes: { 'Plan fetch': { business_id: 'b1' } }, vars: { PLAN: 'Plan fetch' } }).json;
   assert.deepEqual(read({ statusCode: 200, body: { access_token: 'test-access' } }), { token_fail: null, business_id: 'b1', access_token: 'test-access' });
   assert.deepEqual(read({ statusCode: 400, body: { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } }), { token_fail: 'sign_in', business_id: 'b1', access_token: null });
-  assert.deepEqual(read({ statusCode: 401, body: {} }), { token_fail: 'sign_in', business_id: 'b1', access_token: null });
+  // a 401 from the token endpoint is Zella Voice's own client credentials (invalid_client), never the owner's sign-in:
+  // it must not ask businesses to reconnect (CodeAnt, PR #270); only invalid_grant is the owner's refusal
+  assert.deepEqual(read({ statusCode: 401, body: {} }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
+  assert.deepEqual(read({ statusCode: 401, body: { error: 'invalid_client' } }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
   assert.deepEqual(read({ statusCode: 503, body: {} }), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
   assert.deepEqual(read({}), { token_fail: 'token_failed', business_id: 'b1', access_token: null });
 });
