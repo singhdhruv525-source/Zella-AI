@@ -12,8 +12,8 @@
 -- Required follow-up (logged in SCHEMA_STATUS and DEPLOY_ORDER): once the chains that replace those five functions are
 -- applied, a later file changes them to record the reason payment_stopped instead of message_only.
 --   zella_payment_stop_state(business): for the business's active members (and Zella Voice admins), whether its
---     automations are paused for a payment right now, since when and why (past_due or paused_nonpayment, for the
---     banner's words, #683), so the CRM can say "Paused: plan payment needed"
+--     automations are paused for a payment right now, since when and, for its owners and admins only (D-152), why
+--     (past_due or paused_nonpayment, for the banner's words, #683), so the CRM can say "Paused: plan payment needed"
 --     on items skipped as message_only during the stop (UX-1). Answers paused false while the switch is off.
 -- Replaced: zella_message_only (sql/zella_live_switches.sql's version, md5 176ea134ef1067b01619d89c5ff4decd, archived
 -- first; or this file's; else VERSION_MISMATCH and nothing changes, DB-3). It becomes plpgsql and volatile, because it
@@ -52,7 +52,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_message_only(uuid) is not sql/zella_live_switches.sql''s version or this file''s';
   end if;
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'e0faec91f2fb0774b6754e28382a0b1f' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'c4312b3fd449bd6b1407155d0d26083d' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_state(uuid) exists and is not this file''s version';
   end if;
 end $$;
@@ -80,8 +80,13 @@ begin
   return jsonb_build_object('paused', coalesce((v ->> 'enforced')::boolean, false),
                             'since', case when (v ->> 'enforced')::boolean then v -> 'since' end,
                             -- the stop's reason from the one check (past_due or paused_nonpayment), while paused, for the
-                            -- banner's words (#683); only the business's own members or Zella Voice admins get it (TEN-3)
-                            'reason', case when (v ->> 'enforced')::boolean then v -> 'reason' end);
+                            -- banner's words (#683): billing information, so only the business's owners and admins and Zella
+                            -- Voice admins get it; staff, managers and viewers see the pause, never why (D-152)
+                            'reason', case when (v ->> 'enforced')::boolean
+                                            and (exists (select 1 from public.business_members m where m.business_id = p_business
+                                                           and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin'))
+                                                 or exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid() and pa.is_active))
+                                       then v -> 'reason' end);
 end $$;
 revoke all on function public.zella_payment_stop_state(uuid) from public, anon;
 grant execute on function public.zella_payment_stop_state(uuid) to authenticated, service_role;
