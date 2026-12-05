@@ -305,7 +305,7 @@ test('provider error names with odd characters are dropped', () => assert.equal(
 const emFile = JSON.parse(readFileSync(new URL('./workflows/zella-email-sender.json', import.meta.url), 'utf8'));
 test('email workflow claims email reminders only', () => {
   const n = emFile.nodes.find((x) => x.name === 'Claim email reminders');
-  assert.ok(n.parameters.url.endsWith('/rpc/zella_claim_reminders')); assert.ok(n.parameters.jsonBody.includes("p_channel: 'email'"));
+  assert.ok(n.parameters.url.endsWith('/rpc/zella_claim_reminders_enveloped')); assert.ok(n.parameters.jsonBody.includes("p_channel: 'email'"));
 });
 test('only the Resend node talks to the email provider', () => {
   const t = emFile.nodes.filter((n) => JSON.stringify(n.parameters).includes('api.resend.com'));
@@ -2448,6 +2448,62 @@ test('outbound call: the appointment time the assistant reads names the business
   assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
+
+// ---------------- work envelope, reminders (F-06, TEN-13, sql/zella_envelope_reminders.sql)
+const ENV = { business_id: BIZ, work_item_id: R.reminder_id, kind: 'appointment_reminder', subject_id: 'a1', idempotency_key: 'reminder:' + R.reminder_id,
+  claim_token: 'ab'.repeat(32), claim_expires_at: '2026-11-03T15:15:00Z' };
+const RE = { ...R, envelope: ENV };
+const want = { p_business_id: BIZ, p_claim_token: 'ab'.repeat(32) };
+test('reminder plans carry the envelope (business and claim token) for the finish, on every path', () => {
+  assert.deepEqual(plan(RE).envelope, want);
+  assert.deepEqual(plan({ ...RE, kind: 'weird' }).envelope, want);
+  assert.deepEqual(plan({ ...RE, channel: 'email' }).envelope, want);
+  assert.deepEqual(eplan({ ...RE, channel: 'email' }).envelope, want);
+  assert.deepEqual(eplan({ ...RE, channel: 'sms' }).envelope, want);
+});
+test('the claim token never goes into the prepare request', () => {
+  assert.equal(JSON.stringify(plan(RE).prepare).includes(ENV.claim_token), false);
+  assert.equal(JSON.stringify(eplan({ ...RE, channel: 'email' }).prepare).includes(ENV.claim_token), false);
+});
+test('a row without an envelope gets an empty one, so the database refuses its finish (never a guessed business)', () => {
+  assert.deepEqual(plan(R).envelope, {}); assert.deepEqual(eplan({ ...R, channel: 'email' }).envelope, {});
+  assert.deepEqual(plan({ ...RE, envelope: { business_id: BIZ } }).envelope, { p_business_id: BIZ, p_claim_token: null });
+});
+for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], ['zella-email-sender.json', 'Claim email reminders']]) {
+  const w = wfJson(file);
+  test(file + ': claims with the enveloped claim', () => assert.ok(w.nodes.find((x) => x.name === claimName).parameters.url.endsWith('/rpc/zella_claim_reminders_enveloped')));
+  test(file + ': every finish adds the Plan envelope to its body', () => {
+    const f = w.nodes.find((x) => x.name === 'Finish reminder');
+    assert.equal(f.parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, $('Plan').item.json.envelope)) }}");
+  });
+  test(file + ': the finish answers are checked last', () => {
+    assert.deepEqual(w.connections['Finish reminder'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
+    const c = w.nodes.find((x) => x.name === 'Check finish'); assert.equal(c.parameters.mode, 'runOnceForAllItems');
+    assert.equal(Object.keys(w.connections).includes('Check finish'), false);
+  });
+}
+test('follow-up texts keep their own finish (they move in their own step)', () => {
+  const f = wfJson('zella-followup-texts.json').nodes.find((x) => /^Finish/.test(x.name));
+  assert.equal(f.parameters.jsonBody, '={{ JSON.stringify($json.finish.body) }}');
+});
+const fcheck = (answers) => runCodeAll('reminder-finish-check.js', { items: answers.map(([statusCode, body]) => ({ json: { statusCode, body } })) });
+test('finish check counts each outcome, CLAIM_LOST included, in one run outcome', () => {
+  const out = fcheck([[200, 'sent'], [200, 'CLAIM_LOST'], [200, 'retry'], [200, 'skipped'], [200, 'failed'], [200, 'CLAIM_LOST']]);
+  assert.equal(out.length, 1);
+  assert.deepEqual(out[0].json, { outcome: 'ok', finished: 6, counts: { sent: 1, claim_lost: 2, retry: 1, skipped: 1, failed: 1 } });
+});
+test('CLAIM_LOST stops the item quietly: no retry, no alert', () => {
+  const out = fcheck([[200, 'CLAIM_LOST']]);
+  assert.equal(out[0].json.outcome, 'ok'); assert.equal(out[0].json.counts.claim_lost, 1);
+});
+test('TENANT_MISMATCH fails the run, so the error workflow raises a platform alert', () => {
+  assert.throws(() => fcheck([[200, 'sent'], [400, { code: '23514', message: 'TENANT_MISMATCH: the reminder does not belong to the business in the envelope' }]]), /TENANT_MISMATCH/);
+});
+test('any other refused finish fails the run too, naming only the code (no details)', () => {
+  assert.throws(() => fcheck([[400, { code: 'P0001', message: 'CLAIM_TOKEN_REQUIRED: x', details: 'PRIVATE' }]]), (e) => /CLAIM_TOKEN_REQUIRED/.test(e.message) && !/PRIVATE/.test(e.message));
+  assert.throws(() => fcheck([[500, { message: 'relation "x" does not exist' }]]), (e) => !/relation/.test(e.message));
+});
+test('an empty run is ok with nothing finished', () => assert.deepEqual(fcheck([])[0].json, { outcome: 'ok', finished: 0, counts: {} }));
 
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);

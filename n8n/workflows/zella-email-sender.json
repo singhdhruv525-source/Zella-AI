@@ -28,7 +28,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_reminders",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_claim_reminders_enveloped",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
@@ -56,7 +56,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Zella Voice - Email Sender: turn one claimed reminder into a \"prepare this email\" request.\n// Only email reminders are handled here. Anything else is skipped with a visible reason, never dropped silently.\nconst r = $json;\nconst skip = (reason) => ({ json: { reminder_id: r.reminder_id, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: r.reminder_id, p_reason: reason } } } });\n\nconst templates = { reminder: 'appointment_reminder', confirmation_request: 'appointment_reminder', confirmation: 'appointment_confirmation' };\nconst key = templates[r.kind];\nif (r.channel !== 'email') return skip('channel_not_email:' + r.channel);\nif (!key) return skip('unknown_reminder_kind:' + r.kind);\n\nconst tz = (r.business && r.business.timezone) || 'America/New_York';\nconst start = new Date(r.appointment && r.appointment.start_time);\nif (isNaN(start.getTime())) return skip('invalid_appointment_time');\nconst date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });\n// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).\nconst zoned = !!(r.customer && r.customer.timezone) && r.customer.timezone !== tz;\nconst time = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) });\nconst label = (r.appointment.title || 'appointment').toString().trim().slice(0, 80) || 'appointment';\n\nreturn {\n  json: {\n    reminder_id: r.reminder_id,\n    business_id: r.business.id,\n    customer_id: r.customer.id,\n    template_key: key,\n    prepare: {\n      p_business_id: r.business.id,\n      p_customer_id: r.customer.id,\n      p_template_key: key,\n      // action_buttons: the database adds Confirm, Reschedule and Cancel buttons on this message's own link\n      // (sql/zella_email_action_buttons.sql); without a link it adds none\n      p_vars: { appointment: label, date, time, reschedule_line: typeof r.reschedule_line === 'string' ? r.reschedule_line : '', action_buttons: 'true' },\n      p_purpose: 'transactional',\n    },\n    finish: null,\n  },\n};\n"
+        "jsCode": "// Zella Voice - Email Sender: turn one claimed reminder into a \"prepare this email\" request.\n// Only email reminders are handled here. Anything else is skipped with a visible reason, never dropped silently.\nconst r = $json;\n// The work envelope from zella_claim_reminders_enveloped (F-06, TEN-13): every finish carries the business and the\n// claim token, added by the Finish reminder node. No envelope: an empty one, so the database refuses the finish.\nconst env = r.envelope && typeof r.envelope === 'object' ? { p_business_id: r.envelope.business_id ?? null, p_claim_token: r.envelope.claim_token ?? null } : {};\nconst skip = (reason) => ({ json: { reminder_id: r.reminder_id, envelope: env, finish: { rpc: 'zella_skip_reminder', body: { p_reminder_id: r.reminder_id, p_reason: reason } } } });\n\nconst templates = { reminder: 'appointment_reminder', confirmation_request: 'appointment_reminder', confirmation: 'appointment_confirmation' };\nconst key = templates[r.kind];\nif (r.channel !== 'email') return skip('channel_not_email:' + r.channel);\nif (!key) return skip('unknown_reminder_kind:' + r.kind);\n\nconst tz = (r.business && r.business.timezone) || 'America/New_York';\nconst start = new Date(r.appointment && r.appointment.start_time);\nif (isNaN(start.getTime())) return skip('invalid_appointment_time');\nconst date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });\n// The business's zone is named when the customer's own zone is known and different (audit row 37, COM-3).\nconst zoned = !!(r.customer && r.customer.timezone) && r.customer.timezone !== tz;\nconst time = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz, ...(zoned ? { timeZoneName: 'short' } : {}) });\nconst label = (r.appointment.title || 'appointment').toString().trim().slice(0, 80) || 'appointment';\n\nreturn {\n  json: {\n    reminder_id: r.reminder_id,\n    envelope: env,\n    business_id: r.business.id,\n    customer_id: r.customer.id,\n    template_key: key,\n    prepare: {\n      p_business_id: r.business.id,\n      p_customer_id: r.customer.id,\n      p_template_key: key,\n      // action_buttons: the database adds Confirm, Reschedule and Cancel buttons on this message's own link\n      // (sql/zella_email_action_buttons.sql); without a link it adds none\n      p_vars: { appointment: label, date, time, reschedule_line: typeof r.reschedule_line === 'string' ? r.reschedule_line : '', action_buttons: 'true' },\n      p_purpose: 'transactional',\n    },\n    finish: null,\n  },\n};\n"
       },
       "id": "ae2f98a0-99fe-4855-8311-26233e9c1364",
       "name": "Plan",
@@ -363,7 +363,7 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.finish.body) }}",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $json.finish.body, $('Plan').item.json.envelope)) }}",
         "options": {
           "response": {
             "response": {
@@ -389,6 +389,20 @@
           "name": "Zella Supabase service role"
         }
       }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Zella Voice - SMS Sender and Email Sender: read every reminder finish answer once the finishes ran (OBS-1, AUT-4).\n// CLAIM_LOST (a stale, replayed or replaced claim; the database changed nothing) is counted and stops there: no retry,\n// no alert per item. Any refused finish (TENANT_MISMATCH above all) fails the run after every item was tried, so the\n// error workflow raises a platform alert (AUT-9). Only the error code is named, never details (SEC-14, PRV-7).\nconst items = $input.all();\nconst counts = {};\nconst refused = [];\nfor (const item of items) {\n  const status = Number(item.json.statusCode);\n  const b = item.json.body;\n  if (status >= 200 && status < 300) {\n    const k = b === 'CLAIM_LOST' ? 'claim_lost' : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b : 'unknown');\n    counts[k] = (counts[k] || 0) + 1;\n    continue;\n  }\n  const m = b && typeof b === 'object' && typeof b.message === 'string' ? b.message.match(/^([A-Z][A-Z_]{2,40})(:|$)/) : null;\n  refused.push(m ? m[1] : 'database error ' + (status || 'no answer'));\n}\nif (refused.length) {\n  throw new Error('Reminder finish refused: ' + [...new Set(refused)].join(', ') + ' (' + refused.length + ' of ' + items.length + ')');\n}\nreturn [{ json: { outcome: 'ok', finished: items.length, counts } }];\n"
+      },
+      "id": "5c86c223-ab6b-4757-8297-f2748511f507",
+      "name": "Check finish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        200
+      ]
     },
     {
       "parameters": {
@@ -907,6 +921,17 @@
         [
           {
             "node": "Finish reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish reminder": {
+      "main": [
+        [
+          {
+            "node": "Check finish",
             "type": "main",
             "index": 0
           }

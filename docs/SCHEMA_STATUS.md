@@ -1,5 +1,13 @@
 # Database: what the repo can and can't rebuild
 
+**Update 2026-12-05: the work envelope for reminders (built, not applied).** `sql/zella_envelope_reminders.sql` adds
+`claim_token_hash`, `claimed_at` and `claim_expires_at` to `appointment_reminders`, the claim
+`zella_claim_reminders_enveloped(integer,text)` and the completions `zella_complete_reminder(uuid,uuid,text,boolean,text)`
+and `zella_skip_reminder(uuid,uuid,text,text)`. The old `zella_complete_reminder(uuid,boolean,text)` and
+`zella_skip_reminder(uuid,text)` refuse with `CLAIM_TOKEN_REQUIRED`, and `zella_claim_reminders(integer,text)` is no
+longer granted to the service role. Rollback: `sql/rollback/zella_envelope_reminders_rollback.sql`. Not in
+`sql/MANIFEST` until it is applied.
+
 **Update 2026-11-30: the repository rebuilds production exactly.** `sql/MANIFEST` lists, in production's order, every
 file applied after the baseline: production's migration log plus 9 files production got without a log entry
 (`zella_industries_seed`, `zella_arrival_windows`, `zella_tables`, `zella_relationships`, `zella_scheduling`,

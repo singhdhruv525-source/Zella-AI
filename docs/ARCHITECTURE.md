@@ -526,6 +526,27 @@ n8n never runs an automation without a verified tenant context. Every execution 
   work.
 - **REQ-AUT-ISO-04** Supabase stays the authority for rules and data; n8n only orchestrates.
 
+**Moving the queues to the envelope (tenant isolation audit F-06; owner decision 5 Dec 2026: option B).** One queue at
+a time, expand then contract (`DB-6`). For each queue: the item gets `claim_token_hash` (sha256 of the token, never the
+token), `claimed_at` and `claim_expires_at` (15 minutes); an enveloped claim hands each item an envelope
+(`business_id`, `work_item_id`, `kind`, `subject_id`, `idempotency_key`, `claim_token`, `claim_expires_at`); a new
+completion signature takes the business and the token. The database refuses with `TENANT_MISMATCH` (errcode 23514,
+raised, so the worker's error handler alerts) when the item is another business's, and answers `CLAIM_LOST` (nothing
+changes) when the item is not in its claim or the token does not match the stored hash. A completion with the current
+token is accepted after `claim_expires_at` while no newer claim replaced it, so a real send is never lost (`BIZ-5`);
+the expiry only marks when a later claim may take the item over. Once a queue has moved, its old token-less
+completions refuse with `CLAIM_TOKEN_REQUIRED` and its old claim is closed to the service role; the old signatures are
+dropped once every queue has moved. Queue status:
+
+| Queue | Claim | Completions | State |
+|---|---|---|---|
+| Appointment reminders (SMS Sender, Email Sender) | `zella_claim_reminders_enveloped` | `zella_complete_reminder(uuid,uuid,text,boolean,text)`, `zella_skip_reminder(uuid,uuid,text,text)` | built (`sql/zella_envelope_reminders.sql`), not applied |
+| Follow-up texts, callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
+
+Known gaps: a `TENANT_MISMATCH` is raised but not yet written to the shared refusal log (group REC, not merged); a
+reminder left in `sending` by a worker that stopped is never returned to the queue or marked unknown (`ARC-4`, its own
+item).
+
 These must never happen:
 - Business A's reminder using Business B's customer phone number;
 - A's missed-call callback using B's transfer number;
