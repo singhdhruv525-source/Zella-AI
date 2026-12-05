@@ -14,9 +14,10 @@ pull request. Production also holds three manual backup tables, `backup_20261104
 
 **Update 2026-12-05: release rehearsal (QA-5).** Every file of `sql/` is now in exactly one list: `sql/MANIFEST`
 (applied after the baseline, 133), `docs/admin/before-baseline.txt` (before it, 124) or `docs/admin/deploy-order.txt`
-(pending, 114, in deploy order). `tests/release_rehearsal/run.sh` applies, re-runs and rolls back all pending files
-together on an isolated copy of production. On origin/main of 5 Dec 2026 it fails: 21 pending files don't apply in
-deploy order (10 causes) and 3 security tests fail after `zella_industry_launch_gate.sql`; the list is in
+(pending, 122 after main bcc1d044, in deploy order). `tests/release_rehearsal/run.sh` applies, re-runs and rolls back
+all pending files together on an isolated copy of production. On origin/main bcc1d044 it fails: 20 pending files don't
+apply in deploy order (9 causes), 3 security tests fail after `zella_industry_launch_gate.sql`, and
+`zella_partner_equal_owner`'s rollback refuses on the schema-only copy (no owner admin); the list is in
 `docs/admin/DEPLOY_ORDER.md`, "Release rehearsal". The per-file "built, not applied" notes below remain each file's own
 status; where they say a file needs another, the rehearsal is what checks it in real order.
 

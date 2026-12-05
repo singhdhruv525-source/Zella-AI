@@ -502,7 +502,13 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   114 pending files, 133 applied, 124 before the baseline. Merging main then added 3 pending files to the order, so 117:
   `zella_tool_policy_shared` (#235) and `zella_emergency_alert_email` (#248) right after `zella_business_clock` (each
   needs the files before it: `zella_transfer_numbers_us`, `zella_contact_window` and `zella_business_clock`), and
-  `zella_invitation_resend_authorization` (#239) right after `zella_date_cosmetics`.
+  `zella_invitation_resend_authorization` (#239) right after `zella_date_cosmetics`. Merging main bcc1d044 added 5 more,
+  so 122 pending (133 applied, 124 before the baseline, 379 files in all), each after its prerequisites and before
+  `zella_money_dates`, which stays last: `zella_erased_notes_cleanup` (#231, after
+  `zella_erase_customer_resolution_note`), `zella_onboarding_pack_90_days` (#230, after `zella_stripe_owner_pay` and
+  `zella_pack_90_days`), `zella_staff_sms_dry_run` (#246, after `zella_event_dispatch`), `zella_partner_equal_owner`
+  and `zella_partner_equal_owner_pending` (#247, after `zella_admin_access_safety`, `zella_live_switches` and
+  `zella_platform_approvers`; the second after every file whose owner checks it changes).
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
@@ -517,12 +523,20 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   must be rebuilt on the other. Until then the order puts first the file more others build on:
   `zella_live_switches` before `zella_texting_sender` (`zella_prepare_sms`), `zella_usage_month` before
   `zella_plan_limits_closed` (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard`
-  (`zella_admin_plan_save`). Which one is rebuilt is the owner's decision.
+  (`zella_admin_plan_save`), `zella_closures_local_day` before `zella_business_clock` (`zella_brain_context`). Which one is rebuilt is the owner's decision.
 
-**Result on origin/main (e4430847, 5 Dec 2026, `--keep-going`): FAILED.** 93 of 114 files apply, run twice and roll
-back exactly (with the 11 declared keeps), and apply again to the same state. 21 files fail at their apply (10 causes;
-the other 11 fail because a file they build on failed), and 3 security tests that pass on production fail after the
-pending files. Nothing was fixed here; each needs its own pull request:
+**Result on origin/main (bcc1d044, 5 Dec 2026, `--keep-going`): FAILED** (399 checks passed, 31 failed). 102 of 122
+files apply and run twice. 20 files fail at their apply (9 causes; the other 10 fail because a file they build on
+failed), and 3 security tests that pass on production fail after the pending files. On the way back,
+`zella_partner_equal_owner`'s rollback refuses (`ROLLBACK_NO_OWNER_ROLE`: the isolated copy is schema only, so no
+active admin holds the owner role, the precondition its rollback checks on purpose). Its changes then stay, so the
+rollbacks of `zella_platform_approvers`, `zella_live_switches` and `zella_admin_access_safety` refuse with
+`ROLLBACK_DRIFT`, the snapshots after `zella_staff_sms_dry_run`'s, `zella_honest_numbers`'s and
+`zella_texting_registration`'s rollbacks differ by those functions, the whole run differs from the start, and the
+second apply is not run. Every other file rolls back exactly (with the 11 declared keeps). Not skipped (`QA-2`): the
+rehearsal needs a way to give its copy an owner admin, or the owner decides otherwise. Since e4430847 (93 of 114),
+`zella_contact_window` applies (#237), which shows the `zella_business_clock` row below. Nothing was fixed here; each
+needs its own pull request:
 
 | File | Step | Cause |
 |---|---|---|
@@ -533,12 +547,13 @@ pending files. Nothing was fixed here; each needs its own pull request:
 | `zella_plan_limits_closed` | apply | `VERSION_MISMATCH` on `zella_entitlement_allows`: it and `zella_usage_month` both change production's version and neither accepts the other's |
 | `zella_extra_number_capacity` | apply | needs `zella_plan_limits_closed` |
 | `zella_stripe_plan_guard` | apply | `VERSION_MISMATCH` on `zella_admin_plan_save`: it and `zella_plan_catalog_lock` both change production's version and neither accepts the other's |
-| `zella_contact_window` | apply | `VERSION_MISMATCH` on `zella_claim_callbacks`: on main it is written for production's version, but `zella_live_switches` comes first (section "Billing chain": live switches first, contact window rebuilt on top in pull request #237, not on main yet) |
-| `zella_business_clock`, `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | apply | each needs `zella_contact_window` through `zella_business_clock` or `zella_ai_dates` (`zella_money_dates` also needs rebuilding, section "Billing chain") |
+| `zella_business_clock` | apply | `VERSION_MISMATCH` on `zella_brain_context`: it and `zella_closures_local_day` (earlier in the order) both change production's version (7a874aec…); `zella_closures_local_day` makes dc1b2a02…, which `zella_business_clock` doesn't accept (it takes 7a874aec… or bbbffb62…) |
+| `zella_ai_dates`, `zella_calendar_all_day`, `zella_overnight_hours`, `zella_owner_dates`, `zella_date_cosmetics`, `zella_american_dates`, `zella_money_dates` | apply | each needs `zella_business_clock` directly or through `zella_ai_dates` (`zella_money_dates` also needs rebuilding, section "Billing chain") |
 | `zella_email_emergency_ack` | apply | `VERSION_MISMATCH` on `zella_emergency_ack_check`: written for the `claude/aiphone-backend` draft (45126269…); main's `zella_emergency_ack.sql` makes b09662f7… (the PR #277 pattern) |
 | `zella_email_industry_updates`, `zella_email_safety_lines` | apply | need `sql/zella_admin_industries.sql` (branch `claude/industries-backend`), which is not on main |
 | `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
+| `zella_partner_equal_owner` | rollback | `ROLLBACK_NO_OWNER_ROLE` on the schema-only copy (see above); then `ROLLBACK_DRIFT` for `zella_platform_approvers`, `zella_live_switches` and `zella_admin_access_safety`, and inexact snapshots after the rollbacks of `zella_staff_sms_dry_run`, `zella_honest_numbers` and `zella_texting_registration` |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
