@@ -3525,7 +3525,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-173 | Zella Voice admins set roles up to Manager only; only the business owner makes someone an Admin. Supersedes D-115 for the admin path; REQ-LC-06 stays as written. | REQ-LC-06 |
 | D-174 | The R8 v2 staff invitations mock-up is approved and built exactly as approved. | REQ-LC-06 |
 | D-175 | A business export needs no Zella Voice approval: it runs at once after the business owner confirms with a fresh two step code; the Zella Voice owners are told. Replaces the approval in D-88. | §10.20, §20 |
-| D-176 | A cancelled business's final export is prepared automatically on cancelling and the link is emailed to the owner. | §10.20 |
+| D-176 | A cancelled business's final export is prepared automatically on cancelling (no two step code to start it) and the link is emailed to the owner, protected as D-92 sets. | §10.20 |
 | D-177 | The owner can open the export in the CRM when signed in; transcripts and recordings are left out, and the screens say so, until the plan setting exists; one file per table, not a ZIP; the owner sees each download, with a notice on the first. | §10.20, §20 |
 | D-178 | A STOP to the shared Zella Voice texting number stops texts from every business that texted that person; its own fix. | §9, `NN-8` |
 | D-179 | The G4 work envelope is rolled out one queue at a time; once a queue has moved, a completion without a claim token is refused. | §6.9, `TEN-13` |
@@ -3544,6 +3544,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-192 | When staff reschedule a callback whose 2 AI attempts are used up, a new sequence starts: attempts reset and the AI gets up to 2 more calls; only an explicit, audited staff reschedule does this (#286). | §12, `COM-4` |
 | D-193 | The export file purge (`export_file_purge_live`) stays off until go-live, then is turned on (`docs/GO_LIVE.md`); until then an export link made before a customer erasure works to its 7-day expiry (#700). | §20, `PRV-4` |
 | D-194 | A pull request is done only when CodeAnt's latest answer after the last push finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list. | process, `REL-4` |
+| D-195 | The owner's 5 Dec data-change approval for D-103 (`DB-5`) also covers turning automatic AI calls off on open callbacks that have used all their attempts; a callback whose final attempt is in progress keeps its calls; applying the file still needs the owner's approval of the deploy step (`NN-4`). | §12, `COM-4` |
 
 ### 23.3 Rulebook alignment
 
