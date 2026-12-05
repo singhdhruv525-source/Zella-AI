@@ -12,8 +12,9 @@
 --      timed out may have reached Meta, so it is failed with the reason payment_stopped_unconfirmed for a person, never
 --      sent again blind (ARC-4).
 --   2. zella_review_claim_posts (public review replies; the owner confirmed they are customer messages): an approved
---      reply of a stopped business is skipped with the reason payment_stopped (post_error), its text kept so the owner can
---      approve it again once paid; one already 'posting' is not claimed again until the business has paid.
+--      reply of a stopped business is skipped with the reason payment_stopped (post_error), its text kept: it stays
+--      skipped after payment and the owner approves it again; one already 'posting' is not claimed again until the
+--      business has paid. One stop check per business and at most 200 replies a claim (SCL-2).
 --   3. zella_retry_failed (a member's Send again on a failed task, reminder or social message): refused PAYMENT_REQUIRED
 --      while stopped, changing nothing, so the owner is never told "queued" for something that will not go (NN-11).
 --      Reminders and social messages are not covered by the members' write guard, so this is the check for them.
@@ -54,16 +55,22 @@ $o$,
       continue;
     end if;
 $n$),
-    jsonb_build_object('sig', 'public.zella_review_claim_posts(integer)', 'from', '80818e861c1ade88bfd03d448946d2bd', 'to', '5b3db143db93a122ec5d0522f24882c1',
+    jsonb_build_object('sig', 'public.zella_review_claim_posts(integer)', 'from', '80818e861c1ade88bfd03d448946d2bd', 'to', '71ff70b2d983d63eaf0111cf8660d896',
       'old', $o$  with c as (
     update public.reviews r set status = 'posting'$o$,
       'new', $n$  -- zella_payment_stop_sends (D-209 (d)): a stopped business's approved reply is skipped with the reason, its text kept
+  -- (it stays skipped after payment; the owner approves it again). One stop check per business, at most 200 replies a
+  -- claim, oldest decisions first (SCL-2)
   update public.reviews x set status = 'skipped', post_error = 'payment_stopped', updated_at = now()
-   where x.provider = 'google' and x.status = 'approved'
-     and coalesce((public.zella_payment_stop_note(x.business_id, 'automations') ->> 'enforced')::boolean, false);
+   where x.id in (select y.id from public.reviews y
+                   where y.provider = 'google' and y.status = 'approved'
+                     and y.business_id in (select d.business_id from (select distinct z.business_id from public.reviews z
+                                                                       where z.provider = 'google' and z.status = 'approved' limit 200) d
+                                            where coalesce((public.zella_payment_stop_note(d.business_id, 'automations') ->> 'enforced')::boolean, false))
+                   order by y.decided_at limit 200);
   with c as (
     update public.reviews r set status = 'posting'$n$),
-    jsonb_build_object('sig', 'public.zella_review_claim_posts(integer)', 'from', '80818e861c1ade88bfd03d448946d2bd', 'to', '5b3db143db93a122ec5d0522f24882c1',
+    jsonb_build_object('sig', 'public.zella_review_claim_posts(integer)', 'from', '80818e861c1ade88bfd03d448946d2bd', 'to', '71ff70b2d983d63eaf0111cf8660d896',
       'old', $o$where x.provider = 'google' and ((x.status = 'approved'$o$,
       'new', $n$where x.provider = 'google' and not coalesce((public.zella_payment_stop(x.business_id) ->> 'enforced')::boolean, false) and ((x.status = 'approved'$n$),
     jsonb_build_object('sig', 'public.zella_retry_failed(uuid,text,uuid)', 'from', '40a628f33e7d8ba50a66170625b6e7fb', 'to', 'c561eae947474b14b90463d3898353ad',

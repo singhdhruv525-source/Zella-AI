@@ -8,7 +8,8 @@
 # Checks: before (a stopped business's social reply and review reply are both claimed for sending, and Send again
 # requeues its failed social message: the gaps); refuses repeatable read; applies, twice; while on: the stopped
 # business's social reply is cancelled with the reason payment_stopped and its approved review reply skipped with the
-# reason payment_stopped (the reply text kept, so the owner can approve it again after paying), never sent; Send again is
+# reason payment_stopped (the reply text kept; it stays skipped after payment and the owner approves it again), never sent, at
+# most 200 a claim (SCL-2); Send again is
 # refused PAYMENT_REQUIRED and changes nothing; another business's reply, review and Send again go as before (B
 # unaffected, TEN-3); paying ends it; while off: nothing changes (D-125). Member paths, already covered by the members'
 # write guard: an inbox reply from a stopped business is refused PAYMENT_REQUIRED and queues nothing, another business's
@@ -85,6 +86,14 @@ waiting "$A" a2; waiting "$B" b2
   && ok "while on: the stopped business's approved review reply is skipped with the reason payment_stopped (its text kept), never posted; another business's is claimed" \
   || bad "review $(review a2) $(review b2)"
 [ "$(claim_rev)/$(review a2)" = "-/skipped|payment_stopped" ] && ok "a later claim leaves it skipped (one result per item, AUT-4)" || bad "review again $(review a2)"
+# SCL-2: the skip has a batch limit (200 a claim), so a large backlog is worked through over several claims
+q "insert into public.reviews (business_id, provider, external_id, status, reply, decided_at)
+   select '$A', 'google', 'bulk_' || g, 'approved', 'Thank you', now() - interval '1 minute' * g from generate_series(1, 201) g" > /dev/null
+claim_rev > /dev/null
+N1=$(q "select count(*) from public.reviews where external_id like 'bulk_%' and status = 'approved'")
+claim_rev > /dev/null
+[ "$N1/$(q "select count(*) from public.reviews where external_id like 'bulk_%' and status = 'approved'")" = "1/0" ] \
+  && ok "the skip works in batches of 200 a claim (SCL-2): 201 waiting replies are all skipped over two claims" || bad "batch $N1"
 FA=$(failed_social "$A" f1); FB=$(failed_social "$B" f2)
 [ "$(mem "$MA" "select public.zella_retry_failed('$A', 'social', '$FA')")/$(outbox f1)" = "PAYMENT_REQUIRED/failed|graph_error" ] \
   && ok "while on: Send again on a stopped business's failed social message is refused PAYMENT_REQUIRED and changes nothing (never told queued)" || bad "retry A $(outbox f1)"
