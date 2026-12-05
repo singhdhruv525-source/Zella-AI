@@ -626,7 +626,9 @@ most often needed:
 - **Number requests while ordering is off (owner decisions A1 and A4, 1 Dec 2026; rebuilt from #169 as R1):** asking for
   a number is typed REQUEST, never BUY; a request is recorded while ordering is off and the admin is told nothing is
   bought until ordering is on and an owner approves; the database refuses to place an order while
-  `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied).
+  `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied). An approved order
+  that was never placed is canceled by either owner with a reason (owner decision, 3 Dec 2026; R2,
+  `sql/zella_number_order_cancel_approved.sql`, built, not applied).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
