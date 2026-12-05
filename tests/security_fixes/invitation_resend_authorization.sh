@@ -183,8 +183,10 @@ for f in "$FIX" "$DC" "$FIX_RB" "$DC_RB"; do
   [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL $(basename "$f") at repeatable read: $out"; exit 1; }
 done
 echo "PASS this file, date cosmetics and both rollbacks refuse to run unless the transaction is read committed"
-# date cosmetics' prerequisites (as its own test suite applies them), not date cosmetics itself yet
-for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock zella_ai_dates; do
+# date cosmetics' prerequisites (as its own test suite applies them), not date cosmetics itself yet. Contact window
+# stacks on live switches (messaging safety order, #237), so admin safety and live switches come first, as in
+# tests/datetime and tests/business_clock
+for migration in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock zella_ai_dates; do
   apply "$migration"
 done
 PROD=$(md5fn)
