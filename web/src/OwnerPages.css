@@ -1211,6 +1211,8 @@
 
 /* Buttons side by side in a panel heading, a table row or a field (Voice & numbers > Providers) */
 .ao-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* a card header's actions keep their full width; the header wraps them under the title when there is no room (#401) */
+.owner-panel-heading > .ao-actions { flex-shrink: 0; }
 
 /* Overview "Needs you" (admin dashboard review, 30 Nov 2026): the count of a kind sits in its own right-aligned column,
    and the panel title carries the total. Tokens only (docs/DESIGN_SYSTEM.md). */
