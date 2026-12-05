@@ -554,3 +554,40 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
+
+`sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified
+customer it names, of the same business, or with no customer to an active member of that business (`TEN-13`,
+REQ-AUT-ISO-02). It is a table guard on `sms_messages` and `email_messages` and changes no function, so it has no
+place in the messaging safety order: it applies before or after `sql/zella_texting_sender.sql`,
+`sql/zella_texting_range_guard.sql` and `sql/zella_business_email_send.sql`, whose version checks it does not touch.
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: count the outgoing rows that would not pass today. The migration never checks or
+   changes them (`DB-5`); it reports the same two numbers as a NOTICE. A number above 0 is shown to the owner with the
+   rows (they show which worker sent where; nothing is rewritten). It is checked again after step 2, when the function
+   exists: `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
+   public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
+   `email_messages` and `to_email`). Before it exists:
+
+   <!-- dispatch-destination-check -->
+   ```sql
+   select count(*) as texts_to_another_number
+     from public.sms_messages m left join public.customers c on c.id = m.customer_id and c.business_id = m.business_id
+    where m.direction = 'outbound' and m.customer_id is not null
+      and regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') is distinct from regexp_replace(coalesce(c.phone, ''), '\D', '', 'g');
+   select count(*) as emails_to_another_address
+     from public.email_messages m left join public.customers c on c.id = m.customer_id and c.business_id = m.business_id
+    where m.direction = 'outbound' and m.customer_id is not null
+      and lower(trim(coalesce(m.to_email, ''))) is distinct from lower(trim(coalesce(c.email, '')));
+   ```
+   (A rough count: it compares digits only, so a stored 10 digit number and its +1 form count as different.)
+2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock). Writes to the two
+   tables wait only for its short transaction. Verify: the three md5 values in the file's VERIFY line, and
+   `select tgrelid::regclass from pg_trigger where tgname = 'zella_dispatch_destination';` returns both tables.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_dispatch_destination_rollback.sql ...` (refuses if a
+   function it made changed since; drops the two triggers and three functions; changes no rows).
+
+Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
+(`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).

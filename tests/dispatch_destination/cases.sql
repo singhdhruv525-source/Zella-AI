@@ -1,0 +1,187 @@
+-- sql/zella_dispatch_destination.sql: an outgoing text or email goes only to the verified customer of the same business,
+-- or, with no customer, to an active member of that business (tenant isolation audit F-05; TEN-3, TEN-5, TEN-13,
+-- REQ-AUT-ISO-01/02, REQ-COM-ISO-02). Opt-out (NN-8) still wins. Two businesses with mixed records. Fake values only
+-- (SEC-4). One transaction, rolled back. Prints "PASS <n> cases" or stops at the first failed assert.
+\set ON_ERROR_STOP on
+begin;
+create temp table zt5_n (n int) on commit drop; insert into zt5_n values (0);
+grant all on zt5_n to service_role, authenticated;
+
+-- refused(sql, code): the statement must fail with an error containing code
+create or replace function pg_temp.refused(p_sql text, p_code text, p_what text) returns void language plpgsql as $$
+begin
+  begin execute p_sql; exception when others then
+    if position(p_code in sqlerrm) = 0 then raise exception 'Assert % : refused with % instead of %', p_what, sqlerrm, p_code; end if;
+    update zt5_n set n = n + 1; return;
+  end;
+  raise exception 'Assert % : was accepted (must be refused with %)', p_what, p_code;
+end $$;
+create or replace function pg_temp.ok(p_cond boolean, p_what text) returns void language plpgsql as $$
+begin
+  if p_cond is not true then raise exception 'Assert % : failed', p_what; end if;
+  update zt5_n set n = n + 1;
+end $$;
+
+insert into public.industries (id, name, slug) values ('7e000000-0000-4000-8000-000000000001', 'Dispatch test industry', 'zt5-dispatch') on conflict do nothing;
+insert into auth.users (id, email, email_confirmed_at) values
+ ('7e000000-0000-4000-8000-0000000000a1', 'owner-a@example.com', now()),
+ ('7e000000-0000-4000-8000-0000000000a2', 'gone-a@example.com', now()),
+ ('7e000000-0000-4000-8000-0000000000b1', 'owner-b@example.com', now());
+insert into public.profiles (id, phone) values
+ ('7e000000-0000-4000-8000-0000000000a1', '(555) 555-0111'), ('7e000000-0000-4000-8000-0000000000a2', '+15555550112'),
+ ('7e000000-0000-4000-8000-0000000000b1', '+15555550121')
+ on conflict (id) do update set phone = excluded.phone;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status, industry_id) values
+ ('7e000000-0000-4000-8000-00000000000a', 'Business A', 'UTC', true, 'active', '7e000000-0000-4000-8000-000000000001'),
+ ('7e000000-0000-4000-8000-00000000000b', 'Business B', 'UTC', true, 'active', '7e000000-0000-4000-8000-000000000001');
+insert into public.business_members (business_id, user_id, role, status) values
+ ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000a1', 'owner', 'active'),
+ ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000a2', 'staff', 'suspended'),
+ ('7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-0000000000b1', 'owner', 'active');
+-- Ann (A) has her number stored in a local format; Bea (B); Cal (B) shares Ann's number, for the per-business opt-out.
+insert into public.customers (id, business_id, first_name, phone, email) values
+ ('7e000000-0000-4000-8000-0000000000ca', '7e000000-0000-4000-8000-00000000000a', 'Ann', '(555) 555-0101', 'Ann@Example.com'),
+ ('7e000000-0000-4000-8000-0000000000cb', '7e000000-0000-4000-8000-00000000000b', 'Bea', '+15555550102', 'bea@example.com'),
+ ('7e000000-0000-4000-8000-0000000000cc', '7e000000-0000-4000-8000-00000000000b', 'Cal', '+15555550101', 'cal@example.com');
+insert into public.conversations (id, business_id, customer_id, channel) values
+ ('7e000000-0000-4000-8000-0000000008ca', '7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'sms'),
+ ('7e000000-0000-4000-8000-0000000009ca', '7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'email');
+
+set local role service_role;
+-- 1-4: Business A's text or email for A's customer, sent to Business B's customer (F-05), dry run and live.
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  '+15555550102', null, 'zt5 body', 'zt5-sms-mix-dry', 'dry_run', '{}')$q$, 'DESTINATION_MISMATCH', 'F-05 sms dry run to B''s customer');
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  '+15555550102', null, 'zt5 body', 'zt5-sms-mix-live', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'F-05 live sms to B''s customer');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  'bea@example.com', null, 's', 't', '<p>t</p>', 'zt5-email-mix-dry', 'dry_run', '{}')$q$, 'DESTINATION_MISMATCH', 'F-05 email dry run to B''s customer');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  'bea@example.com', null, 's', 't', '<p>t</p>', 'zt5-email-mix-live', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'F-05 live email to B''s customer');
+-- 5-6: no customer named: a number or address of Business B's owner is refused for Business A
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550121', null, 'zt5 body', 'zt5-sms-nocust-b', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'sms with no customer to B''s owner');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', null,
+  'owner-b@example.com', null, 's', 't', null, 'zt5-email-nocust-b', 'queued', '{"to_owner": true}')$q$, 'DESTINATION_MISMATCH', 'owner email to B''s owner');
+-- 7-8: no customer, a member who is no longer active: refused
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550112', null, 'zt5 body', 'zt5-sms-nocust-gone', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'sms to a suspended member');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', null,
+  'gone-a@example.com', null, 's', 't', null, 'zt5-email-nocust-gone', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'email to a suspended member');
+-- 9: a customer of Business B under Business A is still refused (production's check)
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cb',
+  '+15555550102', null, 'zt5 body', 'zt5-sms-cust-b', 'queued', '{}')$q$, 'TENANT_MISMATCH', 'B''s customer under A');
+-- 10-11: no destination at all is refused
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  null, null, 'zt5 body', 'zt5-sms-null-to', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'sms with no destination');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  '', null, 's', 't', null, 'zt5-email-null-to', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'email with no destination');
+
+-- 12-15: the right destinations are accepted: A's customer in prepare's form, A's owner, any case and spacing of email
+select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  '+15555550101', null, 'zt5 body', 'zt5-sms-ok', 'queued', '{}') ->> 'duplicate') = 'false', 'sms to A''s own customer is logged');
+select pg_temp.ok((public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  'ann@example.com', null, 's', 't', null, 'zt5-email-ok', 'dry_run', '{}') ->> 'duplicate') = 'false', 'email to A''s own customer is logged');
+select pg_temp.ok((public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', null,
+  ' Owner-A@example.com', null, 's', 't', null, 'zt5-email-owner-ok', 'queued', '{"to_owner": true}') ->> 'duplicate') = 'false', 'owner email to A''s owner is logged');
+select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550111', null, 'zt5 body', 'zt5-sms-owner-ok', 'queued', '{}') ->> 'duplicate') = 'false', 'text to A''s owner is logged');
+-- 16: the same key again is still answered as a duplicate (never a second send)
+select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca',
+  '+15555550101', null, 'zt5 body', 'zt5-sms-ok', 'queued', '{}') ->> 'duplicate') = 'true', 'a repeat is a duplicate');
+-- 17-18: a logged row can't be pointed at another destination afterwards; a status update still works
+select pg_temp.refused($q$update public.sms_messages set to_number = '+15555550102' where business_id = '7e000000-0000-4000-8000-00000000000a'
+  and metadata ->> 'dedupe_key' = 'zt5-sms-ok'$q$, 'DESTINATION_MISMATCH', 'repointing a logged text at B''s customer');
+update public.sms_messages set status = 'sent' where business_id = '7e000000-0000-4000-8000-00000000000a' and metadata ->> 'dedupe_key' = 'zt5-sms-ok';
+select pg_temp.ok(exists (select 1 from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-ok' and status = 'sent'), 'status update still works');
+-- 19: a team alert written by the server to A's own owner (no customer) is accepted
+insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata)
+values ('7e000000-0000-4000-8000-00000000000a', 'outbound', 'queued', '+15555550199', '+15555550111', 'zt5 alert', '{"dedupe_key": "staffsms:zt5:a1", "staff_alert": "true"}');
+select pg_temp.ok(true, 'team alert to A''s owner');
+-- 20: the same alert to B's owner under A is refused
+select pg_temp.refused($q$insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, metadata)
+values ('7e000000-0000-4000-8000-00000000000a', 'outbound', 'queued', '+15555550199', '+15555550121', 'zt5 alert', '{"dedupe_key": "staffsms:zt5:b1", "staff_alert": "true"}')$q$,
+  'DESTINATION_MISMATCH', 'team alert of A to B''s owner');
+-- 21: inbound rows are untouched (no destination check)
+insert into public.sms_messages (business_id, customer_id, direction, status, from_number, message_body)
+values ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'inbound', 'received', '+15555550102', 'zt5 hello');
+select pg_temp.ok(true, 'inbound text recorded');
+reset role;
+
+-- 22-23: a staff reply in A's inbox goes to A's customer, as before
+select set_config('request.jwt.claims', json_build_object('sub', '7e000000-0000-4000-8000-0000000000a1', 'role', 'authenticated')::text, true);
+set local role authenticated;
+select public.zella_inbox_reply('7e000000-0000-4000-8000-0000000008ca', 'zt5 reply');
+select public.zella_inbox_reply('7e000000-0000-4000-8000-0000000009ca', 'zt5 reply', 'Re: zt5');
+reset role;
+select pg_temp.ok((select count(*) from public.sms_messages where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'outbound' and message_body = 'zt5 reply') = 1, 'inbox text reply');
+select pg_temp.ok((select count(*) from public.email_messages where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'outbound' and body_text = 'zt5 reply') = 1, 'inbox email reply');
+
+-- Opt-out still wins (NN-8), for the business the person opted out of only.
+-- 24-26: Ann texts STOP to Business A: recorded; A may no longer text her; B's customer with the same number is untouched
+select set_config('request.jwt.claims', '', true);
+set local role service_role;
+select public.zella_handle_inbound_sms_keyword('7e000000-0000-4000-8000-00000000000a', '+15555550101', 'STOP');
+reset role;
+select pg_temp.ok(exists (select 1 from public.sms_messages where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'inbound' and message_body = 'STOP'), 'STOP is recorded');
+select pg_temp.ok(not public.zella_can_contact('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'sms', 'transactional'), 'A may not text Ann after STOP');
+select pg_temp.ok(public.zella_can_contact('7e000000-0000-4000-8000-00000000000b', '7e000000-0000-4000-8000-0000000000cc', 'sms', 'transactional'), 'B''s customer with the same number is not opted out');
+-- 27: prepare refuses the opted-out customer, so no destination is ever handed out for her
+set local role service_role;
+select pg_temp.ok((public.zella_prepare_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'appointment_reminder', '{}') ->> 'allowed') = 'false', 'prepare refuses after STOP');
+reset role;
+-- 28: a staff reply to her text is refused (OPTED_OUT), and her email reply still goes
+select set_config('request.jwt.claims', json_build_object('sub', '7e000000-0000-4000-8000-0000000000a1', 'role', 'authenticated')::text, true);
+set local role authenticated;
+select pg_temp.refused($q$select public.zella_inbox_reply('7e000000-0000-4000-8000-0000000008ca', 'zt5 after stop')$q$, 'OPTED_OUT', 'inbox text reply after STOP');
+reset role;
+select set_config('request.jwt.claims', '', true);
+-- 29: do not contact stops email too
+update public.customers set do_not_contact = true where id = '7e000000-0000-4000-8000-0000000000ca';
+select pg_temp.ok(not public.zella_can_contact('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'email', 'transactional'), 'do not contact stops email');
+-- 30: a correct destination for a matched customer never overrides the opt-out at prepare
+set local role service_role;
+select pg_temp.ok((public.zella_prepare_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ca', 'appointment_reminder', '{}') ->> 'allowed') = 'false', 'prepare email refuses do not contact');
+reset role;
+
+
+-- 31-32: one normalization (ARC-7): what prepare hands the worker is what the guard accepts, for a phone stored as
+-- 1-555-555-0103 and an email stored with capitals and spaces
+insert into public.customers (id, business_id, first_name, phone, email) values
+ ('7e000000-0000-4000-8000-0000000000cd', '7e000000-0000-4000-8000-00000000000a', 'Dan', '1-555-555-0103', ' Dan@Example.COM ');
+insert into public.message_templates (business_id, key, channel, subject, body) values
+ ('7e000000-0000-4000-8000-00000000000a', 'zt_dispatch_note', 'sms', null, 'Hi {{first_name}}, a note from {{business}}. Reply STOP to opt out.'),
+ ('7e000000-0000-4000-8000-00000000000a', 'zt_dispatch_note', 'email', 'A note from {{business}}', 'Hi {{first_name}}, a note from {{business}}.');
+set local role service_role;
+do $$ declare r jsonb; begin
+  r := public.zella_prepare_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', 'zt_dispatch_note', '{}');
+  if (r ->> 'allowed') <> 'true' or r ->> 'to' <> '+15555550103' then raise exception 'Assert prepare sms: %', r; end if;
+  perform public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', r ->> 'to', null, 'zt5', 'zt5-sms-dan', 'dry_run', '{}');
+  update zt5_n set n = n + 1;
+  r := public.zella_prepare_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', 'zt_dispatch_note', '{}');
+  if (r ->> 'allowed') <> 'true' or r ->> 'to' <> 'dan@example.com' then raise exception 'Assert prepare email: %', r; end if;
+  perform public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cd', r ->> 'to', null, 's', 't', null, 'zt5-email-dan', 'dry_run', '{}');
+  update zt5_n set n = n + 1;
+end $$;
+reset role;
+-- 33: deleting a customer keeps the history of what was sent to them (customer_id set to null is not refused)
+delete from public.customers where id = '7e000000-0000-4000-8000-0000000000cd';
+select pg_temp.ok((select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-dan' and customer_id is null) = 1, 'deleting a customer keeps their text history');
+-- 34: clearing a destination (erasure) is allowed
+update public.email_messages set to_email = null where metadata ->> 'dedupe_key' = 'zt5-email-dan';
+select pg_temp.ok(true, 'clearing a destination is allowed');
+-- 35: moving a logged row to Business B is refused
+select pg_temp.refused($q$update public.sms_messages set business_id = '7e000000-0000-4000-8000-00000000000b', customer_id = null
+  where metadata ->> 'dedupe_key' = 'zt5-sms-owner-ok'$q$, 'DESTINATION_MISMATCH', 'moving A''s owner text to B');
+
+-- 36-37: a failed text tried again under the same key: the log function only requeues the stored row, but the guard
+-- runs on the attempted insert first, so a retry naming another destination is refused; the same destination requeues
+update public.sms_messages set status = 'failed' where metadata ->> 'dedupe_key' = 'zt5-sms-owner-ok';
+set local role service_role;
+select pg_temp.refused($q$select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550121', null, 'zt5 body', 'zt5-sms-owner-ok', 'queued', '{}')$q$, 'DESTINATION_MISMATCH', 'a retry to B''s owner');
+select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null,
+  '+15555550111', null, 'zt5 body', 'zt5-sms-owner-ok', 'queued', '{}') ->> 'status') = 'queued', 'a retry to A''s owner is requeued');
+reset role;
+
+select 'PASS ' || n || ' cases' from zt5_n;
+rollback;

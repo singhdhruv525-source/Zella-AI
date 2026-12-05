@@ -1,0 +1,158 @@
+-- Zella Voice: an outgoing text or email goes only to the verified customer of the same business, or, when it names no
+-- customer, to an active member of that business (tenant isolation audit F-05, Sev2; owner, 5 Dec 2026, D-166, D-167;
+-- docs/TENANT_ISOLATION_AUDIT.md; REQ-AUT-ISO-01, REQ-AUT-ISO-02, REQ-COM-ISO-02).
+--
+-- WHY: zella_log_outbound_sms and zella_log_outbound_email, the last database step before the provider, checked that
+-- the customer belongs to the business but recorded whatever destination the worker passed in (p_to). The workers
+-- send to that same value. So a worker holding Business A's reminder could log, and then send, A's text for A's
+-- customer to Business B's customer's number or address, and a log call with no customer accepted any destination
+-- (TEN-3, TEN-5, TEN-13). Proven on the isolated copy: tests/tenant_isolation/proof_test.sql case F-05.
+--
+-- WHAT: one guard, zella_dispatch_destination_guard, before insert or update on sms_messages and email_messages, for
+-- outgoing rows (direction outbound), whatever their status (dry runs too, so the record stays true):
+--   - with a customer: the destination must be that customer's own phone number or email address, where the customer
+--     belongs to the row's business. Phone numbers are compared in the one +E.164 form zella_prepare_sms and
+--     zella_claim_staff_sms use (zella_sms_destination); email addresses lower case and trimmed, as zella_prepare_email
+--     does. So the number or address the worker sends to can only be the customer's own.
+--   - with no customer: the destination must be the phone number (profiles.phone, the source of zella_claim_staff_sms)
+--     or sign in email (the source of zella_claim_owner_emails) of an active member of the row's business. Every
+--     writer of outgoing rows without a customer was listed from the function bodies, applied and built: team alert
+--     texts (zella_claim_staff_sms, sql/zella_staff_sms.sql, sql/zella_staff_sms_dry_run.sql) and owner emails (n8n
+--     Owner Emails through zella_log_outbound_email). Every customer message names its customer (zella_prepare_sms and
+--     zella_prepare_email refuse without one).
+--   - otherwise DESTINATION_MISMATCH (DB-12; errcode 23514, check_violation, as the other tenant guards): nothing is
+--     logged and nothing is sent. The worker turns the refusal into a failed item, retried with growing delay, then a
+--     dead letter and an alert (AUT-4, AUT-5). A retry under the same dedupe key is checked too: the guard runs on the
+--     attempted insert before its duplicate key is found.
+--   - on an update the guard runs only when the destination, the customer (to another customer), the business or the
+--     direction changes: a status or receipt update is untouched, a customer deleted later (customer_id set to null)
+--     keeps its history, and clearing a destination (erasure) is allowed.
+-- It does not change any function, so it works the same under every version of zella_log_outbound_sms (production's,
+-- sql/zella_texting_sender.sql's, sql/zella_texting_range_guard.sql's) and zella_log_outbound_email (production's,
+-- sql/zella_business_email_send.sql's), and those files' version guards are unaffected: they apply before or after it.
+-- Inbound rows, consent and opt-out are untouched: an opt-out is still recorded and still stops every later message
+-- (NN-8); this guard only ever refuses, it never lets a message through that another check refused.
+--
+-- EXISTING ROWS (DB-5): never checked or rewritten. The file counts outgoing rows that would not pass and reports the
+-- number (NOTICE); the read only query is in docs/admin/DEPLOY_ORDER.md under this file.
+-- VERSION GUARD (DB-3): the three functions absent or exactly this file's (see VERIFY). Otherwise VERSION_MISMATCH and
+-- nothing changes. SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock.
+-- DEPENDENCIES: production's sms_messages, email_messages, customers, business_members, profiles, auth.users.
+-- WHO CAN DO WHAT AFTER: unchanged. The functions are server only (no grant to anyone; the triggers run them).
+-- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
+--                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
+--                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, b17f00a23df3c4b60a05357e9a9aa05f, 875c654a809d4e816197bbc48ae7e22f
+--         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
+-- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
+--        tests/security/run.sh (isolated Postgres only).
+-- ROLLBACK (DB-4, NN-10): sql/rollback/zella_dispatch_destination_rollback.sql drops the two triggers and the three
+-- functions exactly; it changes no rows.
+-- NOT DONE HERE: the consent row lock of the dispatch boundary (REQ-AUT-06), a structured mismatch record (REC, G6).
+-- DEPLOY: database only. Applying it is a production change and needs the owner's approval (NN-4).
+-- Rules: NN-1, NN-4, NN-8, NN-10, TEN-3, TEN-5, TEN-13, SEC-5, SEC-7, SEC-9, DB-1 to DB-5, DB-8, DB-12, AUT-4, ARC-7.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $$
+declare s text;
+  owned constant jsonb := '{
+    "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
+    "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "b17f00a23df3c4b60a05357e9a9aa05f",
+    "public.zella_dispatch_destination_guard()": "875c654a809d4e816197bbc48ae7e22f"
+  }';
+begin
+  if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
+     or to_regclass('public.customers') is null or to_regclass('public.business_members') is null or to_regclass('public.profiles') is null then
+    raise exception 'VERSION_MISMATCH: a table this file needs is missing';
+  end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+-- The one +E.164 form of a phone number (the rule of zella_prepare_sms and zella_claim_staff_sms); null when invalid.
+create or replace function public.zella_sms_destination(p_phone text) returns text
+language plpgsql immutable set search_path = public as $$
+declare v_raw text := coalesce(p_phone, ''); v_digits text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+begin
+  if v_raw like '+%' and length(v_digits) between 8 and 15 then return '+' || v_digits;
+  elsif length(v_digits) = 10 then return '+1' || v_digits;
+  elsif length(v_digits) = 11 and left(v_digits, 1) = '1' then return '+' || v_digits;
+  end if;
+  return null;
+end $$;
+
+-- Is p_to (channel 'sms' or 'email') a destination Business p_business_id may send to for customer p_customer_id?
+create or replace function public.zella_dispatch_destination_ok(p_business_id uuid, p_customer_id uuid, p_channel text, p_to text)
+returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v_to text;
+begin
+  if p_business_id is null or p_channel not in ('sms', 'email') then return false; end if;
+  v_to := case when p_channel = 'sms' then public.zella_sms_destination(p_to) else nullif(lower(trim(coalesce(p_to, ''))), '') end;
+  if v_to is null then return false; end if;
+  if p_customer_id is not null then
+    return exists (select 1 from public.customers c where c.id = p_customer_id and c.business_id = p_business_id
+                     and v_to = case when p_channel = 'sms' then public.zella_sms_destination(c.phone) else lower(trim(c.email)) end);
+  end if;
+  if p_channel = 'sms' then
+    return exists (select 1 from public.business_members bm join public.profiles p on p.id = bm.user_id
+                    where bm.business_id = p_business_id and bm.status = 'active' and public.zella_sms_destination(p.phone) = v_to);
+  end if;
+  return exists (select 1 from public.business_members bm join auth.users u on u.id = bm.user_id
+                  where bm.business_id = p_business_id and bm.status = 'active' and lower(trim(u.email)) = v_to);
+end $$;
+
+create or replace function public.zella_dispatch_destination_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_channel text := case when tg_table_name = 'sms_messages' then 'sms' else 'email' end;
+  v_new text; v_old text;
+begin
+  if new.direction is distinct from 'outbound' then return new; end if;
+  v_new := case when v_channel = 'sms' then to_jsonb(new) ->> 'to_number' else to_jsonb(new) ->> 'to_email' end;
+  if tg_op = 'UPDATE' then
+    v_old := case when v_channel = 'sms' then to_jsonb(old) ->> 'to_number' else to_jsonb(old) ->> 'to_email' end;
+    if v_new is not distinct from v_old and new.business_id is not distinct from old.business_id
+       and new.direction is not distinct from old.direction
+       and (new.customer_id is not distinct from old.customer_id or new.customer_id is null) then
+      return new;
+    end if;
+    if v_new is null and v_old is not null and new.business_id is not distinct from old.business_id then return new; end if;
+  end if;
+  if not public.zella_dispatch_destination_ok(new.business_id, new.customer_id, v_channel, v_new) then
+    raise exception 'DESTINATION_MISMATCH: an outgoing % goes only to the customer it names, or to an active member of its business', v_channel
+      using errcode = 'check_violation';   -- 23514, as the other tenant guards
+  end if;
+  return new;
+end $$;
+
+revoke all on function public.zella_sms_destination(text) from public, anon, authenticated;
+revoke all on function public.zella_dispatch_destination_ok(uuid, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.zella_dispatch_destination_guard() from public, anon, authenticated;
+
+drop trigger if exists zella_dispatch_destination on public.sms_messages;
+create trigger zella_dispatch_destination before insert or update on public.sms_messages
+  for each row execute function public.zella_dispatch_destination_guard();
+drop trigger if exists zella_dispatch_destination on public.email_messages;
+create trigger zella_dispatch_destination before insert or update on public.email_messages
+  for each row execute function public.zella_dispatch_destination_guard();
+
+-- Existing rows are never checked or changed; report how many outgoing rows would not pass today (DB-5).
+do $$
+declare n_sms bigint; n_email bigint;
+begin
+  select count(*) into n_sms from public.sms_messages m
+   where m.direction = 'outbound' and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);
+  select count(*) into n_email from public.email_messages m
+   where m.direction = 'outbound' and not public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'email', m.to_email);
+  raise notice 'zella_dispatch_destination: existing outgoing rows that would not pass today (not changed): % texts, % emails', n_sms, n_email;
+end $$;
+commit;
