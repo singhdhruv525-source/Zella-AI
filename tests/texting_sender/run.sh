@@ -2,7 +2,7 @@
 # Owner decisions D1 and D8 (docs/admin/TEXTING_SENDER.md) on an ISOLATED copy of production's database
 # (tests/lib/build_live.sh). Never production. Test data and fake numbers only; nothing is sent anywhere.
 # Files, in order: sql/zella_texting_registration.sql, zella_texting_sender.sql, zella_texting_range_guard.sql,
-# zella_texting_inbound.sql, on top of the messaging safety order (sql/zella_live_switches.sql, then
+# zella_texting_inbound.sql (with sql/zella_shared_number_stop.sql, whose rule it calls, applied before them), on top of the messaging safety order (sql/zella_live_switches.sql, then
 # sql/zella_contact_window.sql, with what each needs first; docs/admin/DEPLOY_ORDER.md). Checks:
 #   order: the sender file refuses on production's zella_prepare_sms (VERSION_MISMATCH naming the files to apply first);
 #   before: every customer text gets the shared platform number as its sender (the gap);
@@ -30,8 +30,9 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 DB=${DB:-zella_fixb}
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
-# production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs)
-CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window)
+# production, then the messaging safety order under the sender file: live switches, then contact window (each with what it needs),
+# then the shared number STOP rule that zella_texting_inbound.sql calls
+CHAIN=(zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_shared_number_stop)
 build() {
   "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
   "${P[@]}" -f "$REPO/sql/zella_texting_registration.sql" > /dev/null 2>&1 || { echo "build: zella_texting_registration failed"; exit 1; }

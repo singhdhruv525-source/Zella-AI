@@ -9,7 +9,7 @@ Use one Supabase credential in n8n (service role, stored in n8n credentials, nev
 | # | Flow | Claim | Act | Report back |
 |---|------|-------|-----|-------------|
 | 1 | Callbacks | `zella_claim_callbacks(p_limit)` | Start Vapi outbound call (or SMS fallback) | `zella_record_callback_attempt` |
-| 2 | Reminders and confirmations | `zella_claim_reminders(p_limit)` | Send SMS / call | `zella_complete_reminder(id, ok, error)` |
+| 2 | Reminders and confirmations | `zella_claim_reminders_enveloped(p_limit, p_channel)` | Send SMS / email | `zella_complete_reminder(id, business, claim token, ok, error)`, `zella_skip_reminder(id, business, claim token, reason)` |
 | 3 | Follow-up tasks (no-show, quote, reactivation, waitlist offer, post-visit) | `zella_claim_followup_tasks` | Send SMS / email / call | `zella_complete_followup_task` |
 | 4 | Staff notifications | `zella_claim_notifications(p_limit)` | Send email / SMS to staff | `zella_fail_notification(id, error)` on failure |
 | 5 | Knowledge updates | `zella_claim_knowledge_updates` | Push approved answers to the Vapi assistant | `zella_complete_knowledge_update` |
