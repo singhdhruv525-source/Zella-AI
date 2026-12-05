@@ -23,7 +23,7 @@ const ADDONS = [{ code: "minutes_100", resource: "minutes", quantity: 100, price
   { code: "minutes_250", resource: "minutes", quantity: 250, price_cents: 7000, currency: "usd" },
   { code: "texts_500", resource: "texts", quantity: 500, price_cents: 1800, currency: "usd" },
   { code: "emails_10000", resource: "emails", quantity: 10000, price_cents: 1000, currency: "usd" }];
-const DUE = 89800, RENEWAL = 24900;
+const DUE = 84800, RENEWAL = 49900;   // catalog v11 Nova: $499 a month and the $349 setup fee
 
 const KEY = "zella.onboardingFake.v2";
 const BUSINESS = "00000000-0000-4000-8000-0000000000b1";
@@ -102,12 +102,12 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
   // labelled preview), or Stripe doesn't answer (the server is asked)
   const paying = () => ["pay", "payhtml", "payjsfail", "paydeclined", "paybank", "payunknown", "payexpired"].includes(st.scenario);
   // due_now_minor in every state, as zella_onboarding_payment computes it from the plan whatever the state
-  const paymentOut = () => (st.payment_confirmed ? { status: "confirmed", reason: null, checkout_available: false, due_now_minor: 89800, confirmed_at: now() }
-    : st.identity.status !== "verified" ? { status: "locked", reason: "identity_first", checkout_available: false, due_now_minor: 89800, confirmed_at: null }
+  const paymentOut = () => (st.payment_confirmed ? { status: "confirmed", reason: null, checkout_available: false, due_now_minor: DUE, confirmed_at: now() }
+    : st.identity.status !== "verified" ? { status: "locked", reason: "identity_first", checkout_available: false, due_now_minor: DUE, confirmed_at: null }
     : paying() ? { status: "waiting", reason: st.checkout_completed ? "processing" : st.checkout_started ? "checkout_open" : "checkout_not_started",
-                   checkout_available: !st.checkout_completed, due_now_minor: 89800, confirmed_at: null,
-                   checkout: st.checkout_started ? { mode: "pay", amount_minor: 89800, currency: "usd", url: null } : null }
-    : { status: "waiting", reason: "payments_not_connected", checkout_available: false, required: st.scenario === "payrequired", due_now_minor: 89800, confirmed_at: null });
+                   checkout_available: !st.checkout_completed, due_now_minor: DUE, confirmed_at: null,
+                   checkout: st.checkout_started ? { mode: "pay", amount_minor: DUE, currency: "usd", url: null } : null }
+    : { status: "waiting", reason: "payments_not_connected", checkout_available: false, required: st.scenario === "payrequired", due_now_minor: DUE, confirmed_at: null });
   const security = () => ({ password_set: st.password, authenticator: st.factors.length > 0, session_verified: st.factors.length > 0, ready: st.password && st.factors.length > 0 });
   const stateOut = () => {
     const cur = currentStep();
@@ -122,8 +122,8 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
       details: { sections, all_looks_right: sections.every((s) => s.status === "looks_right") },
       identity: identityOut(),
       plan: { available: true, accepted: st.plan.accepted_version === planVersion(), accepted_version: st.plan.accepted_version, accepted_at: st.plan.accepted_at,
-        current: { version: planVersion(), tier: "nova", billing_interval: "monthly", price_cents: 24900, setup_fee_cents: 64900, currency: "USD", minutes: 1000, texts: 1500,
-          emails: 5000, team_seats: 5, phone_numbers: 1, locations: 1, languages: ["en", "es"], trial_enabled: false, overage_cents_per_minute: null } },
+        current: { version: planVersion(), tier: "nova", billing_interval: "monthly", price_cents: RENEWAL, setup_fee_cents: DUE - RENEWAL, currency: "USD", minutes: 600, texts: 800,
+          emails: 2500, team_seats: 5, phone_numbers: 1, locations: 1, languages: ["en", "es"], trial_enabled: false, overage_cents_per_minute: null } },
       payment: paymentOut(),
       go_live: { ready: false, live: false, checks: [
         { key: "hours", label: "Opening hours set", ok: true },
@@ -251,7 +251,7 @@ export function createFakeApi({ scenario = "", storage = null, delay = 120 } = {
       st.checkout_started = true;
       if (typeof opts.autopay === "boolean") { st.autopay_choice = opts.autopay; save(); }   // kept with the checkout, as on the server
       // Stripe's own page (the fallback): a made up address of Stripe's checkout host; the test browser never reaches it
-      if (opts.hosted) return { status: "redirect", url: "https://checkout.stripe.com/c/pay/cs_standin_hosted", mode: "pay", amount_minor: 89800, currency: "usd" };
+      if (opts.hosted) return { status: "redirect", url: "https://checkout.stripe.com/c/pay/cs_standin_hosted", mode: "pay", amount_minor: DUE, currency: "usd" };
       save();
       return { status: "open", client_secret: "cs_standin_secret_standin", publishable_key: "pk_test_standin", livemode: false, mode: "pay", amount_minor: DUE + sum, currency: "usd",
         renewal_minor: RENEWAL, addons: packs, billing_prefill: { line1: "214 Maple Street", city: "Springfield", state: "IL", postal_code: "62701", country: "US" } };   // fake business address

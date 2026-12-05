@@ -190,7 +190,7 @@ async function journey(browser, variant) {
   await waitHeading(page, "Your plan");
   if (main) {
     check("5 Plan: focus on the heading, step 5 of 7", (await heading(page)) === "Your plan" && (await progress(page)) === "5", await heading(page));
-    check("5 Plan: the plan as the admin set it", await page.isVisible(".zob-plan h2:has-text('Pro')") && await page.isVisible("text=$249") && await page.isVisible("text=1,000 minutes") && await page.isVisible("text=English and Spanish"));
+    check("5 Plan: the plan as the admin set it", await page.isVisible(".zob-plan h2:has-text('Nova')") && await page.isVisible("text=$499") && await page.isVisible("text=600 minutes") && await page.isVisible("text=English and Spanish"));
     check("5 Plan: accept only, no switching", !(await page.isVisible("text=Base")) && await page.isVisible("button:has-text('Accept plan and continue')"));
   }
   await shot("plan");

@@ -86,13 +86,13 @@ test("CRM stand in, Pay now with add ons: refused without the agreement; the pla
   const offer = offerFrom(await api.addonCatalog(FAKE_BUSINESS));
   assert.ok(offer.length >= 3);
   const addons = [{ code: "minutes_100", key: "pay-now-key-a1" }, { code: "texts_500", key: "pay-now-key-b1" }];
-  const words = invoiceConsent({ planMinor: 24900, addonsMinor: 3000 + 1800, autopay: true, renewalMinor: 24900 });
+  const words = invoiceConsent({ planMinor: 23900, addonsMinor: 3000 + 1800, autopay: true, renewalMinor: 23900 });
   await assert.rejects(api.invoiceStart(OPEN, { addons }), (e) => e.code === "CONSENT_REQUIRED");
-  await assert.rejects(api.invoiceStart(OPEN, { addons, consentHash: await consentHash(planConsent({ todayMinor: 24900, autopay: true, renewalMinor: 24900 })) }),
+  await assert.rejects(api.invoiceStart(OPEN, { addons, consentHash: await consentHash(planConsent({ todayMinor: 23900, autopay: true, renewalMinor: 23900 })) }),
     (e) => e.code === "CONSENT_MISMATCH", "the words without the add ons");
   const hash = await consentHash(words);
   const open = await api.invoiceStart(OPEN, { addons, consentHash: hash, autopay: true });
-  assert.equal(open.amount_minor, 24900, "Stripe takes the invoice's own amount; the add ons are separate charges");
+  assert.equal(open.amount_minor, 23900, "Stripe takes the invoice's own amount; the add ons are separate charges");
   await assert.rejects(api.packBuy(FAKE_BUSINESS, "minutes_100", "pay-now-key-a1", { invoiceId: OPEN, consentHash: hash }), (e) => e.code === "INVOICE_NOT_PAID",
     "never before the plan payment is confirmed");
   // the plan payment: Stripe's form completes, the server confirms on a later look
@@ -128,7 +128,7 @@ test("CRM stand in, Pay now with add ons: refused without the agreement; the pla
 test("CRM stand in: a new instance after a reload keeps the completion marker, so the invoice can be confirmed (review)", async () => {
   globalThis.sessionStorage = memory();
   const a = createFakeBillingApi({ scenario: "", delay: 0 });
-  const open = await a.invoiceStart(OPEN, { consentHash: await consentHash(planConsent({ todayMinor: 24900, autopay: true, renewalMinor: 24900 })) });
+  const open = await a.invoiceStart(OPEN, { consentHash: await consentHash(planConsent({ todayMinor: 23900, autopay: true, renewalMinor: 23900 })) });
   const doc = { createElement: () => ({ setAttribute() {}, classList: { remove() {} }, textContent: "" }) };
   const slot = () => ({ ownerDocument: doc, replaceChildren() {} });
   const h = await a.mountPayment({ number: slot(), expiry: slot(), cvc: slot() }, { clientSecret: open.client_secret, invoiceId: OPEN, onEvent: () => {}, onComplete: () => {} });
@@ -150,21 +150,21 @@ test("onboarding stand in: the plan and the packs in one checkout; other words r
   const id = (await api.listBusinesses()).businesses[0].business_id;
   api.approveIdentity();
   const offer = offerFrom(await api.addonCatalog(id));
-  const t1 = planConsent({ todayMinor: 89800 + addonsTotal(offer, ["minutes_100", "texts_500"]), autopay: true, renewalMinor: 24900, addonsMinor: addonsTotal(offer, ["minutes_100", "texts_500"]) });
-  await assert.rejects(api.startCheckout(id, "a-good-key-1", { packs: ["minutes_100", "texts_500"], consentHash: await consentHash(planConsent({ todayMinor: 89800, autopay: true, renewalMinor: 24900 })) }),
+  const t1 = planConsent({ todayMinor: 84800 + addonsTotal(offer, ["minutes_100", "texts_500"]), autopay: true, renewalMinor: 49900, addonsMinor: addonsTotal(offer, ["minutes_100", "texts_500"]) });
+  await assert.rejects(api.startCheckout(id, "a-good-key-1", { packs: ["minutes_100", "texts_500"], consentHash: await consentHash(planConsent({ todayMinor: 84800, autopay: true, renewalMinor: 49900 })) }),
     (e) => e.code === "CONSENT_MISMATCH");
   const r = await api.startCheckout(id, "a-good-key-1", { packs: ["texts_500", "minutes_100"], consentHash: await consentHash(t1) });
-  assert.deepEqual([r.status, r.amount_minor, r.addons], ["open", 94600, ["minutes_100", "texts_500"]], "one payment of $946 for the plan, the setup fee and both packs");
-  const t2 = planConsent({ todayMinor: 89800 + 3000, autopay: false, renewalMinor: 24900, addonsMinor: 3000 });
+  assert.deepEqual([r.status, r.amount_minor, r.addons], ["open", 89600, ["minutes_100", "texts_500"]], "one payment of $896 for the plan, the setup fee and both packs");
+  const t2 = planConsent({ todayMinor: 84800 + 3000, autopay: false, renewalMinor: 49900, addonsMinor: 3000 });
   const r2 = await api.startCheckout(id, "a-good-key-1", { packs: ["minutes_100"], autopay: false, consentHash: await consentHash(t2) });
-  assert.equal(r2.amount_minor, 92800, "the new selection's own amount (the old session expired first)");
+  assert.equal(r2.amount_minor, 87800, "the new selection's own amount (the old session expired first)");
 });
 
 test("onboarding stand in: a later Auto pay change wins over the checkout's off choice (review)", async () => {
   const api = createFakeApi({ scenario: "pay", storage: memory(), delay: 0 });
   const id = (await api.listBusinesses()).businesses[0].business_id;
   api.approveIdentity();
-  await api.startCheckout(id, "a-good-key-1", { autopay: false, consentHash: await consentHash(planConsent({ todayMinor: 89800, autopay: false, renewalMinor: 24900 })) });
+  await api.startCheckout(id, "a-good-key-1", { autopay: false, consentHash: await consentHash(planConsent({ todayMinor: 84800, autopay: false, renewalMinor: 49900 })) });
   api.confirmPayment();
   assert.equal((await api.autopayStatus(id)).on, false, "the checkout's off choice once paid");
   await api.autopaySet(id, true, "autopay-key-0001");
@@ -261,8 +261,8 @@ test("CRM stand in, two tabs with different add ons: the second tab's Pay waits 
   globalThis.sessionStorage = memory();
   const api = createFakeBillingApi({ scenario: "", delay: 0 });
   const one = [{ code: "minutes_100", key: "tab-one-key-001" }], two = [{ code: "texts_500", key: "tab-two-key-001" }];
-  const h1 = await consentHash(invoiceConsent({ planMinor: 24900, addonsMinor: 3000, autopay: true, renewalMinor: 24900 }));
-  const h2 = await consentHash(invoiceConsent({ planMinor: 24900, addonsMinor: 1800, autopay: true, renewalMinor: 24900 }));
+  const h1 = await consentHash(invoiceConsent({ planMinor: 23900, addonsMinor: 3000, autopay: true, renewalMinor: 23900 }));
+  const h2 = await consentHash(invoiceConsent({ planMinor: 23900, addonsMinor: 1800, autopay: true, renewalMinor: 23900 }));
   await api.invoiceStart(OPEN, { addons: one, consentHash: h1, autopay: true, submit: true });
   await assert.rejects(api.invoiceStart(OPEN, { addons: two, consentHash: h2, autopay: true, submit: true }), (e) => e.code === "ADDONS_IN_PROGRESS");
   await api.invoiceStart(OPEN, { addons: two, consentHash: h2, autopay: true });   // the other tab only opening its form changes nothing
@@ -404,7 +404,7 @@ test("onboarding stand in payexpired: the first Pay is refused as expired, the n
   const api = createFakeApi({ scenario: "payexpired", storage: memory(), delay: 0 });
   const id = (await api.listBusinesses()).businesses[0].business_id;
   api.approveIdentity();
-  const agree = { consentHash: await consentHash(planConsent({ todayMinor: 89800, autopay: true, renewalMinor: 24900 })) };
+  const agree = { consentHash: await consentHash(planConsent({ todayMinor: 84800, autopay: true, renewalMinor: 49900 })) };
   await assert.rejects(api.startCheckout(id, "a-good-key-1", agree), (e) => e.code === "CHECKOUT_EXPIRED" && e.status === 409);
   const again = await api.startCheckout(id, "a-good-key-2", agree);
   assert.equal(again.status, "open", "Start again gets a new session");

@@ -11,7 +11,7 @@ import { consentHash, consentText } from "../supabase/functions/_shared/paymentC
 
 // the owner's agreement as the page sends it: the sha256 of the words for these figures
 const agree = async (f) => ({ consentHash: await consentHash(consentText(f)) });
-const PLAN = (today, extra = {}) => agree({ kind: "plan", todayMinor: today, autopay: true, renewalMinor: 24900, ...extra });
+const PLAN = (today, extra = {}) => agree({ kind: "plan", todayMinor: today, autopay: true, renewalMinor: 23900, ...extra });
 const PACK = (price) => agree({ kind: "pack", todayMinor: price });
 
 const DASH = /[—–]|[A-Za-z]-[A-Za-z]/;
@@ -76,9 +76,9 @@ test("stand in: owner only, Pay now confirms only on the server's later look, a 
   assert.deepEqual(list.map((i) => [i.number, i.status, i.payable]), [["ZV-0042", "open", true], ["ZV-0031", "paid", false]]);
   await assert.rejects(api.invoiceStart(PAID), (e) => e.code === "ALREADY_PAID");
   await assert.rejects(api.invoiceStatus("00000000-0000-4000-8000-00000000ffff"), (e) => e.code === "NOT_FOUND");
-  const a = await api.invoiceStart(OPEN, await PLAN(24900)), b = await api.invoiceStart(OPEN, await PLAN(24900));
+  const a = await api.invoiceStart(OPEN, await PLAN(23900)), b = await api.invoiceStart(OPEN, await PLAN(23900));
   assert.equal(a.client_secret, b.client_secret, "a double start: the same intent");
-  assert.equal(a.amount_minor, 24900);
+  assert.equal(a.amount_minor, 23900);
   assert.equal((await api.invoiceReturn(OPEN)).invoice.status, "open", "nothing happened yet");
   let done = false;
   const doc = { createElement: () => ({ setAttribute() {}, classList: { remove() {} }, textContent: "" }) };
@@ -95,7 +95,7 @@ test("stand in: owner only, Pay now confirms only on the server's later look, a 
   assert.ok(!JSON.stringify(events).match(/\d{5,}|4242 4242/), "no event ever carries more than the last 4");
   await h.submit();
   assert.ok(done);
-  assert.deepEqual(await api.invoiceStart(OPEN, await PLAN(24900)), { status: "processing" }, "Stripe has it: no second form");
+  assert.deepEqual(await api.invoiceStart(OPEN, await PLAN(23900)), { status: "processing" }, "Stripe has it: no second form");
   assert.equal((await api.invoiceReturn(OPEN)).invoice.status, "open", "the first look after paying: not yet");
   const paid = await api.invoiceReturn(OPEN);
   assert.equal(paid.invoice.status, "paid");
@@ -193,4 +193,26 @@ test("stand ins: every add on pack costs what catalog v11 says (no invented pric
   const onbPacks = await onb.addonCatalog(id);
   assert.ok(crm.length >= 4 && onbPacks.length >= 4, "both stand ins list packs");
   for (const p of [...crm, ...onbPacks]) assert.equal(p.price_cents, v11[p.code], `${p.code} is ${v11[p.code]} cents in catalog v11`);
+});
+
+// Lead's review of the page states (BIZ-7, NN-11): the stand ins' plans are the owner's catalog v11 plans too (no "Pro"
+// $249): the CRM business is on Core, the onboarding business on Nova; the bills follow the plan's own figures.
+test("stand ins: the plans are catalog v11's Core (CRM) and Nova (onboarding), with their prices, setup fees and limits", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../../sql/zella_pricing_v11.sql", import.meta.url), "utf8");
+  const row = (code) => { const m = sql.match(new RegExp(`\\('v11', '${code}',\\s*'(\\w+)',\\s*'\\w+',\\s*\\d+, \\w+,\\s*(\\d+),\\s*\\d+,\\s*(\\d+)`)); return { tier: m[1], price: Number(m[2]), setup: Number(m[3]) }; };
+  const core = row("plan_core"), nova = row("plan_nova");
+  const crm = createFakeBillingApi({ scenario: "", delay: 0 });
+  const plan = (await crm.overview(FAKE_BUSINESS)).plan;
+  assert.deepEqual([plan.tier, plan.price_cents, plan.setup_fee_cents], [core.tier, core.price, core.setup]);
+  const inv = await crm.invoices(FAKE_BUSINESS);
+  assert.equal(inv.find((i) => i.number === "ZV-0042").total_minor, core.price, "the renewal bill is the plan fee");
+  assert.equal(inv.find((i) => i.number === "ZV-0031").total_minor, core.price + core.setup, "the first bill is the plan fee and the setup fee");
+  const { createFakeApi } = await import("../src/onboarding/fakeApi.js");
+  const mem = new Map(); const onb = createFakeApi({ scenario: "pay", storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }, delay: 0 });
+  const id = (await onb.listBusinesses()).businesses[0].business_id;
+  const st = await onb.getState(id);
+  const cur = st.plan.current;
+  assert.deepEqual([cur.tier, cur.price_cents, cur.setup_fee_cents, cur.minutes, cur.texts, cur.emails], [nova.tier, nova.price, nova.setup, 600, 800, 2500], "Nova: 600 minutes, 800 texts, 2,500 emails (catalog v11)");
+  assert.equal(st.payment.due_now_minor, nova.price + nova.setup, "due today: the first month and the setup fee");
 });

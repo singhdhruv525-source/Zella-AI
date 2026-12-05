@@ -3,7 +3,7 @@
 // in the shapes billing-api and the owner functions give, follows their rules (owner only, paid only after the "server"
 // confirms, an invoice is never paid twice), and mounts a static picture of Stripe's form instead of Stripe.js.
 // The business, invoices and card are invented; the card is Stripe's public test card.
-// Add on pack prices are the owner's catalog v11 (sql/zella_pricing_v11.sql; web/tests/crmPayments.test.mjs checks it), BIZ-7.
+// The plan (Core, $239 a month, $199 setup) and the add on pack prices are the owner's catalog v11 (sql/zella_pricing_v11.sql; web/tests/crmPayments.test.mjs checks it), BIZ-7.
 //
 // Scenarios (?scenario=... on /app/settings/billing/invoices; the CRM keeps the stand in chosen on the first page):
 //   ""         one paid invoice and one open renewal the saved card couldn't pay (past due); Pay now works
@@ -40,10 +40,10 @@ export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (f
   const live = scenario !== "off";
   const st = {
     invoices: [
-      { id: OPEN, number: "ZV-0042", status: scenario === "paid" ? "paid" : "open", total_minor: 24900, amount_due_minor: scenario === "paid" ? 0 : 24900,
-        amount_paid_minor: scenario === "paid" ? 24900 : 0, currency: "usd", period_start: day(20), period_end: day(30) + "", hosted_invoice_url: "https://invoice.stripe.example/ZV-0042",
+      { id: OPEN, number: "ZV-0042", status: scenario === "paid" ? "paid" : "open", total_minor: 23900, amount_due_minor: scenario === "paid" ? 0 : 23900,
+        amount_paid_minor: scenario === "paid" ? 23900 : 0, currency: "usd", period_start: day(20), period_end: day(30) + "", hosted_invoice_url: "https://invoice.stripe.example/ZV-0042",
         invoice_pdf: scenario === "paid" ? "https://invoice.stripe.example/ZV-0042.pdf" : null, paid_at: scenario === "paid" ? day(21) : null, created_at: day(20) },
-      { id: PAID, number: "ZV-0031", status: "paid", total_minor: 89800, amount_due_minor: 0, amount_paid_minor: 89800, currency: "usd",
+      { id: PAID, number: "ZV-0031", status: "paid", total_minor: 43800, amount_due_minor: 0, amount_paid_minor: 43800, currency: "usd",
         period_start: day(1), period_end: day(20), hosted_invoice_url: "https://invoice.stripe.example/ZV-0031", invoice_pdf: "https://invoice.stripe.example/ZV-0031.pdf",
         paid_at: day(1), created_at: day(1) },
     ],
@@ -68,7 +68,7 @@ export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (f
     { code: "minutes_250", resource: "minutes", quantity: 250, price_cents: 7000, rollover_if_unused: 50 },
     { code: "texts_500", resource: "texts", quantity: 500, price_cents: 1800, rollover_if_unused: 0 },
     { code: "emails_10000", resource: "emails", quantity: 10000, price_cents: 1000, rollover_if_unused: 0 }];
-  const RENEWAL = 24900;
+  const RENEWAL = 23900;
   // the agreement, as the server checks it: the words rebuilt from these figures, their sha256 compared
   async function agreed(hash, figures) {
     if (!/^[0-9a-f]{64}$/.test(String(hash ?? ""))) throw refuse("CONSENT_REQUIRED", "Please tick the box to continue.");
@@ -99,7 +99,7 @@ export function createFakeBillingApi({ scenario = "", delay = 120, schedule = (f
     getSession: async () => session,
     onAuthChange: () => () => {},
     overview: async (id) => { await wait(delay); owner(id); return {
-      plan: { tier: "pro", price_cents: 24900, billing_interval: "monthly", setup_fee_cents: 64900 },
+      plan: { tier: "core", price_cents: 23900, billing_interval: "monthly", setup_fee_cents: 19900 },
       subscription: { status: scenario === "" || scenario === "canada" ? "past_due" : "active", current_period_end: day(30) }, packs: PACKS, payments_live: live }; },
     invoices: async (id) => { await wait(delay); owner(id); return st.invoices.map(out); },
     autopayStatus: async (id) => {

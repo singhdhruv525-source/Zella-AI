@@ -290,14 +290,14 @@ test("stand in, scenario pay: Checkout opens with a key, the return confirms onl
   await assert.rejects(api.startCheckout("someone-else", "a-good-key-1"), (e) => errorCode(e) === "NOT_ALLOWED");
   await assert.rejects(api.startCheckout(id, "a-good-key-1"), (e) => e.code === "CONSENT_REQUIRED", "the agreement is required");
   const { consentHash, consentText } = await import("../supabase/functions/_shared/paymentConsent.js");
-  const words = consentText({ kind: "plan", todayMinor: 89800, autopay: true, renewalMinor: 24900 });
+  const words = consentText({ kind: "plan", todayMinor: 84800, autopay: true, renewalMinor: 49900 });
   await assert.rejects(api.startCheckout(id, "a-good-key-1", { consentHash: await consentHash(words + " ") }), (e) => e.code === "CONSENT_MISMATCH", "other words are refused");
   const r = await api.startCheckout(id, "a-good-key-1", { consentHash: await consentHash(words) });
   // Embedded Checkout's answer: a client secret for Stripe's form in the page, no hosted page link
   assert.equal(r.status, "open");
   assert.equal(typeof r.client_secret, "string");
   assert.equal(r.url, undefined);
-  assert.equal(r.amount_minor, 89800);
+  assert.equal(r.amount_minor, 84800);
   assert.equal((await api.checkoutReturn(id)).payment.status, "waiting", "started but not completed proves nothing");
   // the stand in's form completes (Stripe's onComplete); the server confirms on a later look, never at once
   let completed = false;
