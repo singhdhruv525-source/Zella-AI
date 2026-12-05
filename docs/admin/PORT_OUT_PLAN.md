@@ -137,32 +137,58 @@ reason. The admin screen has a **Verify by phone** step on the request (section 
    Outcomes:
    - **Verified**: the person who answered is the business owner (or an owner the business names in its records) and
      confirms the request. The request moves to `accepted`, the PIN can be made (D-98), and the owners get P17.
-   - **Couldn't reach them**: no answer, voicemail, or wrong person. The request stays `verifying` and a retry is
-     scheduled (below).
+   - **Couldn't reach them**: no answer, voicemail, or wrong person. The request stays `verifying` and Zella Voice
+     emails the business owner a confirmation link at once (step 3).
    - **They didn't ask**: the business says it made no such request. The request is flagged as possible fraud, an
      urgent platform alert is raised, and it goes to refusal (a written reason and a second person, as for any
      refusal).
-   - **Call back later**: the business asks for another time; the retry is scheduled for that time.
-3. **Retries for "couldn't reach them"** (proposed numbers, to confirm): up to 3 attempts, at least 1 business hour
-   apart, only during the business's opening hours in its own time zone (`DB-10`). After the first failed attempt the
-   owners get an email from Zella Voice: "We tried to call you to confirm your request to move <number>. Reply in your
-   CRM with a good time to call." The CRM request page shows the same, with a **Choose a time for our call** button.
-   Each retry is a scheduled work item the database owns (`ARC-4`, `ARC-5`), shown on Today, never a person's memory.
-4. **Every step is audited** (`DB-13`): each call attempt, its outcome, the reason recorded, retries scheduled, the
-   acceptance or refusal, with who and when. The audit row keeps the number's source and last 4 digits only, never the
+3. **Email confirmation when we can't reach them** (owner decision, 5 Dec 2026; replaces the earlier retries,
+   choose-a-time and 30-day design). Zella Voice emails the business, and the business clicks **Confirm** to verify the
+   request. Built securely:
+   - **Where it goes:** only to the email of the business's owner already on record: each active owner's verified
+     sign-in email. Never an address given in the request or typed by staff. Each owner gets their own link; the first
+     decision by any of them ends every link (`TEN-4`: identity from our records, never from the request).
+   - **The link** (`SEC-16`): a long random token for **one** port-out request, usable **once**, for one decision on
+     that request (Confirm or "This wasn't me"). It is signed with a server secret held only in function secrets
+     (`SEC-1`), like the existing signed "continue my plan" link (`continue-plan`), and the database keeps only the
+     token's hash with its request, purpose, expiry and used time, so it can be spent and revoked. It is void as soon
+     as it is used, when the request is withdrawn, accepted or refused, when the owner's email changes, or when a newer
+     link is sent for the same request.
+   - **Expiry, to confirm:** **48 hours** from sending. Long enough for a busy owner over a weekend day, short enough
+     that an old email in a stolen mailbox is useless.
+   - **Our page first** (`SEC-20`): the link opens a small Zella Voice page (no admin code, `UX-22`) that shows the
+     business name, the number masked to its last 4 digits, when the request was made, and two buttons, **Confirm**
+     and **This wasn't me**. Opening the page changes nothing; only pressing a button sends a POST with the token, so a
+     mail scanner that opens the link does nothing. An optional "Why are you moving? (optional)" box records the reason;
+     leaving it empty never blocks.
+   - **Confirm:** the server checks the token (signature, hash, purpose, request, not used, not expired, request still
+     `verifying`), marks it used, records the verification with the method `email`, and the request moves to
+     `accepted`. The PIN is still shown only to the owner signed in with a fresh two step sign in (D-98), so a
+     confirmed link alone never gives anyone the PIN.
+   - **This wasn't me:** marks the token used, flags the request as possible fraud, raises an urgent platform alert
+     (the dashboard), and emails every owner that someone asked to move the number and it was reported. The request
+     goes to refusal (a written reason and a second person, as for any refusal).
+   - **Abuse limits** (`SEC-12`, `SEC-14`): the page's endpoint has a size limit and a rate limit per token and per
+     address; a wrong, used or expired token gets one plain message ("This link has expired or was already used. Open
+     your CRM or contact Zella Voice."), never the reason in detail or any internal id.
+   - **Never clicked, to confirm:** a reminder email with a new link (the old one voided) after 24 hours. When the
+     second link expires, support tries one more phone call; if that also fails, the request ends as `expired` 7 days
+     after it was made, and the owner gets an email saying how to start again. Nothing is accepted without a call or a
+     click, and nothing is refused only because nobody answered.
+4. **Every step is audited** (`DB-13`): each call attempt, its outcome, the reason recorded, each confirmation email
+   queued and sent, each page open (time only), Confirm, "This wasn't me", expiry, voiding, the acceptance or
+   refusal, with who and when. The token itself is never in an audit row or a log. The audit row keeps the number's source and last 4 digits only, never the
    full number (`PRV-7`).
 5. **Who may verify and accept:** an admin with `telephony.manage`. The verifying caller may accept a request the owner
    made; a request the Zella Voice team created for an owner (section 4.1) still needs a second person to accept.
 
 **The 4-business-hour target and a business we can't reach.** The target stays: verify and accept within 4 business
-hours. A business that doesn't answer may miss it. Proposed, **to confirm**:
-- the target is measured to the first call attempt; time waiting for the business after a failed attempt is shown
-  separately and doesn't count as Zella Voice being late;
-- the request is never accepted without a verified call and never refused for being unreachable; it stays
-  `verifying` for up to 30 days, then expires with an email saying how to start again;
-- if a carrier request arrives while the CRM request is still `verifying`, an urgent alert asks support to try the
-  call again at once; if it still isn't verified 4 hours before Telnyx's deadline, the carrier request is rejected
-  under D-97 and the owners are told the new company can send it again once the call is done.
+hours. A business that doesn't answer the phone may miss it. Proposed, **to confirm**:
+- the target is measured to the first call attempt, with the confirmation email sent at once after it; time waiting
+  for the business's click is shown separately and doesn't count as Zella Voice being late;
+- if a carrier request arrives while the CRM request is still `verifying`, an urgent alert asks support to call again
+  at once; the email link still works; if it still isn't verified 4 hours before Telnyx's deadline, the carrier request
+  is rejected under D-97 and the owners are told the new company can send it again once the request is confirmed.
 
 **Forwarding businesses:** a business that forwards its own number to us keeps that number with its own carrier and
 has nothing to port. The CRM says so and points to turning forwarding off. Its Zella Voice forwarding target can be
@@ -212,10 +238,10 @@ stateDiagram-v2
   [*] --> requested: owner sends the CRM request
   [*] --> received_unrequested: carrier request, no accepted CRM request
   requested --> verifying: support calls the business
-  verifying --> verifying: couldn't reach them, retry scheduled
-  verifying --> accepted: verified on the call
-  verifying --> refused: they didn't ask, or another reason (written, second person)
-  verifying --> expired: 30 days unreachable (to confirm)
+  verifying --> verifying: couldn't reach them, confirmation email sent
+  verifying --> accepted: verified on the call, or Confirm in the email
+  verifying --> refused: they didn't ask, This wasn't me, or another reason (written, second person)
+  verifying --> expired: no call or click, 7 days (to confirm)
   requested --> withdrawn: owner withdraws
   verifying --> withdrawn: owner withdraws
   accepted --> received: carrier request arrives
@@ -483,7 +509,8 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 |---|---|---|
 | `port_out_requests` | tenant-owned table (`TEN-10`): `business_id` not null; `(business_id, phone_number_id)` composite foreign key (`TEN-5`); row security on, members of that business read their own, writes only by functions | one row per port-out: number (e164 kept for audit, shown masked), location, state, source (`crm`, `admin_for_owner`, `carrier_unrequested`), who requested and accepted and when, Telnyx order id (a reference, never a key, `VEN-5`), FOC date, rejection code and words, fraud flag, `cancels_plan` (set when it was the last number). One open row per number (partial unique index). Indexes on (business_id, state) and (state, updated_at) (`DB-15`) |
 | `port_out_events` | tenant-owned, append-only (`SCL-3`) | every Telnyx event and every step, deduplicated by the provider's event id (unique), stored before acting (`VEN-3`); no PIN, no full phone numbers in free text |
-| `port_out_verifications` | tenant-owned, append-only, row security on, no member reads (support records) | one row per call attempt: request, attempt number, who called, which record number was called (source and last 4 digits), when, outcome (`verified`, `unreachable`, `did_not_ask`, `call_back_later`), the reason the business gave or "prefer not to say", next attempt time. Index on (business_id, request) and (next_attempt_at) for the retry job |
+| `port_out_verifications` | tenant-owned, append-only, row security on, no member reads (support records) | one row per verification step: request, method (`phone`, `email`), who called or which owner clicked, which record number was called (source and last 4 digits), when, outcome (`verified`, `unreachable`, `did_not_ask`, `confirmed_by_email`, `not_me_by_email`), the reason the business gave or "prefer not to say". Index on (business_id, request) |
+| `port_out_confirm_links` | tenant-owned, server only, row security on, no grants | one row per confirmation link: request, owner it was sent to, token hash (never the token), purpose `port_out_confirm`, sent, expires (48 hours, to confirm), opened, used and voided times. Unique on the hash; index on (request) and (expires_at) for the job |
 | `port_out_pins` | tenant-owned, server only | per number: salted hash, set time, set by, Telnyx confirmation state. Never the PIN |
 | `port_out_actions` | work items (`ARC-4`) | authorize, reject, set PIN, fetch status, remove from Vapi: status, due, attempts, claim token and timeout, `unknown` with reconcile |
 | `number_releases` | tenant-owned record, kept as an audit record (`PRV-4`) | one row per released number: number, business, reason (`cancelled`, `admin`), released time, state (`queued`, `held_port_out`, `dry_run`, `released`, `ported_out`, `failed`), Telnyx outcome; the work item for the Telnyx call is in the same table or a linked queue (`ARC-4`) |
@@ -496,9 +523,10 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 | `zella_port_out_request(number, last4)` | business owner (CRM) | business read from the number (`TEN-3`); refuses `MOVE_OPEN`, `NOT_OURS` (forwarded line), `ALREADY_OPEN`; raises the admin alert |
 | `zella_admin_port_out_request_for_owner(number, ticket, reason)` | admin with `telephony.manage` | for an owner who can't sign in; needs acceptance by another person |
 | `zella_admin_port_out_call_numbers(request)` | `telephony.manage` | the numbers support may call, from the business's records only (owner profile phone, business contact phone), never the request's or the ported number; masked until Call |
-| `zella_admin_port_out_verify(request, number_source, outcome, reason, call_back_at)` | `telephony.manage` | records one call attempt; `verified` accepts (except a team-created request, which needs a second person); `unreachable` schedules the next attempt; `did_not_ask` flags fraud and alerts; audited |
-| `zella_port_out_verify_due(limit)` | server only, database job created off | puts due retries on Today and sends the "we tried to call you" email once; expires requests unreachable for 30 days (to confirm) |
-| `zella_port_out_call_time(request, at)` | business owner (CRM) | the owner chooses a time for the call, within opening hours |
+| `zella_admin_port_out_verify(request, number_source, outcome, reason)` | `telephony.manage` | records one call attempt; `verified` accepts (except a team-created request, which needs a second person); `unreachable` queues the confirmation email (P24) to each owner on record; `did_not_ask` flags fraud and alerts; audited |
+| `zella_port_out_confirm_link_preview(token_hash)` | server only, called by the link page's edge function | business name, number's last 4 digits, request time; records "opened"; changes nothing else |
+| `zella_port_out_confirm_link_use(token_hash, action, reason)` | server only, called by the link page's edge function after it checks the signature | one decision: `confirm` accepts the request; `not_me` flags fraud, alerts and emails the owners; spends the link and voids the others; audited; refuses used, expired, voided or out-of-state links with one code |
+| `zella_port_out_confirm_due(limit)` | server only, database job created off | sends the 24-hour reminder with a new link, puts the final phone call on Today, ends requests with no call or click as `expired` after 7 days (to confirm) |
 | `zella_admin_port_out_accept(request)` | admin with `telephony.manage`, never the person who created it | used only for a team-created request after a verified call; queues "set PIN" |
 | `zella_admin_port_out_refuse(request, reason)` | `telephony.manage` plus a second person | written reason; never a billing reason (D-100) |
 | `zella_port_out_pin_issue(request, last4)` | business owner, fresh two step sign in | returns the PIN once, only after Telnyx confirms (`PIN_PENDING` until then); a second call makes a new PIN |
@@ -531,6 +559,10 @@ Switches (all default **off**, a dry run recorded while off, `ARC-8`, `NN-3`):
   signature over the raw bytes with a timestamp window and replay protection (`SEC-11`), then `zella_port_out_ingest`.
   Nothing is read or written before the signature passes. Later, the same function carries Telnyx inbound texts, which
   are also unwired today (one adapter per provider, `VEN-1`).
+- **`port-out-confirm`** (new edge function, the P24 link page, D-97): size limit, rate limit, then the token's
+  signature checked first (`SEC-11`), then `zella_port_out_confirm_link_preview` (GET shows the page, changes nothing)
+  or `zella_port_out_confirm_link_use` (POST from the Confirm or "This wasn't me" button). It follows the
+  `continue-plan` pattern (preview, then one action) with its own secret; plain errors only (`SEC-14`).
 - **Port-out worker:** claim, call Telnyx once (authorize, reject, set PIN, read status), report. A timeout on every
   call (`BE-3`); retries and back-off are the database's (`AUT-2`). Recommended inside `owner-provision-business`, like
   number orders (PO9, still open).
@@ -551,8 +583,9 @@ until `telnyx_events_live` is on, and the reconcile job then catches any the web
 - **Port-outs list** (Numbers): state as a word, number masked to the last 4 digits, business, FOC date, time left,
   fraud flag. Default sort: time left. Pages of 50 (`UX-23`).
 - **Detail:** the timeline, the checks of section 5.5, the unpaid balance marked "information only" (D-100),
-  **Verify by phone** (section 4.1a: pick a number from the business's records, record the outcome and the reason,
-  schedule a retry), **Accept**, **Approve**, **Reject** (code from Telnyx's list, words; second person when a CRM request matches),
+  **Verify by phone** (section 4.1a: pick a number from the business's records, record the outcome and the reason;
+  "couldn't reach them" sends the confirmation email), the confirmation link's status (sent, opened, used, expired; never
+  the link itself), **Accept**, **Approve**, **Reject** (code from Telnyx's list, words; second person when a CRM request matches),
   **Record a carrier request**, **Record what Telnyx said** (while `port_out_live` is off), **New PIN for the owner**
   (section 5.2).
 - Permissions: read with `telephony.view`, act with `telephony.manage`. No PIN ever.
@@ -574,7 +607,8 @@ Proposed codes in the "Locations and numbers" group of `docs/BUSINESS_EMAILS.md`
 
 | Code | Email | Sent when | To |
 |---|---|---|---|
-| P17 | We got your request to move your number | the owner sends the CRM request ("Support will call you to confirm"), after a failed call attempt ("We tried to call you"), and when Zella Voice accepts it ("You can now get your details") | owners |
+| P17 | We got your request to move your number | the owner sends the CRM request ("Support will call you to confirm"), and when Zella Voice accepts it ("You can now get your details") | owners |
+| P24 | Please confirm your request to move your number | support couldn't reach the business by phone (D-97); and the reminder after 24 hours, with a new link (to confirm). Zella Voice email to the business owner's email on record only. Says: who asked and when, the number's last 4 digits, "We couldn't reach you by phone", one button **Review the request** to our page (Confirm or This wasn't me), when the link expires, and "If you didn't ask, choose This wasn't me or contact Zella Voice." Never the PIN, never a reply-to-confirm | each owner, own link |
 | P18 | A phone company asked to move your number | a carrier request arrives; when no accepted request exists it says so and what to do (D-97); button "This wasn't me" | owners and admins |
 | P19 | Your number moves on <date> | approved, or the FOC date changes | owners |
 | P20 | Your number moved | completed; what stopped (receptionist on that number, texts, forwarding); for the last number, that the plan is cancelled and when it ends (D-101) | owners and admins |
@@ -625,8 +659,12 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   B's accepted request; an event for a number no business owns is quarantined.
 - **D-97:** a carrier request with no accepted CRM request is rejected 4 hours before the deadline, never approved;
   one waiting on acceptance alerts, and is approved once accepted; the admin who created a request for an owner can't
-  accept it; no request is accepted without a `verified` call; the call list never holds the request's number or the
-  ported number, and a typed number is refused; `unreachable` schedules a retry inside opening hours and never refuses;
+  accept it; no request is accepted without a verified call or a Confirm press; the call list never holds the request's
+  number or the ported number, and a typed number is refused; `unreachable` sends P24 only to owners' emails on record,
+  never to an address in the request; the link page's GET changes nothing (a scanner opening it leaves the request
+  `verifying`); a link works once, for its own request only, not after 48 hours, not after a newer link, a withdrawal
+  or an email change; a link for business A's request can't act on B's; "This wasn't me" flags fraud, alerts and emails
+  the owners; tokens never appear in audit rows or logs; never refused for being unreachable;
   `did_not_ask` alerts and needs a second person to refuse; every attempt writes an audit row with the last 4 digits
   only; business B's staff and members can't read A's verification rows.
 - **D-98:** only the owner gets the PIN; it is returned once; a second call makes a new PIN; only a hash is stored;
@@ -699,7 +737,12 @@ business's own. Recommended: ask Telnyx first; it decides what the owner screen 
 **Confirmed by the owner (5 Dec 2026), part of D-97:**
 - Before Zella Voice confirms a CRM port-out request, support calls the business, from a number in the business's
   records, to verify it and to ask the reason. Only then is it accepted (section 4.1a: who called, which record number,
-  when, the outcome, the reason; "couldn't reach them" with retries; every step audited).
+  when, the outcome, the reason; every step audited).
+- If support can't reach the business by phone, Zella Voice emails the business owner and the owner clicks **Confirm**
+  to verify the request (replaces the retries, choose-a-time and 30-day design). Built securely (section 4.1a step 3):
+  only to the owner's email on record; a signed, one-time token for one request and one decision, that expires; our page
+  with a Confirm button, so a mail scanner opening the link does nothing (`SEC-20`); a **This wasn't me** button that
+  flags fraud and alerts the owners; every step audited. Email P24.
 - A refusal needs a written reason and a second person, and is never about money (D-100).
 - The target is 4 business hours.
 - A carrier request with no accepted CRM request is rejected 4 hours before Telnyx's deadline, and the business is told
@@ -713,14 +756,16 @@ business's own. Recommended: ask Telnyx first; it decides what the owner screen 
 - A rejected port-out keeps its number for 7 days so the business can fix the details, then it is released.
 - During those 7 days, a corrected carrier request holds the number again until that port finishes.
 
-**Flag: a business we can't reach may miss the 4-business-hour target.** Proposed, **to confirm** (section 4.1a):
-- up to 3 call attempts, at least 1 business hour apart, inside the business's opening hours, with an email after the
-  first failed attempt and a "Choose a time for our call" button in the CRM;
-- the target is measured to the first call attempt; waiting for the business after that is shown separately;
-- an unreachable request is never accepted and never refused for being unreachable; it expires after 30 days with an
-  email saying how to start again;
-- a carrier request that arrives while the call is still not done is rejected 4 hours before Telnyx's deadline (the
-  confirmed rule above), and the owners are told the new company can send it again once the call is done.
+**Flag: a business we can't reach by phone may miss the 4-business-hour target.** Proposed, **to confirm**
+(section 4.1a):
+- the confirmation link expires after **48 hours**;
+- if it is never clicked: one reminder with a new link after 24 hours, then one more phone call; with no call or click,
+  the request ends as `expired` 7 days after it was made, and the owner is emailed how to start again;
+- the target is measured to the first call attempt (the email goes at once after it); waiting for the click is shown
+  separately;
+- a carrier request that arrives while the request is still not confirmed is rejected 4 hours before Telnyx's
+  deadline (the confirmed rule above), and the owners are told the new company can send it again once the request is
+  confirmed.
 
 ### 13.3 Documents updated for D-102 in this pull request
 
