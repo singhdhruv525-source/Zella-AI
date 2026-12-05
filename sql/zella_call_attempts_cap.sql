@@ -21,6 +21,10 @@
 --   - call automations (missed_call_follow_up, new_lead_callback) saved with max_attempts above 2: set to 2, so every
 --     screen shows what will happen (UX-1);
 --   - callbacks still open (not completed, cancelled, contacted or needs_review) with max_attempts above 2: set to 2.
+--   - the industries' starting choices for those two automations (industry_configurations.automation_defaults, seeded
+--     by sql/zella_industry_data.sql, and industry_automation_defaults) above 2: set to 2, kept in
+--     zella_call_attempts_cap_industry_backup (platform configuration, no business; row security on, no grants), so
+--     setup offers what the app offers (web/src/industryAutomations.js, CFG-05, BIZ-10).
 --   Nothing else is rewritten; closed callbacks keep their history. Read only counts: docs/admin/DEPLOY_ORDER.md.
 --   Not covered: an open callback that already had 2 attempts and is waiting for a third (its claim doesn't read
 --   max_attempts); the read only check counts them before applying.
@@ -108,6 +112,43 @@ create table if not exists public.zella_call_attempts_cap_backup (
 );
 alter table public.zella_call_attempts_cap_backup enable row level security;
 revoke all on public.zella_call_attempts_cap_backup from public, anon, authenticated, service_role;
+
+-- the industries' starting choices (platform configuration, BIZ-10), kept the same way
+create table if not exists public.zella_call_attempts_cap_industry_backup (
+  source text not null check (source in ('configuration', 'defaults')),
+  industry_id uuid not null,
+  trigger_type text not null check (trigger_type in ('missed_call_follow_up', 'new_lead_callback')),
+  old_max_attempts integer not null,
+  primary key (source, industry_id, trigger_type)
+);
+alter table public.zella_call_attempts_cap_industry_backup enable row level security;
+revoke all on public.zella_call_attempts_cap_industry_backup from public, anon, authenticated, service_role;
+
+do $$
+declare r record; t text;
+begin
+  -- industries: industry_configurations.automation_defaults (what setup starts from) and industry_automation_defaults
+  foreach t in array array['missed_call_follow_up', 'new_lead_callback'] loop
+    insert into public.zella_call_attempts_cap_industry_backup (source, industry_id, trigger_type, old_max_attempts)
+    select 'configuration', c.industry_id, t, (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::int
+      from public.industry_configurations c
+     where jsonb_typeof(c.automation_defaults #> array[t, 'settings', 'max_attempts']) = 'number'
+       and (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2
+    on conflict do nothing;
+    update public.industry_configurations c set automation_defaults = jsonb_set(c.automation_defaults, array[t, 'settings', 'max_attempts'], '2'::jsonb), updated_at = now()
+      from public.zella_call_attempts_cap_industry_backup k
+     where k.source = 'configuration' and k.industry_id = c.industry_id and k.trigger_type = t
+       and (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2;
+  end loop;
+  insert into public.zella_call_attempts_cap_industry_backup (source, industry_id, trigger_type, old_max_attempts)
+  select 'defaults', d.industry_id, d.trigger_type, (d.config ->> 'max_attempts')::int from public.industry_automation_defaults d
+   where d.trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(d.config -> 'max_attempts') = 'number'
+     and (d.config ->> 'max_attempts')::numeric > 2
+  on conflict do nothing;
+  update public.industry_automation_defaults d set config = jsonb_set(d.config, '{max_attempts}', '2'::jsonb)
+    from public.zella_call_attempts_cap_industry_backup k
+   where k.source = 'defaults' and k.industry_id = d.industry_id and k.trigger_type = d.trigger_type and (d.config ->> 'max_attempts')::numeric > 2;
+end $$;
 
 do $$
 declare r record;

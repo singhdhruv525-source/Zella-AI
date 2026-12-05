@@ -239,9 +239,13 @@ the owner's approval (`NN-4`):
 4. Rollback if needed: `sql/rollback/zella_call_attempts_cap_rollback.sql` (refuses on drift, `ROLLBACK_DRIFT`; puts
    back every lowered value that still reads 2; the audit rows stay).
 
-Industry configuration still holds 3 tries for some industries (`industry_configurations.automation_defaults`, from
-`sql/zella_industry_data.sql`); after step 3 they are saved as 2. Changing that configuration itself is a reviewed
-configuration change (`BIZ-10`), not part of this file.
+Step 3 also sets the industries' starting choice for these two automations to at most 2
+(`industry_configurations.automation_defaults`, seeded with 3 for some industries by `sql/zella_industry_data.sql`, and
+`industry_automation_defaults`), kept in `zella_call_attempts_cap_industry_backup` for the rollback: setup then offers
+what the app offers (`BIZ-10`; `web/tests/industryDefaultsSeed.test.mjs` checks the two agree). Read only count:
+`select count(*) from public.industry_configurations c, unnest(array['missed_call_follow_up', 'new_lead_callback']) t
+where (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2;` (12 in a copy built from the
+repository).
 
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
 
