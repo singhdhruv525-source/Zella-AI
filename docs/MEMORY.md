@@ -4,6 +4,8 @@ The running memory of the project: where things stand, what was decided, what is
 way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
 date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
+Every owner decision (D-1 onward) is logged in `docs/DECISIONS.md`, the single source for owner decisions.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->
@@ -37,9 +39,11 @@ history.
   by commenting `@codeant-ai: review` on the pull request (the form CodeAnt's docs give; confirm it on the first pull
   request). The owner has allowed Claude to merge once the review is clean and the tests pass ("if it needs to be
   merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
-  threads, requests a new review, and merges only when every merge condition holds: the reviewer's check a success on the
-  final head, no new comments, no unresolved threads, a clean merge state. **The last review before a merge covers the
-  final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
+  threads, requests a new review, and merges only when every merge condition holds: CodeAnt's review of the final head
+  (its chat answer to `@codeant-ai: review` counts when it comes after the latest push, D-189) with no issues left,
+  every P1 and P2 fixed or answered with a verified reason (D-194), no new comments, no unresolved threads, a clean
+  merge state. **The last review before a merge covers the final head** (owner, 25 Nov 2026: "make sure coderabbit
+  review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
@@ -246,6 +250,29 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   is finished only with its envelope (business and claim token); the old token-less calls are refused. The other queues
   still finish by item ID alone until their own steps. Not recorded yet: `TENANT_MISMATCH` refusals (waits for the
   shared refusal log). Not fixed: nothing returns a reminder stuck in `sending` to the queue.
+- **AI model names left in the repository (5 Dec 2026, owner order "remove where the name exist, where ever";
+  `REL-11`, `AI-19`):** the n8n steps, docs and test fixtures no longer name a model, and `.claude/settings.json` turns off
+  the automatic attribution line. Still holding model ids: `sql/baseline/*` (production's snapshot, kept exact); the
+  applied migration files `sql/zella_brain.sql`, `sql/zella_call_intelligence.sql`, `sql/zella_knowledge_automation.sql`,
+  `sql/zella_reviews.sql`, `sql/zella_spam_protection.sql` and `sql/zella_voice_assistant.sql` (never edited once
+  applied, `DB-7`; `tests/voice-reliability` rebuilds production's bodies from them); the regex of
+  `web/supabase/functions/owner-provision-business/safety_test.ts`, which checks that no model name appears; and old
+  commit messages (a history rewrite needs the owner's separate approval). Production's last written list,
+  `zella_assistant_config`'s voice model list, moves to the setting `voice_llm_vapi_models` with
+  `sql/zella_voice_model_list.sql`: built, **not applied**, needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`).
+  Owner decision (5 Dec 2026): the applied migration files stay unchanged, as history.
+  One-time exception to `AUT-6` (owner decision D-198, 5 Dec 2026): the hand edit of
+  `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116) is allowed, because that workflow has no source file and
+  `node n8n/src/build.mjs` leaves it unchanged. **Held follow-up:** give that workflow a source file in `n8n/src`.
+  Two gaps found in review (CodeAnt on PR #717), not fixed there:
+  1. **No alert for a missing model** (owner, 5 Dec 2026: **held follow-up**, not part of #717): with a live AI feature and its model setting missing, the claim functions hand
+     out no work (`sql/zella_model_defaults.sql`) and nothing tells anyone; the work waits silently. The n8n steps'
+     own refusal never runs, because no item reaches them. A fix belongs in the database (`NN-6`, `ARC-3`): the claim
+     functions or the dispatcher raise one deduplicated platform alert. That needs its own migration, ordered with
+     `sql/zella_business_clock.sql` and `sql/zella_dispatch_response.sql`, which replace the same functions.
+  2. **Speech catalogs still written in code (`AI-19`):** `zella_assistant_config` lists the transcriber models and
+     languages, the text to speech models and the checked provider names in its body. Moving them to settings is a
+     separate change, like `sql/zella_voice_model_list.sql`.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
@@ -504,6 +531,36 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+  `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
+  approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
+  key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
+  with two businesses' mixed records (audit PR coming); "Send again" and "Cancel" wording; a dedicated tenant
+  isolation specialist reviews every change that touches tenant data and keeps the three-business suite complete; business export
+  delivery is built now; main asks CodeAnt to review every changed head; Zella Voice admins set roles up to Manager
+  only and the business owner is told of every role change they make (supersedes D-115 for admins); the R8 v2
+  invitations mock-up is approved; exports need no Zella Voice approval (fresh two step code, owners told), a final
+  export is made on cancelling, and the owner can open it in the CRM (no transcripts or recordings yet, one file per
+  table); a STOP to the shared texting number stops every business; the G4 envelope moves one queue at a time; a
+  failed call report is never dropped; Zella Voice admins can't move a business Admin down; a refused upgrade
+  top-up bill leaves the business on its paid plan, alerted, until it is paid; only the business owner deactivates
+  an Admin; a business's Security log names Zella Voice staff only as "Zella Voice admin"; a business export holds
+  only its own data, from a closed list, with Zella Voice's internal records left out unless counsel says one must
+  be included and a test for unclassified tables (F-18); the model-name check blocks new commits and only warns on
+  older ones, which the owner squashes out when merging; while invitation emails are off, "Send again" extends
+  nothing, changes nothing and says where they are turned on; no backlog feature for invitations saved before launch;
+  CodeAnt's chat answer after the latest push counts as its final review; no refund is ever
+  automatic (retention call first, a Zella Voice owner processes every refund); applied migrations that name an AI
+  model stay as history, new files and live code name none; a staff reschedule of a used-up callback gives the AI
+  2 more calls; the export file purge stays off until go-live (on the go-live switch list); a pull request is done
+  only when CodeAnt's latest answer after the last push finds no issues (every P1 and P2 fixed or answered, no
+  follow-up list); D-103's data change also turns AI calls off on open callbacks that used all their attempts
+  (deploy still needs the owner's approval); a cancelled business's automatic export needs no code, the protected
+  7-day link alone is enough; the D4 final notice email and text stay (day before Stripe's last retry, only with
+  automatic payment on), only D5 is retired; the hand edit of the call intelligence workflow that removed a model
+  name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
+  counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
+  never stops service, only an unpaid plan bill does.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
@@ -753,6 +810,7 @@ most often needed:
 - **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
 - **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (built, not applied).
 - **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
+- **Refused cross-business requests are recorded (tenant isolation finding F-13, 5 Dec 2026):** one convention for every same-business guard: raise `TENANT_MISMATCH: <reason>` with errcode 23514 (no other SQLSTATE). The record survives the refusal only outside the refused work: an entry function catches the refusal in a subtransaction and calls `zella_record_tenant_mismatch(jsonb)`, or the adapter posts the refusal to it in a new request. One grouped urgent alert `tenant_mismatch`. IDs only in the log; a member's error never names the other business. Built, not applied (`sql/zella_tenant_mismatch_log.sql`).
 - **Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026):** a callback can link only to a call of its own business. A composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` is the boundary, and a table trigger (not a change to `zella_create_callback`, so the md5 chains of `zella_contact_window.sql` and `zella_tool_policy_shared.sql` stay intact) refuses any other call on every write with `TENANT_MISMATCH`. Before applying, the read only check in `docs/admin/DEPLOY_ORDER.md` ("Callback call links") must answer 0 and 0; otherwise the file stops (`REVIEW_NEEDED`) and a person reviews the rows, never rewritten. A refused write is not yet recorded anywhere (tenant isolation audit group REC). Built in `sql/zella_callback_call_tenant_fk.sql` (built, not applied).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
