@@ -566,7 +566,7 @@ Each step needs the owner's approval on its own, with a backup before and proof 
 
 1. Read only, before applying: count the outgoing rows that would not pass today, with a customer (not that customer's
    own number or address in the same business) and without one (not an active member's). The answer is
-   `texts|emails`. The migration never checks or changes these rows (`DB-5`); it reports the same two numbers as a
+   `texts|emails`. An email counts unless it is exactly one valid address (`zella_valid_email`). The migration never checks or changes these rows (`DB-5`); it reports the same two numbers as a
    NOTICE (`tests/dispatch_destination/run.sh` checks they agree). A number above 0 is shown to the owner with the rows
    (they show which worker sent where; nothing is rewritten). The query uses the same +E.164 rule as the guard,
    written out because the function doesn't exist yet:
@@ -597,7 +597,7 @@ Each step needs the owner's approval on its own, with a backup before and proof 
                 and (pn.customer_id = n.customer_id or (n.customer_id is null and pn.user_id is not null))))
           || '|' ||
           (select count(*) from public.email_messages m
-            where m.direction = 'outbound' and (nullif(lower(trim(coalesce(m.to_email, ''))), '') is null or not exists (
+            where m.direction = 'outbound' and (not public.zella_valid_email(m.to_email) or not exists (
               select 1 from public.customers c where m.customer_id is not null and c.id = m.customer_id
                  and c.business_id = m.business_id and lower(trim(c.email)) = lower(trim(m.to_email))
               union all

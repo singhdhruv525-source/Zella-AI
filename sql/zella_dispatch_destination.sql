@@ -12,8 +12,10 @@
 -- outgoing rows (direction outbound), whatever their status (dry runs too, so the record stays true):
 --   - with a customer: the destination must be that customer's own phone number or email address, where the customer
 --     belongs to the row's business. Phone numbers are compared in the one +E.164 form zella_prepare_sms and
---     zella_claim_staff_sms use (zella_sms_destination); email addresses lower case and trimmed, as zella_prepare_email
---     does. So the number or address the worker sends to can only be the customer's own.
+--     zella_claim_staff_sms use (zella_sms_destination); an email destination must be exactly one valid address
+--     (production's zella_valid_email: no comma, semicolon, space or angle bracket, one @, a dot in the domain, at most
+--     254 characters, the rule of zella_prepare_email and zella_claim_owner_emails) and is compared lower case and
+--     trimmed. So a stored value holding two addresses never passes, even though it matches itself. So the number or address the worker sends to can only be the customer's own.
 --   - with no customer: the destination must be the phone number (profiles.phone, the source of zella_claim_staff_sms)
 --     or sign in email (the source of zella_claim_owner_emails) of an active member of the row's business. Every
 --     writer of outgoing rows without a customer was listed from the function bodies, applied and built: team alert
@@ -40,12 +42,13 @@
 -- number (NOTICE); the read only query is in docs/admin/DEPLOY_ORDER.md under this file.
 -- VERSION GUARD (DB-3): the three functions absent or exactly this file's (see VERIFY). Otherwise VERSION_MISMATCH and
 -- nothing changes. SAFE TO RUN TWICE (DB-2). Read committed, under the zella_schema_change lock.
--- DEPENDENCIES: production's sms_messages, email_messages, customers, business_members, profiles, auth.users.
+-- DEPENDENCIES: production's sms_messages, email_messages, customers, business_members, profiles, auth.users,
+-- zella_valid_email.
 -- WHO CAN DO WHAT AFTER: unchanged. The functions are server only (no grant to anyone; the triggers run them).
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, b17f00a23df3c4b60a05357e9a9aa05f, 875c654a809d4e816197bbc48ae7e22f
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 875c654a809d4e816197bbc48ae7e22f
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -66,12 +69,13 @@ do $$
 declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
-    "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "b17f00a23df3c4b60a05357e9a9aa05f",
+    "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
     "public.zella_dispatch_destination_guard()": "875c654a809d4e816197bbc48ae7e22f"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
-     or to_regclass('public.customers') is null or to_regclass('public.business_members') is null or to_regclass('public.profiles') is null then
+     or to_regclass('public.customers') is null or to_regclass('public.business_members') is null or to_regclass('public.profiles') is null
+     or to_regprocedure('public.zella_valid_email(text)') is null then
     raise exception 'VERSION_MISMATCH: a table this file needs is missing';
   end if;
   for s in select jsonb_object_keys(owned) loop
@@ -100,7 +104,9 @@ language plpgsql stable security definer set search_path = public as $$
 declare v_to text;
 begin
   if p_business_id is null or p_channel not in ('sms', 'email') then return false; end if;
-  v_to := case when p_channel = 'sms' then public.zella_sms_destination(p_to) else nullif(lower(trim(coalesce(p_to, ''))), '') end;
+  -- an email destination is exactly one valid address (zella_valid_email, the rule of prepare and the owner email claim)
+  v_to := case when p_channel = 'sms' then public.zella_sms_destination(p_to)
+               when public.zella_valid_email(p_to) then lower(trim(p_to)) end;
   if v_to is null then return false; end if;
   if p_customer_id is not null then
     return exists (select 1 from public.customers c where c.id = p_customer_id and c.business_id = p_business_id

@@ -183,5 +183,21 @@ select pg_temp.ok((public.zella_log_outbound_sms('7e000000-0000-4000-8000-000000
   '+15555550111', null, 'zt5 body', 'zt5-sms-owner-ok', 'queued', '{}') ->> 'status') = 'queued', 'a retry to A''s owner is requeued');
 reset role;
 
+-- 38-40: exactly one address (zella_valid_email): a stored value holding two addresses matches itself but is refused,
+-- for a customer and for a member's sign in email; the customer's one valid address still goes
+insert into public.customers (id, business_id, first_name, email) values
+ ('7e000000-0000-4000-8000-0000000000ce', '7e000000-0000-4000-8000-00000000000a', 'Eve', 'eve@example.com,mallory@example.test');
+insert into auth.users (id, email, email_confirmed_at) values ('7e000000-0000-4000-8000-0000000000a3', 'two-a@example.com;x@example.test', now());
+insert into public.business_members (business_id, user_id, role, status) values
+ ('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000a3', 'admin', 'active');
+set local role service_role;
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ce',
+  'eve@example.com,mallory@example.test', null, 's', 't', null, 'zt5-email-two', 'dry_run', '{}')$q$, 'DESTINATION_MISMATCH', 'a customer email holding two addresses');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', null,
+  'two-a@example.com;x@example.test', null, 's', 't', null, 'zt5-email-two-member', 'queued', '{"to_owner": true}')$q$, 'DESTINATION_MISMATCH', 'a member sign in email holding two addresses');
+select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000ce',
+  'eve@example.com', null, 's', 't', null, 'zt5-email-two-part', 'dry_run', '{}')$q$, 'DESTINATION_MISMATCH', 'one part of a two-address customer email');
+reset role;
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;

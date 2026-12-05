@@ -37,6 +37,19 @@ do $$ declare r jsonb; v_to text; v_cust uuid; v_biz uuid; t record; begin
     assert r ->> 'duplicate' = 'false', 'owner email of ' || t.b;
   end loop;
 end $$;
+-- a customer of A whose stored email holds two addresses (one of them B's customer's) is refused, dry run and live
+insert into public.customers (id, business_id, first_name, email) values
+ ('7e000000-0000-4000-8000-0000000000da', '7e000000-0000-4000-8000-00000000000a', 'Two', 'two@example.com,customer-b@example.com');
+set local role service_role;
+do $$ declare r jsonb; st text; begin
+  foreach st in array array['dry_run', 'queued'] loop
+    begin
+      r := public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000da',
+             'two@example.com,customer-b@example.com', null, 's', 'suite', null, 'suite-two-' || st, st, '{}');
+      raise exception 'Assert an email to two addresses (%) was accepted: %', st, r;
+    exception when others then if sqlerrm not like 'DESTINATION_MISMATCH%' then raise; end if; end;
+  end loop;
+end $$;
 -- A's customer says STOP to A: A may not text them; B and C customers are untouched (NN-8, per business)
 select public.zella_handle_inbound_sms_keyword('7e000000-0000-4000-8000-00000000000a', '+15555550101', 'STOP');
 reset role;
@@ -46,4 +59,4 @@ do $$ begin
   assert public.zella_can_contact('7e000000-0000-4000-8000-00000000000c', '7e000000-0000-4000-8000-0000000000cc', 'sms', 'transactional'), 'C untouched';
   assert exists (select 1 from public.sms_messages where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'inbound' and message_body = 'STOP'), 'STOP recorded';
 end $$;
-select 'PASS F-05 dispatch destination: A, B and C each send only to their own customer or member, 16 mixed sends refused; STOP to A stops A only';
+select 'PASS F-05 dispatch destination: A, B and C each send only to their own customer or member, 18 mixed sends refused (2 to a stored two-address email); STOP to A stops A only';
