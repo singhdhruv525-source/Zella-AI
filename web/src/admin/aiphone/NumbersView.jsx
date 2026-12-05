@@ -158,7 +158,7 @@ function NumberPanel({ row, ctx, manage, onBack, onAction }) {
         <div className="zp-acts">
           <button type="button" className="zp-btn ghost" aria-disabled={!testOn} disabled={!testOn} onClick={() => onAction({ kind: "test", row })}>Place a setup test call</button>
           {!testOn && (tests.status === "loading" ? <span className="zp-muted">Checking the switch…</span>
-            : tests.status === "ok" && tests.data?.switch_on === false ? <span className="zp-muted">Setup test calls is off. The owner and the partner switch it on.</span>
+            : tests.status === "ok" && tests.data?.switch_on === false ? <span className="zp-muted">Setup test calls is off. The two Zella Voice owners switch it on.</span>
             : <><span className="zp-muted">Couldn&apos;t check the setup test calls switch. Nothing was changed.</span><button type="button" className="zp-btn ghost sm" onClick={tests.reload}>Try again</button></>)}
         </div>
       )}
@@ -252,11 +252,11 @@ function NumberDialog({ dialog, onClose, done }) {
   }
   return (
     <GuardConfirm tint="core" icon="swap_horiz" title={`Prepare a move for ${phone}`} confirmLabel="Prepare the move" onClose={onClose} size="dialog560" dirty={isDirty({ to: "", note: "", at: "" }, { to, ...consent })}
-      what={[["storefront", `From ${row.business_name}`], ["how_to_reg", "The owner or the partner approves, after the business's consent"], ["schedule", "Then a 24 hour hold before it can be completed"]]}
+      what={[["storefront", `From ${row.business_name}`], ["how_to_reg", "Either Zella Voice owner approves, after the business's consent"], ["schedule", "Then a 24 hour hold before it can be completed"]]}
       onConfirm={async ({ reason }) => {
         if (!to) throw new Error("Choose the business it moves to.");
         await callOwnerFunction("number_move_prepare", { numberId: row.id, toBusinessId: to, consentNote: consent.note, consentAt: consent.at ? new Date(consent.at).toISOString() : null, reason });
-        done("Prepared. The owner or the partner approves it, then it waits for a 24 hour hold. Nothing has moved yet.");
+        done("Prepared. Either Zella Voice owner approves it, then it waits for a 24 hour hold. Nothing has moved yet.");
       }}>
       <BusinessPicker value={to} onChange={setTo} label="Business it moves to" />
       <Field label="Consent: who agreed and how" icon="how_to_reg"><input value={consent.note} onChange={(e) => setConsent({ ...consent, note: e.target.value })} maxLength={300} placeholder="Owner agreed by email" /></Field>
@@ -279,7 +279,7 @@ function OrdersAndMoves({ ctx }) {
       <ProviderOrders me={ctx.me} say={(t) => { ctx.say(t); ctx.refreshToday(); }} errors={false} />
       <div className="ap-card">
         <h3>Number moves</h3>
-        <p className="ap-muted">Any admin prepares a move with the business&apos;s consent. The owner or the partner approves, then it waits 24 hours before it can be completed.</p>
+        <p className="ap-muted">Any admin prepares a move with the business&apos;s consent. Either Zella Voice owner approves, then it waits 24 hours before it can be completed.</p>
         <ReadState r={moves} what="number moves">
           {(rows) => (Array.isArray(rows) && rows.length ? (
             <div className="ap-tablewrap">
