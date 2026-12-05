@@ -29,7 +29,10 @@
 -- Who can do what after it: unchanged. zella_payment_stop and the job are server only (SEC-7); zella_payment_stop_state
 -- stays for the business's active members and Zella Voice admins (TEN-3).
 -- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_payment_stop_automations.sql (R12d) and
--- sql/zella_payment_stop_notice.sql (R12e), built, not applied. Version guard (DB-3): each function is exactly the
+-- sql/zella_payment_stop_notice.sql (R12e), built, not applied; and sql/zella_stripe_owner_pay.sql (the billing chain),
+-- whose customer.subscription.updated handler is the only writer of the subscription's collection_method, which this
+-- file reads. With an older handler auto pay off would never be recorded, so it would never stop: the file refuses
+-- (VERSION_MISMATCH) until that handler records collection_method (CodeAnt on #691). Version guard (DB-3): each function is exactly the
 -- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Read
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
@@ -53,6 +56,12 @@ declare s text; d text;
 begin
   if to_regclass('public.payment_stop_events') is null or to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql, sql/zella_payment_stop_automations.sql and sql/zella_payment_stop_notice.sql first';
+  end if;
+  -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler as
+  -- sql/zella_stripe_owner_pay.sql makes it (or a later version that keeps recording it)
+  if to_regprocedure('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)') is null
+     or position($k$'collection_method'$k$ in pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = 0 then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first (its customer.subscription.updated handler records collection_method, which this file reads)';
   end if;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then

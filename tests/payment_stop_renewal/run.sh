@@ -15,7 +15,13 @@
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zpb_stop_renewal}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_live_tpl}
-. "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop zella_payment_stop_automations zella_payment_stop_notice
+# the billing chain to sql/zella_stripe_owner_pay.sql first: only its customer.subscription.updated handler records Stripe's
+# collection_method, which this file reads (CodeAnt on #691); then the payment stop files R12a, R12d and R12e
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_admin_plans_page zella_pricing_v11 zella_locations zella_location_reservations zella_location_pilot zella_location_lifecycle \
+  zella_location_go_live zella_location_book_anyway zella_location_time_zone zella_location_screens zella_location_close_choices \
+  zella_location_numbers zella_location_emails zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue \
+  zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay zella_extra_line_money_rules \
+  zella_payment_stop zella_payment_stop_automations zella_payment_stop_notice
 F="$REPO/sql/zella_payment_stop_renewal.sql"; RB="$REPO/sql/rollback/zella_payment_stop_renewal_rollback.sql"
 stop() { q "select coalesce(public.zella_payment_stop('$1') ->> '$2', '')"; }
 note() { srv "select public.zella_payment_stop_note('$1', '$2') ->> 'enforced'"; }
@@ -62,6 +68,14 @@ as_member() { "${P[@]}" -c "set role authenticated" -c "select set_config('reque
 [ "$(stop "$A" stopped)" = false ] && ok "before: auto pay off, renewal passed, bill unpaid: not stopped (the defect)" || bad "before $(stop "$A" stopped)"
 [ -f "$F" ] || { bad "sql/zella_payment_stop_renewal.sql does not exist yet"; finish; exit 1; }
 FP0=$(fp)
+# CodeAnt on #691 (P1): the stop reads collection_method, which only the owner-pay handler records. With an older handler
+# (the one owner-pay archived) the file refuses, changing nothing, so auto pay off can't silently never stop
+CSU='public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'
+CSU_DEF=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
+q "do \$\$ begin execute (select definition from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = '$CSU'); end \$\$" > /dev/null || bad "old handler"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(fp)" = "$FP0" ] \
+  && ok "refuses while the subscription handler does not record collection_method (apply owner-pay first), changing nothing" || bad "handler prerequisite: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "$CSU_DEF" > /dev/null || bad "handler put back"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" != "$FP0" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
@@ -131,6 +145,19 @@ q "update public.subscriptions set current_period_start = current_period_end, cu
 # ---- server only
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_payment_stop('$A')" 2>&1)" == *"permission denied"* ]] && ok "a signed in session can't run the check (SEC-7)" || bad "auth"
 [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_notify_due(1)" 2>&1)" == *"permission denied"* ]] && ok "a signed out caller can't run the job" || bad "anon"
+
+# ---- end to end: Stripe's customer.subscription.updated, through the real handler, turns auto pay off, and the stop
+# follows it (CodeAnt on #691: the checks above seed collection_method directly)
+BE=ca000000-0000-0000-0000-0000000000fe; mk $BE 'Test Event Salon' 0199
+q "insert into public.subscriptions (business_id, status, provider, external_subscription_id, current_period_start, current_period_end, metadata)
+   values ('$BE', 'active', 'stripe', 'sub_test_event', now() - interval '30 days', now() - interval '10 minutes', '{}'::jsonb)" 2>&1 | grep -m1 ERROR && bad "e2e subscription"
+SID=$(q "select external_subscription_id from public.subscriptions where business_id = '$BE'")
+q "select public.zella_stripe_link_add('$SID', 'subscription', '$BE', false, 'checkout', null, null)" > /dev/null || bad "link"
+[ "$(stop "$BE" stopped)" = false ] && ok "end to end: auto pay not reported yet, renewal passed: not stopped" || bad "e2e before: $(q "select public.zella_payment_stop('$BE')::text || ' ' || (select status || ' ' || coalesce(past_due_since::text, '-') || ' ' || metadata::text from public.subscriptions where business_id = '$BE')")"
+R=$(q "select public.zella_stripe_on_customer_subscription_updated(jsonb_populate_record(null::public.billing_events, jsonb_build_object('event_created_at', now())),
+       jsonb_build_object('id', '$SID', 'status', 'active', 'collection_method', 'send_invoice', 'days_until_due', 3, 'cancel_at_period_end', false, 'items', jsonb_build_object('data', '[]'::jsonb)))")
+[ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BE'")/$(stop "$BE" reason)" = "send_invoice/renewal_unpaid" ] \
+  && ok "end to end: the handler records auto pay off from Stripe's event, and the stop follows it (renewal_unpaid)" || bad "e2e: $R / $(stop "$BE" reason)"
 
 # ---- rollback
 switch false

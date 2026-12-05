@@ -32,7 +32,7 @@ const LABELS = {
   booked: "Booked", offered: "Offered", removed: "Removed",
 
   // people, consent, access
-  owner: "Owner", admin: "Admin", manager: "Manager", staff: "Staff", viewer: "View only",
+  owner: "Owner", admin: "Admin", manager: "Manager", staff: "Staff", viewer: "Viewer",
   invited: "Invited", accepted: "Accepted", revoked: "Revoked", suspended: "Suspended",
   opted_in: "Opted in", opted_out: "Opted out",
 
@@ -66,6 +66,16 @@ const LABELS = {
   // usage reconciliation
   ok: "OK", adjusted: "Adjusted", discrepancy: "Doesn't match", recorded: "Recorded",
 };
+
+// The business roles a member can be given, highest first, each with its one line (main's glossary, 5 Dec 2026; the
+// rulebook's role ladder, TEN-9). The one list for both apps: the admin's Change role pop-up (business/people.js,
+// RolePicker.jsx) and the CRM's Invite someone (BusinessAccess.jsx). Owners are made only by ownership transfer.
+export const MEMBER_ROLES = [
+  { value: "admin", label: LABELS.admin, line: "Settings and the team." },
+  { value: "manager", label: LABELS.manager, line: "Money records, transcripts and approvals." },
+  { value: "staff", label: LABELS.staff, line: "Daily work on items assigned to them." },
+  { value: "viewer", label: LABELS.viewer, line: "Read only, no amounts." },
+];
 
 // Short words kept in capitals inside a humanized phrase.
 const ACRONYMS = { ai: "AI", sms: "SMS", crm: "CRM", id: "ID", url: "URL", api: "API", faq: "FAQ", mfa: "MFA", ip: "IP", csv: "CSV", vip: "VIP" };

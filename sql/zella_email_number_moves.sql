@@ -18,7 +18,8 @@
 -- Who can do what after it: nothing new for signed in users. Only the owner or the partner can approve a move (the
 --   source's rule, unchanged); the trigger function is server only.
 -- Version guard (DB-3): the source function and the email call point must be the versions this file was written
---   against; the new function absent or this file's. Safe to run twice (DB-2).
+--   against; the new function absent or this file's. Safe to run twice (DB-2) until sql/zella_business_number_moves.sql
+--   (PR #275) is applied; after it this file refuses (VERSION_MISMATCH, nothing changes) and needs no re-run.
 -- Verify: tests/waiting_emails/run.sh (M8 section).
 -- Rollback: sql/rollback/zella_email_number_moves_rollback.sql (exact; queued emails are kept as the record).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here (email_live, NN-3).
@@ -38,6 +39,14 @@ declare s text;
     "public.zella_email_number_move_trg()": "b44d9626b5121b205e43232d6f5b4a0a"
   }';
 begin
+  -- sql/zella_business_number_moves.sql (PR #275) changes this file's consent note check to its wider rule when this
+  -- file is applied first; applied after it, this file would bring back the narrower check, so it refuses
+  -- (CodeAnt on #275, TEN-8). Once that file has changed this file's function, a re-run of this file refuses too (the
+  -- owned check below wants this file's version): this file needs no re-run then.
+  if to_regprocedure('public.zella_number_move_note_names_receiver(text,uuid)') is not null
+     and to_regprocedure('public.zella_email_number_move_trg()') is null then
+    raise exception 'VERSION_MISMATCH: apply this file before sql/zella_business_number_moves.sql (its note rule replaces this one)';
+  end if;
   if to_regclass('public.number_moves') is null or not exists (
        select 1 from pg_description where objoid = to_regclass('public.number_moves') and objsubid = 0 and description like 'Zella Voice number moves%') then
     raise exception 'VERSION_MISMATCH: number_moves is missing: apply sql/zella_number_moves.sql (claude/aiphone-backend) first';
