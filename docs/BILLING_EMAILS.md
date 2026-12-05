@@ -64,7 +64,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`), **except** a $0 renewal invoice covered by a paid early bill's credit (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2): no C1 and no C3 for it, because the early bill already had its own | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
@@ -221,6 +221,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - SMS copies: D1, A5 and E8 send one SMS each to the owner's mobile, none when no mobile is set, none from tests; D4 and
   D5 (retired, D-63) send none.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
+- A $0 renewal invoice covered by a prepaid early bill's credit sends no C1 and no C3.
 - Paying the same invoice by the email link and in the app at once charges it once.
 - Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date with its reminders; paid by the
   renewal date, no stop; unpaid on the renewal date, service stops at once and comes back as soon as it is paid. (Replaces

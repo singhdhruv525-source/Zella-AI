@@ -38,8 +38,11 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
   the card brand and last 4 digits.
 - **Our database decides every amount** (`NN-6`, `ARC-2`). The browser says *what* the owner wants (pay this bill,
   buy this pack), never *how much*. Prices come from the owner's plan and the pack catalog.
-- **Every command that can move money goes to Stripe from a queue (the outbox).** Each is stored with its exact body
-  and an idempotency key before it is sent, so a retry can never charge twice. The billing worker sends the queue; when
+- **Every Stripe write our servers start goes through a queue (the outbox).** Each is stored with its exact body and an
+  idempotency key before it is sent, so a retry can never charge twice. The one write the browser makes is confirming a
+  payment object our server already created and bound to its amount (a Checkout Session or a PaymentIntent, A5, A9),
+  with Stripe.js; a retry, a second tab or a reload confirms that same object, so it can never become a second
+  payment. The billing worker sends the queue; when
   the owner is waiting on a page, billing-api sends the row the database just queued through the same shared code
   (`sendOutboxNow`, same body, same key). billing-api also reads from Stripe and makes three direct calls that move no
   money: a card-update page (Customer Portal), expiring an open checkout, and the next-bill preview (§8.1 rule 1).
