@@ -32,6 +32,9 @@
 --   - a retry under an existing dedupe key (the log functions requeue the stored row, and the worker sends to the
 --     destination it passed) must name exactly that row's customer and destination (same +E.164 or address); another
 --     customer, no customer, or another member's number is refused, and the stored row stays as it was.
+--   - a stored message keeps its direction: no update may change it (no writer does), so an outgoing row can't be
+--     flipped to inbound, moved and flipped back. An outgoing message keeps its business too (no writer moves one),
+--     even when the other business has a member or customer with the same number.
 --   - a stored message keeps its recipient: an update may not point a row at another destination or another customer
 --     (a retry by update, as sql/zella_business_email_send.sql writes to_email = p_to on a failed email, or any direct
 --     write), even one that would pass on its own; the same destination in another form is fine. Clearing a
@@ -66,7 +69,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 5635ee3120753f4b478e5c17453b9b1b
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 4f212ddbbd84ed4cf6c923a84843f47e
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -88,7 +91,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "5635ee3120753f4b478e5c17453b9b1b"
+    "public.zella_dispatch_destination_guard()": "4f212ddbbd84ed4cf6c923a84843f47e"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -143,6 +146,17 @@ language plpgsql security definer set search_path = public as $$
 declare v_channel text := case when tg_table_name = 'sms_messages' then 'sms' else 'email' end;
   v_new text; v_old text; v_same_customer boolean; v_key text; v_found boolean; v_prev_customer uuid; v_prev_to text;
 begin
+  -- a message's direction never changes (no writer does it): flipping a row to inbound, moving it, and flipping it
+  -- back would otherwise pass every check below
+  if tg_op = 'UPDATE' and new.direction is distinct from old.direction then
+    raise exception 'DESTINATION_MISMATCH: a stored % message keeps its direction', v_channel
+      using errcode = 'check_violation';
+  end if;
+  -- an outgoing message's business never changes either (no writer does it): its content belongs to its business
+  if tg_op = 'UPDATE' and new.direction = 'outbound' and new.business_id is distinct from old.business_id then
+    raise exception 'DESTINATION_MISMATCH: a stored outgoing % keeps its business', v_channel
+      using errcode = 'check_violation';
+  end if;
   if new.direction is distinct from 'outbound' then return new; end if;
   v_new := case when v_channel = 'sms' then to_jsonb(new) ->> 'to_number' else to_jsonb(new) ->> 'to_email' end;
   if tg_op = 'UPDATE' then

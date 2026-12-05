@@ -299,5 +299,28 @@ select pg_temp.refused($q$update public.sms_messages set status = 'queued' where
 select pg_temp.refused($q$update public.email_messages set status = 'queued' where metadata ->> 'dedupe_key' = 'zt5-email-lee-queued'$q$,
   'DESTINATION_MISMATCH', 'requeueing the blocked email of a deleted customer');
 
+-- 60-63: a message's direction never changes: flipping an outgoing row to inbound (to move it to Business B and flip
+-- it back) is refused at the first update and the row is unchanged; a direction flip alone is refused too; an inbound
+-- row's own updates (receipts, notes) still pass
+set local role service_role;
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', null, '+15555550111', null, 'zt5', 'zt5-sms-flip', 'queued', '{}');
+reset role;
+select pg_temp.refused($q$update public.sms_messages set direction = 'inbound', business_id = '7e000000-0000-4000-8000-00000000000b', to_number = '+15555550121'
+  where metadata ->> 'dedupe_key' = 'zt5-sms-flip'$q$, 'DESTINATION_MISMATCH', 'an outgoing text flipped to inbound and moved to B');
+select pg_temp.ok((select direction || ' ' || business_id || ' ' || to_number || ' ' || status from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-flip')
+  = 'outbound 7e000000-0000-4000-8000-00000000000a +15555550111 queued', 'the flipped row is unchanged');
+select pg_temp.refused($q$update public.email_messages set direction = 'inbound' where metadata ->> 'dedupe_key' = 'zt5-email-ok'$q$,
+  'DESTINATION_MISMATCH', 'an outgoing email flipped to inbound');
+update public.sms_messages set metadata = coalesce(metadata, '{}'::jsonb) || '{"note": "zt5"}', updated_at = now()
+ where business_id = '7e000000-0000-4000-8000-00000000000a' and direction = 'inbound' and message_body = 'STOP';
+select pg_temp.ok((select metadata ->> 'note' from public.sms_messages where business_id = '7e000000-0000-4000-8000-00000000000a'
+   and direction = 'inbound' and message_body = 'STOP') = 'zt5', 'an inbound row''s own update still passes');
+
+-- 64: a message's business never changes: even when Business B's owner has the same number as A's owner, A's text
+-- can't be moved to B (its content would become B's)
+update public.profiles set phone = '+15555550111' where id = '7e000000-0000-4000-8000-0000000000b1';
+select pg_temp.refused($q$update public.sms_messages set business_id = '7e000000-0000-4000-8000-00000000000b'
+  where metadata ->> 'dedupe_key' = 'zt5-sms-flip'$q$, 'DESTINATION_MISMATCH', 'A''s text moved to B, whose owner shares the number');
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;
