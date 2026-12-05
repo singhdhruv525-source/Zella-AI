@@ -86,6 +86,18 @@ R=$(sweep true "$A" "$MB" allowed); [ "$R" = "" ] && ok "a non-member naming the
 R=$(app "$MB" "insert into public.customers (business_id, first_name, phone) values ('$A', 'Probe', '+15125550399')")
 [[ "$R" != *PAYMENT_REQUIRED* && "$R" == *row-level\ security* ]] && [ "$(q "select coalesce((select counts::text from public.payment_stop_events where business_id = '$A'), '')")" = "$W0" ] \
   && ok "through row security: the non-member gets the row security refusal and the stopped business's record is unchanged" || bad "oracle (app): $R"
+# CodeAnt on #676 (P1): an update that moves a row into the stopped business is checked against that business too: a
+# member of both businesses can't move B's blocked time into stopped A; a member of B only gets row security's refusal
+MAB=ca000000-0000-0000-0000-0000000002b1; BTB=ca000000-0000-0000-0000-0000000002b2
+q "insert into auth.users (id, email, invited_at) values ('$MAB', 'ab@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MAB', 'owner', 'active'), ('$B', '$MAB', 'owner', 'active');
+   insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BTB', '$B', 'B lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "move seed"
+R=$(app "$MAB" "update public.blocked_times set business_id = '$A' where id = '$BTB'")
+[ "$R" = PAYMENT_REQUIRED ] && [ "$(q "select business_id from public.blocked_times where id = '$BTB'")" = "$B" ] \
+  && ok "a member of both businesses can't move a row into the stopped one (the destination is checked)" || bad "move into stopped: $R"
+R=$(app "$MB" "update public.blocked_times set business_id = '$A' where id = '$BTB'")
+[[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select business_id from public.blocked_times where id = '$BTB'")" = "$B" ] \
+  && ok "a member of B only moving it to A gets row security's answer, never PAYMENT_REQUIRED" || bad "move non-member: $R"
 [ "$(app "$MA" "insert into public.appointments (business_id, customer_id, start_time, end_time) values ('$A', '$CU', now() + interval '2 days', now() + interval '2 days 1 hour')")" = PAYMENT_REQUIRED ] && ok "a new appointment is refused" || bad "app appointment"
 [ "$(app "$MA" "delete from public.blocked_times where id = '$BT'")" = PAYMENT_REQUIRED ] && [ "$(q "select count(*) from public.blocked_times where id = '$BT'")" = 1 ] && ok "a delete is refused, the row kept" || bad "app delete"
 [ "$(q "select notes from public.customers where id = '$CU'")" = off ] && ok "nothing refused was saved" || bad "saved"

@@ -41,7 +41,7 @@ declare s text; d text;
   -- [production's md5, this file's md5]
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'e0248fbc38e2f8c1882b1ded53c495a3'));
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', '6727ddc4448bfeedace8287344a7116b'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
                            "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"}';
 begin
@@ -187,9 +187,14 @@ begin
       return jsonb_build_object('ok', false, 'outcome', 'forward', 'reason', 'payment_stopped', 'forward_number', v_gate ->> 'number');
     end if;
     begin
-      perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
-        'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
-        'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
+      -- once a day per business, also after a person resolved that day's alert (the alert function only folds open ones;
+      -- CodeAnt on #679)
+      if not exists (select 1 from public.platform_alerts a where a.kind = 'payment_stop_no_number' and a.business_id = v_biz
+                       and a.dedupe_key = to_char(now(), 'YYYYMMDD') and a.status = 'resolved') then
+        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
+          'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
+          'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
+      end if;
     exception when others then null;   -- an alert never stops the call decision
     end;
     return jsonb_build_object('ok', false, 'outcome', 'closed', 'reason', 'payment_stopped');
