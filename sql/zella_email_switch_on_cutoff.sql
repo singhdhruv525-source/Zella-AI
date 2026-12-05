@@ -20,10 +20,12 @@
 -- With sql/zella_email_emergency_ack.sql (before this file in docs/admin/deploy-order.txt; owner decision D-110,
 --   5 Dec 2026): the claim is changed by two exact edits (the moment email was switched on, and the cutoff step just
 --   before the claim), on the applied version (37785b05... to f05db377..., the same claim this file wrote in full) or on
---   that file's version (7d8b8b82... to 88d2e239...). That file's withdrawal runs first, so an emergency email (M6)
+--   that file's version (7d8b8b82... to ff128efe...). That file's withdrawal runs first, so an emergency email (M6)
 --   queued while email was off whose call was acknowledged afterwards ends withdrawn ("the emergency call was
---   acknowledged") once email is switched on: never a stale alert, never a dry run. Every other queued email from
---   before the switch still finishes as a dry run.
+--   acknowledged") once email is switched on: never a stale alert, never a dry run. On that file's claim the cutoff
+--   also leaves queued an M6 whose call was acknowledged after the withdrawal step read it (as that file's own dry run
+--   step does), so the next run withdraws it. Every other queued email from before the switch still finishes as a dry
+--   run.
 -- Version guard (DB-3): the claim must be one of those two versions or this file's; the trigger function absent or
 --   this file's.
 -- Safe to run twice (DB-2). Verify: tests/email_system/switch_on.sh.
@@ -39,10 +41,10 @@ begin
     raise exception 'VERSION_MISMATCH: apply sql/zella_email_delivery.sql first';
   end if;
   d := pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure);
-  if ('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "88d2e239aac2de58ba2e4ca5ba740bca"}'::jsonb) ? md5(d) then
+  if ('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}'::jsonb) ? md5(d) then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_email_switch_on_cutoff', 'public.zella_claim_platform_emails(integer)', d, md5(d)) on conflict (migration, signature) do nothing;
-  elsif not exists (select 1 from jsonb_each_text('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "88d2e239aac2de58ba2e4ca5ba740bca"}'::jsonb) b where b.value = md5(d)) then
+  elsif not exists (select 1 from jsonb_each_text('{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}'::jsonb) b where b.value = md5(d)) then
     raise exception 'VERSION_MISMATCH: public.zella_claim_platform_emails(integer) is not a version this file was written for';
   end if;
   if to_regprocedure('public.zella_email_live_on_at_trg()') is not null then   -- nested: the definition is read only once it exists
@@ -71,13 +73,14 @@ create trigger zella_email_live_on_at after insert or update of value on public.
 -- 2. the claim: two exact edits, nothing else in it changes
 do $$
 declare
-  d text; n integer; e record; v_mine text;
+  d text; n integer; e record; v_mine text; v_base text;
   sig constant text := 'public.zella_claim_platform_emails(integer)';
-  bases constant jsonb := '{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "88d2e239aac2de58ba2e4ca5ba740bca"}';
+  bases constant jsonb := '{"37785b054c46bffc72ff418e90846f39": "f05db377b15f10778136364372000f61", "7d8b8b82c46c970be4c654fcb7903d3b": "ff128efe6db708f2ed3c0f55aea486b4"}';
 begin
   d := pg_get_functiondef(sig::regprocedure);
   if exists (select 1 from jsonb_each_text(bases) b where b.value = md5(d)) then return; end if;   -- already this file's version
   v_mine := bases ->> md5(d);   -- checked above: a version this file was written for
+  v_base := md5(d);
   for e in select * from (values
       ($a$declare v_live boolean := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
 $a$, $b$declare v_live boolean := coalesce((select value::text = 'true' from public.platform_settings where key = 'email_live'), false);
@@ -97,9 +100,24 @@ $b$)) x(anchor, edit) loop
     if n <> 1 then raise exception 'VERSION_MISMATCH: % has an anchor % times, expected once', sig, n; end if;
     d := replace(d, e.anchor, e.edit);
   end loop;
+  -- on sql/zella_email_emergency_ack.sql's claim (D-110): like that file's own dry run step, the cutoff leaves queued an
+  -- M6 whose call was acknowledged after its withdrawal step read it, so the next run withdraws it, never a dry run
+  if v_base = '7d8b8b82c46c970be4c654fcb7903d3b' then
+    e := null;
+    n := (length(d) - length(replace(d, $a$     where status = 'queued' and created_at < v_on_at;
+$a$, ''))) / length($a$     where status = 'queued' and created_at < v_on_at;
+$a$);
+    if n <> 1 then raise exception 'VERSION_MISMATCH: % has the cutoff % times, expected once', sig, n; end if;
+    d := replace(d, $a$     where status = 'queued' and created_at < v_on_at;
+$a$, $b$     where status = 'queued' and created_at < v_on_at
+       and not (code = 'M6' and exists (select 1 from public.calls c
+                  where c.id::text = substring(dedupe_key from '^email:M6:([0-9a-f-]{36})') and c.business_id = platform_emails.business_id
+                    and (c.escalation_acknowledged_at is not null or c.escalation_resolved_at is not null)));
+$b$);
+  end if;
   execute d;
   if md5(pg_get_functiondef(sig::regprocedure)) <> v_mine then
-    raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', sig;
+    raise exception 'VERSION_MISMATCH: % did not come out as this file''s version (%)', sig, md5(pg_get_functiondef(sig::regprocedure));
   end if;
 end $$;
 revoke all on function public.zella_claim_platform_emails(integer) from public, anon, authenticated;

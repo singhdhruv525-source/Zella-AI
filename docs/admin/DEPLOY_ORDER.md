@@ -587,10 +587,12 @@ tests:
 
 - `zella_email_switch_on_cutoff` (owner decision **D-110**, 5 Dec 2026): it now makes two exact edits to
   `zella_claim_platform_emails`, on production's claim (37785b05…, giving f05db377…, the same as before) or on
-  `zella_email_emergency_ack`'s (7d8b8b82…, giving 88d2e239…). The emergency file's withdrawal runs first, so an
+  `zella_email_emergency_ack`'s (7d8b8b82…, giving ff128efe…). The emergency file's withdrawal runs first, so an
   emergency email (M6) queued while email was off whose call was acknowledged afterwards ends withdrawn ("the
   emergency call was acknowledged") once email is switched on: never sent as a stale alert, never a dry run. Every
-  other email queued before the switch still finishes as a dry run. Checked in `tests/waiting_emails/run.sh`.
+  other email queued before the switch still finishes as a dry run. An M6 whose call is acknowledged between the
+  withdrawal step and the cutoff is left queued by the cutoff and withdrawn by the next run (CodeAnt review of #288).
+  Checked in `tests/waiting_emails/run.sh`.
 
 Still failing at apply (5), each waiting for its own pull request:
 

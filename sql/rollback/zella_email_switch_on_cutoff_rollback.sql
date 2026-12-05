@@ -9,7 +9,7 @@ do $$
 declare a text; v_base text;
   -- this file's claim -> the claim it was applied to
   mine constant jsonb := '{"f05db377b15f10778136364372000f61": "37785b054c46bffc72ff418e90846f39",
-                           "88d2e239aac2de58ba2e4ca5ba740bca": "7d8b8b82c46c970be4c654fcb7903d3b"}';
+                           "ff128efe6db708f2ed3c0f55aea486b4": "7d8b8b82c46c970be4c654fcb7903d3b"}';
 begin
   if not exists (select 1 from public.zella_function_archive where migration = 'zella_email_switch_on_cutoff') then return; end if;   -- already rolled back
   v_base := mine ->> md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure));
