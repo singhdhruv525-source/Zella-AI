@@ -234,7 +234,10 @@ test("Auto pay off view: paused only when the server says so, in an alert; never
     { kind: "ahead", alert: null, text: "Pay your bill by then to keep your AI receptionist and automations on." });
   assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, hasOpenBill: false }),
     { kind: "ahead", alert: null, text: "Your bill will be ready to pay 7 days before then." }, "not issued yet: never asked to pay");
-  assert.equal(autopayOffView({ stop: null, status: "past_due", periodEnd: ahead, now, hasOpenBill: true }).text, null, "past due before renewal: the alert says what to do");
+  // past due before the renewal date with Auto pay off: the failed-card alert is hidden (nothing was charged), so the
+  // lead says what to do (UX-10)
+  assert.equal(autopayOffView({ stop: null, status: "past_due", periodEnd: ahead, now, hasOpenBill: true }).text, "Your bill is past due. Pay it under Invoices to keep your AI receptionist and automations on.");
+  assert.equal(autopayOffView({ stop: null, status: "past_due", periodEnd: ahead, now, hasOpenBill: false }).text, null, "no listed bill: never 'pay'");
   assert.deepEqual(autopayOffView({ stop: paused, status: "active", periodEnd: "not a date", now, hasOpenBill: true }).kind, "paused", "the server's answer wins over an unreadable date");
   assert.deepEqual(autopayOffView({ stop: null, status: "active", periodEnd: "not a date", now, hasOpenBill: true }), { kind: "none", alert: null, text: null });
   for (const w of [PAUSED]) assert.doesNotMatch(w, DASH);

@@ -37,7 +37,8 @@ export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill }) {
       ? `Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep ${KEEP_ON} on.`
       : `Your renewal date has passed. Your new bill will appear under Invoices shortly.${stop?.paused === false ? " Nothing is paused." : ""}` };
   }
-  if (status === "past_due") return { kind: "ahead", alert: null, text: null };
+  // past due before the renewal date: with Auto pay off nothing was charged, so no failed-card alert shows; this says it
+  if (status === "past_due") return { kind: "ahead", alert: null, text: hasOpenBill ? `Your bill is past due. Pay it under Invoices to keep ${KEEP_ON} on.` : null };
   return { kind: "ahead", alert: null, text: hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
 }
 
