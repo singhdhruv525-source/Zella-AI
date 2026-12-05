@@ -20,6 +20,7 @@ begin
     ('public.zella_admin_message_retry_check(text,uuid)', '1c96546827e051508638022a1a65234c'),
     ('public.zella_business_welcome()', 'fe5bcc00228a29e969a4fa36f7975ef4'),
     ('public.zella_calendar_mark_error(uuid,text,boolean)', '4955e13b26b248a0c6964737b74f0fc4'),
+    ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '38f8b087a0eadc51cbeaa3ead115be72'),
     ('public.zella_check_milestones()', '1ac938452f91529554c183e298d8e625'),
     ('public.zella_config_migration_apply(uuid)', '008927d7239edcd68a0caa6f06aa23c5'),
     ('public.zella_config_migration_apply(uuid)', 'b0bc6b23c7cae962b722e6cd76bd21c2'),

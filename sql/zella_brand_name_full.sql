@@ -3,12 +3,12 @@
 -- WHY: sql/zella_brand_name.sql (applied) fixed sender names, subjects and set phrases, but left running sentences in
 -- the short form ("Zella tried ...", "Zella lost access ..."). The rulebook allows no short form: BRD-1 says "always
 -- written in full ... never Zella alone", including everything the business's staff read. A read of every function on
--- an isolated copy of production's structure (tests/lib/build_live.sh, 5 Dec 2026) found 15 functions whose text
--- still says "Zella" alone. Function names, headers (X-Zella-Secret) and comments are not brand text and are not
--- touched. zella_claim_owner_emails, named in the request, is retired in production (it returns [] since
+-- an isolated copy of production's structure (tests/lib/build_live.sh, 5 Dec 2026) found 18 functions whose text
+-- still says "Zella" alone; 16 are changed here. Function names, headers (X-Zella-Secret) and comments are not
+-- brand text and are not touched. zella_claim_owner_emails, named in the request, is retired in production (it returns [] since
 -- sql/zella_email_delivery.sql) and has no brand text left.
--- Not here, because open pull requests replace them: zella_capture_lead (#262), zella_review_ingest (#267) and
--- zella_review_post_result (#270, which fixes its own sentence). Each needs the same change in its own PR.
+-- Not here, because open pull requests replace them and already say "Zella Voice": zella_review_ingest (#267) and
+-- zella_review_post_result (#270).
 --
 -- WHAT: in each function, the exact phrase below gets "Zella Voice" in place of "Zella". Nothing else in any body
 -- changes; signatures and grants stay (CREATE OR REPLACE). No table data changes.
@@ -49,6 +49,7 @@ begin
     ('public.zella_admin_message_retry_check(text,uuid)', '3d1d6c387b073960130a38f48c49aa31', '1c96546827e051508638022a1a65234c'),
     ('public.zella_business_welcome()', '82015dc80e603952e98b0c08292bdff0', 'fe5bcc00228a29e969a4fa36f7975ef4'),
     ('public.zella_calendar_mark_error(uuid,text,boolean)', '7f647f65e5c25ba50a13bd1a09b0e737', '4955e13b26b248a0c6964737b74f0fc4'),
+    ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '28b4fdb96a486818eab38e79c04462ca', '38f8b087a0eadc51cbeaa3ead115be72'),
     ('public.zella_check_milestones()', 'e278ee71620f6d58dbb0a01c2dbb2dd3', '1ac938452f91529554c183e298d8e625'),
     ('public.zella_config_migration_apply(uuid)', '0e3657452f967fca3d57aae6a31043e5', '008927d7239edcd68a0caa6f06aa23c5'),
     ('public.zella_config_migration_apply(uuid)', 'edd0318b1634a2ac89bfeb3214d6977a', 'b0bc6b23c7cae962b722e6cd76bd21c2'),
@@ -71,6 +72,7 @@ begin
     ('public.zella_admin_message_retry_check(text,uuid)', 'Only messages Zella sent can be retried.', 'Only messages Zella Voice sent can be retried.'),
     ('public.zella_business_welcome()', 'open Zella and go to Settings.', 'open Zella Voice and go to Settings.'),
     ('public.zella_calendar_mark_error(uuid,text,boolean)', '''Zella lost access to your calendar', '''Zella Voice lost access to your calendar'),
+    ('public.zella_capture_lead(uuid,text,text,text,text,text,text,jsonb)', '''Zella found more than one possible match', '''Zella Voice found more than one possible match'),
     ('public.zella_check_milestones()', '''Zella is on the line for you.', '''Zella Voice is on the line for you.'),
     ('public.zella_config_migration_apply(uuid)', '''Zella brought these setup answers', '''Zella Voice brought these setup answers'),
     ('public.zella_detect_transfer_failures()', 'so Zella is now sending callers', 'so Zella Voice is now sending callers'),
