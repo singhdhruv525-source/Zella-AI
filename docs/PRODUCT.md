@@ -958,5 +958,5 @@ A feature is done only when all of these hold (rulebook Part 21):
 7. This document, `docs/ARCHITECTURE.md` and `docs/MEMORY.md` are updated in the same pull request.
    `docs/BACKEND_SCHEMA.md` shows only what is live: it is regenerated in the pull request that records a migration as
    applied to production, never for built but unapplied work (owner, 4 Dec 2026).
-8. CodeRabbit has reviewed it, and the owner merged it or told Claude to merge it once the review was clean and the
+8. CodeAnt AI has reviewed it (CodeRabbit before 5 Dec 2026, D-122), and the owner merged it or told Claude to merge it once the review was clean and the
    tests passed (`NN-5`).

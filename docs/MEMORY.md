@@ -30,14 +30,16 @@ history.
   notifications while developing or testing.
 - **Say which kind of test proved something:** automated local, staging, or real provider. Never say "everything is
   fixed" or "production-ready" unless the evidence supports it (`NN-11`).
-- **Every change goes through a pull request** that CodeRabbit reviews. The owner has allowed Claude to merge once the
-  review is clean and the tests pass ("if it needs to be merged you can merge"; `NN-5`). **Claude fixes every CodeRabbit finding
-  itself** (owner, 25 Nov 2026), resolves the fixed threads, requests a new review, and merges only when every merge
-  condition holds: CodeRabbit's check a success on the final head, no new comments, no unresolved threads, a clean merge
-  state. Nobody needs to tick "Fix comments". **The last review before a merge is a full review** ("@coderabbitai full
-  review", owner, 25 Nov 2026: "make sure coderabbit review everything"): an incremental review only reads commits it
-  hasn't seen, so after merges of main it can cover a few files of a large pull request. The owner has two CodeRabbit
-  seats, so up to two reviews run at once.
+- **Every change goes through a pull request** that the code reviewer reviews. **Since 5 Dec 2026 the reviewer is
+  CodeAnt AI** (a GitHub app the owner bought; D-122, assessment in `docs/admin/CODEANT_ASSESSMENT.md`). It replaced
+  CodeRabbit, whose organization the owner deleted; `.coderabbit.yaml` stays in the repo, unused, until the owner asks to
+  remove it. The review rules live in `.codeant/review.json` (carried over from `.coderabbit.yaml`). A review is requested
+  by commenting `@codeant-ai: review` on the pull request (the form CodeAnt's docs give; confirm it on the first pull
+  request). The owner has allowed Claude to merge once the review is clean and the tests pass ("if it needs to be
+  merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
+  threads, requests a new review, and merges only when every merge condition holds: the reviewer's check a success on the
+  final head, no new comments, no unresolved threads, a clean merge state. **The last review before a merge covers the
+  final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
@@ -491,6 +493,13 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **Code review moves to CodeAnt AI (owner, 5 Dec 2026, D-122):** the owner deleted the CodeRabbit organization and
+  bought CodeAnt AI as the pull request reviewer. The rules from `.coderabbit.yaml` (path instructions, the
+  `BACKEND_SCHEMA.md` rule, the test-database exception for live flags from #237, the legal-hold guarantees D-111 and
+  D-118) are carried over to `.codeant/review.json`. `.coderabbit.yaml` is kept, unused, until the owner asks to remove
+  it. Vendor assessment (`VEN-6`, `PRV-8`, `PRV-10`): `docs/admin/CODEANT_ASSESSMENT.md`; sub-processor list:
+  `docs/ARCHITECTURE.md` §39. The entries below that name CodeRabbit describe how reviews worked before 5 Dec 2026.
+
 - **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
@@ -925,8 +934,9 @@ most often needed:
   A3, A4, A6, B1, C1, C2, C3, D1, H2) are released once they use these fields; building that is legal launch
   blocker 22. B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry or remove the template. Recorded in the legal drafts (Terms 9.5, Privacy Policy 3.1 and 10, DPA Annex 3, Trust overview 5).
 
-- **Full review before every merge (owner, 25 Nov 2026):** "make sure coderabbit review everything". The last review
-  before a merge is a full review of the final head ("@coderabbitai full review"), because an incremental review reads
+- **Full review before every merge (owner, 25 Nov 2026; the reviewer is CodeAnt AI since 5 Dec 2026, D-122):** "make sure coderabbit review everything". The last review
+  before a merge is a review of the final head (today `@codeant-ai: review`, posted only by the owner; CodeRabbit's old
+  command was "@coderabbitai full review"), because an incremental review reads
   only commits it hasn't seen. `NN-5`, architecture §23.1.
 - **Wording pass, admin and CRM (owner, 25 Nov 2026):** the owner approved every item of the admin and CRM page audits,
   "yes to all A and C" (A1 to A59, C1 to C51). The wording items are built in one pull request (admin A2 to A5, A14 to
@@ -1261,7 +1271,7 @@ most often needed:
 - **Contact lookup privacy (Lane B, COM-29, 16 Nov 2026):** comms.manage only, one business, at least 4 digits or a
   full email, a reason, masked results (last 4 digits), every lookup audited. Default, owner can change.
 
-- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+- **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
   `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
@@ -1306,7 +1316,7 @@ most often needed:
   for the offer. Refused while it has payment or billing records: how long those are kept after deletion is an owner
   and legal decision not taken. Provider copies: numbers must be released first; deleting Vapi assistants or call
   recordings at Vapi isn't built.
-- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+- **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
   `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
@@ -1465,7 +1475,7 @@ Waiting on the owner:
   can't take files of about 200 KB. For large files, give the owner a single SQL file to run in the SQL editor.
 - **GitHub GraphQL is blocked here.** Use the REST API through `gh api` (create PRs with `gh api repos/.../pulls`,
   merge with `gh api -X PUT .../pulls/N/merge`).
-- **CodeRabbit is limited to roughly 4–8 reviews an hour.** Batch changes rather than pushing many small commits.
+- **CodeRabbit (the reviewer until 5 Dec 2026) was limited to roughly 4–8 reviews an hour.** Batch changes rather than pushing many small commits.
 - **The isolated test database stops when the worker restarts.** Start it again before running tests.
 - **CodeRabbit's "Fix comments" can push commits to the PR branch.** In PR #57 it applied changes that had been held
   for the owner (a new migration and a live call-handling change). Read every bot commit and run the tests before

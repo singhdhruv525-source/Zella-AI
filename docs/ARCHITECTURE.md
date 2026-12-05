@@ -3389,8 +3389,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | Topic | Decision | Applied in |
 |---|---|---|
 | Decisions given in chat (24 Nov) | Written into this document (and the rulebook when it is a rule) in the same pull request as the work that implements them; a decision with no code change goes in its own docs pull request straight away; always logged in `docs/MEMORY.md` with its date (`AGT-9`). Audit of the chat: `docs/OWNER_DECISIONS_AUDIT.md` | `AGT-9` |
-| CodeRabbit findings (25 Nov) | Claude fixes every finding itself, requests a new review, and merges only when every merge condition holds | `docs/MEMORY.md` §1, `NN-5` |
-| Full review before merge (25 Nov) | "Make sure coderabbit review everything": the last review before a merge is a full review of the final head ("@coderabbitai full review"), not an incremental one | `docs/MEMORY.md` §1 and §5, `NN-5` |
+| CodeRabbit findings (25 Nov) | (The reviewer is CodeAnt AI since 5 Dec 2026, D-122.) Claude fixes every finding itself, requests a new review, and merges only when every merge condition holds | `docs/MEMORY.md` §1, `NN-5` |
+| Full review before merge (25 Nov) | "Make sure coderabbit review everything": the last review before a merge is a full review of the final head, not an incremental one (since 5 Dec 2026 the reviewer is CodeAnt AI, D-122, and the command is `@codeant-ai: review`, posted only by the owner; it was "@coderabbitai full review") | `docs/MEMORY.md` §1 and §5, `NN-5` |
 | Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the business owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
 | Silent callers (25 Nov) | After 1 minute with no voice the receptionist ends the call politely | REQ-VOX-13, `AI-24` |
 | Urgent texts (25 Nov) | Always on for team members; only the business owner changes who receives them | §28, REQ-CRM-23 |
@@ -3498,6 +3498,12 @@ Knowledge, Automations, Reports, Team, Settings.
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
 | Legal hold and Vapi deletions (D-111, 5 Dec 2026) | The owner accepts the small window between the worker's go and its request to Vapi: a deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release | REQ-PRV-01, `sql/zella_legal_hold_deletions.sql` |
 | Stuck call deletions (D-118, 5 Dec 2026) | Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18) | REQ-PRV-01 |
+
+### 23.1g Decided by the owner (5 Dec 2026)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-122 | **Code review by CodeAnt AI.** The owner deleted the CodeRabbit organization and bought CodeAnt AI (a GitHub app) as the pull request reviewer. Its review rules live in the repository (`.codeant/review.json`, carried over from `.coderabbit.yaml`, which stays unused until the owner asks to remove it). CodeAnt AI receives repository code and pull request text only, never customer data or secrets; it is listed in §39 and assessed in `docs/admin/CODEANT_ASSESSMENT.md` | `VEN-6`, `PRV-8`, `PRV-10`, `NN-5`, §39 |
 
 ### 23.3 Rulebook alignment
 
@@ -4090,6 +4096,7 @@ Required before launch (written and approved by the owner with counsel; not part
 | n8n Cloud | workflow workers | work envelopes and message content in transit |
 | Cloudflare | web hosting | web traffic |
 | Stripe (payments, D-34) | billing | business billing details and payment details (card entered on Stripe's own pages), payment status; Zella Voice never receives or stores card data |
+| CodeAnt AI (D-122; approved by the owner, 5 Dec 2026) | automated code review of pull requests (an engineering tool, not part of the product) | the repository's code and pull request text; never customer data or secrets (`NN-2`); training on our code must be off (`PRV-10`, `docs/admin/CODEANT_ASSESSMENT.md`) |
 | Apple and Google sign-in (D-60; approved as sub-processors by the owner, 4 Dec 2026, `PRV-8`) | sign in to the app and the web CRM | the person's name, email address and the provider's account id; never passwords |
 
 ## 40. Owner mobile experience and staff calling
