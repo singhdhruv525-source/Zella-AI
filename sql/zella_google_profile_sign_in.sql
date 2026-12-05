@@ -25,8 +25,9 @@
 --     "google_disconnected" (D-90.3, owner, 5 Dec 2026).
 --   * The worker's final check just before it calls Google (zella_review_post_begin, server only, the dispatch
 --     boundary, ARC-4): go only while its claim is current and the review's own location is the verified, connected
---     link. Disconnect voids every claim that has not passed that check (back to approved, attempt given back); one
---     already past it may be at Google, keeps its claim and its result is recorded as it is.
+--     link. Disconnect, and Google refusing the sign-in, void every claim that has not passed that check (back to
+--     approved, attempt given back); one already past it may be at Google, keeps its claim and its result is recorded
+--     as it is.
 --   * Old typed-in links stay, marked unverified and inert, with one audit row and one owner alert each; nothing is
 --     deleted. zella_review_source_save no longer takes typed numbers (USE_GOOGLE_SIGN_IN) and signed-in people lose it.
 --   * Audit rows never hold a token or a full email (DB-13); disconnect hands the token back once so the edge function
@@ -490,8 +491,11 @@ begin
     update public.review_sources set claimed_at = null, waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
     -- a reply claimed for posting when Google refused goes back to approved with its attempt given back: a refused
     -- sign-in never counts toward the 5 tries, so it waits for the owner to connect again (D-90.3)
+    -- one already past the worker's final check for its claim may be at Google: it keeps its claim and its result is
+    -- recorded as it is, as on disconnect (ARC-4)
     update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
-     where business_id = p_business_id and provider = 'google' and status = 'posting';
+     where business_id = p_business_id and provider = 'google' and status = 'posting'
+       and (post_sending_at is null or post_claimed_at is null or post_sending_at < post_claimed_at);
     insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
     values (p_business_id, 'google_profile.token_refused', 'google_profile_connection', v_conn.id, jsonb_build_object('reason', p_reason));
     begin
