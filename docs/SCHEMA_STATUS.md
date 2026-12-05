@@ -12,6 +12,15 @@ When a file is applied to production: append it to `sql/MANIFEST` and refresh th
 pull request. Production also holds three manual backup tables, `backup_20261104_presets`, `_records` and `_types`
 (row security on, no policies, no API grants); they are data copies, not schema, and are left out of the fingerprint.
 
+**Update 2026-12-05: release rehearsal (QA-5).** Every file of `sql/` is now in exactly one list: `sql/MANIFEST`
+(applied after the baseline, 133), `docs/admin/before-baseline.txt` (before it, 124) or `docs/admin/deploy-order.txt`
+(pending, 125 after main 812766f6, in deploy order). `tests/release_rehearsal/run.sh` applies, re-runs and rolls back
+all pending files together on an isolated copy of production. On origin/main 812766f6 it fails: 18 pending files don't
+apply in deploy order (8 causes) and 3 security tests fail after `zella_industry_launch_gate.sql`; the 107 that apply
+roll back exactly (the rehearsal adds one fake owner admin to its own copy first); the list is in
+`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal". The per-file "built, not applied" notes below remain each file's own
+status; where they say a file needs another, the rehearsal is what checks it in real order.
+
 **Update 2026-11-04:** a schema-only baseline of the live project is now in `sql/baseline/`, captured read-only and
 checked for secrets: 131 tables, 663 functions, 170 policies, 91 triggers, plus grants and storage policies.
 `sql/baseline/restore.sh <db>` restores it into an isolated Postgres in a known order; a clean restore was verified.
