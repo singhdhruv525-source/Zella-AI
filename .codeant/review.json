@@ -84,13 +84,28 @@
       "id": "legal-hold-guarantees",
       "description": "Legal hold and provider deletion (owner, 4 and 5 Dec 2026; PRV-4, DB-7, NN-11). A legal hold always wins: it stops queued recording deletions at once, and a deletion already in flight at the provider raises a team alert that it may have been sent. D-111: no lock is held across the call to Vapi; that window is accepted; nothing a hold cancelled is ever retried after release; an unclear answer from Vapi never blocks a hold. Held rows stay held after a release. D-118: only the two Zella Voice owners (D-80) may put a stuck Vapi call deletion (a dead letter after 10 requests, or one a hold left in flight) back in the queue, with a fresh two-step code, refused while the business is on hold, and audited (zella_provider_deletion_retry). Flag any change that weakens these, lets an admin or member retry, or retries without the hold check.",
       "files": [
-        "sql/**/*legal_hold*.sql",
+        "sql/*hold*.sql",
+        "sql/**/*hold*.sql",
+        "sql/*deletion*.sql",
         "sql/**/*deletion*.sql",
+        "sql/*purge*.sql",
         "sql/**/*purge*.sql",
-        "sql/rollback/**/*.sql",
+        "sql/*retention*.sql",
+        "sql/**/*retention*.sql",
+        "sql/rollback/*.sql",
         "web/supabase/functions/**",
         "n8n/src/**",
-        "tests/**/*legal_hold*/**"
+        "tests/security_fixes/customer_erasure_hold.sh",
+        "tests/security_fixes/account_deletion.sh",
+        "tests/security_fixes/privacy_retention.sh",
+        "tests/*hold*/**",
+        "tests/**/*hold*",
+        "tests/*deletion*/**",
+        "tests/**/*deletion*",
+        "tests/*retention*/**",
+        "tests/*purge*/**",
+        "tests/erased_notes_cleanup/**",
+        "tests/partner_equal_owner/**"
       ]
     },
     {

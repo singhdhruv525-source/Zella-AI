@@ -14,6 +14,9 @@ docs site (docs.codeant.ai) could not be opened from the session that wrote this
 - Its project rules live in the repository: `.codeant/review.json`, a `rules` list, each rule with an `id`, a
   `description` and `files` globs. They carry over every instruction from `.coderabbit.yaml`. CodeAnt AI also offers
   rules in its dashboard; we keep ours in the repository so they are reviewed like code (`AUT-6`, `REL-10`).
+- Files it skips are listed in `.codeant/configuration.json` (`file_filters`, fnmatch patterns): generated test
+  output, `web/dist`, lockfiles and `docs/BACKEND_SCHEMA.md`, as `.coderabbit.yaml` filtered them. The key names follow
+  search results about CodeAnt's docs and are **unverified**; if CodeAnt ignores the file, it reviews those files too.
 - It is an engineering tool. It is not part of the product, never runs in production and never touches the database,
   the voice path or any business's data.
 - Whether it reviews draft pull requests on its own is **unverified**. Open pull requests as normal (not draft) when a

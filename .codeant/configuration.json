@@ -1,0 +1,18 @@
+{
+  "file_filters": {
+    "config": {
+      "include_files": [],
+      "exclude_files": [
+        "tests/browser/out/*",
+        "tests/workflows/out/*",
+        "tests/runtime/out/*",
+        "web/dist/*",
+        "package-lock.json",
+        "*/package-lock.json",
+        "deno.lock",
+        "*/deno.lock",
+        "docs/BACKEND_SCHEMA.md"
+      ]
+    }
+  }
+}
