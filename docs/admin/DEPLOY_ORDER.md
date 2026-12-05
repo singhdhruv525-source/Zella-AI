@@ -626,8 +626,26 @@ turns the stop on.
    check reads. Before it, the file refuses with `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because with
    the older handler automatic payment off would never be recorded and so would never stop.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. The web build with the Auto pay off words (pull request #702, G-05; D-137, D-138): **merge and deploy only after**
+   step 5a (G-01, pull request #691) and the 7-day early bill (G-03, pull request #703) are applied, because the
+   Payments panel's Turn Auto pay off dialog says the bill is ready to pay 7 days before the renewal date and that the AI
+   receptionist and automations pause on the renewal date while it is unpaid; neither is true before them (`NN-11`).
+   The panel says "paused" only from `zella_payment_stop_state`, for every reason it gives (`renewal_unpaid`, `past_due`,
+   `paused_nonpayment`), and "past due" only from the subscription's status, never from the date; while paused it says
+   calls go to the business's own phone (D-76). Verify:
+   with Auto pay off, Settings, Billing and subscription, Invoices and payments shows the early bill under Invoices
+   in the 7 days before a renewal.
+   **Go live blocker (G-27):** every other screen that says service is stopped reads the server's stop state, not the
+   renewal date in the browser; that pull request follows #702 and ships before step 6.
+   **Calls while paused (G-37, D-131):** the paused alert says "Calls go to your own phone.", true only when the
+   business has a fallback number. Don't deploy #702 and don't turn `payment_stop_live` on (step 6) until D-131
+   (`sql/zella_fallback_number_required.sql`, pull request #681) is applied, or G-37 (`has_fallback_number` from
+   `zella_payment_stop_state`) ships with the "Calls aren't being answered" words for a business without one (`NN-11`).
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
+   Turn on `payment_stop_live` only while `payments_live` is on. A stop without live payments leaves the owner no way
+   to pay: the bill is listed without Pay now, so the paused alert has no next step (#702). G-41 makes the live switch
+   function refuse that pairing; until it lands, this order is the guard.
 
 Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

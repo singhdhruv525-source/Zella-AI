@@ -8,12 +8,108 @@ export function autopayWords(emailLive, card = "this card") {
   return { onText: `We'll charge ${card} on each renewal date.`, offText: "You'll pay each bill yourself." };
 }
 
+// Auto pay off (owner, 5 Dec 2026, D-137 and D-138): the plan bill is ready 7 days before the renewal date, and the AI
+// receptionist and automations pause on the renewal date while it is unpaid ("pause" everywhere, main, 5 Dec 2026, BRD-4).
+// While paused, calls are forwarded to the business's own phone, its fallback number (D-76, sql/zella_payment_stop_calls.sql;
+// D-126 makes one mandatory), the same words as the CRM banner (paymentStop.js, BRD-4). The no fallback number words
+// show only when the server says there's none; zella_payment_stop_state doesn't say that today, so they never show here
+// (lead's review of #702). The rule lives in the database; these words state it.
+const CALLS = "Calls go to your own phone.";
+const KEEP_ON = "your AI receptionist and automations";
+const NO_BILL = "Your bill will appear under Invoices shortly.";
+export function autopayOffRule() {
+  return `Your bill is ready to pay 7 days before your renewal date. If it isn't paid by your renewal date, ${KEEP_ON} pause until it is. While they're paused, calls go to your own phone.`;
+}
+
+// The paused alert in "How you pay" (lead's review of #702): for EVERY reason the server's payment stop gives
+// (zella_payment_stop_state: renewal_unpaid with Auto pay off, D-137; past_due or older paused_nonpayment when a charge
+// failed, D-142), whatever the Auto pay switch shows. "Paused" only from the server (NN-6, UX-1); "pay" only with a listed
+// bill (UX-10). stop: the server's answer, or null when not known (then nothing is claimed).
+// billListed (CodeAnt review chat on #702): a bill is listed under Invoices but can't be paid here (payments not live), so
+// the sentence about the bill is left out: never "will appear" (it's there), never "pay" (no Pay now).
+// billUncollectible (CodeAnt round 12): the listed bill is uncollectible, so it can't be paid on screen; the UX writer's
+// next step (item 14) says so and names support.
+const UNCOLLECTIBLE = `This bill can't be paid here. Contact Zella Voice support to pay it and turn ${KEEP_ON} back on.`;
+export function stopAlert(stop, { hasOpenBill, billListed = false, billUncollectible = false }) {
+  if (stop?.paused !== true) return null;
+  const tail = (pay) => (hasOpenBill ? ` ${pay}` : billUncollectible ? ` ${UNCOLLECTIBLE}` : billListed ? "" : ` ${NO_BILL}`);
+  if (stop.reason === "renewal_unpaid") {
+    return `Your bill wasn't paid by your renewal date, so ${KEEP_ON} are paused. ${CALLS}${tail("Pay the bill under Invoices to turn them back on.")}`;
+  }
+  if (stop.reason === "past_due" || stop.reason === "paused_nonpayment") {
+    return `Your payment didn't go through, so ${KEEP_ON} are paused. ${CALLS}${tail("Pay the bill or update your card to turn them back on.")}`;
+  }
+  // an older backend without a reason: never say a payment failed when nothing may have been charged (NN-11)
+  return `Your AI receptionist and automations are paused until your plan bill is paid. ${CALLS}${tail("Pay the bill under Invoices to turn them back on.")}`;
+}
+
+// The open plan bill as the Invoices list shows it: "payable" (Pay now is there), "listed" (open or failed with an amount
+// due, but not payable here, e.g. payments not live), "uncollectible" (below) or "none" (CodeAnt review chat on #702).
+// "uncollectible" (CodeAnt round 12): Stripe marked the bill uncollectible; it is listed ("Unpaid") with an amount due,
+// but zella_owner_invoices never makes it payable.
+export function openBillState(invoices) {
+  const due = (invoices ?? []).filter((i) => Number(i?.amount_due_minor) > 0);
+  const open = due.filter((i) => ["open", "payment_failed"].includes(i?.status));
+  if (open.some((i) => i.payable === true)) return "payable";
+  if (open.length) return "listed";
+  return due.some((i) => i?.status === "uncollectible") ? "uncollectible" : "none";
+}
+
+// "How you pay" with Auto pay off (main's ruling on #702, 5 Dec 2026). kind: paused (the alert, any server reason),
+// pastdue (the server's subscription status says past due: the text replaces the lead, whatever the browser's date),
+// passed (text replaces the lead), ahead (text follows "Your plan renews on <date>."), none. The browser's date only says
+// whether the renewal date is ahead or has passed; it never decides paused or past due (lead's review).
+export function autopayOffView({ stop, status, periodEnd, now, hasOpenBill, billListed = false }) {
+  if (stop?.paused === true) return { kind: "paused", text: null, alert: stopAlert(stop, { hasOpenBill, billListed }) };
+  // a listed bill that can't be paid here: what is true, without "will appear" or "pay" (CodeAnt review chat on #702)
+  const listedOnly = !hasOpenBill && billListed;
+  // past due with Auto pay off: nothing was charged, so no failed-card alert shows; this says what to do (UX-10)
+  if (status === "past_due") return { kind: "pastdue", alert: null, text: listedOnly ? "Your bill is past due." : hasOpenBill ? `Your bill is past due. Pay it under Invoices to keep ${KEEP_ON} on.` : "Your bill is past due. It will appear under Invoices shortly." };
+  const end = Date.parse(periodEnd ?? "");
+  if (!Number.isFinite(end)) return { kind: "none", alert: null, text: null };
+  if (end <= now) {
+    return { kind: "passed", alert: null, text: listedOnly ? "Your renewal date has passed and your bill isn't paid yet." : hasOpenBill
+      ? `Your renewal date has passed and your bill isn't paid yet. Pay it under Invoices to keep ${KEEP_ON} on.`
+      : `Your renewal date has passed. ${NO_BILL.replace("Your bill", "Your new bill")}${stop?.paused === false ? " Nothing is paused." : ""}` };
+  }
+  return { kind: "ahead", alert: null, text: listedOnly ? null : hasOpenBill ? `Pay your bill by then to keep ${KEEP_ON} on.` : "Your bill will be ready to pay 7 days before then." };
+}
+
+// The plan's renewal date shows for every paid plan status (CodeAnt review chat on #702): active, past_due, renewal_due
+// (the business clock's 3 days before the renewal) and older paused_nonpayment rows. Trial or pending plans have no
+// confirmed payment yet, so the page says the date appears once one is (UX-1, NN-11).
+const RENEWAL_STATUSES = ["active", "past_due", "renewal_due", "paused_nonpayment"];
+export function hasRenewalDate(sub) {
+  return Boolean(sub?.current_period_end) && RENEWAL_STATUSES.includes(sub?.status);
+}
+
+// Past due (the server's status) and not paused, with Auto pay on or not known: "was" once the renewal date has gone by,
+// "renews" for a bill past due inside the period, never "We'll charge" the card that failed (CodeAnt review chat on #702).
+// The browser's date only says ahead or passed; it never decides past due.
+export function pastDueLead({ periodEnd, now }) {
+  const end = Date.parse(periodEnd ?? "");
+  if (!Number.isFinite(end)) return "none";
+  return end <= now ? "was" : "renews";
+}
+
+// One more read of the server's payment stop while the panel is open (CodeAnt round 5 on #702): an answer replaces the
+// last one; a failed read (null) keeps the last answer and marks it stale, never "not paused" (UX-1, NN-6). Never known
+// stays not known.
+export function refreshedStop(prev, next) {
+  if (next && typeof next === "object") return { stop: next, stale: false };
+  return { stop: prev ?? null, stale: Boolean(prev) };
+}
+
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
-// and the date, never "off" or a deadline.
-export function nextPaymentLine({ amount, date, apKnown, apOn, due }) {
+// and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
+// (the date once, UX writer, 5 Dec 2026). pastDue (the server's subscription status, never the browser's date): the
+// renewal date has gone by, so no line at all, never a deadline or a passed date; the lead or the alert says what to do
+// (CodeAnt on #702, UX-1).
+export function nextPaymentLine({ amount, date, apKnown, apOn, pastDue = false }) {
+  if (pastDue) return null;
+  if (apKnown && !apOn) return `Next payment: ${amount}. Auto pay is off, so pay it by your renewal date.`;
   const head = `Next payment: ${amount} on ${date}.`;
-  if (!apKnown) return head;
-  return apOn ? `${head} Auto pay is on.` : `${head} Auto pay is off, so you'll pay it here by ${due}.`;
+  return apKnown ? `${head} Auto pay is on.` : head;
 }
 
 // billing-api's card_summary answer (review round 4): { card: null } is "no card"; a missing answer, or one without
