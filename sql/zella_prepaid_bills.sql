@@ -28,7 +28,8 @@
 --      used the credit of an unpaid bill that bills nothing (failed, being withdrawn, withdrawn or held) raises the
 --      urgent alert "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and is paid again: a credit delete not sent yet
 --      is cancelled, otherwise the credit is re-created (key ...:v<n>:credit_r1) while the renewal is ahead; after the
---      renewal moment an urgent alert asks a person to refund or void the full renewal invoice (G-08 automates it).
+--      renewal moment an urgent alert asks a person to refund or void the full renewal invoice (no automatic refunds:
+--      a Zella Voice owner refunds from the admin dashboard, G-08).
 --   4. The grants. zella_stripe_grant_subscription_cycle (one exact text change, archived first): a renewal that
 --      carries our prepaid credit opens the new period ONLY when that period's bill is paid; otherwise its period is
 --      kept on the bill and nothing opens, so the stop holds (D-137). New zella_stripe_grant_manual: our early bill
@@ -41,8 +42,8 @@
 --      voided, key prepay_void:<invoice> / prepay_draft_delete:<invoice> / prepay_item_delete:<item>) and its credit
 --      deleted (key prepay_credit_delete:<item>). Paid while its credit delete waits after auto pay was turned on: the
 --      delete is cancelled and the credit stays. A paid bill keeps its credit when automatic payment is turned on; when the
---      business cancels, the credit is deleted and an urgent alert says the paid bill needs a refund (G-08 adds the
---      automatic plan_prepay refund). An upgrade or extra line while a credit waits is allowed and prorated (owner
+--      business cancels, the credit is deleted and an urgent alert says the paid bill needs a refund (a Zella Voice owner
+--      refunds it from the admin dashboard after a retention call; nothing here refunds, G-08). An upgrade or extra line while a credit waits is allowed and prorated (owner
 --      decision D-144); keeping the credit out of that change's invoice and correcting the bill is G-23, which must
 --      land before payments are switched on.
 --   7. Emails (zella_billing_email_invoice_trg, two exact lines): no C1 or C3 for a $0 renewal that carries our credit;
@@ -254,7 +255,7 @@ begin
   elsif b.status = 'paid' and b.paid_at is not null and b.void_reason is null and b.credit_status = 'deleted' then
     -- a failed bill paid after its credit was deleted (lead review): the credit is re-created for the paid amount while
     -- the renewal is still ahead; once the renewal moment has passed, Stripe's renewal invoice bills the full price,
-    -- so a person refunds or voids it (G-08 automates the refund)
+    -- so a Zella Voice owner refunds or voids it from the admin dashboard (no automatic refunds, G-08)
     if now() < b.period_start then
       perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit_r', public.zella_prepaid_key(b, 'credit_r1'), 'POST', '/v1/invoiceitems',
         jsonb_build_object('customer', b.stripe_customer_id, 'subscription', b.stripe_subscription_id, 'amount', -b.amount_minor, 'currency', 'usd',
@@ -544,7 +545,7 @@ begin
   if b.id is null or b.status in ('voiding', 'void', 'failed') or b.credit_status = 'applied' then return 'none'; end if;   -- failed: already cleaned up
   if b.paid_at is not null then
     if p_reason = 'autopay_on' then return 'kept'; end if;   -- paid: the credit stays and the renewal is $0 (A7.2)
-    -- paid, and the business is leaving: the credit must not land anywhere; the payment needs a refund (G-08 automates it)
+    -- paid, and the business is leaving: the credit must not land anywhere; the payment needs a refund (a Zella Voice owner refunds it, G-08)
     if b.credit_status = 'placed' then
       perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit_delete', 'prepay_credit_delete:' || b.stripe_credit_item_id, 'DELETE',
         '/v1/invoiceitems/' || b.stripe_credit_item_id, '{}'::jsonb, 'prepaid_bill', b.id);
@@ -685,7 +686,7 @@ begin
   values (v_biz, 'billing.prepaid_bill_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.amount_minor, 'status_before', p.status));
   if p.status = 'void' or (p.status = 'voiding' and p.credit_status in ('deleting', 'deleted')) then
     -- paid while being withdrawn and its credit already going: the money is kept, nothing is guessed; a person refunds
-    -- or puts the credit back (G-23 automates the refund)
+    -- or puts the credit back (a Zella Voice owner refunds it from the admin dashboard, G-08)
     perform public.zella_platform_alert('prepaid_paid_while_withdrawn', 'An early plan bill was paid while it was being withdrawn',
       coalesce(p.void_reason, 'void'), 'urgent', v_biz, 'prepaid_paid_withdrawn:' || p.id);
     return;

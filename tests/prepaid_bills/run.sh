@@ -234,7 +234,7 @@ sent "$BE" prepay_draft_delete in_E1 '{"deleted":true}' > /dev/null
 q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BB'" > /dev/null
 [ "$(bill "$BB" status)" = paid ] && ok "a paid bill keeps its place when auto pay is turned on" || bad "B kept"
 
-# ---- a paid bill, business cancelling before the renewal: credit deleted, refund alert (G-08 automates the refund)
+# ---- a paid bill, business cancelling before the renewal: credit deleted, refund alert (a Zella Voice owner refunds it, G-08)
 q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\",\"cancel_at_period_end\":false}', current_period_end = now() + interval '3 days',
      current_period_start = now() - interval '27 days', status = 'active' where business_id = '$BD'" > /dev/null
 q "delete from public.prepaid_bills where business_id = '$BD'" > /dev/null

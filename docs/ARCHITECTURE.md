@@ -2496,12 +2496,12 @@ normal owner-paid renewal invoice becomes the bill. If the renewal used the cred
 (failed, being withdrawn, withdrawn or held), an urgent alert says "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and
 is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while
 the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
-full renewal invoice (G-08 automates the refund). Stripe's renewal is then $0; it opens the new
+full renewal invoice (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). Stripe's renewal is then $0; it opens the new
 period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
 `zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
 turned on or a cancel withdraws an unpaid bill (void, credit deleted); a bill paid while its credit delete still waits
 after auto pay was turned on keeps its credit (the delete is cancelled); a paid bill keeps its credit when auto pay is
-turned on, and a cancel deletes the credit and raises an urgent refund alert (G-08 automates the refund). Reminders: an
+turned on, and a cancel deletes the credit and raises an urgent refund alert (a Zella Voice owner refunds it from the admin dashboard, G-08). Reminders: an
 in-app notice 3 days before, the C5 email and a notice 1 day before. No invoice or paid email for the $0 renewal. An
 unknown price or an open plan change raises an alert and no bill is guessed. Owner decision D-144 (5 Dec 2026): an
 upgrade or extra line while a credit waits is allowed and prorated; keeping the credit out of that change and

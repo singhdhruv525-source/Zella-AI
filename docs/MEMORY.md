@@ -610,7 +610,8 @@ most often needed:
   a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
   applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
   go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in
-  advance", "service paused until paid"); G-08 adds the automatic refund of a paid bill on cancel.
+  advance", "service paused until paid"); a paid bill on cancel raises an urgent alert only; a Zella
+  Voice owner refunds it from the admin dashboard after a retention call (no automatic refunds, G-08).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
