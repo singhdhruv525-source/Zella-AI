@@ -326,20 +326,20 @@ flowchart TD
   role -- no --> x
   role -- yes --> ok(["Allowed; row security<br/>still checks the result"])
   k -- "inbound call" --> c["Verified called number or<br/>Vapi assistant or phone number ID"]
-  k -- "provider webhook" --> w["Signature over raw bytes,<br/>timestamp and replay check"] --> pid["Verified provider identifier"]
+  k -- "provider webhook" --> w["Signature over raw bytes,<br/>timestamp and replay check"] -.-> pid["Verified provider identifier<br/>(required: the event gateway and the<br/>text keyword handler don't bind it yet, F-07)"]
   k -- "customer link" --> t["Signed token: one business,<br/>one record, one action"]
-  k -- "background worker" --> e["Work envelope re-verified<br/>by the database (6.9)"]
+  k -. "background worker" .-> e["Work envelope re-verified by the database (6.9):<br/>reminders only, built, not applied;<br/>other queues complete by item ID (F-06)"]
   k -- "Zella Voice staff" --> p["Platform permission and MFA,<br/>through an audited admin function"]
   c & pid & t & e --> one["Bound to exactly one business;<br/>never a member's role"]
   one --> n{"Action inside that<br/>context's narrow scope?"}
   n -- no --> x
   n -- yes --> ok
   p --> au["Audit record"] --> ok
-  pid -. "unmapped or ambiguous" .-> q["Quarantined and alerted (TEN-12)"]
+  pid -. "unmapped or ambiguous" .-> q["Quarantined and alerted (TEN-12);<br/>for calls built, not applied<br/>(sql/zella_call_routing_conflict.sql, F-08)"]
   k -. "public API caller: not planned (23.1a)" .-> api["Hashed per business key<br/>and its scopes (36)"]
 ```
 
-A business ID sent by a browser, a request body or an AI tool argument is never used to pick the business (`TEN-4`). The public API path is drawn dashed because it is not planned.
+Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and call quarantine are built but not applied or still open (findings F-06, F-07 and F-08 in the tenant isolation audit). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
 
 Every access is checked **in the database**, against the business that owns the data:
 1. the authenticated identity;
@@ -376,9 +376,9 @@ flowchart TB
   req(["RPC or read from the app,<br/>an edge function or a worker"]) --> fn
   subgraph DB["Postgres: the rules engine and the data"]
     fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business"]
-    rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required"]
-    fk["Composite foreign keys (business_id, id)<br/>on every link between tenant rows"]
-    trg["Guard triggers as a backstop:<br/>refuse with TENANT_MISMATCH"]
+    rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
+    fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5);<br/>today most links are single-column keys"]
+    trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
     tbl[("Tenant owned tables:<br/>business_id NOT NULL,<br/>unique rules include business_id")]
     plat[("Platform owned tables:<br/>no business_id, platform writes only")]
     mix[("Mixed tables:<br/>scope column with a check constraint")]
@@ -387,12 +387,13 @@ flowchart TB
   rls --> tbl
   rls --> plat
   rls --> mix
-  fn --> fk --> tbl
+  fn -.-> fk -.-> tbl
   fn --> trg --> tbl
   first["First composite key built: callbacks (business_id, call_id)<br/>to calls (business_id, id) and zz_tenant_call_link<br/>(built, not applied)"] -.- fk
+  trg -.-> log["Shared refusal log tenant_mismatches<br/>(built, not applied; today a refusal<br/>rolls back and nothing is kept, F-13)"]
 ```
 
-The table below lists each requirement and how it is checked. Only the first composite key (finding F-01) is built so far, and it is not applied.
+The table below lists each requirement and how it is checked. Composite keys are required but not yet the rule in practice: only the first one (finding F-01) is built, and it is not applied; three uuid[] link columns (`appointments.resource_ids`, `appointments.crew_staff_ids`, `table_combinations.table_ids`) still accept another business's IDs (F-10).
 
 **Ownership model.** Every table is exactly one of:
 
@@ -548,7 +549,7 @@ flowchart TD
   res -. overlap .-> taken
 ```
 
-Every check is scoped to `business_id`, so different businesses never conflict. The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied.
+Every check is scoped to `business_id`, so different businesses never conflict. Gap: the linked IDs in the uuid[] columns these checks read are not yet checked to be the business's own (F-10). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied.
 
 **Rule A: different businesses never conflict.** Business A, B and C may each book 10:00 AM. There is no global
 appointment uniqueness anywhere in Zella Voice.
@@ -606,7 +607,7 @@ sequenceDiagram
   end
 ```
 
-Built only for appointment reminders (`sql/zella_envelope_reminders.sql`), not applied. Every other queue still uses its old claim and completes by item ID alone (F-06 open). The 12 scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709).
+Built only for appointment reminders (`sql/zella_envelope_reminders.sql`), not applied; a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The 12 scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709).
 
 n8n never runs an automation without a verified tenant context. Every execution carries a **work envelope**:
 
@@ -692,7 +693,7 @@ flowchart LR
   pol["Storage policies check membership<br/>against the path's business UUID"] --- PRIV
 ```
 
-This is the required design, proved by the storage policy tests in 6.13.
+Record files have a storage test today (`tests/security/record_files_test.sql`); the recordings, documents and knowledge buckets are the required design and are not yet covered by the suite.
 
 ```text
 <business_uuid>/recordings/…
@@ -745,7 +746,7 @@ flowchart LR
   gate -- no --> no(["Not accepted: fix and run again"])
 ```
 
-The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709), not repeated here.
+Isolation is not accepted today: the suite has 3 test files, and the audit's proof file (in #709) records 19 known failures. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709), not repeated here.
 
 Three isolated test businesses (A, B, C), each with an owner, admin, manager, staff and viewer:
 
