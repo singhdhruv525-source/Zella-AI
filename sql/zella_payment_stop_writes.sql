@@ -50,7 +50,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> 'a0644a5ad98e4de7c0f2a9dc41c32aa1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> 'c89793fc43099c9358865fcd69ad8ca0' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
 end $$;
@@ -268,7 +268,7 @@ end $$;
 
 create or replace function public.zella_payment_stop_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v_new jsonb; v_old jsonb; v_business uuid; v jsonb; v_ctx text;
+declare v_new jsonb; v_old jsonb; v_business uuid; v_dest uuid; v jsonb; v_ctx text;
   v_optout constant text[] := array['do_not_call', 'do_not_sms', 'do_not_email', 'do_not_contact', 'email_suppressed_at',
                                     'email_suppressed_reason', 'updated_at'];
   v_own constant text[] := array['accepts_work', 'away_until', 'sms_alerts'];
@@ -305,6 +305,18 @@ begin
   v := public.zella_payment_stop_note(v_business, 'writes');
   if (v ->> 'enforced')::boolean then
     raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
+  end if;
+  -- an update that moves the row to another business is checked against that business too, so a member of both can't
+  -- add to a stopped business by moving a row into it; again only when the caller is a member of the destination, so a
+  -- non-member still gets row security's answer and learns nothing (CodeAnt on #676)
+  if tg_op = 'UPDATE' then
+    v_dest := (v_new ->> case when tg_table_name = 'businesses' then 'id' else 'business_id' end)::uuid;
+    if v_dest is not null and v_dest is distinct from v_business and public.zella_is_member(v_dest) then
+      v := public.zella_payment_stop_note(v_dest, 'writes');
+      if (v ->> 'enforced')::boolean then
+        raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
+      end if;
+    end if;
   end if;
   return coalesce(new, old);
 end $$;
