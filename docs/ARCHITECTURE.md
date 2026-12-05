@@ -119,7 +119,9 @@ A Zella Voice admin with `businesses.manage` can also invite a staff member (man
 and never an admin, since only the business owner makes someone an Admin, D-173) from the admin business page, send a staff invitation again or cancel it, each with a reason, under the business
 app's limits (14 days, one open invitation per email held by the unique index `business_invitations_one_open_staff`,
 the shared 20 an hour and 60 a day counters, the plan's seats, checked again when a failed or expired invitation is
-sent again). The email goes only through the invitation emails
+sent again). Someone already an owner or Admin of the business, whatever their status, is never invited there, and the
+finalizer and acceptance check it again (D-115, D-173). Send again while invitation emails are off changes nothing
+(D-187). The email goes only through the invitation emails
 switch (D-113, D-145). Every active owner of the business is told in the app, one notification each with no name or
 email; it says "Open Team access to see who." and doesn't repeat the reason, which is kept in the audit row
 (D-151). When that person accepts, "joined your team" goes to each active owner too, never to the Zella Voice admin,

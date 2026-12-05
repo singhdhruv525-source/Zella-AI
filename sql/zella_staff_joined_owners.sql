@@ -7,7 +7,8 @@
 -- app (as before); otherwise each active owner of the business is told, one notification each, never the person who
 -- just joined. An invitation from the admin business page is known by its staff_invited audit row (by platform_admin,
 -- written in the same transaction as the invitation), never guessed from membership: a Zella Voice admin who is also
--- on the business's team still has the owners told. The words are unchanged.
+-- on the business's team still has the owners told. An admin page invitation never brings back a suspended or invited
+-- owner or Admin with another role (D-115, D-173): it is left open and reported as MEMBER_ROLE_PROTECTED. The words are unchanged.
 -- Nothing else changes; zella_accept_staff_invitations (the old entry point) calls this function, so it follows.
 -- Who can do what after it: unchanged (signed in people accept their own invitations).
 -- Dependencies: sql/zella_invitation_hardening.sql (applied). Deploy with sql/zella_admin_staff_invite.sql.
@@ -26,7 +27,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', '9c3375bdb40e5099968913c4897601e8') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'bead88b80f02a58553edebf4bfd95e8a') then
     raise exception 'VERSION_MISMATCH: zella_accept_staff_invitations_v2 is not the version this file was written against (%)', v;
   end if;
 end $$;
@@ -35,7 +36,7 @@ create or replace function public.zella_accept_staff_invitations_v2() returns js
 language plpgsql security definer set search_path = public as $$
 declare
   v_user uuid := auth.uid(); v_email text; v_proved boolean := public.zella_session_proved_email();
-  i record; n_ok integer := 0; n_wait integer := 0; n_exp integer := 0; v_errors jsonb := '[]'::jsonb;
+  i record; v_admin_page boolean; n_ok integer := 0; n_wait integer := 0; n_exp integer := 0; v_errors jsonb := '[]'::jsonb;
 begin
   if v_user is null then raise exception 'NOT_SIGNED_IN'; end if;
   select lower(u.email) into v_email from auth.users u where u.id = v_user;
@@ -60,6 +61,15 @@ begin
       continue;
     end if;
     if not v_proved then n_wait := n_wait + 1; continue; end if;
+    -- an invitation from the admin business page: its staff_invited audit row says by platform_admin
+    v_admin_page := exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
+                              and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin');
+    -- it never brings back a suspended or invited owner or Admin with another role (D-115, D-173); it stays open
+    if v_admin_page and exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = v_user
+                                  and m.role in ('owner', 'admin') and m.status <> 'active') then
+      v_errors := v_errors || jsonb_build_object('invitation_id', i.id, 'reason', 'MEMBER_ROLE_PROTECTED');
+      continue;
+    end if;
 
     begin
       insert into public.business_members (business_id, user_id, role, status) values (i.business_id, v_user, i.role, 'active')
@@ -72,8 +82,7 @@ begin
       -- from the admin business page (its staff_invited audit row says by platform_admin, never guessed from who is a
       -- member) or from someone who has left tells each active owner instead (#169 rebuild R8, D-151)
       if i.invited_by is not null
-         and not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation' and a.entity_id = i.id
-                           and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin')
+         and not v_admin_page
          and exists (select 1 from public.business_members m where m.business_id = i.business_id
                        and m.user_id = i.invited_by and m.status = 'active') then
         perform public.zella_notify(i.business_id, 'staff_joined', i.owner_name || ' joined your team', 'They signed in as ' || i.role || '.', 'info', 'settings', null, i.invited_by);
@@ -96,7 +105,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> '9c3375bdb40e5099968913c4897601e8' then
+  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'bead88b80f02a58553edebf4bfd95e8a' then
     raise exception 'VERSION_MISMATCH: the function after the change is not this file''s version';
   end if;
 end $$;

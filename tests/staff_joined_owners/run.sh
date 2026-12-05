@@ -79,6 +79,18 @@ q "insert into public.audit_logs (business_id, user_id, action, entity_type, ent
 accept "$p"
 [ "$(told)" = "ADMIN:1" ] && ok "an admin page audit row under another business doesn't decide who is told (TEN-1)" || bad "other business audit row: $(told)"
 q "delete from public.business_members where business_id = '$A' and user_id = '${U}3'" > /dev/null; clear
+# D-115, D-173: an admin page invitation never brings back a suspended owner or Admin with another role (CodeAnt on #705, P1)
+for r in owner admin; do
+  p=$(invite "${U}3" staff)
+  q "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$p', '$r', 'suspended');
+     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+     select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
+       from public.business_invitations where auth_user_id = '$p'" > /dev/null
+  accept "$p"
+  [ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "$r/suspended/sent/" ] \
+    && ok "an admin page invitation leaves a suspended $r as they were: no new role, not reactivated, no notice" || bad "protected $r: $(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")"
+  clear
+done
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"
 [ "$(told)" = "O1:1,O2:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"

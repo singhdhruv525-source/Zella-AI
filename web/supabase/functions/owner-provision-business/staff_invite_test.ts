@@ -111,3 +111,9 @@ Deno.test("an email over 254 characters is refused, never cut short and saved as
   await h(ok.c, { email: `  ${"a".repeat(242)}@example.com  ` }).member_invite();
   assertEquals((ok.calls[0] as [string, Record<string, unknown>])[1].p_email, `${"a".repeat(242)}@example.com`);
 });
+
+Deno.test("an owner or Admin of the business, whatever their status, and Send again while emails are off have their own words (CodeAnt on #705)", () => {
+  assertEquals(STAFF_INVITE_ERRORS.MEMBER_ROLE_PROTECTED,
+    ["This email belongs to an owner or Admin of this business, so it can't be invited here. Only the business owner changes their role. Nothing was saved.", 409]);
+  assertEquals(STAFF_INVITE_ERRORS.INVITE_EMAILS_OFF, ["Invitation emails are off, so nothing was sent. Nothing was changed.", 409]);
+});

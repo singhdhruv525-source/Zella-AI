@@ -8,7 +8,9 @@
 --      own flow), OWNER_NOT_HERE; an admin neither, since only the business owner makes someone an Admin (D-173),
 --      ADMIN_OWNER_ONLY. A reason of 10 to 300 characters (REASON_REQUIRED). The business app's rules and
 --      limits (zella_invite_staff, sql/zella_invitation_limits.sql): the email in lower case is the only one that can
---      accept (SEC-19, BAD_EMAIL), not an active member (ALREADY_A_MEMBER), one open invitation per email
+--      accept (SEC-19, BAD_EMAIL), not an active member (ALREADY_A_MEMBER), never someone already an
+--      owner or Admin of this business whatever their status (MEMBER_ROLE_PROTECTED, D-115, D-173; the finalizer checks
+--      it again), one open invitation per email
 --      (ALREADY_INVITED), the same shared counters of 20 an hour and 60 a day per business (TOO_MANY_INVITES), the
 --      plan's seats (TEAM_LIMIT_REACHED, from zella_team_capacity_trg), 14 days to accept. A closed business is
 --      BUSINESS_CLOSED. The business row is held, so two admin invitations to one business run one at a time. Audit
@@ -49,8 +51,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "7a5fa495975e75211e411f54ea3188c6",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "8df5c4bf705f07a3d082a4aa26d87a35"
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "58c63433153b0b81af8f87fdfe30df12",
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "b329cfe2935f02ebd343f8cf53fb04d9"
   }';
 begin
   if to_regprocedure('public.zella_actor_can(uuid,text)') is null or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
@@ -91,6 +93,12 @@ begin
   if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
               where m.business_id = p_business and lower(u.email) = v_email and m.status = 'active') then
     raise exception 'ALREADY_A_MEMBER';
+  end if;
+  -- an owner or Admin of this business, whatever their status: accepting would give them the invitation's role
+  -- (D-115: owners change only by ownership transfer; D-173: only the business owner changes an Admin's role)
+  if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
+              where m.business_id = p_business and lower(u.email) = v_email and m.role in ('owner', 'admin')) then
+    raise exception 'MEMBER_ROLE_PROTECTED';
   end if;
   if exists (select 1 from public.business_invitations where business_id = p_business and lower(email) = v_email and status in ('pending', 'sent')) then
     raise exception 'ALREADY_INVITED';
@@ -138,6 +146,11 @@ begin
   if exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = p_auth_user and m.status = 'active') then
     return 'ALREADY_MEMBER';
   end if;
+  -- checked again: never for an owner or Admin of this business, whatever their status (D-115, D-173)
+  if exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = p_auth_user
+               and m.role in ('owner', 'admin')) then
+    return 'MEMBER_ROLE_PROTECTED';
+  end if;
   update public.business_invitations set status = 'sent', auth_user_id = p_auth_user, last_error = null, updated_at = now() where id = i.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'staff_invitation.sent', 'business_invitation', i.id, jsonb_build_object('status', i.status),
@@ -154,8 +167,8 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '7a5fa495975e75211e411f54ea3188c6'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '8df5c4bf705f07a3d082a4aa26d87a35' then
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '58c63433153b0b81af8f87fdfe30df12'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b329cfe2935f02ebd343f8cf53fb04d9' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

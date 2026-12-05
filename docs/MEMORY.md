@@ -1244,7 +1244,9 @@ most often needed:
   5 Dec 2026):** manager, staff or viewer only (D-173: only the business owner makes someone an Admin,
   `ADMIN_OWNER_ONLY`); `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
   finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
-  without the email address); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
+  without the email address); never someone already an owner or Admin of the business, whatever their status (`MEMBER_ROLE_PROTECTED`, checked
+  again by the finalizer and when an admin page invitation is accepted, D-115, D-173); Send again while invitation
+  emails are off changes nothing (`INVITE_EMAILS_OFF`, D-187); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
   Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
   open staff invitation per business and email, for the business app's writes too); staff-invite's
   `asPlatformAdmin` mode sends only through `zella_invite_email_gate`, and never an Admin invitation the business app made

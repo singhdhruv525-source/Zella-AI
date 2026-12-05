@@ -30,6 +30,10 @@ st() { q "select status from public.business_invitations where id = '$1'"; }
 [ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_invite_email_gate.sql first (the switch Send again checks, D-187)" || bad "gate dependency"
+"${P[@]}" -f "$REPO/sql/zella_invite_email_gate.sql" > /dev/null 2>&1 || { bad "gate file"; finish; exit 1; }
+emails() { q "update public.platform_settings set value = '$1'::jsonb where key = 'auth_invite_emails_live'" > /dev/null; }
+emails true
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
@@ -54,6 +58,19 @@ OWN=$(mk "$A" owner.a@staffmanage.test pending owner)
 [ "$(resend "${U}3" "$A" "$OWN")/$(cancel "${U}3" "$A" "$OWN")" = "OWNER_NOT_HERE/OWNER_NOT_HERE" ] && [ "$(st "$OWN")" = pending ] \
   && ok "the owner's invitation isn't changed here (it has its own Resend and Cancel, D-115)" || bad "owner"
 [ "$(resend "${U}3" "$A" "$SENT" short)/$(cancel "${U}3" "$A" "$SENT" short)" = "REASON_REQUIRED/REASON_REQUIRED" ] && ok "a reason of 10 to 300 characters is needed" || bad "reason"
+
+# D-187: while invitation emails are off, Send again changes nothing: no row change, no audit row, no limit counted
+# (CodeAnt on #705, P2)
+emails false
+OFFF=$(mk "$A" off.failed@staffmanage.test failed staff "now() - interval '1 hour'"); OFFS=$(mk "$A" off.sent@staffmanage.test sent viewer)
+ROW() { q "select status || '/' || reminder_count || '/' || coalesce(last_error, '-') || '/' || invited_at || '/' || expires_at || '/' || updated_at from public.business_invitations where id = '$1'"; }
+BF=$(ROW "$OFFF"); BS=$(ROW "$OFFS"); BA=$(q "select count(*) from public.audit_logs where entity_id in ('$OFFF', '$OFFS')"); BL=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A:%'")
+[ "$(resend "${U}3" "$A" "$OFFF")/$(resend "${U}3" "$A" "$OFFS")" = "INVITE_EMAILS_OFF/INVITE_EMAILS_OFF" ] \
+  && [ "$(ROW "$OFFF")/$(ROW "$OFFS")" = "$BF/$BS" ] && [ "$(q "select count(*) from public.audit_logs where entity_id in ('$OFFF', '$OFFS')")" = "$BA" ] \
+  && [ "$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A:%'")" = "$BL" ] \
+  && ok "emails off: Send again is refused (INVITE_EMAILS_OFF) and changes nothing: the row, the audit log and the limits stay (D-187)" || bad "emails off: $(resend "${U}3" "$A" "$OFFF")"
+[ "$(cancel "${U}3" "$A" "$OFFS")" = revoked ] && ok "emails off: an invitation can still be cancelled" || bad "cancel while off"
+emails true
 
 # Send again
 JUST=$(mk "$A" just@staffmanage.test sent viewer "now() - interval '2 minutes'")

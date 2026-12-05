@@ -269,3 +269,10 @@ Deno.test("platform admin mode: an Admin invitation is refused before any gate, 
   assertEquals(r.body.code, "ADMIN_OWNER_ONLY");
   assertEquals(calls, []);
 });
+
+Deno.test("platform admin mode: the finalizer's MEMBER_ROLE_PROTECTED says why, and never that it was sent (D-115, D-173)", async () => {
+  const { deps } = fake({ finalizeAsPlatformAdmin: async () => "MEMBER_ROLE_PROTECTED" }, { role: "manager" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code], [409, "MEMBER_ROLE_PROTECTED"]);
+  assertEquals(r.body.error, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change.");
+});

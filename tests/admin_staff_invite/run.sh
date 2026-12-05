@@ -84,6 +84,13 @@ ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)
   && ok "the notice says what happened in the business's words, never \"why\" (owners can't read the reason, R8 words K)" || bad "notice words: $(q "select body from public.staff_notifications where business_id = '$A' and kind = 'staff_invited_by_zella_voice'")"
 [ "$(invite "${U}3" "$A" new.person@staffinvite.test staff)" = ALREADY_INVITED ] && ok "one open invitation per email (ALREADY_INVITED)" || bad "already invited"
 [ "$(invite "${U}3" "$A" o@staffinvite.test staff)" = ALREADY_A_MEMBER ] && ok "an active member isn't invited again (ALREADY_A_MEMBER)" || bad "already member"
+# D-115, D-173: a suspended or removed owner or Admin of this business is never invited here, since accepting would give
+# them the invitation's role (CodeAnt on #705, P1)
+SO=${U}c; SA=${U}d
+q "insert into auth.users (id, email, invited_at) values ('$SO','so@staffinvite.test',now()), ('$SA','sa@staffinvite.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A','$SO','owner','suspended'), ('$A','$SA','admin','invited')" > /dev/null
+[ "$(invite "${U}3" "$A" SO@staffinvite.test staff)/$(invite "${U}3" "$A" sa@staffinvite.test manager)/$(invs so@staffinvite.test)/$(invs sa@staffinvite.test)" = "MEMBER_ROLE_PROTECTED/MEMBER_ROLE_PROTECTED/0/0" ] \
+  && ok "a suspended owner or an Admin not yet active isn't invited from the admin path, nothing saved (D-115, D-173)" || bad "protected: $(invite "${U}3" "$A" so@staffinvite.test staff)"
 [ "$(invite "${U}3" "$B" new.person@staffinvite.test viewer)" = pending ] && ok "the same email may be invited to another business" || bad "other business"
 # D-173: Zella Voice staff invite up to Manager only; only the business owner makes someone an Admin
 [ "$(invite "${U}3" "$A" admin.person@staffinvite.test admin)/$(invite "${U}1" "$A" admin.person@staffinvite.test admin)/$(invs admin.person@staffinvite.test)" = "ADMIN_OWNER_ONLY/ADMIN_OWNER_ONLY/0" ] \
@@ -130,6 +137,12 @@ ADMINV=$(q "insert into auth.users (id, email, invited_at) values ('$ADMU', 'adm
   && [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ADMINV'")" = 0 ] \
   && ok "finalizer: never an Admin invitation (D-173), nothing changes" || bad "fin admin: $(q "select status from public.business_invitations where id = '$ADMINV'")"
 q "delete from public.business_invitations where id = '$ADMINV'; delete from auth.users where id = '$ADMU'" > /dev/null
+# the finalizer checks again: an invitation saved before that person became (or while they were) a suspended owner or
+# Admin of this business is never marked sent
+PROT=$(q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$A', 'sa@staffinvite.test', 'SA', '$O', 'pending', 'staff', now() + interval '14 days') returning id" | head -1)
+[ "$(fin "${U}3" "$PROT" "$SA")" = MEMBER_ROLE_PROTECTED ] && [ "$(q "select status || '/' || coalesce(auth_user_id::text, '-') from public.business_invitations where id = '$PROT'")" = "pending/-" ] \
+  && ok "finalizer: never for someone who is an owner or Admin of this business, whatever their status; nothing changes" || bad "fin protected: $(fin "${U}3" "$PROT" "$SA")"
+q "update public.business_invitations set status = 'revoked' where id = '$PROT'" > /dev/null
 [ "$(fin "${U}3" "$ID" "$NEWU")" = sent ] && [ "$(q "select status || '/' || auth_user_id from public.business_invitations where id = '$ID'")" = "sent/$NEWU" ] \
   && ok "finalizer: sent, tied to the account of that email" || bad "fin sent"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ID' and user_id = '${U}3' and business_id = '$A' and new_data ->> 'by' = 'platform_admin'

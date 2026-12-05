@@ -51,6 +51,8 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   EMAIL_MISMATCH: [409, "The account for this email address changed meanwhile. Please try again."],
   ALREADY_MEMBER: [409, "That person is already on your team."],
   NOT_FOUND: [404, "Invitation not found"],
+  // the admin finalizer only (sql/zella_admin_staff_invite.sql): an owner or Admin of the business, whatever their status
+  MEMBER_ROLE_PROTECTED: [409, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change."],
 };
 
 export type SendMode = { asPlatformAdmin?: boolean };

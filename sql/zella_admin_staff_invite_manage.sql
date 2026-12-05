@@ -7,7 +7,8 @@
 --   zella_admin_staff_invite_resend(actor, business, invitation, reason): reopens it the way the business app's resend
 --     does (pending, error and reminders cleared, invited now, 14 days to accept). The same limits: RESEND_TOO_SOON
 --     within 10 minutes of an email that went out, and the business's shared counters of 20 an hour and 60 a day
---     (TOO_MANY_INVITES). A failed or expired one takes a seat again, so the plan's seats are checked as for a new
+--     (TOO_MANY_INVITES). While invitation emails are off it is refused (INVITE_EMAILS_OFF, D-187) before any limit or
+--     change: no row change, no audit row, no limit counted. A failed or expired one takes a seat again, so the plan's seats are checked as for a new
 --     invitation (TEAM_LIMIT_REACHED; zella_team_capacity_trg checks inserts only). Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
 --     sql/zella_admin_staff_invite.sql holds it for requests at the same moment). Audit
 --     staff_invitation.resend_requested (status before and after, role, reason, by platform_admin). Nothing is emailed
@@ -24,7 +25,8 @@
 -- changes to one invitation run one at a time. No email address is copied into the audit rows (PRV-1, PRV-7).
 -- Who can do what after it: admins with businesses.manage, through the edge; signed in and signed out callers can't
 -- run either function (SEC-7). The business app is unchanged.
--- Dependencies: sql/zella_admin_staff_invite.sql (its unique index), sql/zella_number_orders.sql (zella_actor_can).
+-- Dependencies: sql/zella_admin_staff_invite.sql (its unique index), sql/zella_number_orders.sql (zella_actor_can),
+-- sql/zella_invite_email_gate.sql (the auth_invite_emails_live switch).
 -- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Deploy: after sql/zella_admin_staff_invite.sql, then owner-provision-business and the web build. Verify:
@@ -41,7 +43,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "e2ecbeea2e982ed8ac0009bfa27904a2",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "37d8091ab7ffb78d50a27c4786199b7c",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -49,6 +51,9 @@ begin
      or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
      or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
+  end if;
+  if not exists (select 1 from public.platform_settings where key = 'auth_invite_emails_live') then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first';
   end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
@@ -69,6 +74,12 @@ begin
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
+  -- D-187: while invitation emails are off, Send again changes nothing (no row change, no audit row, no limit counted).
+  -- The switch's own lock, shared, as zella_resend_invitation takes it (sql/zella_invite_email_gate.sql)
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then
+    raise exception 'INVITE_EMAILS_OFF';
+  end if;
   -- the business app's resend rule (zella_invitation_limits): only after an email actually went out
   if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then raise exception 'RESEND_TOO_SOON'; end if;
   if i.status in ('failed', 'expired') and exists (select 1 from public.business_invitations o where o.business_id = i.business_id
@@ -122,7 +133,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'e2ecbeea2e982ed8ac0009bfa27904a2'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '37d8091ab7ffb78d50a27c4786199b7c'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
