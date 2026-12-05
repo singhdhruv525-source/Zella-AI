@@ -1,0 +1,107 @@
+#!/bin/bash
+# A Stripe Checkout that never reached Stripe no longer holds the business's plan (owner decision D-121, 5 Dec 2026;
+# sql/zella_checkout_never_sent.sql). billing-api releases a checkout it refused before Stripe (a consent mismatch, an
+# interrupted request); the billing worker's sweep releases "preparing" checkouts older than an hour that sent nothing
+# to Stripe. Anything that may have reached Stripe (a session command tried, a session id) keeps the hold.
+# Builds production's state (tests/lib/build_live.sh) on the isolated server only (tests/lib/isolated_guard.sh); never
+# production (QA-1). Fake businesses only (SEC-4). No Stripe call. Each run builds and drops its own database.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZT_DB:-zchecksent_$$_${RANDOM}}; TPL=${ZPG_TEMPLATE:-zlive}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+[ "$DB" != "$TPL" ] || { echo "REFUSED: $DB is the template database" >&2; exit 1; }
+[ "$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select count(*) from pg_database where datname = '$DB'")" = 0 ] \
+  || { echo "REFUSED: $DB already exists; this test only uses a database it creates itself" >&2; exit 1; }
+"$REPO/tests/lib/build_live.sh" $DB > /dev/null || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d $DB)
+q() { "${P[@]}" -c "$1"; }
+code() { "${P[@]}" -f "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+finish() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null; echo "$passes passed, $fails failed"; [ $fails -eq 0 ]; exit $?; }
+F="$REPO/sql/zella_checkout_never_sent.sql"; RB="$REPO/sql/rollback/zella_checkout_never_sent_rollback.sql"
+fnsum() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid::regprocedure::text)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'"; }
+B0=$(fnsum)
+
+# ---- apply: read committed only, twice is the same, rollback twice gives production back
+o=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)
+[[ "$o" == *ISOLATION_REQUIRED* ]] && [ "$(fnsum)" = "$B0" ] && ok "refuses at repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation: $(grep -m1 ERROR <<< "$o")"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && ok "applies on production's state" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; }
+A=$(fnsum)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && ok "applies twice with no change (DB-2)" || bad "second apply"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && ok "rollback gives production's functions back exactly (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && ok "rollback runs twice" || bad "second rollback"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+# a different function by the same name: apply refuses, rollback refuses, nothing changed
+q "create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
+S1=$(fnsum)
+[ "$(code "$F")" = VERSION_MISMATCH ] && [ "$(fnsum)" = "$S1" ] && ok "a different sweep already there: apply refuses (VERSION_MISMATCH), nothing changed" || bad "apply over a different function"
+[ "$(code "$RB")" = ROLLBACK_DRIFT ] && [ "$(fnsum)" = "$S1" ] && ok "rollback refuses a function changed after it (ROLLBACK_DRIFT)" || bad "rollback over a changed function"
+q "drop function public.zella_billing_checkout_sweep_preparing(integer)" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the drift test"
+# both take the billing chain lock first: an apply waits while another session holds it
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_billing_chain', 0)); select pg_sleep(3); select pg_advisory_unlock(hashtextextended('zella_billing_chain', 0))" > /dev/null &
+sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wait
+[ $((t1 - t0)) -ge 1 ] && ok "the apply waits for the billing chain lock (zella_billing_chain)" || bad "no chain lock wait ($((t1 - t0))s)"
+
+# ---- who may call them: the server only
+G=$(q "select string_agg(r || ':' || has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon', 'authenticated', 'service_role']) r,
+  unnest(array['public.zella_billing_checkout_release(uuid,text)', 'public.zella_billing_checkout_sweep_preparing(integer)']) f")
+[ "$G" = "anon:false,anon:false,authenticated:false,authenticated:false,service_role:true,service_role:true" ] && ok "server only: never anon or a signed-in user (SEC-7)" || bad "grants: $G"
+
+# ---- fixtures: fake businesses, each with a plan and one checkout
+mk() {   # <name> <checkout status> <age interval> -> checkout id
+  q "with b as (insert into public.businesses (name, onboarding_status) values ('Test Checkout $1', 'active') returning id),
+     p as (insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats, phone_numbers,
+           locations, languages, idempotency_key, values_hash) select id, 1, 'base', 'monthly', 29900, 200, 400, 1000, 2, 1, 1, array['en'], 'nsent-$1', 'h' from b returning id, business_id)
+     insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key, created_at, updated_at)
+     select business_id, id, 'pay', '$2', 29900, 0, 'nsent-key-$1', now() - interval '$3', now() - interval '$3' from p returning id" | head -1; }
+cmd() {   # <checkout> <kind> <status> <attempts>
+  q "insert into public.billing_outbox (business_id, kind, idempotency_key, method, path, local_kind, local_id, status, attempts, first_sent_at)
+     select business_id, '$2', 'nsent:' || id || ':$2', 'POST', '/v1/customers', 'checkout', id, '$3', $4, case when $4 > 0 then now() end
+       from public.billing_checkouts where id = '$1'" > /dev/null; }
+st() { q "select status from public.billing_checkouts where id = '$1'"; }
+rel() { q "select public.zella_billing_checkout_release('$1', '$2')"; }
+
+# a consent mismatch before anything was sent: released, its queued commands cancelled, audited, plan free
+C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0
+[ "$(rel "$C1" consent_mismatch)/$(st "$C1")" = "released/failed" ] && [ "$(q "select string_agg(status, ',') from public.billing_outbox where local_id = '$C1'")" = cancelled ] \
+  && ok "a checkout refused before Stripe is released: failed, its queued command cancelled" || bad "release: $(st "$C1")"
+[ "$(q "select new_data ->> 'reason' || ',' || (old_data ->> 'status') || ',' || (new_data ->> 'status') from public.audit_logs where action = 'billing.checkout_released' and entity_id = '$C1'")" = "consent_mismatch,preparing,failed" ] \
+  && ok "the release is audited with its reason (DB-13)" || bad "audit row"
+[ "$(q "select count(*) from public.billing_checkouts where business_id = (select business_id from public.billing_checkouts where id = '$C1') and status in ('preparing', 'open', 'expiring', 'completed')")" = 0 ] \
+  && ok "nothing in flight is left for that business: the plan is no longer held" || bad "still in flight"
+[ "$(rel "$C1" consent_mismatch)" = kept ] && ok "a second release changes nothing (kept)" || bad "second release"
+# a setup command already tried (a customer at Stripe) never bills anyone: the checkout is still released
+C2=$(mk two preparing '1 minute'); cmd "$C2" customer sent 1; cmd "$C2" product pending 0
+[ "$(rel "$C2" interrupted)/$(st "$C2")" = "released/failed" ] && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C2'")" = "customer:sent,product:cancelled" ] \
+  && ok "only setup commands reached Stripe (no session): released, the sent one kept as it was" || bad "setup sent: $(st "$C2")"
+# anything that may have reached Stripe as a session keeps the hold
+for s in "sending 1" "sent 1" "held 1" "retry_wait 1" "pending 1"; do
+  C=$(mk "s-${s%% *}" preparing '2 hours'); cmd "$C" checkout_session $s
+  [ "$(rel "$C" stale)/$(st "$C")" = "kept/preparing" ] || bad "a session command ($s) was released"
+done
+ok "a session command that was tried (sending, sent, held, or waiting to retry) keeps the hold"
+C3=$(mk session-id preparing '2 hours'); q "update public.billing_checkouts set stripe_session_id = 'cs_test_fake' where id = '$C3'" > /dev/null
+[ "$(rel "$C3" stale)/$(st "$C3")" = "kept/preparing" ] && ok "a checkout with a Stripe session id keeps the hold" || bad "session id released"
+for s in open expiring completed paid expired failed; do C=$(mk "st-$s" $s '2 hours'); [ "$(rel "$C" stale)/$(st "$C")" = "kept/$s" ] || bad "status $s changed"; done
+ok "only a preparing checkout is released; open, expiring, completed, paid, expired and failed stay as they are"
+[ "$(q "select public.zella_billing_checkout_release(gen_random_uuid(), 'stale')")" = not_found ] && ok "an unknown checkout: not_found" || bad "unknown checkout"
+o1=$("${P[@]}" -c "select public.zella_billing_checkout_release('$C1', 'because')" 2>&1); o2=$("${P[@]}" -c "select public.zella_billing_checkout_release(null, 'stale')" 2>&1)
+[[ "$o1" == *INVALID_INPUT* && "$o2" == *INVALID_INPUT* ]] && ok "a reason outside consent_mismatch, interrupted, stale, or no checkout: INVALID_INPUT" || bad "input checks: $o1 | $o2"
+
+# ---- the sweep: preparing for over an hour with nothing sent; newer ones and ones that reached Stripe are left
+OLD=$(mk sweep-old preparing '2 hours'); NEWC=$(mk sweep-new preparing '10 minutes'); SENT=$(mk sweep-sent preparing '3 hours'); cmd "$SENT" checkout_session sent 1
+N=$(q "select public.zella_billing_checkout_sweep_preparing(50)")
+[ "$(st "$OLD")/$(st "$NEWC")/$(st "$SENT")" = "failed/preparing/preparing" ] && ok "the sweep releases the hour-old checkout that sent nothing, and leaves a newer one and one that reached Stripe" \
+  || bad "sweep: $(st "$OLD")/$(st "$NEWC")/$(st "$SENT")"
+[ "$N" -ge 1 ] && [ "$(q "select new_data ->> 'reason' from public.audit_logs where action = 'billing.checkout_released' and entity_id = '$OLD'")" = stale ] && ok "the sweep counts what it released and audits it as stale" || bad "sweep count $N"
+[ "$(q "select public.zella_billing_checkout_sweep_preparing(50)")" = 0 ] && ok "the sweep run again releases nothing more" || bad "second sweep"
+for i in 1 2 3; do mk "batch-$i" preparing '5 hours' > /dev/null; done
+[ "$(q "select public.zella_billing_checkout_sweep_preparing(2)")" = 2 ] && [ "$(q "select public.zella_billing_checkout_sweep_preparing(0)")" = 1 ] \
+  && ok "the sweep takes at most its batch (at least one), oldest first (SCL-2)" || bad "batch limit"
+
+# ---- the rollback keeps every checkout as it is (released ones stay failed: a record, DB-4)
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ "$(st "$C1")/$(st "$NEWC")" = "failed/preparing" ] \
+  && ok "rollback: production's functions exactly, every checkout row kept as it is" || bad "final rollback"
+finish

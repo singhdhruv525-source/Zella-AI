@@ -1,0 +1,100 @@
+-- Zella Voice: a Stripe Checkout that never reached Stripe no longer holds the business's plan (owner decision D-121,
+-- 5 Dec 2026; BIL-6, NN-6, ARC-4, ARC-5, SEC-7, DB-13, SCL-2).
+-- Purpose: billing_checkouts reserves a checkout as "preparing" before billing-api checks the owner's agreement against
+-- the server's figures. When billing-api refuses then (CONSENT_MISMATCH) or the request stops, nothing has gone to
+-- Stripe, yet the row stays "preparing" and counts as a checkout in flight (one per business,
+-- billing_checkouts_one_open_uidx; the plan step's CHECKOUT_IN_PROGRESS hold in sql/zella_plan_step_guard.sql).
+--   1. zella_billing_checkout_release(checkout, reason): server only. Under the business row lock (the lock a checkout
+--      start takes), a "preparing" checkout with no Stripe session (no stripe_session_id, and no checkout_session or
+--      checkout_expire command that was tried: sending, sent, held, an attempt or a first send) becomes "failed"; its
+--      commands still queued (pending, retry_wait) are cancelled; a billing.checkout_released audit row keeps the
+--      reason (consent_mismatch, interrupted or stale). Setup commands already sent (customer, product, prices) are
+--      kept as they are: they bill no one and the next checkout reuses them. Answers released, kept or not_found.
+--   2. zella_billing_checkout_sweep_preparing(limit): server only. Releases (reason stale) "preparing" checkouts
+--      untouched for over an hour, oldest first, at most the batch (1 to 200, default 50). The billing worker runs it
+--      each time (web/supabase/functions/_shared/billingWorker.ts), so the database-scheduled worker job does it (ARC-5).
+--   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
+-- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
+-- applied). Independent of the owner-pay chain; takes the billing chain lock.
+-- Who can do what after it: nobody new; the two functions are for service_role only (billing-api, the billing worker).
+-- Version guard (DB-3): changes no existing function. Each function it makes must be absent or exactly this file's
+-- version (md5), otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2). Runs only at read committed
+-- (ISOLATION_REQUIRED) and takes the billing chain lock (zella_billing_chain) before the version check.
+-- Verify: tests/checkout_never_sent/run.sh. Rollback: sql/rollback/zella_checkout_never_sent_rollback.sql (drops the two
+-- functions; keeps every checkout, command and audit row as it is, DB-4).
+-- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- one apply or rollback of the billing chain at a time
+
+do $$
+declare s text;
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "6e704df88c6e441deb940145eee8ac44",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
+begin
+  if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
+    raise exception 'VERSION_MISMATCH: billing_checkouts and billing_outbox are needed (sql/zella_stripe_checkout.sql)';
+  end if;
+  for s in select jsonb_object_keys(owned) loop
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
+      raise exception 'VERSION_MISMATCH: a different % already exists', s;
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.zella_billing_checkout_release(p_checkout_id uuid, p_reason text) returns text
+language plpgsql security definer set search_path = public as $$
+declare c public.billing_checkouts; v_biz uuid;
+begin
+  if p_checkout_id is null or p_reason is null or p_reason not in ('consent_mismatch', 'interrupted', 'stale') then raise exception 'INVALID_INPUT'; end if;
+  select business_id into v_biz from public.billing_checkouts where id = p_checkout_id;
+  if v_biz is null then return 'not_found'; end if;
+  -- the business row lock a checkout start takes, then the checkout itself
+  perform 1 from public.businesses where id = v_biz for update;
+  select * into c from public.billing_checkouts where id = p_checkout_id for update;
+  if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
+  -- a session command that was tried may have made a session at Stripe: the hold stays (fails closed)
+  if exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = c.id
+               and o.kind in ('checkout_session', 'checkout_expire')
+               and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)) then
+    return 'kept';
+  end if;
+  update public.billing_outbox set status = 'cancelled', updated_at = now()
+   where local_kind = 'checkout' and local_id = c.id and status in ('pending', 'retry_wait');
+  update public.billing_checkouts set status = 'failed', updated_at = now() where id = c.id;
+  insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+  values (c.business_id, null, 'billing.checkout_released', 'billing_checkout', c.id, jsonb_build_object('status', 'preparing'),
+          jsonb_build_object('status', 'failed', 'reason', p_reason));
+  return 'released';
+end $$;
+
+create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer
+language plpgsql security definer set search_path = public as $$
+declare r record; n integer := 0;
+begin
+  for r in select id from public.billing_checkouts where status = 'preparing' and updated_at < now() - interval '1 hour'
+            order by updated_at, id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
+    if public.zella_billing_checkout_release(r.id, 'stale') = 'released' then n := n + 1; end if;
+  end loop;
+  return n;
+end $$;
+
+revoke all on function public.zella_billing_checkout_release(uuid, text) from public, anon, authenticated;
+revoke all on function public.zella_billing_checkout_sweep_preparing(integer) from public, anon, authenticated;
+grant execute on function public.zella_billing_checkout_release(uuid, text) to service_role;
+grant execute on function public.zella_billing_checkout_sweep_preparing(integer) to service_role;
+
+do $$
+declare s text;
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "6e704df88c6e441deb940145eee8ac44",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
+begin
+  for s in select jsonb_object_keys(made) loop
+    if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version', s; end if;
+  end loop;
+end $$;
+commit;

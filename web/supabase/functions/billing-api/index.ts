@@ -265,17 +265,28 @@ export async function handle(req: Request): Promise<Response> {
       if (publishable instanceof Response) return publishable;
       // the words again, from the database's own figures for THIS checkout, before anything reaches Stripe (Stripe already
       // taking a payment needs none)
+      // a checkout refused or stopped before Stripe is released, so it never holds the plan (owner decision D-121): the
+      // database releases it only if nothing that could bill reached Stripe, and a failed release changes nothing here
+      const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason }).catch(() => null);
       if (start.status !== "completed" && !(await consentMatches(consentHashSent, { kind: "plan", todayMinor: start.amount_minor, autopay,
-          renewalMinor: start.renewal_minor, addonsMinor: Number(start.addons_minor ?? 0) }))) return refuse("CONSENT_MISMATCH", 409);
-      if (wantHosted && start.status === "preparing") await rpc("zella_billing_checkout_use_hosted", { p_checkout_id: checkout });
+          renewalMinor: start.renewal_minor, addonsMinor: Number(start.addons_minor ?? 0) }))) {
+        if (start.status === "preparing") await release("consent_mismatch");
+        return refuse("CONSENT_MISMATCH", 409);
+      }
       // customer, product, prices, session: one after the other, each from the outbox with its stored body and key
       if (start.status === "preparing") {
-        await rpc("zella_billing_checkout_continue", { p_checkout_id: checkout, p_livemode: stripe.livemode });
-        for (let i = 0; i < 6; i++) {
-          const rows = await rpc("zella_billing_checkout_next_command", { p_checkout_id: checkout }) as string | null;
-          if (!rows) break;
-          const r = await sendOutboxNow(rpc, stripe, rows);
-          if (r !== "sent") break;
+        try {
+          if (wantHosted) await rpc("zella_billing_checkout_use_hosted", { p_checkout_id: checkout });
+          await rpc("zella_billing_checkout_continue", { p_checkout_id: checkout, p_livemode: stripe.livemode });
+          for (let i = 0; i < 6; i++) {
+            const rows = await rpc("zella_billing_checkout_next_command", { p_checkout_id: checkout }) as string | null;
+            if (!rows) break;
+            const r = await sendOutboxNow(rpc, stripe, rows);
+            if (r !== "sent") break;
+          }
+        } catch (e) {
+          await release("interrupted");
+          throw e;
         }
       }
       const { row, session } = await ourSession(rpc, stripe, business, checkout);
