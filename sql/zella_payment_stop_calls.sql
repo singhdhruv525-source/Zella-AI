@@ -43,7 +43,7 @@ declare s text; d text;
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
     'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', '6727ddc4448bfeedace8287344a7116b'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-                           "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"}';
+                           "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.assistant_deliveries') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_call_limits.sql first';
