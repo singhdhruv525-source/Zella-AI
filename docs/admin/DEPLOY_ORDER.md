@@ -278,7 +278,9 @@ takes it too (`tests/onboarding_pack_90_days/run.sh`).
   also waits on its own prerequisites: `zella_contact_window.sql` (needed through `zella_business_clock.sql` and
   `zella_ai_dates.sql`) and `zella_live_switches.sql` (step 0) both replace `zella_prepare_sms` and
   `zella_claim_callbacks`; that order is decided and built in pull request #237 (live switches first, contact window on
-  top). money_dates itself is left for later.
+  top). money_dates itself is left for later. It is also applied after `sql/zella_payment_stop_calls.sql` (R12c,
+  engineering order of 5 Dec 2026): when it is rebuilt, its `zella_call_gate` guard must accept R12c's version
+  (`91549aa5a536820f8bc3cd4e1090551a`) and its new gate must keep the payment stop.
 
 Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
 `zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
@@ -503,8 +505,13 @@ turns the stop on.
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Verify: `select count(*) from pg_trigger where tgname =
    'zella_payment_stop_guard';` gives 89.
-3. The later parts (R12c to R12e) come after step 2, each with its own approval.
-4. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1. It replaces `zella_call_gate` and `zella_assistant_for_call`
+   from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
+   `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
+   dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
+   'payment_stopped';` answers.
+4. The later parts (R12d, R12e) come after step 3, each with its own approval.
+5. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

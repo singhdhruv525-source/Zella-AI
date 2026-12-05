@@ -575,6 +575,10 @@ most often needed:
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
   cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
   new table with `business_id` must be added to the list, or the file refuses to apply.
+- **R12c (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
+  `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
+  with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
+  accept R12c's gate (engineering order from the main session, not an owner decision).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
