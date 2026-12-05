@@ -49,11 +49,15 @@ CB=$(q "select coalesce((select counts #>> '{stopped,automations}' from public.p
   && ok "in message only and stopped: still refused, and the check is counted for the payment stop" || bad "both: $(q "select counts::text from public.payment_stop_events where business_id = '$C'")"
 [ "$(state "$MA" paused)" = true ] && [ -n "$(state "$MA" since)" ] && ok "its member reads the pause and since when (any role)" || bad "state on"
 [ "$(state "$MB" paused)" = NOT_ALLOWED ] && ok "another business's member can't read it (TEN-3)" || bad "state other"
+# main for #683's banner words: the reason, from the one check, to the business's own members only (TEN-3)
+[ "$(state "$MA" reason)" = past_due ] && ok "its member reads the reason (past_due) while paused" || bad "reason: $(state "$MA" reason)"
+[ "$(state "$MB" reason)" = NOT_ALLOWED ] && ok "a member of another business never gets this business's reason" || bad "reason other: $(state "$MB" reason)"
 [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_state('$A')" 2>&1)" == *"permission denied"* ]] && ok "signed out can't" || bad "anon"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_message_only('$A')" 2>&1)" == *"permission denied"* ]] && ok "zella_message_only stays server only" || bad "mo grants"
 # paid
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && [ "$(state "$MA" paused)" = false ] && ok "paid: automations run again at once" || bad "paid"
+[ "$(state "$MA" reason)" = "" ] && ok "paid: no reason given once it isn't paused" || bad "reason after paid: $(state "$MA" reason)"
 # rollback
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_message_only* ]] && ok "R12a's rollback refuses while zella_message_only asks its check" || bad "R12a rb"
