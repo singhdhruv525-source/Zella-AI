@@ -403,6 +403,8 @@ begin
   update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
          waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
   delete from public.google_profile_candidates where business_id = p_business_id;
+  -- a sign-in started before the disconnect can't finish after it and connect again: its state is used up (kept)
+  update public.oauth_states set used_at = now() where business_id = p_business_id and provider = 'google_profile' and used_at is null;
   -- a post a worker claimed but has not yet sent (no final check for this claim) goes back to wait, its attempt given
   -- back; the worker's final check then refuses it (zella_review_post_begin). One already past that check may be at
   -- Google: it keeps its claim and its result is recorded as it is (ARC-4, D-90.3)
@@ -574,7 +576,8 @@ begin
     'link', case when s.business_id is null then null else jsonb_build_object('title', s.location_title, 'verification', s.verification,
               'verified_at', s.verified_at, 'waiting_since', s.waiting_since) end,
     'waiting', (select count(*) from public.reviews r where r.business_id = p_business_id and r.provider = 'google' and r.status = 'approved'
-                  and r.google_location_id is distinct from public.zella_google_profile_usable(p_business_id)),
+                  -- a reply of unknown origin (no location) never posts, so it is waiting whatever is linked
+                  and (r.google_location_id is null or r.google_location_id is distinct from public.zella_google_profile_usable(p_business_id))),
     'can_connect', public.zella_google_profile_can_connect(p_business_id),
     'live', coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false));
 end $fn$;
