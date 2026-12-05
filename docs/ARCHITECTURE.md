@@ -3460,6 +3460,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-178 | A STOP to the shared Zella Voice texting number stops texts from every business that texted that person; its own fix. | §9, `NN-8` |
 | D-179 | The G4 work envelope is rolled out one queue at a time; once a queue has moved, a completion without a claim token is refused. | §6.9, `TEN-13` |
 | D-180 | A failed call report is never dropped: with a known number, the urgent callback task is created for that business and the unknown call ID recorded for investigation; with no number, a platform alert. | §11, `TEN-12` |
+| D-181 | A Zella Voice admin may not move an existing business Admin down; only the business owner changes an Admin's role. Adds to D-173. | REQ-LC-06 |
+| D-182 | An upgrade's prorated difference is always paid. If Stripe permanently refuses the top-up bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once paid (D-161, `BIL-4`). | §17 |
 
 ### 23.3 Rulebook alignment
 

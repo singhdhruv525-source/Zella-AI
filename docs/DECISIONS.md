@@ -199,6 +199,8 @@ Not found (no record anywhere).
 | [D-178](#d-178) | 5 Dec 2026 | Decided | STOP to the shared Zella Voice texting number | its own fix PR, not built yet |
 | [D-179](#d-179) | 5 Dec 2026 | Decided | G4 work envelope rollout | G4 work, being built |
 | [D-180](#d-180) | 5 Dec 2026 | Decided | A failed call report is never dropped (F-17) | not built yet |
+| [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
+| [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 
 ## Each decision
 
@@ -921,6 +923,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-180
 
 **A failed call report is never dropped (F-17).** A failed call report is never dropped. When the caller's phone number is known, the urgent callback task is created for that business and the unknown call ID is recorded for investigation. When no number is known, a platform alert is raised. _(5 Dec 2026; Decided; rules: AUT-4, TEN-12, AI-20, OBS-2; not built yet)_
+
+### D-181
+
+**Zella Voice admins can't move a business Admin down.** A Zella Voice admin may not change the role of an existing business Admin; only the business owner changes an Admin's role. Adds to D-173. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open))_
+
+### D-182
+
+**A failed top-up bill for an upgrade.** The customer always pays the prorated difference for an upgrade. If Stripe permanently refuses the top-up bill, the upgrade is not granted for free: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Goes with D-161 and BIL-4. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4, BIL-8, OBS-2; not built; payments PR)_ Owner's words: "pro rata will calculate that on the basis of that he needs too pay rest of the amount" (5 Dec 2026).
 
 ## Needs a number or conflicts
 
