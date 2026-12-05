@@ -242,7 +242,7 @@ test("the builder has the steps across the top, the live preview and exactly one
   assert.doesNotMatch(wiz, /role="progressbar"/, "the rail replaces the progress bar");
   // Save and exit moved to the slim header as a secondary button
   assert.match(wiz, /className="owner-secondary-button" disabled=\{saving\} onClick=\{\(\) => run\(\(\) => onClose\(true\)\)\}>\s*Save and exit/);
-  const footer = wiz.slice(wiz.indexOf('<div className="wiz-footer">'));
+  const footer = wiz.slice(wiz.indexOf('<div className="wiz-footer"'));
   assert.equal((footer.match(/owner-primary-button/g) ?? []).length, 2, "Finish or Save and continue, one at a time");
 });
 
