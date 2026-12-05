@@ -38,8 +38,8 @@ export default function SwitchesView({ ctx }) {
   useEffect(() => { if (stopAsked && r.data) firstStop.current?.focus(); }, [stopAsked, r.data]);
   const done = (text) => { ctx.say(text); r.reload(); ctx.refreshToday(); };
   const d = r.data;
-  const approverWords = d?.approver ? "Only the owner or the partner turns a switch off, with OFF typed and a reason. Turning one on needs both of them: one asks, the other approves. Always one business first."
-    : "Only the owner or the partner turns a switch off. You can ask them to stop something: it sends a request to both and stops nothing by itself. Turning one on needs both of them.";
+  const approverWords = d?.approver ? "Either Zella Voice owner turns a switch off, with OFF typed and a reason. Turning one on needs the two owners: one asks, the other approves. Always one business first."
+    : "Either Zella Voice owner turns a switch off. You can ask them to stop something: it sends a request to both owners and stops nothing by itself. Turning one on needs the two owners.";
 
   return (
     <>
@@ -68,7 +68,7 @@ export default function SwitchesView({ ctx }) {
           return (
             <>
               <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
-              {!d.partner_set && <p className="ap-note"><b>No partner named yet.</b> Switching on needs the owner and the partner, so nothing can be switched on until the owner names one.</p>}
+              {!d.partner_set && <p className="ap-note"><b>The second Zella Voice owner isn&apos;t named yet.</b> Switching on needs the two owners, so nothing can be switched on until the second owner is named.</p>}
               {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} busy={canceling} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={() => cancel(q)} />)}
               {!asks && unavailable("the asks to stop")}
               {(asks ?? []).map((s) => (
@@ -107,10 +107,10 @@ export default function SwitchesView({ ctx }) {
                   </div>
                 </div>
               ))}
-              {d.approver === false && <p className="ap-muted">Ask to stop sends a request to the owner and the partner. Stops nothing by itself.</p>}
+              {d.approver === false && <p className="ap-muted">Ask to stop sends a request to the two Zella Voice owners. Stops nothing by itself.</p>}
               <div className="ap-card">
                 <h3>One business</h3>
-                <p className="ap-muted">Put one business on message only: its receptionist takes messages and books nothing. Returning it to full service needs both the owner and the partner.</p>
+                <p className="ap-muted">Put one business on message only: its receptionist takes messages and books nothing. Returning it to full service needs the two Zella Voice owners.</p>
                 {!messageOnly && unavailable("which businesses are on message only")}
                 {(messageOnly ?? []).map((m) => (
                   <div key={m.business_id} className="ap-srow">
@@ -158,14 +158,14 @@ export default function SwitchesView({ ctx }) {
 function Request({ q, me, busy, onDecide, onCancel }) {
   const owner = (q.approvals ?? []).find((a) => a.as === "owner");
   const partner = (q.approvals ?? []).find((a) => a.as === "partner");
-  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "Owner" : "Partner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-    : <span>{who === "owner" ? "Owner" : "Partner"}, {q.waiting_for === "owner_and_partner" || q.waiting_for === who ? "waiting" : "not needed"}</span>;
+  const slot = (who, a) => a ? <span className="y">{who === "owner" ? "First owner" : "Second owner"}, {a.email}, approved {new Date(a.at).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+    : <span>{who === "owner" ? "First owner" : "Second owner"}, {q.waiting_for === "owner_and_partner" || q.waiting_for === who ? "waiting" : "not needed"}</span>;
   return (
     <div className="ap-wait" data-request={q.id}>
       <div>
         <div className="ap-eyebrow">Request waiting</div>
         <h3>{q.key === "full_service" ? `Return ${q.business_name ?? "a removed business"} to full service` : `Switch on ${switchName(q.key)} ${q.business_name ? `for ${q.business_name} only` : "for every business"}`}</h3>
-        <p className="ap-muted">Asked by {q.requested_by_email ?? "a former admin"}: {q.reason}. {q.mine ? "You asked for this, so the other one approves." : me ? "" : "Only the owner and the partner approve."}</p>
+        <p className="ap-muted">Asked by {q.requested_by_email ?? "a former admin"}: {q.reason}. {q.mine ? "You asked for this, so the other Zella Voice owner approves." : me ? "" : "Only the two Zella Voice owners approve."}</p>
         <div className="ap-slots">{slot("owner", owner)}{slot("partner", partner)}</div>
       </div>
       <div className="acts">
@@ -184,7 +184,7 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
         eyebrow={<span className="zp-tag d">Stops at once</span>}
         what={[dialog.businessId ? ["support_agent", "Its receptionist keeps answering and taking messages"] : ["block", `Stops ${name} at once for every business`],
           dialog.businessId ? ["event_busy", "It stops booking, changing appointments and contacting customers"] : null,
-          ["group", "Turning it back on needs the owner and the partner"]]}
+          ["group", "Turning it back on needs the two Zella Voice owners"]]}
         confirmLabel={dialog.businessId ? "Put on message only" : "Turn off now"} onClose={onClose}
         onConfirm={async ({ reason, word }) => {
           const r = await callOwnerFunction("live_switch_off", { key: dialog.key, businessId: dialog.businessId, confirm: word, reason });
@@ -199,7 +199,7 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
   if (dialog.kind === "ask_stop") {
     return (
       <GuardConfirm tone="danger" icon="front_hand" title={dialog.businessId ? "Ask for message only" : `Ask to stop ${name}`} confirmLabel="Send the request" onClose={onClose}
-        what={[["send", "Sends a request to the owner and the partner"], ["pan_tool", "Stops nothing by itself: nothing stops until one of them turns it off"]]}
+        what={[["send", "Sends a request to the two Zella Voice owners"], ["pan_tool", "Stops nothing by itself: nothing stops until either owner turns it off"]]}
         onConfirm={async ({ reason }) => {
           const r = await callOwnerFunction("live_switch_ask_stop", { key: dialog.key, businessId: dialog.businessId, reason });
           done(askStopWords(r));
@@ -211,10 +211,10 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
   if (dialog.kind === "request") {
     return (
       <GuardConfirm tint="core" icon="toggle_on" title={dialog.businessId ? `Ask to return ${name} to full service` : `Ask to turn on ${name}`} confirmLabel="Ask for approval" onClose={onClose}
-        what={[["checklist", "Say what was checked"], ["group", "Nothing changes until the owner and the partner both approve"], ["person_off", "You can't approve your own request"]]}
+        what={[["checklist", "Say what was checked"], ["group", "Nothing changes until the two Zella Voice owners both approve"], ["person_off", "You can't approve your own request"]]}
         onConfirm={async ({ reason }) => {
           await callOwnerFunction("live_switch_request", { key: dialog.key, businessId: dialog.businessId, reason });
-          done("Asked. Nothing changes until the owner and the partner both approve.");
+          done("Asked. Nothing changes until the two Zella Voice owners both approve.");
         }}>
       </GuardConfirm>
     );
@@ -248,8 +248,8 @@ function SwitchDialog({ dialog, onClose, done, onAsked }) {
         const r = await callOwnerFunction("live_switch_decide", { id: q.id, approve: dialog.approve, confirm: word, reason });
         done(switchDecideWords(r, dialog.approve));
       }}>
-      {dialog.approve && <Alert tone="n" title="Switching on needs the owner and the partner">It switches on at once if the other one has already said yes; otherwise your yes waits for theirs.</Alert>}
-      <Approvals>{slot("owner", "Owner", false)}{slot("partner", "Partner", true)}</Approvals>
+      {dialog.approve && <Alert tone="n" title="Switching on needs the two Zella Voice owners">It switches on at once if the other owner has already said yes; otherwise your yes waits for theirs.</Alert>}
+      <Approvals>{slot("owner", "First owner", false)}{slot("partner", "Second owner", true)}</Approvals>
       <BeforeAfter label={switchName(q.key)} now="Off" after={dialog.approve ? scope : "Stays off"} danger={!dialog.approve} />
       <IconRows><IconRow icon="person" label="Asked by" value={q.requested_by_email ?? "A former admin"} /><IconRow icon="chat" label="Why" value={q.reason} /></IconRows>
     </GuardConfirm>

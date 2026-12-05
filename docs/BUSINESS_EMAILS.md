@@ -86,6 +86,7 @@ Draft wording, waiting for the owner's approval: `docs/admin/EMAIL_DRAFTS_LOCATI
 | Code | Email | Sent when | Can be switched off |
 |---|---|---|---|
 | N1 | Notification | a notification someone gets by email (summaries, warnings, urgent alerts) | Yes |
+| N2 | Emergency reported | an emergency is reported on a call: when, on the business's clock, and a link to the call, no caller details (owner decisions, 4 Dec 2026) | No, always sent to owners and admins |
 
 ### Account and setup
 
