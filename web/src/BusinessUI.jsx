@@ -1,6 +1,6 @@
 import { Component, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useDialogFocus } from "./useDialogFocus";
+import { dialogBoxFocus, useDialogFocus } from "./useDialogFocus";
 import { usePhoneLayout } from "./navigation/usePhoneLayout";
 import { BottomSheet } from "./navigation/BottomSheet";
 
@@ -63,7 +63,7 @@ export function Modal(props) {
 
 function CentredModal({ title, description, onClose, children, footer, busy, wide, icon, tone }) {
   // focus moves in when it opens, Tab stays inside, Escape closes (unless busy), focus returns to the opener
-  const dialogRef = useDialogFocus(onClose, busy);
+  const dialogRef = useDialogFocus(onClose, busy, { initial: dialogBoxFocus });
 
   // Stop the page behind from scrolling while the box is open.
   useEffect(() => {

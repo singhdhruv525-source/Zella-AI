@@ -3,11 +3,14 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials, personName } from "./BusinessUI";
 import { formatDay, formatTime, timeAgoLabel, todayInput, zonedDateTime } from "./businessTime";
 import { Empty, Notice, PAGE_SIZE, PageHead, Pager, Segment, clock, explain, loadPeople, plural, useLoad, callResult } from "./BusinessShared";
-import { EscalationControls, Transcript, isOpenEscalation } from "./BusinessProfile";
+import { EscalationControls, HandOver, Transcript, isOpenEscalation } from "./BusinessProfile";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { CB_REASON, when } from "./BusinessWork";
 import { useServerPages } from "./crm/paging";
 import { formatPhone } from "./lib/format";
+import { alertEmailWords, callFromLink } from "./emergencyEmailState";
+import { CALL_FACT, NARROW_PHONE_QUERY, callFacts } from "./callCard.js";
+import { useMatchMedia } from "./navigation/usePhoneLayout.js";
 
 /* Every call, what came of it, and who is looking after it. */
 
@@ -23,6 +26,35 @@ export const recordingAllowed = (call) => call.recording_url !== undefined
   ? Boolean(call.recording_url) && call.metadata?.recording_consent !== false
   : Boolean(call.recording_allowed);
 
+// The emergency email for this call, as the outbox really has it (owner decisions, 4 Dec 2026; UX-2). Asked only for a
+// call the AI receptionist handed over as an emergency. Before sql/zella_emergency_alert_email.sql is applied the read
+// doesn't exist and nothing is shown.
+function EmergencyEmail({ call, tz }) {
+  const isEmergency = call.escalation_reason === "emergency";
+  const state = useLoad(async () => {
+    if (!isEmergency) return null;
+    const { data, error } = await supabase.rpc("zella_call_alert_email", { p_call_id: call.id });
+    if (error?.code === "PGRST202") return null;
+    if (error) throw error;
+    return data;
+  // asked again whenever the call's details are read again (a new call object), so an open dialog doesn't keep showing
+  // "queued" after the emails went; useLoad drops an older answer that arrives late
+  }, [call, isEmergency]);
+  if (!isEmergency) return null;
+  if (state.loading && !state.data) return <section aria-live="polite"><h3 className="ba-sub">Emergency email</h3><p className="ba-muted">Checking the emergency email…</p></section>;
+  if (state.error) return <section><h3 className="ba-sub">Emergency email</h3><Notice plain error={`Couldn't check the emergency email. ${state.error}`} onRetry={state.reload} /></section>;
+  const last = state.data?.last_sent_at ? `${formatDay(state.data.last_sent_at, tz)}, ${formatTime(state.data.last_sent_at, tz)}` : null;
+  const words = alertEmailWords(state.data, last);
+  if (!words) return null;
+  return (
+    <section aria-live="polite">
+      <h3 className="ba-sub">Emergency email</h3>
+      <div className="ba-kn-head"><Pill tone={words.tone}>{words.label}</Pill></div>
+      <p className="ba-item-text">{words.text}</p>
+    </section>
+  );
+}
+
 function CallDetail({ call, person, followUps, roster, workspace, onClose, onChanged, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
   const [busy, setBusy] = useState("");
@@ -33,6 +65,11 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
   const [lead, setLead] = useState(null);
   const missed = call.status === "missed";
   const number = person?.phone ?? call.from_number;
+  // under 640 wide Call back is the one primary button, pinned to the bottom of the sheet within thumb reach (D-82)
+  const narrow = useMatchMedia(NARROW_PHONE_QUERY);
+  const pinCallBack = Boolean(narrow && number);
+  const facts = callFacts(call, { result: callResult(call.status), length: clock(call.duration_seconds),
+    outcome: call.outcome ? { label: OUTCOMES[call.outcome], tone: OUTCOME_TONE[call.outcome] } : null });
 
   async function run(key, work, message, after) {
     setBusy(key);
@@ -66,21 +103,25 @@ function CallDetail({ call, person, followUps, roster, workspace, onClose, onCha
 
   return (
     <Modal wide title={personName(person) ?? (call.from_number ? formatPhone(call.from_number) : "Unknown caller")} onClose={onClose} busy={Boolean(busy)}
-      description={`${call.direction === "outbound" ? "Outgoing" : "Incoming"} call, ${formatDay(call.created_at, tz)}, ${formatTime(call.created_at, tz)}`}>
+      description={`${call.direction === "outbound" ? "Outgoing" : "Incoming"} call, ${formatDay(call.created_at, tz)}, ${formatTime(call.created_at, tz)}`}
+      sheet={pinCallBack ? "half" : undefined}
+      footer={pinCallBack ? <a className="ba-btn primary ba-call-primary" href={`tel:${number}`}><Icon name="call" size="sm" />Call back</a> : undefined}>
       <div className="ba-modal-body">
         {error && <p className="ba-error" role="alert">{error}</p>}
-        {isOpenEscalation(call) && <div className="ba-banner alert" role="alert"><span><strong>Needs a person.</strong> {call.escalation_reason || "The AI receptionist handed this call over."}</span></div>}
+        {isOpenEscalation(call) && <HandOver reason={call.escalation_reason} />}
+        <EmergencyEmail call={call} tz={tz} />
 
-        <div className="ba-kn-head">
-          <Pill tone={callResult(call.status).tone}>{callResult(call.status).label}</Pill>
-          <Pill>{call.ai_handled ? "AI receptionist" : "Team"}</Pill>
-          <Pill>{clock(call.duration_seconds)}</Pill>
-          {call.outcome && <Pill tone={OUTCOME_TONE[call.outcome]}>{OUTCOMES[call.outcome]}</Pill>}
-          {number && <a className="ba-btn sm" href={`tel:${number}`}><Icon name="call" size="sm" />Call back</a>}
-          {person ? <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}><Icon name="person" size="sm" />Open profile</button>
-            : number && <button type="button" className="ba-btn sm" onClick={() => setLead({ first: "", last: "" })}><Icon name="person_add" size="sm" />Create lead</button>}
-          <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
-          {missed && !call.metadata?.followed_up_at && <button type="button" className="ba-btn sm" disabled={Boolean(busy)} onClick={followedUp}>Mark followed up</button>}
+        <div className="ba-call-head">
+          <dl className="ba-call-facts">
+            {facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd>{f.tone === undefined ? f.value : <Pill tone={f.tone}>{f.value}</Pill>}</dd></div>)}
+          </dl>
+          <div className="ba-call-actions">
+            {number && !pinCallBack && <a className="ba-btn sm" href={`tel:${number}`}><Icon name="call" size="sm" />Call back</a>}
+            {person ? <button type="button" className="ba-btn sm" onClick={() => onOpenPerson(person.id)}><Icon name="person" size="sm" />Open profile</button>
+              : number && <button type="button" className="ba-btn sm" onClick={() => setLead({ first: "", last: "" })}><Icon name="person_add" size="sm" />Create lead</button>}
+            <button type="button" className="ba-btn sm" onClick={() => setCb({ date: todayInput(tz), time: "10:00" })}>Schedule callback</button>
+            {missed && !call.metadata?.followed_up_at && <button type="button" className="ba-btn sm" disabled={Boolean(busy)} onClick={followedUp}>Mark followed up</button>}
+          </div>
         </div>
 
         {lead && (
@@ -205,7 +246,14 @@ const FILTERS = [["all", "All"], ["answered", "Answered"], ["missed", "Missed"],
 export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, transcriptsOnly }) {
   const tz = workspace.timezone;
   const [filter, setFilter] = useState("all");
-  const [openId, setOpenId] = useState(null);
+  // a link from the emergency email opens its call (/app/calls?call=<id>); the id is then taken out of the address
+  const [openId, setOpenId] = useState(() => (typeof window === "undefined" ? null : callFromLink(window.location.search)));
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("call")) return;
+    url.searchParams.delete("call");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, []);
   const roster = useRoster(workspace);
   // B3-05: filtered and paged by the server across the whole call history. The list carries no transcripts or
   // recording links; the call that is opened is read in full from calls_view, under the same privacy rules.
@@ -240,6 +288,7 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
       <Notice error={error} onRetry={reload} />
       {people.error && <Notice error="Couldn't load the names for these calls. Numbers are shown instead." onRetry={people.reload} />}
       {openId && detail.error && <Notice error={`Couldn't open that call. ${detail.error}`} onRetry={detail.reload} />}
+      {openId && !detail.loading && !detail.error && detail.data === null && <Notice plain error="That call isn't in this business, or you can't see it." />}
       {!transcriptsOnly && <CallSuggestions workspace={workspace} refreshKey={refreshKey} onNotice={onNotice} />}
       <section className="ba-panel">
         {list.loading && !list.data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div> : list.status === "failed" ? null : !visible.length ? (
@@ -248,7 +297,7 @@ export function CallsPage({ workspace, refreshKey, onNotice, onOpenPerson, trans
           <>
             <div className="ba-table-wrap" tabIndex={0}>
               <table className="ba-table ba-calls-table">
-                <thead><tr><th>Caller</th><th>When</th><th>Result</th><th>Handled by</th><th>Length</th><th>Outcome</th><th>Assigned to</th><th /></tr></thead>
+                <thead><tr><th>Caller</th><th>When</th><th>{CALL_FACT.result}</th><th>{CALL_FACT.handledBy}</th><th>{CALL_FACT.length}</th><th>{CALL_FACT.outcome}</th><th>Assigned to</th><th /></tr></thead>
                 <tbody>
                   {visible.map((c) => {
                     const person = data.people[c.customer_id];
