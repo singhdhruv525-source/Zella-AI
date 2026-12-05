@@ -2,7 +2,7 @@
 -- Business A (trusted, bound) and Business B (owns the foreign record). Each case raises on failure and prints PASS.
 \set ON_ERROR_STOP on
 -- the red run (without the file) stops part way: start from a clean slate
-drop function if exists public.zt6_entry();
+drop function if exists public.zt6_entry(); drop function if exists public.zt6_member_entry();
 drop function if exists public.zt6_lost(); drop function if exists public.zt6_adapter_path();
 drop function if exists public.zt6_keys(); drop function if exists public.zt6_values();
 delete from public.customers where business_id in ('6a000000-0000-4000-8000-00000000000a', '6a000000-0000-4000-8000-00000000000b');
@@ -21,21 +21,22 @@ create function public.zt6_values() returns void language sql as 'select';
 -- An entry function in the shape every caller uses (path a): the guarded work runs in a subtransaction; a
 -- TENANT_MISMATCH refusal rolls that work back, is recorded, and the function answers with a code.
 create function public.zt6_entry() returns text language plpgsql security definer set search_path = public as $$
-declare v_msg text; v_det text; v_state text;
+declare v_ctx jsonb; v_msg text; v_state text;
 begin
   begin
     insert into public.customers (business_id, first_name, phone) values ('6a000000-0000-4000-8000-00000000000b', 'zt6 refused write', '+15555550103');
-    perform public.zella_refuse_tenant_mismatch(jsonb_build_object('function', 'zt6_entry', 'reason', 'customer_other_business',
+    v_ctx := jsonb_build_object('function', 'zt6_entry', 'reason', 'customer_other_business',
       'actor_kind', 'worker', 'business_id', '6a000000-0000-4000-8000-00000000000A', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
       'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb', 'phone', '+15555550102', 'digits', '5555550102',
                                 'email', 'ann@example.com', 'provider_message_id', '6a000000-0000-4000-8000-00000000a1ad', 'note', 'two words', 'count', 7,
-                                'dashed', '555-555-0102', 'dotted', '555.555.0102')));
+                                'dashed', '555-555-0102', 'dotted', '555.555.0102'));
+    perform public.zella_refuse_tenant_mismatch(v_ctx);
     return 'not refused';
   exception when others then
-    get stacked diagnostics v_msg = message_text, v_det = pg_exception_detail, v_state = returned_sqlstate;
+    get stacked diagnostics v_msg = message_text, v_state = returned_sqlstate;
     if v_msg not like 'TENANT_MISMATCH%' then raise; end if;
     if v_state <> '23514' or v_msg <> 'TENANT_MISMATCH: customer_other_business' then raise exception 'wrong refusal: % %', v_state, v_msg; end if;
-    perform public.zella_record_tenant_mismatch(v_det::jsonb);
+    perform public.zella_record_tenant_mismatch(v_ctx);   -- the context it gave, never the error's detail
     return 'refused';
   end;
 end $$;
@@ -200,5 +201,43 @@ do $$ begin
   end if;
 end $$;
 select 'PASS a business export never includes the log or any table with an other_business_id column';
-drop function public.zt6_entry(); drop function public.zt6_lost(); drop function public.zt6_adapter_path();
+-- A signed in member's entry point (path a, security definer): the member never sees the other business or its record
+-- IDs in the error, and the record still holds them, because the entry point records the context it gave to the
+-- refusal, never the error's detail (which is redacted for a signed in person, SEC-14).
+create function public.zt6_member_entry() returns text language plpgsql security definer set search_path = public as $$
+declare v_ctx jsonb; v_msg text; v_det text;
+begin
+  v_ctx := jsonb_build_object('function', 'zt6_member_entry', 'reason', 'customer_other_business', 'actor_kind', 'member',
+    'business_id', '6a000000-0000-4000-8000-00000000000a', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
+    'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb'));
+  begin
+    perform public.zella_refuse_tenant_mismatch(v_ctx);
+    return 'not refused';
+  exception when others then
+    get stacked diagnostics v_msg = message_text, v_det = pg_exception_detail;
+    if v_msg not like 'TENANT_MISMATCH%' then raise; end if;
+    perform public.zella_record_tenant_mismatch(v_ctx);
+    return v_msg || ' | ' || coalesce(v_det, '');   -- everything the member could be shown
+  end;
+end $$;
+revoke all on function public.zt6_member_entry() from public;
+grant execute on function public.zt6_member_entry() to authenticated;
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub": "6a000000-0000-4000-8000-0000000000f1", "role": "authenticated", "aal": "aal2"}', false) is not null as c1 \gset
+select public.zt6_member_entry() as member_sees \gset
+reset role;
+select set_config('request.jwt.claims', '', false) is not null as c2 \gset
+select set_config('zt6.member_sees', :'member_sees', false) is not null as c3 \gset
+do $$ declare m public.tenant_mismatches; v text := current_setting('zt6.member_sees'); begin
+  if v not like 'TENANT_MISMATCH: customer_other_business%' or v ~* '00000000000b|0000000000cb' then
+    raise exception 'FAIL the member''s error names the other business or its record: %', v;
+  end if;
+  select * into strict m from public.tenant_mismatches where function_name = 'zt6_member_entry';
+  if m.other_business_id is distinct from '6a000000-0000-4000-8000-00000000000b' or m.actor_kind <> 'member'
+     or m.ids <> '{"customer_id": "6a000000-0000-4000-8000-0000000000cb"}'::jsonb then
+    raise exception 'FAIL the record lost the other business or the IDs: %', row_to_json(m);
+  end if;
+end $$;
+select 'PASS a signed in member''s entry point records the full context (B and the record ID) while the member''s error holds neither';
+drop function public.zt6_entry(); drop function public.zt6_member_entry(); drop function public.zt6_lost(); drop function public.zt6_adapter_path();
 drop function public.zt6_keys(); drop function public.zt6_values();

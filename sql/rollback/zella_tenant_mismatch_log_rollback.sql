@@ -25,7 +25,7 @@ begin
   for f in select * from (values
       ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
-      ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'ROLLBACK_DRIFT: % is not the version this migration installed', f.sig;
@@ -39,6 +39,14 @@ begin
     raise exception 'IN_USE: roll back the functions that call the mismatch log first: %', users;
   end if;
   if to_regclass('public.tenant_mismatches') is not null then
+    -- lock first, then check and count: nothing can change or add to the table between the checks and the drop;
+    -- waiting at most 5 seconds: a writer holding the table longer stops this with LOCK_BUSY, nothing changed
+    perform set_config('lock_timeout', '5s', true);
+    begin
+      execute 'lock table public.tenant_mismatches in access exclusive mode';
+    exception when lock_not_available then
+      raise exception 'LOCK_BUSY: tenant_mismatches is in use; run this again when no refusal is being recorded';
+    end;
     -- the table must be exactly this migration's: columns (name, type, not null, default), constraints, indexes,
     -- policies, grants, the append only trigger and row security (the apply guard's fingerprint); a changed or different
     -- table is never dropped
@@ -56,14 +64,7 @@ begin
                 (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches'))))) is distinct from '8a35c7e22aa9aaa637e18ea94aed59cb' then
       raise exception 'ROLLBACK_DRIFT: public.tenant_mismatches is not the table this migration created';
     end if;
-    -- lock first, then count: a record being written now is waited for and counted, never dropped unseen
-    -- waiting at most 5 seconds: a writer holding the table longer stops this with LOCK_BUSY, nothing changed
-    perform set_config('lock_timeout', '5s', true);
-    begin
-      execute 'lock table public.tenant_mismatches in access exclusive mode';
-    exception when lock_not_available then
-      raise exception 'LOCK_BUSY: tenant_mismatches is in use; run this again when no refusal is being recorded';
-    end;
+    -- counted under the lock: a record written while this ran was waited for and is counted, never dropped unseen
     execute 'select count(*) from public.tenant_mismatches' into n;
     if n > 0 and coalesce(current_setting('zella.discard_tenant_mismatches', true), '') <> 'yes' then
       raise exception 'ROWS_PRESENT: tenant_mismatches holds % security records; export them, then set zella.discard_tenant_mismatches = ''yes''', n;

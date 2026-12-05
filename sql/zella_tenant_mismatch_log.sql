@@ -7,7 +7,11 @@
 -- refused work in one of two ways:
 --   (a) an entry function that can answer with a code runs the guarded work in a subtransaction
 --       (begin ... exception when others then ...): the refused writes roll back, the handler sees a message that
---       starts with TENANT_MISMATCH, calls zella_record_tenant_mismatch and returns a refusal; the record commits.
+--       starts with TENANT_MISMATCH, calls zella_record_tenant_mismatch with the context it gave to the refusal (never
+--       the error's detail, which is redacted for a signed in person) and returns a refusal; the record commits.
+--       A refusal raised by a guard deeper down that the entry point did not build carries the full context in its
+--       detail when no person is signed in (workers, webhooks, calls); for a signed in member the detail holds the
+--       function, reason, actor and trusted business only, and the entry point adds what it knows itself.
 --       (The same pattern as the Stripe pipeline's BINDING quarantine, sql/zella_stripe_pipeline.sql.)
 --   (b) a refusal that reaches the adapter (n8n or an edge function, as a PostgREST error whose message starts with
 --       TENANT_MISMATCH) is posted by the adapter to zella_record_tenant_mismatch in a new request.
@@ -36,7 +40,9 @@
 --      security definer functions and call it as their owner (SEC-6).
 --   Input keys: function, reason, actor_kind (member, call, link, webhook, worker, api_key, scheduler, service),
 --   business_id, other_business_id, ids (an object, at most 10 keys).
--- NOT INCLUDED (named gap): an audited admin read of tenant_mismatches (TEN-6); until then the alert is the signal.
+-- NOT INCLUDED (named gaps): an audited admin read of tenant_mismatches (TEN-6; until then the alert is the signal),
+-- and the scheduled purge of rows older than 7 years (PRV-4; the append only trigger already allows that delete, the
+-- retention job adds it).
 -- DEPENDS ON: zella_platform_alert (sql/zella_alert_rules.sql), zella_mfa_satisfied (sql/zella_admin_mfa.sql).
 -- VERSION GUARD (DB-3): each object must be absent or exactly this file's version, otherwise VERSION_MISMATCH.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
@@ -66,7 +72,7 @@ begin
   for f in select * from (values
       ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
-      ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
@@ -206,7 +212,8 @@ create or replace function public.zella_refuse_tenant_mismatch(p jsonb)
 returns void language plpgsql security definer set search_path = public as $$
 declare c jsonb := public.zella_tenant_mismatch_clean(p);
 begin
-  -- a signed in person never sees the other business or its record IDs in an error (SEC-14); the server keeps them
+  -- a signed in person never sees the other business or its record IDs in an error (SEC-14); the entry point that
+  -- catches the refusal records the full context it gave here, not this detail
   if auth.uid() is not null then c := c - 'other_business_id' - 'ids'; end if;
   raise exception 'TENANT_MISMATCH: %', c ->> 'reason' using errcode = '23514', detail = c::text;
 end $$;
