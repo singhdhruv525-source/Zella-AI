@@ -6,7 +6,9 @@
 -- lowered come back from zella_call_attempts_cap_backup, each only while it still holds the 2 the migration wrote (a
 -- value a person changed since is kept and counted in a notice, never overwritten), and so do the industries' starting
 -- choices; then the backup tables are dropped.
--- The audit rows stay: they record what happened (DB-13). Safe to run twice. Run it with sql/rollback/run.sh.
+-- The audit rows stay: they record what happened (DB-13). A callback a staff member started a new sequence on (D-192)
+-- keeps its attempt count; its 'callback.new_sequence' audit row records the count before. Safe to run twice. Run it
+-- with sql/rollback/run.sh.
 begin;
 -- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
 do $$ begin
@@ -25,7 +27,7 @@ begin
     return;
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) is distinct from '069f28987fc1c55314e94fbe4bd11b17'
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from '2c3514c417d2c27ce8d03ee6330b4248'
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from '4811d6ac8affa768ce2601cb250ccf6b'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) is distinct from '6b25a2f97f545074b425312c29b84c72' then
     raise exception 'ROLLBACK_DRIFT: zella_call_attempts_ceiling or a trigger function of zella_call_attempts_cap has changed since';
   end if;

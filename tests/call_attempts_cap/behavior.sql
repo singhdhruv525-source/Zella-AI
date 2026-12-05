@@ -62,4 +62,78 @@ do $$ declare v uuid; begin
   assert public.zella_record_callback_attempt(v, 'no_answer') = 'needs_review', 'second unanswered attempt: to a person, no third call';
 end $$;
 select 'PASS a callback stops after 2 unanswered attempts and goes to a person';
+
+-- 4. a new sequence (owner decision D-192, 5 Dec 2026, "AI tries again"; COM-4 counts attempts per sequence): a staff
+-- member who moves a callback whose 2 AI attempts are used up to a new time starts a new sequence of up to 2 AI calls,
+-- recorded in the audit. A reschedule by the AI or a worker (no signed-in member) never resets the attempts.
+insert into auth.users (id, email) values ('ca000000-0000-0000-0000-0000000000a1', 'staff@example.com');
+insert into public.business_members (business_id, user_id, role, status)
+values ('ca000000-0000-0000-0000-000000000010', 'ca000000-0000-0000-0000-0000000000a1', 'staff', 'active');
+-- the AI's two unanswered attempts on four callbacks, and two by hand on a fifth (fake values, SEC-4)
+do $$ declare i int; v uuid; begin
+  for i in 1..5 loop
+    v := ('ca000000-0000-0000-0000-00000000003' || i)::uuid;
+    insert into public.callbacks (id, business_id, contact_number, reason, status, attempts, max_attempts, auto_call)
+    values (v, 'ca000000-0000-0000-0000-000000000010', '+1555555014' || i, 'missed_call', 'needs_review', 2, 2, false);
+    insert into public.callback_attempts (callback_id, business_id, attempt_no, outcome, initiated_by)
+    select v, 'ca000000-0000-0000-0000-000000000010', n, 'no_answer',
+           case when i = 5 then 'ca000000-0000-0000-0000-0000000000a1' else 'system' end from generate_series(1, 2) n;
+  end loop;
+  update public.callbacks set status = 'contacted', outcome = 'connected' where id = 'ca000000-0000-0000-0000-000000000032';
+end $$;
+
+-- the AI or a worker reschedules (no signed-in member): the attempts stay used up, no third AI call
+do $$ begin
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  perform public.zella_reschedule_callback('ca000000-0000-0000-0000-000000000033', now() + interval '1 day');
+  assert (select status || '/' || attempts || '/' || auto_call from public.callbacks where id = 'ca000000-0000-0000-0000-000000000033')
+         = 'scheduled/2/false', 'a reschedule by the AI or a worker keeps the attempts used up and the AI off';
+  update public.callbacks set preferred_at = now() + interval '2 days', status = 'scheduled' where id = 'ca000000-0000-0000-0000-000000000034';
+  assert (select attempts || '/' || auto_call from public.callbacks where id = 'ca000000-0000-0000-0000-000000000034') = '2/false',
+    'a worker write moving the time keeps the attempts used up';
+  assert not exists (select 1 from public.audit_logs where action = 'callback.new_sequence'), 'no new sequence recorded for them';
+end $$;
+select 'PASS a reschedule by the AI or a worker never resets the attempts: no third AI call';
+
+-- a staff member moves them to a new time: a new sequence, recorded in the audit
+do $$ declare v uuid := 'ca000000-0000-0000-0000-000000000031'; begin
+  perform set_config('request.jwt.claim.sub', 'ca000000-0000-0000-0000-0000000000a1', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  assert public.zella_update_callback(v, p_preferred_at => now() + interval '1 day') = 'scheduled', 'moved by staff';
+  assert (select status || '/' || attempts || '/' || max_attempts || '/' || auto_call from public.callbacks where id = v)
+         = 'scheduled/0/2/true', 'staff moving a used-up callback starts a new sequence: 0 of 2, the AI calls';
+  perform public.zella_reschedule_callback('ca000000-0000-0000-0000-000000000032', now() + interval '1 day');
+  assert (select status || '/' || attempts || '/' || auto_call from public.callbacks where id = 'ca000000-0000-0000-0000-000000000032')
+         = 'scheduled/0/true', 'a contacted callback staff schedule again starts a new sequence too';
+  assert (select count(*) from public.audit_logs where action = 'callback.new_sequence') = 2, 'one audit row for each new sequence';
+  assert (select user_id || '|' || entity_type || '|' || (old_data ->> 'attempts') || '|' || (new_data ->> 'attempts') || '|' || (new_data ->> 'decision')
+            from public.audit_logs where action = 'callback.new_sequence' and entity_id = v)
+         = 'ca000000-0000-0000-0000-0000000000a1|callback|2|0|D-192', 'the audit row names the staff member and the attempts before and after';
+  -- the AI gets up to 2 more calls, then the callback goes to a person again (what the claim and the worker do)
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  update public.callbacks set status = 'in_progress', attempts = 1 where id = v;
+  assert public.zella_record_callback_attempt(v, 'no_answer') = 'retry_scheduled', 'the new sequence''s first AI call: tried again';
+  update public.callbacks set status = 'in_progress', attempts = 2 where id = v;
+  assert public.zella_record_callback_attempt(v, 'no_answer') = 'needs_review', 'its second: to a person, no third call';
+  assert (select attempts || '/' || auto_call from public.callbacks where id = v) = '2/false', 'used up again';
+end $$;
+select 'PASS a staff member moving a used-up callback starts a new sequence of up to 2 AI calls, recorded in the audit';
+
+-- a callback the AI never called (staff called it by hand) stays with staff; and with the business's call automation
+-- off, the AI doesn't call again
+do $$ begin
+  perform set_config('request.jwt.claim.sub', 'ca000000-0000-0000-0000-0000000000a1', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  perform public.zella_update_callback('ca000000-0000-0000-0000-000000000035', p_preferred_at => now() + interval '1 day');
+  assert (select attempts || '/' || auto_call from public.callbacks where id = 'ca000000-0000-0000-0000-000000000035') = '2/false',
+    'a callback staff called by hand stays with staff';
+  update public.automations set status = 'paused' where business_id = 'ca000000-0000-0000-0000-000000000010' and trigger_type = 'missed_call_follow_up';
+  perform public.zella_update_callback('ca000000-0000-0000-0000-000000000034', p_preferred_at => now() + interval '3 days');
+  assert (select attempts || '/' || auto_call from public.callbacks where id = 'ca000000-0000-0000-0000-000000000034') = '2/false',
+    'with the call automation off, the AI does not call again';
+  assert (select count(*) from public.audit_logs where action = 'callback.new_sequence') = 2, 'no new sequence for them';
+end $$;
+select 'PASS a callback the AI never called, or with the call automation off, stays with staff';
 rollback;

@@ -581,7 +581,9 @@ most often needed:
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger (also when a
   closed callback is scheduled again; one whose 2 attempts are used up is then for staff to call, `auto_call` off, never
-  a third AI call), and a trigger keeps a call automation's saved tries at 2 or less whoever writes
+  a third AI call, unless a staff member moves it to a new time: that starts a new sequence of up to 2 AI calls,
+  attempts reset to 0, audited as `callback.new_sequence`, owner decision D-192 "AI tries again"; a reschedule by the
+  AI or a worker never resets them), and a trigger keeps a call automation's saved tries at 2 or less whoever writes
   it. The file refuses while an open callback that already had 2 attempts waits for a third
   (`WAITING_FOR_A_THIRD_TRY`); a second run never raises a value a person lowered since. Saved
   automations, open callbacks and the industries' starting choices above 2 are set to 2 when the file is applied,

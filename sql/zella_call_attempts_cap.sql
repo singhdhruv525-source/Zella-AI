@@ -13,12 +13,17 @@
 --                                      texts or emails, not calls, and keeps 1 to 3. Exact text replacement, md5 guarded
 --                                      and archived in zella_function_archive.
 --   callbacks.max_attempts             default 2 (was 3); trigger zella_callback_attempts_cap (before insert, or update
---                                      of max_attempts or status) keeps any write at the ceiling, whichever function
---                                      writes it (zella_create_callback included, in production's version or a later
+--                                      of max_attempts, status or preferred_at) keeps any write at the ceiling, whichever
+--                                      function writes it (zella_create_callback included, in production's version or a later
 --                                      one), and a closed callback opened again too; one that stays closed keeps its
 --                                      history. An open callback whose attempts are used up (a contacted one staff
 --                                      schedule again after its 2nd attempt) gets auto_call off: staff call it, the AI
---                                      never makes a third call (its claim doesn't read max_attempts).
+--                                      never makes a third call (its claim doesn't read max_attempts). A new sequence
+--                                      (owner decision D-192, 5 Dec 2026, "AI tries again"): a staff member who moves
+--                                      a callback the AI was calling, whose attempts are used up, to a new time (the
+--                                      trigger also fires on preferred_at) resets attempts to 0, auto_call on, while
+--                                      the business's call automation is on; one audit row 'callback.new_sequence'
+--                                      (DB-13). A reschedule by the AI or a worker (no signed-in member) never does.
 --   automations                        trigger zella_automation_attempts_cap (before insert, or update of
 --                                      trigger_config or trigger_type) keeps a call automation's max_attempts at the
 --                                      ceiling, whoever writes it (a save checked by the old cleaner and written after
@@ -39,7 +44,8 @@
 --     zella_call_attempts_cap_industry_backup (platform configuration, no business; row security on, no grants), so
 --     setup offers what the app offers (web/src/industryAutomations.js, CFG-05, BIZ-10).
 --   Nothing else is rewritten; closed callbacks keep their history. Read only counts: docs/admin/DEPLOY_ORDER.md.
--- WHO CAN DO WHAT AFTER: unchanged. Owners and admins choose 1 or 2 tries; nobody gets a third.
+-- WHO CAN DO WHAT AFTER: owners and admins choose 1 or 2 tries; nobody gets a third in one sequence. A member who may
+--   edit callbacks (owner, admin, manager, staff) who moves a used-up AI callback to a new time starts a new sequence.
 -- VERSION GUARD (DB-3): zella_clean_automation_config must be production's version (md5 2891d840b4fb6e53359fe8f9156094c1)
 --   or this file's (md5 in VERIFY); the new function and the two trigger functions must be absent or exactly this file's.
 --   Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2): a second run changes nothing.
@@ -77,7 +83,7 @@ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) <> '069f28987fc1c55314e94fbe4bd11b17' then
     raise exception 'VERSION_MISMATCH: a different zella_call_attempts_ceiling already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '2c3514c417d2c27ce8d03ee6330b4248' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '4811d6ac8affa768ce2601cb250ccf6b' then
     raise exception 'VERSION_MISMATCH: a different zella_callback_attempts_cap_trg already exists';
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) <> '6b25a2f97f545074b425312c29b84c72' then
@@ -128,8 +134,30 @@ begin
      or new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') then
     new.max_attempts := least(new.max_attempts, public.zella_call_attempts_ceiling());   -- COM-4, D-103
   end if;
-  -- an open callback whose attempts are used up never gets another AI call: the claim doesn't read max_attempts, so
-  -- one staff schedule again after its last attempt is for staff to call (auto_call off; CodeAnt review, PR #286)
+  -- a new sequence (owner decision D-192, 5 Dec 2026, "AI tries again"; COM-4 counts attempts per sequence): a staff
+  -- member who moves a callback whose AI attempts are used up to a new time starts a new sequence, attempts 0 and up to
+  -- 2 more AI calls, recorded in the audit (DB-13). Members can't write callbacks themselves (select only), so a write
+  -- under a signed-in member is one of the staff functions that already checked their role (zella_update_callback,
+  -- zella_reschedule_callback); the AI and the workers write without one, and never reset the attempts. Only a callback
+  -- the AI was calling, while the business's call automation is still on, as zella_create_callback decides.
+  if tg_op = 'UPDATE' and auth.uid() is not null and new.preferred_at is distinct from old.preferred_at
+     and old.status not in ('completed', 'cancelled', 'in_progress')
+     and old.attempts >= least(old.max_attempts, public.zella_call_attempts_ceiling())
+     and public.zella_can_edit(new.business_id)
+     and new.reason not in ('needs_human', 'transfer_failed')
+     and exists (select 1 from public.callback_attempts a where a.callback_id = new.id and a.initiated_by = 'system')
+     and exists (select 1 from public.automations a where a.business_id = new.business_id and a.status = 'active'
+                   and a.trigger_type = case when new.reason = 'new_lead' then 'new_lead_callback' else 'missed_call_follow_up' end
+                   and coalesce(a.trigger_config ->> 'channel', 'call') = 'call') then
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (new.business_id, auth.uid(), 'callback.new_sequence', 'callback', new.id,
+            jsonb_build_object('attempts', old.attempts, 'max_attempts', old.max_attempts, 'status', old.status, 'auto_call', old.auto_call),
+            jsonb_build_object('attempts', 0, 'auto_call', true, 'rule', 'COM-4', 'decision', 'D-192'));
+    new.attempts := 0;
+    new.auto_call := true;
+  end if;
+  -- any other open callback whose attempts are used up never gets another AI call: the claim doesn't read
+  -- max_attempts, so one reopened without a new sequence is for staff to call (auto_call off; CodeAnt review, PR #286)
   if new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') and new.attempts >= new.max_attempts then
     new.auto_call := false;
   end if;
@@ -137,7 +165,7 @@ begin
 end $$;
 revoke execute on function public.zella_callback_attempts_cap_trg() from public, anon, authenticated;
 drop trigger if exists zella_callback_attempts_cap on public.callbacks;
-create trigger zella_callback_attempts_cap before insert or update of max_attempts, status on public.callbacks
+create trigger zella_callback_attempts_cap before insert or update of max_attempts, status, preferred_at on public.callbacks
   for each row execute function public.zella_callback_attempts_cap_trg();
 
 -- every write of a call automation keeps at most the ceiling, whoever writes it: a save that checked its settings with

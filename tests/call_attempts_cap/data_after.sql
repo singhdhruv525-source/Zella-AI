@@ -14,7 +14,8 @@ do $$ begin
   update public.callbacks set status = 'scheduled' where id = 'cb500000-0000-0000-0000-000000000015';
   assert (select max_attempts from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015') = 2, 'a contacted callback scheduled again tries at most 2 times';
   assert (select auto_call from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015'), 'with 1 attempt made, the AI still makes the second';
-  -- one that already had its 2 attempts, scheduled again: the AI never makes a third call; staff call (CodeAnt review, PR #286)
+  -- one that already had its 2 attempts, scheduled again by a worker (no staff member, so no new sequence, D-192): the
+  -- AI never makes a third call; staff call (CodeAnt review, PR #286)
   update public.callbacks set status = 'scheduled', due_at = now() - interval '1 minute' where id = 'cb500000-0000-0000-0000-000000000017';
   assert (select status || '/' || attempts || '/' || max_attempts || '/' || auto_call from public.callbacks where id = 'cb500000-0000-0000-0000-000000000017')
          = 'scheduled/2/2/false', 'an exhausted callback scheduled again is for staff, not a third AI call';
