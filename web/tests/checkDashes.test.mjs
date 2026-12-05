@@ -409,6 +409,9 @@ test("the billing words add-on(s), one-time, 6-digit, 5-day and sign-in pass, in
     ["export const G = () => <p>Open the sign-in-page or the re-sign-in step.</p>;\n", /sign-in-page/],
     // CodeAnt on #227: an underscore is part of the word, not a boundary: "sign-in_page" keeps its hyphen banned
     ["export const H = () => <p>Open sign-in_page now.</p>;\n", /sign-in_page/],
+    // CodeAnt on #227: "6-digit" only for a code and "5-day" only for the trial
+    ["export const J = () => <p>Your 6-digit account number.</p>;\n", /6-digit/],
+    ["export const K = () => <p>A 5-day week.</p>;\n", /5-day/],
     ["export const I = () => <p>See the page_sign-in note.</p>;\n", /page_sign-in/],
     ["export const H = () => <p>Two add-ons and a follow-up.</p>;\n", /follow-up/],
   ]) {

@@ -164,6 +164,14 @@ const S = {
     versions: [{ ...versions(1)[0], tier: "custom", price_cents: 290000 }], custom_request: REQ_B, pending_request: PENDING_B } },
   // a retried Custom request answers "already approved": read again, never saved and continued
   retryapproved: { info: BASE, save: ["dupapproved"] },
+  // ---- CodeAnt full review at 95a3bc1c ----
+  // Nova saved under the old list ($499), the list now $529: while the step only continues, the summary shows $499
+  oldlist: { info: { ...BASE, plan: novaPlan(2), versions: versions(2), options: NEW_LIST } },
+  // Nova yearly with Spanish in force, a monthly English Custom request waiting: View the request takes its terms
+  viewrequest: { info: { ...BASE, plan: novaPlan(2, { billing_interval: "yearly", price_cents: 499000, languages: ["en", "es"] }), versions: versions(2),
+    custom_request: REQ, pending_request: PENDING } },
+  // a 5% request, then a plan read where it isn't in force (declined, or still waiting): never "waiting" again
+  discountdeclined: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) } },
 };
 
 function evaluate(values, noCosts = false) {
@@ -735,6 +743,33 @@ async function finish(ctx, errors, label) {
           const t2 = await page.locator("body").innerText();
           check(`${label}: a retry answering "already approved" reads the plan again and never moves on`, /That request was already approved\. The plan is read again to show what is in force\./.test(t2)
             && (await page.evaluate(() => document.body.dataset.continued)) === undefined && log.gets >= 2, `gets ${log.gets}`);
+        }
+        if (name === "oldlist") {
+          const sum = `${await page.locator(".ps-summary").innerText()} ${await actionText()}`;
+          check(`${label}: an unchanged plan saved under the old list shows its saved price while the step only continues`, /\$499\.00\/month/.test(sum) && !/\$529/.test(sum) && /Continue to add-ons/.test(sum), sum.replace(/\s+/g, " ").slice(0, 220));
+          await page.getByRole("radio", { name: /Yearly/ }).click(); await page.waitForTimeout(300);
+          const save = `${await page.locator(".ps-summary").innerText()} ${await actionText()}`;
+          check(`${label}: a change to save shows the new list's price`, /\$5,290/.test(save) && /Save/.test(save), save.replace(/\s+/g, " ").slice(0, 220));
+        }
+        if (name === "viewrequest") {
+          await page.getByRole("button", { name: "View the request" }).click(); await page.waitForTimeout(400);
+          const monthly = await page.getByRole("radio", { name: /Monthly/ }).getAttribute("aria-checked");
+          const spanish = await page.getByRole("checkbox", { name: "Spanish" }).getAttribute("aria-checked");
+          check(`${label}: View the request takes the request's own billing and languages (monthly, English)`, monthly === "true" && spanish === "false"
+            && /Custom/.test(await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText()), `monthly=${monthly} spanish=${spanish}`);
+        }
+        if (name === "discountdeclined") {
+          const pct = page.getByLabel("Discount", { exact: true });
+          await pct.fill("5");
+          await page.getByRole("button", { name: "Request discount" }).click();
+          await page.waitForTimeout(600);
+          check(`${label}: the request waits for approval`, /Waiting for approval\. The discount applies once/.test(await page.locator(".ps").first().innerText()));
+          await page.evaluate(() => window.__planReload());
+          await page.waitForTimeout(900);
+          const t2 = await page.locator(".ps").first().innerText();
+          check(`${label}: after a read where it isn't in force, "waiting" is not claimed again; the field shows the percent in force`,
+            !/Waiting for approval\. The discount applies once/.test(t2) && /Your request for 5% isn't in force\. It applies only once an approver approves it; a declined request changes nothing below\./.test(t2)
+            && (await pct.inputValue()) === "", t2.match(/Your request.{0,80}/)?.[0]);
         }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
         if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps .owner-table").innerHTML()));

@@ -5,7 +5,7 @@
 import { useId, useState } from "react";
 import { Icon } from "../Icon";
 import { Badge } from "../wizard/fields";
-import { customHints, groupDigits } from "./planModel.js";
+import { charCount, customHints, groupDigits } from "./planModel.js";
 
 function Field({ id, label, value, onChange, prefix, suffix, hint, readOnly, invalid, mode = "numeric" }) {
   const [focus, setFocus] = useState(false);
@@ -25,13 +25,15 @@ function Field({ id, label, value, onChange, prefix, suffix, hint, readOnly, inv
   );
 }
 
+// counted in characters as the database counts them; longer text is cut at the limit in characters (a maxLength
+// attribute would count UTF-16 units; CodeAnt on #227)
 function Reason({ id, label, value, onChange, readOnly, max, invalid, invalidText, note, inputRef }) {
-  const n = value.trim().length;
+  const n = charCount(value);
   return (
     <div className="ps-f is-spaced">
       <label htmlFor={id}>{label} <span className="is-optional">(required)</span></label>
-      <textarea id={id} ref={inputRef} value={value} readOnly={readOnly} maxLength={max} aria-invalid={invalid || undefined} aria-describedby={`${id}-h`}
-        onChange={(e) => onChange(e.target.value)} />
+      <textarea id={id} ref={inputRef} value={value} readOnly={readOnly} aria-invalid={invalid || undefined} aria-describedby={`${id}-h`}
+        onChange={(e) => onChange([...e.target.value].length > max ? [...e.target.value].slice(0, max).join("") : e.target.value)} />
       <small id={`${id}-h`} className={invalid ? "is-bad" : ""}>{invalid ? invalidText : note}<span className="ps-count" aria-hidden="true">{n.toLocaleString("en-US")}/{max.toLocaleString("en-US")}</span></small>
     </div>
   );

@@ -543,6 +543,17 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$("${P[@]}" -c "begin; set local session_replication_role = replica; delete from public.pricing_plan_limits l using public.pricing_plans p where p.plan_code = l.plan_code and p.catalog_version = l.catalog_version and p.tier = 'core' and l.limit_key = 'concurrent_calls' and p.catalog_version = 'v11';
    select (public.zella_plan_step_options() #> '{plans,0,monthly}') ? 'concurrent_calls'; rollback;")" = f ] && ok "a limit the price list doesn't set is absent, never 0" || bad "absent limit"
 
+# CodeAnt on #227: a save holds the current price list until it commits, so a publish waits for it: the version the
+# save checked and the prices it evaluated are one list. A save left open for 3 seconds: the publish's wait is measured
+BPUB=$(mk 'Test Step Publish Race')
+"${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub', '${U}3', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated; select public.zella_admin_plan_save('$BPUB', '$(echo "$NOVA" | jq -c '.catalog_version = "v11"')', '{}', 'key-race-0001'); reset role; select pg_sleep(3); commit;" > /dev/null 2>&1 &
+sleep 1
+LOCKED=$(q "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'pricing_catalog_versions' and l.mode = 'RowShareLock' and l.granted and l.pid <> pg_backend_pid()")
+BLOCK=$("${P[@]}" -c "select 1 from public.pricing_catalog_versions where is_current for update nowait" 2>&1 | grep -c "could not obtain lock"); wait
+[ "$LOCKED" -ge 1 ] && [ "$BLOCK" = 1 ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BPUB'")" = 1 ] \
+  && ok "an open save holds the current price list row: changing it (a publish) waits until the save commits" || bad "price list not held by the save (row share locks $LOCKED, blocked $BLOCK)"
+
 # CodeAnt on #227: the below-minimum reason is 5 to 500 characters; a longer one is refused, never cut short
 BLR=$(mk 'Test Step Long Reason')
 [ "$(as 3 "select public.zella_admin_plan_save('$BLR', '$SMALL', '{\"custom_below_minimum\": \"$(printf 'z%.0s' $(seq 1 501))\"}', 'key-long-0001')")" = INVALID_PLAN ] \

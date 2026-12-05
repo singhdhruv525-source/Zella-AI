@@ -9,6 +9,13 @@
 // Needs: the stand in (local-backend.mjs, ZDB=<db>, ZTEST_PASSWORD_AAL2=1, ZFUNCTIONS with owner-provision-business),
 // the function and the built app (README). Fake people and businesses only (SEC-4); the price list's Custom minimum is
 // raised for the test and put back.   Usage: ZDB=<db> SHOTS=<folder> node tests/browser/plans-approvals.cjs
+// It empties the approvals queue of the database it runs on (withdraws every waiting Custom request, declines every
+// waiting discount), so it runs only on a database of its own, named zapprovals_<something>; any other name is refused
+// before anything is loaded or touched (CodeAnt on #227)
+if (!/^zapprovals_[a-z0-9_]+$/.test(process.env.ZDB ?? "")) {
+  console.log("REFUSED: plans-approvals empties the approvals queue of its database. Run it only on a database of its own, named zapprovals_<something> (tests/browser/README.md).");
+  process.exit(1);
+}
 const path = require("path");
 const fs = require("fs");
 const k = require("./real-kit.cjs");

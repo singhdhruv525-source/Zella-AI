@@ -682,7 +682,8 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     // the database decides whether one is needed (CUSTOM_REASON_REQUIRED) and keeps it with who wrote it
     if (fields.reason !== undefined && fields.reason !== null && typeof fields.reason !== "string") throw new InputError("The reason must be text");
     const reason = typeof fields.reason === "string" ? fields.reason.trim() : "";
-    if (reason.length > CUSTOM_REASON_MAX) throw new InputError(`Keep the reason to ${CUSTOM_REASON_MAX} characters`);
+    // counted in characters, as the database's length() counts them, never UTF-16 units (CodeAnt on #227)
+    if ([...reason].length > CUSTOM_REASON_MAX) throw new InputError(`Keep the reason to ${CUSTOM_REASON_MAX} characters`);
     return await pricingWrite("zella_admin_custom_plan_decide", reason
       ? { p_id: id, p_decision: decision, p_note: note || null, p_reason: reason }
       : { p_id: id, p_decision: decision, p_note: note || null });

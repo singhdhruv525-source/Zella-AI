@@ -195,7 +195,8 @@ test("every refusal in plain words, with what to do next; a lost answer never sa
 
 test("save results: saved, duplicate and pending_approval each say what happened; anything else is unconfirmed", () => {
   assert.deepEqual(saveResultView({ result: "saved", version: 3 }), { state: "saved", text: "Plan saved as version 3." });
-  assert.deepEqual(saveResultView({ result: "duplicate", version: 3 }), { state: "saved", text: "Version 3 was already saved." });
+  // a retry finding a version already saved: read again, never "saved and continue" (a newer version may be in force; CodeAnt on #227)
+  assert.deepEqual(saveResultView({ result: "duplicate", version: 3 }), { state: "decided", text: "Version 3 was already saved. The plan is read again to show what is in force." });
   const p = saveResultView({ result: "pending_approval", request_id: "r1", status: "pending" });
   assert.equal(p.state, "pending");
   assert.match(p.text, /Sent for approval\. Nothing takes effect until an approver \(a Zella Voice owner or an admin the owners chose\) approves it\./);
@@ -881,3 +882,42 @@ test("read only with a Custom plan in force, the notice names it as the current 
   assert.match(n.text, /The current Custom plan stays this business's plan until an approver decides\.$/);
 });
 
+// ---------- CodeAnt full review at 95a3bc1c ----------
+import { summaryPrices, requestChoice, charCount } from "../src/plan/planModel.js";
+
+test("the summary prices the plan in force while the step only continues (read only, or nothing changed); the list when saving", () => {
+  const plan = { tier: "nova", billing_interval: "monthly", price_cents: 49900, setup_fee_cents: 34900 };
+  const info = { plan };
+  assert.equal(summaryPrices(info, { tier: "nova", readOnly: true, dirty: false }), plan);
+  assert.equal(summaryPrices(info, { tier: "nova", readOnly: false, dirty: false }), plan);
+  assert.equal(summaryPrices(info, { tier: "nova", readOnly: false, dirty: true }), null);
+  assert.equal(summaryPrices(info, { tier: "apex", readOnly: false, dirty: true }), null);
+  assert.equal(summaryPrices({ plan: { ...plan, tier: "custom" } }, { tier: "custom", readOnly: false, dirty: false }), null);
+  assert.equal(summaryPrices({ plan: null }, { tier: "nova", readOnly: false, dirty: false }), null);
+});
+
+test("opening a waiting Custom request takes its billing, languages and trial with it", () => {
+  const info = { customRequest: { status: "pending", values: { billing_interval: "monthly", languages: ["en"], trial_enabled: false } }, pending: { id: "r" } };
+  assert.deepEqual(requestChoice(info), { tier: "custom", interval: "monthly", languages: ["en"], trial: false });
+  assert.deepEqual(requestChoice({ customRequest: { status: "pending", values: { billing_interval: "yearly", languages: ["es", "en"], trial_enabled: true } } }),
+    { tier: "custom", interval: "yearly", languages: ["en", "es"], trial: true });
+  assert.equal(requestChoice({ customRequest: null }), null);
+});
+
+test("reasons are counted in characters, as the database counts them", () => {
+  assert.equal(charCount("\u{1F600}\u{1F600}"), 2);
+  assert.equal(charCount("  abc "), 3);
+  const f = customFormFrom(null, OPTIONS.custom.defaults);
+  for (const [k, v] of [["price", "2900"], ["setup", "1999"], ["minutes", "3000"], ["texts", "1"], ["emails", "1"], ["users", "12"], ["locations", "4"], ["numbers", "1"],
+    ["bizUsers", "12"], ["bizLocations", "4"], ["bizMinutes", "3000"]]) f[k] = v;
+  f.why = "\u{1F600}".repeat(1000);
+  assert.deepEqual(customFormErrors(f), [], "1,000 emoji are 1,000 characters");
+  f.why = "\u{1F600}".repeat(1001);
+  assert.deepEqual(customFormErrors(f), ["why"]);
+  f.why = "\u{1F600}".repeat(4);
+  assert.deepEqual(customFormErrors(f), ["why"]);
+  const cf = src("plan/CustomForm.jsx");
+  assert.doesNotMatch(cf, /maxLength=\{max\}/, "no UTF-16 maxLength on the reasons");
+  assert.match(cf, /charCount\(/);
+  assert.doesNotMatch(src("admin/PlansHome.jsx"), /<textarea rows=\{3\} maxLength=\{500\}/);
+});

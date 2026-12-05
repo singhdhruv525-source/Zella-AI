@@ -27,7 +27,8 @@ const NOT_WORDS = /\ben-US\b|var\(--|\dpx solid|^\s*\.[a-z][\w-]*\s*,|\.(json|cs
 const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t);
 // Owner decision, 4 Dec 2026: these standard billing words keep their hyphen, in any case, and no others. A word is
 // allowed only whole: "8-digit", "7-day", "sign-in-page" and "re-sign-in" are still found. Long dashes never are.
-const ALLOWED_HYPHENS = ["add-on", "add-ons", "one-time", "6-digit", "5-day", "sign-in"];
+// "6-digit" only for a code and "5-day" only for the trial, as the owner's list says (CodeAnt on #227)
+const ALLOWED_HYPHENS = ["add-on", "add-ons", "one-time", "6-digit(?= code)", "5-day(?= trial)", "sign-in"];
 // an underscore is part of a word, never a boundary ("sign-in_page" is still found; CodeAnt on #227)
 const ALLOWED = new RegExp(`(?<![A-Za-z0-9_-])(?:${ALLOWED_HYPHENS.join("|")})(?![A-Za-z0-9_-])`, "gi");
 const wordsOnly = (s) => s.replace(/\$\{[^}]*\}/g, "X").replace(/\d+px solid(?=\s|$|[;,"')])/g, " ").split(/\s+/).filter((t) => !isCode(t)).join(" ").replace(ALLOWED, " ");

@@ -113,7 +113,7 @@ declare s text;
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "e249097175c9ec79c86829444b61d75c"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "cd933153048125f9e3973829538ed054"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
@@ -328,6 +328,9 @@ $n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
 $o$  if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
 $o$, $n$  if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
+  -- zella_plan_step_guard: the current price list row is held (FOR SHARE) until this save commits, so a publish
+  -- (which supersedes that row) waits; the version check and the evaluation below see one price list (CodeAnt on #227)
+  perform 1 from public.pricing_catalog_versions where is_current for share;
   -- zella_plan_step_guard: the price list version reviewed, when named, must be the current one
   if p_values ? 'catalog_version' and (coalesce(jsonb_typeof(p_values -> 'catalog_version'), '') <> 'string'
      or (p_values ->> 'catalog_version') is distinct from (select version from public.pricing_catalog_versions where is_current)) then
@@ -536,7 +539,7 @@ declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e249097175c9ec79c86829444b61d75c",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "cd933153048125f9e3973829538ed054",
     "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "2e447fd831f96b62a2c12cb6b79f2599",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",

@@ -257,7 +257,8 @@ the page's confirm dialog without acting on its own. Closing the dialog returns 
 - **No dashes or hyphens anywhere people read text**: screens, emails, texts, notifications and what the AI
   receptionist says. Not "—", not "–", not a hyphen between words.
   - Exception (owner, 4 Dec 2026): these standard billing words keep their hyphen, and only these: "add-on" and
-    "add-ons" (also "Add-ons"), "one-time", "6-digit" (code), "5-day" (trial) and "sign-in". Every other hyphen in text
+    "add-ons" (also "Add-ons"), "one-time", "6-digit" (only in "6-digit code"), "5-day" (only in "5-day trial") and
+    "sign-in"; `check-dashes.mjs` allows those two only in those phrases. Every other hyphen in text
     people read stays banned (so "8-digit" or "7-day" are written "8 digit", "7 day"), and long dashes are never allowed.
   - A pause in a sentence becomes a full stop or a comma: "Minutes used up. New calls go to your fallback number."
   - A range uses "to": "9:00 to 17:00", "1 Nov to 30 Nov", "1 to 25 of 80".

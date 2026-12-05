@@ -233,9 +233,10 @@ function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPag
         {item.canDecide && reasonFor === item.id && (
           <label className="owner-field po-mt">
             <span>Why approve below the Custom minimum (required)</span>
-            <textarea rows={3} maxLength={500} required value={reason} aria-invalid={reasonError ? true : undefined}
+            {/* 500 characters as the database counts them (code points), not a UTF-16 maxLength (CodeAnt on #227) */}
+            <textarea rows={3} required value={reason} aria-invalid={reasonError ? true : undefined}
               aria-describedby={`po-reason-hint-${item.id}${reasonError ? ` po-reason-error-${item.id}` : ""}`}
-              onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(""); }} />
+              onChange={(e) => { const v = [...e.target.value]; setReason(v.length > 500 ? v.slice(0, 500).join("") : e.target.value); if (reasonError) setReasonError(""); }} />
             <small id={`po-reason-hint-${item.id}`} className="po-muted">5 to 500 characters. It is kept with the request and in the audit log, with your name.</small>
             {reasonError && <small id={`po-reason-error-${item.id}`} className="po-error" role="alert">{reasonError}</small>}
           </label>

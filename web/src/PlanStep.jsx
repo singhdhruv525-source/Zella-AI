@@ -6,7 +6,7 @@ import { formatInstant, viewerZone } from "./lib/time";
 import { tierLabel } from "./lib/tiers.js";
 import {
   PLAN_KEYS, approvedTermsChanged, belowMinimum, belowMinimumText, bodyKey, customFormErrors, customFormFrom, customSavePayload, customStatusView, discountForSummary,
-  evaluatePayload, marginView, needsWithdrawConfirm, pendingNotice, readOnlyStart, sizeOf, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
+  evaluatePayload, marginView, needsWithdrawConfirm, pendingNotice, readOnlyStart, requestChoice, summaryPrices, sizeOf, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
 } from "./plan/planModel.js";
 import { PlanCards } from "./plan/PlanCards";
 import { CustomForm } from "./plan/CustomForm";
@@ -190,8 +190,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const current = Boolean(check) && check.forValues === payloadKey;
   const below = isCustom && belowMinimum({ check, current, eligibility: info.options.custom.eligibility, values: sizeOf(form), forcedKey, key: payloadKey });
 
-  // read only, the plan in force is shown with its saved prices, never the current price list's
-  const savedValues = readOnly && info.plan && info.plan.tier === tier && tier !== "custom" ? info.plan : null;
+  // the plan in force is priced with its saved prices while the step only continues with it (read only, or nothing
+  // changed), never the current price list's; a save shows the list's (CodeAnt on #227)
+  const savedValues = summaryPrices(info, { tier, readOnly, dirty });
   const s = summaryView({ options: info.options, tier, interval, trial, trialDays: info.settings.trial_days, languages,
     discount: discountForSummary(pricing, tier, interval), customStatus: isCustom && editingNow ? "draft" : status.status, customValues: approvedValues, savedValues });
   const margin = marginView(check, { current, checking, target: info.settings.target_margin_percent ?? null, idle: !payload });
@@ -330,7 +331,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const waitingNote = pendingNotice(info, tier, readOnly);
   if (waitingNote) {
     banners.push(<Banner key="cr" tone="info" icon="schedule" title={waitingNote.title}
-      action={!readOnly ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => pick({ tier: "custom" })}>View the request</button> : null}>{waitingNote.text}</Banner>);
+      action={!readOnly ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => pick(requestChoice(info) ?? { tier: "custom" })}>View the request</button> : null}>{waitingNote.text}</Banner>);
   }
   const addonsNote = info.plan && tier && tier !== info.plan.tier && !readOnly;
   const close = () => { lookup.current++; setDialog(null); };

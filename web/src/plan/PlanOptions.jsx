@@ -9,7 +9,7 @@ import { saveRefusal } from "../admin/plans.js";
 import { isUnknownAction } from "../businessList.js";
 import { callOwnerFunction } from "../wizard/api";
 import { tierLabel } from "../lib/tiers.js";
-import { DISCOUNT_NOTE, bpInput, discountKey, discountLines, percentToBp, readPlanPricing } from "../admin/planDiscount.js";
+import { DISCOUNT_NOTE, bpInput, bpText, discountKey, discountLines, percentToBp, readPlanPricing } from "../admin/planDiscount.js";
 import { discountSaveWords, trialView } from "./planModel.js";
 import "../billing.css";
 
@@ -95,10 +95,14 @@ function DiscountCard({ businessId, tier, interval, canEdit, labelId, onPricing,
       if (lid !== loadId.current) return;
       setPricing(data ? { data } : { unavailable: true });
       report.current?.(data);
-      // the percent that waited is now in force: no longer "waiting"
-      if (data && waitingBp.current !== null && (data.discount?.percent_bp ?? 0) === waitingBp.current) {
+      // the percent that waited is now in force: no longer "waiting". Not in force after a new read: the read can't
+      // tell waiting from declined, so "waiting" is never claimed again; the field shows the percent in force and the
+      // note says what is known (CodeAnt on #227)
+      if (data && waitingBp.current !== null) {
+        const asked = waitingBp.current;
         waitingBp.current = null;
-        setSaid({ ok: "", error: "", waiting: false });
+        setSaid((data.discount?.percent_bp ?? 0) === asked ? { ok: "", error: "", waiting: false }
+          : { ok: `Your request for ${bpText(asked)} isn't in force. It applies only once an approver approves it; a declined request changes nothing below.`, error: "", waiting: false });
       }
       // the field shows the percent in force, unless a percent is typed and not requested, or one still waits
       if (data && !edited.current && waitingBp.current === null) setText(bpInput(data.discount?.percent_bp));

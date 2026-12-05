@@ -16,6 +16,8 @@ export const UNLIMITED_SEATS = 1000;
 export const BELOW_MINIMUM = "custom_below_minimum";
 
 const isInt = (v) => Number.isSafeInteger(v);
+// characters as the database's length() counts them (code points), never UTF-16 units (CodeAnt on #227)
+export const charCount = (v) => [...String(v ?? "").trim()].length;
 const count = (v) => Number(v).toLocaleString("en-US");
 const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many}`;
 
@@ -97,6 +99,23 @@ export function readOnlyStart({ plan }) {
 // starts the body again from what the server holds, so no unsaved choice (a trial, a draft) shows as the plan; an
 // ordinary editable refresh keeps the body and its draft (CodeRabbit on #227)
 export const bodyKey = (info) => `${stepKey(info)}:${info?.readOnlyReason ? "ro" : "rw"}`;
+
+// The prices the summary shows: the plan in force's own while the step only continues with it (read only, or nothing
+// changed: Continue keeps the saved plan), the price list's when a save would send them (CodeAnt on #227). Custom
+// is priced by its approved terms elsewhere.
+export function summaryPrices(info, { tier, readOnly, dirty }) {
+  const p = info?.plan;
+  return p && p.tier === tier && tier !== "custom" && READY.includes(tier) && (readOnly || !dirty) ? p : null;
+}
+
+// the choices that go with a waiting (or declined) Custom request: its own billing, languages and trial, so opening it
+// and sending again never changes terms by accident (CodeAnt on #227)
+export function requestChoice(info) {
+  const v = info?.customRequest?.values;
+  if (!v) return null;
+  const langs = Array.isArray(v.languages) && v.languages.length ? [...v.languages].sort() : ["en"];
+  return { tier: "custom", interval: v.billing_interval === "yearly" ? "yearly" : "monthly", languages: langs, trial: v.trial_enabled === true };
+}
 
 // approved Custom terms were approved for one billing, languages and trial: another choice of any of them is a new
 // request, never the approved total (CodeRabbit on #227)
@@ -377,7 +396,7 @@ export function customFormErrors(f) {
   for (const k of Object.keys(MONEY_FIELDS)) if (!(k === "rate" && String(f.rate ?? "").trim() === "") && Number.isNaN(dollarsToCents(f[k]))) bad.push(k);
   for (const k of Object.keys(COUNT_FIELDS)) if (!(k === "users" && f.noLimit) && Number.isNaN(wholeNumber(f[k]))) bad.push(k);
   // why Custom: required, 5 to 1,000 characters (the server refuses INVALID_PLAN without it)
-  const why = String(f.why ?? "").trim().length;
+  const why = charCount(f.why);
   if (why < 5 || why > 1000) bad.push("why");
   return bad;
 }
@@ -584,7 +603,9 @@ export function saveResultView(data) {
     if (data.status === "withdrawn") return { state: "declined", text: "That request was withdrawn. Send the terms again to ask for approval." };
     return { state: "unknown", text: LOST };
   }
-  if (data?.result === "duplicate" && v !== null) return { state: "saved", text: `Version ${v} was already saved.` };
+  // a retry finding its version already saved: another admin may have saved a newer one since, so the plan is read
+  // again, never "saved and continue" with terms that may no longer be in force (CodeAnt on #227)
+  if (data?.result === "duplicate" && v !== null) return { state: "decided", text: `Version ${v} was already saved. The plan is read again to show what is in force.` };
   if (data?.result === "saved" && v !== null) return { state: "saved", text: `Plan saved as version ${v}.` };
   return { state: "unknown", text: LOST };
 }
