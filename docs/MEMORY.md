@@ -508,7 +508,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 Dec 2026, D-164 to D-209 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 Dec 2026, D-164 to D-216 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -541,8 +541,11 @@ most often needed:
   blocker); an uncollectible plan bill promises only contact; the default function grants fix and the entry-point
   auth gaps join the small-PR queue; one Vapi assistant per business for outbound calls is held (G-45); while
   paused for payment, add-on packs can't be bought, the payment alert offers Contact support, no customer text or
-  email goes out except opt-out and consent messages, and the payment-stop switch stays off until every CRM page
-  is swept.
+  email goes out except opt-out and consent messages (social and review replies included), and the payment-stop
+  switch stays off until every CRM page is swept; while paused the only payments are the plan bill or a chosen plan
+  (the billing page shows the three plans), packs and auto reload are refused, cancelling invitations, disconnecting
+  integrations and changing the fallback number stay allowed, and an earlier invitation can still be accepted (view
+  only); the Auto pay off dialog drops the early-bill line until D-138 is built.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:

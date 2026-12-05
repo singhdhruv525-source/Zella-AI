@@ -3603,6 +3603,13 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-207 | A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment"; it is the main action for an uncollectible bill. | §17 |
 | D-208 | CRM pages not yet updated for the payment stop are swept in a follow-up pull request; the payment-stop switch stays off until every page is swept, and meanwhile they show a plain refusal ("Nothing was saved"). | §17, `ARC-8` |
 | D-209 | While paused for non-payment, Zella Voice refuses every customer-facing text and email, a manual "Send again" included; only what keeps opt-outs and consent right still goes (`NN-8`). A business that forwards its own number can still call or text from its own phone, outside Zella Voice. | §9, `BIL-6` |
+| D-210 | While paused for non-payment, the server refuses add-on pack purchases and auto reload; the only payments are the plan bill or a chosen plan (prepaid). | §17, `BIL-6` |
+| D-211 | An invitation sent before the pause can still be accepted while paused; the person joins view only. | REQ-LC-06 |
+| D-212 | While paused, cancelling a pending invitation and disconnecting a calendar or integration are allowed. | §17, `BIL-6` |
+| D-213 | While paused, the owner can change the fallback number through one narrow control. | §17, REQ-BIL-34 |
+| D-214 | The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built (#702). | §17 |
+| D-215 | Under D-209, social message replies and public review replies count as customer messages and are refused while paused. | §9, `BIL-6` |
+| D-216 | While paused, the owner's billing page shows the three plans; the owner chooses one and pays, and service resumes on the chosen plan. | §17, `BIL-8` |
 
 ### 23.3 Rulebook alignment
 
