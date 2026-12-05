@@ -19,8 +19,8 @@ Deno.serve(withCors(async (req: Request) => {
   const started = Date.now();
   const a = await open(req.method, raw, {
     rpc: async (fn, args) => { const r = await db.rpc(fn, args).abortSignal(AbortSignal.timeout(10_000)); return { data: r.data, error: r.error }; },
-    sign: async (paths, seconds) => {
-      const { data, error } = await db.storage.from("business-exports").createSignedUrls(paths, seconds);
+    sign: async (paths, seconds, opts) => {
+      const { data, error } = await db.storage.from("business-exports").createSignedUrls(paths, seconds, opts);
       if (error) throw new Error("SIGN_FAILED");
       return (data ?? []).flatMap((x) => (x.signedUrl && x.path ? [{ path: x.path, url: x.signedUrl }] : []));
     },

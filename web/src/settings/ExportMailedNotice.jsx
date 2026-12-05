@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Modal } from "../BusinessUI";
-import { exportToAnnounce } from "../ownerExport";
+import { exportStillComing, exportToAnnounce } from "../ownerExport";
 import { when } from "./SettingsKit";
 
 // D-88 (owner, 4 Dec 2026): the owner who asked sees "Your export has been mailed." once, and only when the email is
@@ -13,12 +13,20 @@ export default function ExportMailedNotice({ workspace }) {
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    let live = true;
+    let live = true, timer = null;
     if (workspace?.role !== "owner") return undefined;
-    supabase.rpc("zella_owner_exports", { p_business: workspace.id })
-      .then(({ data, error }) => { if (live && !error) setJob(exportToAnnounce(data)); })
+    // read again every minute while the owner's own export is still on its way, so the pop-up appears while the app
+    // stays open; only while the page is visible, and a failed read stops (the Data management page has the true state)
+    const later = () => { timer = setTimeout(() => (document.visibilityState === "visible" ? read() : later()), 60_000); };
+    const read = () => supabase.rpc("zella_owner_exports", { p_business: workspace.id })
+      .then(({ data, error }) => {
+        if (!live || error) return;
+        setJob(exportToAnnounce(data));
+        if (exportStillComing(data)) later();
+      })
       .catch(() => {});
-    return () => { live = false; };
+    read();
+    return () => { live = false; clearTimeout(timer); };
   }, [workspace?.id, workspace?.role]);
   if (!job) return null;
   async function close() {

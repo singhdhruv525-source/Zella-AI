@@ -144,6 +144,13 @@ Deno.test("mailOwners: each ready export gets the V6 email, rendered here, queue
   const none: string[] = [];
   assertEquals(await mailOwners(async (fn) => { none.push(fn); return { data: [{ id: "job1", business: "Glow Dental" }], error: null }; }, ""), { mailed: 0, failed: 0, skipped: "no_app_url" });
   assertEquals(none.includes("zella_export_mail_owner"), false);
+  // CodeAnt (PR #269): "https://" alone has no host, so it is no app address either; spaces around a real one are
+  // trimmed, as the rest of the setup does, so the email still goes out
+  assertEquals(await mailOwners(async () => ({ data: [{ id: "job1", business: "Glow Dental" }], error: null }), "https://"), { mailed: 0, failed: 0, skipped: "no_app_url" });
+  const spaced: string[] = [];
+  const s = await mailOwners(async (fn) => { spaced.push(fn); return fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null } : { data: "email-1", error: null }; },
+    "  https://app.example.com \n");
+  assertEquals([s.mailed, spaced.includes("zella_export_mail_owner")], [1, true]);
 });
 
 Deno.test("runExport mails ready owner exports first, even when there is nothing to export", async () => {

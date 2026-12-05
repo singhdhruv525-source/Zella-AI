@@ -9,7 +9,8 @@
 export type Json = Record<string, unknown>;
 export type Deps = {
   rpc: (fn: string, args: Json) => Promise<{ data: unknown; error: { message?: string } | null }>;
-  sign: (paths: string[], seconds: number) => Promise<{ path: string; url: string }[]>;
+  // download: Storage answers with Content-Disposition: attachment, so a link to another origin still downloads
+  sign: (paths: string[], seconds: number, opts: { download: true }) => Promise<{ path: string; url: string }[]>;
   limit: (keys: [string, number][]) => Promise<"ok" | "limited" | "unavailable">;
   ip: string;
 };
@@ -47,7 +48,8 @@ export async function open(method: string, raw: string | null, d: Deps): Promise
   const limited = await d.limit([[`exportlink:ip:${d.ip}`, 20], [`exportlink:link:${hash.slice(0, 16)}`, 10]]);
   if (limited === "unavailable") return no(503, "unavailable");
   if (limited === "limited") return no(429, "busy");
-  const r = await d.rpc("zella_export_link_open", { p_job: input.job, p_hash: hash });
+  let r: Awaited<ReturnType<Deps["rpc"]>>;
+  try { r = await d.rpc("zella_export_link_open", { p_job: input.job, p_hash: hash }); } catch { return no(503, "unavailable"); }
   if (r.error) {
     const m = String(r.error.message ?? "");
     if (/LINK_EXPIRED/.test(m)) return no(410, "expired");
@@ -58,7 +60,8 @@ export async function open(method: string, raw: string | null, d: Deps): Promise
   const paths = Array.isArray(out?.paths) ? (out!.paths as unknown[]).filter((p): p is string => typeof p === "string" && p.startsWith(`${input.job}/`)) : [];
   if (paths.length === 0) return no(404, "invalid");
   let files: { path: string; url: string }[];
-  try { files = await d.sign(paths, LINK_SECONDS); } catch { return no(503, "unavailable"); }
+  try { files = await d.sign(paths, LINK_SECONDS, { download: true }); } catch { return no(503, "unavailable"); }
+  if (files.length !== paths.length) return no(503, "unavailable");   // never a partial export shown as ready
   return { status: 200, body: { ok: true, business: typeof out?.business === "string" ? out.business : null,
     files: files.map((f) => ({ name: f.path.split("/").slice(1).join("/"), url: f.url })), seconds: LINK_SECONDS } };
 }

@@ -47,3 +47,23 @@ test("the Zella Voice admin panel can't ask for an export and the approval shows
   assert.doesNotMatch(panel, /request_reason/);
   assert.match(panel, /asked_by/);
 });
+
+// CodeAnt (PR #269): the pop-up must be able to appear while the app stays open. The app reads the list again while
+// the owner's own export is still on its way (asked, approved, being made, or ready with its email not yet out).
+test("the list is read again only while the owner's own export is still on its way", async () => {
+  const { exportStillComing } = await import("../src/ownerExport.js");
+  for (const status of ["requested", "approved", "running"]) assert.equal(exportStillComing([{ mine: true, status }]), true, status);
+  assert.equal(exportStillComing([{ mine: true, status: "ready", email: "none", notice_seen: false }]), true);
+  assert.equal(exportStillComing([{ mine: true, status: "ready", email: "sent", notice_seen: false }]), false, "announced now");
+  assert.equal(exportStillComing([{ mine: true, status: "ready", email: "not_sent_email_off" }]), false);
+  assert.equal(exportStillComing([{ mine: false, status: "running" }]), false, "another person's export");
+  for (const status of ["failed", "rejected", "expired"]) assert.equal(exportStillComing([{ mine: true, status }]), false, status);
+  assert.equal(exportStillComing(null), false);
+});
+
+// CodeAnt (PR #269): the Data management list reads again while the owner's export is on its way (asked, approved,
+// being made), so it doesn't stay stale on an open page and the ready download appears
+test("the owner's export list reads again every 30 seconds while an export is on its way, only when the page is visible", () => {
+  const s = src("settings/OwnerExport.jsx");
+  assert.match(s, /useEffect\(\(\) => \{\s*if \(!open\) return undefined;[\s\S]*?visibilityState === "visible"[\s\S]*?state\.reload\(\)[\s\S]*?30_000/);
+});

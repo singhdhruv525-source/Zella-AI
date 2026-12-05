@@ -38,12 +38,16 @@ export async function mailOwners(rpc: Rpc, appUrl: string): Promise<{ mailed: nu
   const due = await rpc("zella_export_unmailed", { p_limit: 10 });
   const list = (Array.isArray(due.data) ? due.data : []) as Json[];
   if (due.error || list.length === 0) return { mailed: 0, failed: due.error ? 1 : 0 };
-  if (!/^https:\/\//.test(appUrl)) return { mailed: 0, failed: 0, skipped: "no_app_url" };   // never a link that goes nowhere
+  // never a link that goes nowhere: an https address with a host, spaces around it trimmed (as the rest of the setup does)
+  const app = String(appUrl ?? "").trim();
+  let hasHost = false;
+  try { const u = new URL(app); hasHost = u.protocol === "https:" && u.hostname.length > 0; } catch { hasHost = false; }
+  if (!hasHost) return { mailed: 0, failed: 0, skipped: "no_app_url" };
   let mailed = 0, failed = 0;
   for (const job of list) {
     try {
       // the stored copy gets the placeholder, never a link: the sender puts the one-time link in as it sends (D-92, D-84)
-      const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl, exportLink: EXPORT_LINK_PLACEHOLDER } as unknown as Parameters<typeof renderEmail>[1],
+      const m = renderEmail("V6", { business: String(job.business), role: "owner", appUrl: app, exportLink: EXPORT_LINK_PLACEHOLDER } as unknown as Parameters<typeof renderEmail>[1],
         { strict: true }) as { subject: string; html: string; text: string };
       const r = await rpc("zella_export_mail_owner", { p_id: String(job.id), p_subject: m.subject, p_html: m.html, p_text: m.text });
       if (r.error) failed++; else mailed++;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
 import { exportWords } from "../ownerExport";
@@ -20,6 +20,13 @@ export default function OwnerExport({ w }) {
   const [msg, setMsg] = useState({ text: "", error: "" });
   const [links, setLinks] = useState(null);
   const open = (state.data ?? []).some((j) => ["requested", "approved", "running"].includes(j.status));
+  // while one is on its way, read the list again (only when the page is visible), so its state and the ready download
+  // show up without a reload
+  useEffect(() => {
+    if (!open) return undefined;
+    const t = setInterval(() => { if (document.visibilityState === "visible") state.reload(); }, 30_000);
+    return () => clearInterval(t);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function ask() {
     setBusy("ask"); setMsg({ text: "", error: "" });

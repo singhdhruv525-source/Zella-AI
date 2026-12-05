@@ -10,7 +10,7 @@ function deps(answer: { data?: unknown; error?: { message?: string } | null } = 
   const calls: { fn: string; args: Record<string, unknown> }[] = []; const signed: unknown[] = [];
   const d: Deps = {
     rpc: async (fn, args) => { calls.push({ fn, args }); return { data: answer.data ?? null, error: answer.error ?? null }; },
-    sign: async (paths, secs) => { signed.push([paths, secs]); return paths.map((p) => ({ path: p, url: `https://signed.example/${p}` })); },
+    sign: async (paths, secs, opts) => { signed.push([paths, secs, opts]); return paths.map((p) => ({ path: p, url: `https://signed.example/${p}` })); },
     limit: async () => limit, ip: "203.0.113.9",
   };
   return { d, calls, signed };
@@ -29,7 +29,9 @@ Deno.test("export-link: the button's POST opens the export; the database gets on
   assertEquals(a.status, 200);
   assertEquals(w.calls, [{ fn: "zella_export_link_open", args: { p_job: JOB, p_hash: await sha256Hex(TOKEN) } }]);
   assertEquals(JSON.stringify(w.calls).includes(TOKEN), false, "the code reached the database");
-  assertEquals(w.signed, [[[`${JOB}/manifest.json`, `${JOB}/tables/calls/0001.json`], 300]]);
+  // signed as downloads (Content-Disposition: attachment from Storage), since the page's links are on another origin and
+  // the download attribute alone can't make a cross-origin link download (CodeAnt, PR #269)
+  assertEquals(w.signed, [[[`${JOB}/manifest.json`, `${JOB}/tables/calls/0001.json`], 300, { download: true }]]);
   assertEquals((a.body.files as unknown[]).length, 2);
   assertEquals(JSON.stringify(a.body).includes(TOKEN), false, "the answer echoes the code");
 });
@@ -47,4 +49,16 @@ Deno.test("export-link: wrong, another business's, expired and malformed codes f
   }
   assertEquals((await open("POST", body({ job: JOB, token: TOKEN }), deps({}, "limited").d)).status, 429);
   assertEquals((await open("POST", body({ job: JOB, token: TOKEN }), deps({}, "unavailable").d)).status, 503);
+});
+
+// CodeAnt (PR #269): a file Storage couldn't sign is never left out of an answer that says the export is ready, and a
+// database call that throws (network, the 10 second limit) answers "unavailable", never an unhandled error
+Deno.test("export-link: a file that couldn't be signed, or a database call that throws, answers unavailable", async () => {
+  const w = deps({ data: { business: "Glow Dental", paths: [`${JOB}/manifest.json`, `${JOB}/tables/calls/0001.json`] } });
+  w.d.sign = async (paths) => [{ path: paths[0], url: "https://signed.example/a" }];
+  assertEquals((await open("POST", body({ job: JOB, token: TOKEN }), w.d)).status, 503);
+  const t = deps();
+  t.d.rpc = async () => { throw new Error("TimeoutError"); };
+  const a = await open("POST", body({ job: JOB, token: TOKEN }), t.d);
+  assertEquals([a.status, a.body.reason], [503, "unavailable"]);
 });

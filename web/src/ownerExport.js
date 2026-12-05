@@ -7,6 +7,14 @@ export function exportToAnnounce(list) {
   return (Array.isArray(list) ? list : []).find((j) => j?.mine && j.status === "ready" && !j.notice_seen && (j.email === "sent" || j.email === "queued")) ?? null;
 }
 
+// whether the owner's own export is still on its way (asked, approved, being made, or ready with no email out yet), so
+// the app reads the list again until the pop-up can say it was mailed
+const DONE_EMAIL = new Set(["sent", "queued", "not_sent_email_off", "not_sent"]);
+export function exportStillComing(list) {
+  return (Array.isArray(list) ? list : []).some((j) => j?.mine
+    && (["requested", "approved", "running"].includes(j.status) || (j.status === "ready" && !j.notice_seen && !DONE_EMAIL.has(j.email))));
+}
+
 export function exportWords(j) {
   if (!j) return "";
   switch (j.status) {
