@@ -24,8 +24,9 @@ Deno.test("server-side required setup", () => {
 
 // A fake world for finishSetupWith: one owner invitation, counts of emails and activations.
 import { finishSetupWith, type FinishDeps } from "./owner_invite.ts";
-function world(status: string, opts: { sendFails?: boolean; extra?: Partial<FinishDeps>; docs?: boolean; openDays?: number; expires?: string; plan?: boolean; fallback?: string | null; appUrl?: boolean } = {}) {
-  const st = { inv: { id: "i1", email: "owner@x.test", owner_name: "O", status, role: "owner", expires_at: opts.expires ?? null, auth_user_id: null as string | null },
+function world(status: string, opts: { sendFails?: boolean; extra?: Partial<FinishDeps>; docs?: boolean; openDays?: number; expires?: string; plan?: boolean; fallback?: string | null; appUrl?: boolean; lastError?: string } = {}) {
+  const st = { inv: { id: "i1", email: "owner@x.test", owner_name: "O", status, role: "owner", expires_at: opts.expires ?? null, auth_user_id: null as string | null,
+    last_error: (opts.lastError ?? null) as string | null, updated_at: "2026-11-01T09:00:00.000Z" as string | null },
     emails: 0, activated: 0 };
   const deps: FinishDeps = {
     business: () => Promise.resolve({ name: "Glow", industry_id: "ind", cancelled_at: null }),
@@ -35,10 +36,11 @@ function world(status: string, opts: { sendFails?: boolean; extra?: Partial<Fini
     planSaved: () => Promise.resolve(opts.plan ?? true),
     fallbackNumber: () => Promise.resolve(opts.fallback === undefined ? "+15550103000" : opts.fallback),
     appUrlSet: () => opts.appUrl ?? true,
-    claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) st.inv.status = "sent"; return Promise.resolve(ok); },
+    // as the real claim: status sent, last_error cleared, updated_at now
+    claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) { st.inv.status = "sent"; st.inv.last_error = null; st.inv.updated_at = "2026-11-04T12:00:00.000Z"; } return Promise.resolve(ok); },
     sendInvite: async () => { st.emails++; await new Promise((r) => setTimeout(r, 5)); return opts.sendFails ? { error: "smtp down" } : { userId: "u1" }; },
     release: (_id, _r) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = "failed"; return Promise.resolve(); },
-    unclaim: (_id, back) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = back; return Promise.resolve(); },
+    unclaim: (_id, back) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) Object.assign(st.inv, back); return Promise.resolve(); },
     recordSent: (_id, uid) => { st.inv.auth_user_id = uid; return Promise.resolve(null); },
     activate: () => { st.activated++; return Promise.resolve(); },
     emailGate: () => Promise.resolve({ live: true }),
@@ -245,4 +247,13 @@ Deno.test("the switch can't be read at the final check: claim given back, nothin
   let code = 0;
   try { await finishSetupWith(w.deps); } catch (e) { code = (e as { status?: number }).status ?? -1; }
   assertEquals([code, w.st.emails, w.st.inv.status, w.st.activated], [503, 0, "pending", 0]);
+});
+
+// CodeAnt on #704 (P2): giving the claim back restores the invitation as it was, its last error and updated_at too,
+// so a failed invitation keeps its error details when this attempt changed nothing
+Deno.test("switched off at the final check: a failed invitation keeps its status, last error and updated_at", async () => {
+  let asks = 0;
+  const w = world("failed", { lastError: "smtp down", extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks === 1 }); } } });
+  await finishSetupWith(w.deps);
+  assertEquals([w.st.inv.status, w.st.inv.last_error, w.st.inv.updated_at, w.st.emails], ["failed", "smtp down", "2026-11-01T09:00:00.000Z", 0]);
 });
