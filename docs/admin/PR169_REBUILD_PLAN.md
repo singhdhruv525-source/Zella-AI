@@ -98,6 +98,6 @@ build time (5 Dec 2026): the number is required by the edge function's Finish se
 `zella_admin_setup_state`; no database constraint or creation function enforces it (reported to the main session).
 
 Apply order for `zella_call_gate` (engineering order from the main session, 5 Dec 2026, not an owner decision): R12c
-is built and guarded against production's call gate only (`zella_call_limits.sql`, md5 `90a0a69e…`) and applied
+is built and guarded against production's call gate only (`zella_call_limits.sql`, md5 `90a0a69e06ec14294b9eb83a4dd1da34`) and applied
 first. `sql/zella_money_dates.sql` is blocked and must be rebuilt anyway (owner, 4 Dec 2026); when it is rebuilt it must
 accept R12c's call gate version and keep the payment stop.
