@@ -14,6 +14,8 @@ export function loadCode(file, vars = {}) {
   if (text.includes('__VAPI_CALL_EVENTS__')) text = text.replace('__VAPI_CALL_EVENTS__', () => shared('vapi-call-events.js'));
   if (text.includes('__MAILBOX_RESULT__')) text = text.replace('__MAILBOX_RESULT__', () => readFileSync(join(here, 'mailbox-result.js'), 'utf8'));
   if (text.includes('__VAPI_BRAIN_TOOLS__')) text = text.replace('__VAPI_BRAIN_TOOLS__', () => shared('vapi-brain-tools.js'));
+  // the email provider's answer read once for reminders and follow ups (ARC-7): the placeholder's line becomes the part
+  if (text.includes('__EMAIL_SEND_RESULT__')) text = text.replace('__EMAIL_SEND_RESULT__\n', () => readFileSync(join(here, 'email-send-result.js'), 'utf8'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
   return text;
 }

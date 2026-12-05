@@ -502,3 +502,20 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Reminder email retry wait (D-129)
+
+`sql/zella_reminder_retry_wait.sql` is built, not applied. It goes with one Email Sender workflow change
+(`n8n/workflows/zella-email-sender.json`, node `After send` only). Each step needs the owner's approval on its own, with
+a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_complete_reminder(uuid,boolean,text)'::regprocedure));`
+   must be `d94c4eaa8b17c5d9320d98a8711efd98`. Any other value: stop and report (the file refuses anyway).
+2. Apply `sql/zella_reminder_retry_wait.sql` (read committed; it takes the `zella_schema_change` lock). Verify: the
+   three argument version is `6aeaa464d1351c74f6cf00435a55c37c` and `zella_complete_reminder(uuid,boolean,text,integer)`
+   is `dda141c1d4bfb40999cd76f2c818f100`. Nothing else calls the new version yet, so nothing changes for anyone.
+3. Then update the Email Sender workflow's `After send` node from the repository (only that node; credentials,
+   webhook ids and published state kept, `AUT-7`). From then on a 429 is worded as a rate limit and waits 30 minutes.
+4. Rollback if needed, in reverse: the workflow's `After send` node first, then
+   `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
+   since; restores the three argument version and drops the new one).
