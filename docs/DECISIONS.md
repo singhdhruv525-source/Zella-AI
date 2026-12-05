@@ -208,6 +208,8 @@ Not found (no record anywhere).
 | [D-187](#d-187) | 5 Dec 2026 | Decided | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
 | [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
+| [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet |
+| [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 
 ## Each decision
 
@@ -966,6 +968,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-189
 
 **CodeAnt's chat answer counts as its final review.** CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push. Its findings are fixed or answered like review findings. Goes with D-122 and D-171. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-4; working process)_ Owner's words: "Chat answer counts" (5 Dec 2026).
+
+### D-190
+
+**No automatic refunds; retention first, owner processes every refund.** No refund is ever made automatically. When a business wants a refund (for example after paying an early bill and then cancelling), Zella Voice first calls the business and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund, including G-08's automatic 24-hour refunds; the 24-hour pack refund window (4 Dec 2026) still decides whether a pack is refundable, not who refunds it. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet)_ Owner's words: "in this case we will call the buissenss and first retention will be done every refund will be processed from zella voice owner end from the dashbord" (5 Dec 2026).
+
+### D-191
+
+**AI model names in old migrations stay as history.** Applied migration files that mention an AI model stay unchanged as history (DB-7). New files and live code name no model; the model always comes from settings. Goes with D-96 and D-186. _(5 Dec 2026; Decided; rules: REL-11, DB-7, AI-19; [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open))_
 
 ## Needs a number or conflicts
 

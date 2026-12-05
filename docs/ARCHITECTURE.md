@@ -3539,6 +3539,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-187 | While invitation emails are off, "Send again" extends and changes nothing; it shows a pop-up saying emails are off and where Zella Voice turns them on (never automatically). Refines D-145; built in #704. | REQ-LC-06, `ARC-8` |
 | D-188 | No backlog feature for invitations saved before launch; the owner turns everything on once production is complete. | REQ-LC-06 |
 | D-189 | CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push; its findings are fixed or answered like review findings. | process |
+| D-190 | No refund is ever automatic: Zella Voice first calls the business to try to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund (G-08's 24-hour automatic refunds). | §17 |
+| D-191 | Applied migration files that mention an AI model stay unchanged as history (`DB-7`); new files and live code name no model (#717). | §21, `REL-11` |
 
 ### 23.3 Rulebook alignment
 
