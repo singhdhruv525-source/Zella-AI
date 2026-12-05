@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "0539232664653088356b034498b7e831",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "2c0b5f1db6660310f378e8c51ff0cc25",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -80,6 +80,12 @@ begin
   if i.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
   -- D-173: an Admin invitation the business app made is never sent again from the admin path; nothing changes
   if i.role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
+  -- only an invitation made on the admin business page (its staff_invited audit row by platform_admin, written with it):
+  -- one the business app made is sent again from there, and the admin email path would refuse it (CodeAnt on #705)
+  if not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
+                   and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin') then
+    raise exception 'NOT_ADMIN_INVITATION';
+  end if;
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
   -- D-150: refused while the business is paused for payment (a dry run is recorded and goes ahead, D-125)
@@ -159,7 +165,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '0539232664653088356b034498b7e831'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '2c0b5f1db6660310f378e8c51ff0cc25'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

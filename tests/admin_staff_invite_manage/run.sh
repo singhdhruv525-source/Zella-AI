@@ -20,9 +20,12 @@ O=${U}a
 q "insert into auth.users (id, email, invited_at) values ('$O','o@staffmanage.test',now());
    insert into public.business_members (business_id, user_id, role, status) values ('$A','$O','owner','active')" > /dev/null || { bad "fixtures"; finish; exit 1; }
 REASON='The owner asked us on the phone'
-mk() { # business email status role [invited_at]
-  q "insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at, reminder_count, last_error)
-     values ('$1', '$2', 'Test Person', '$O', '$3', '$4', ${5:-now() - interval '1 hour'}, now() + interval '3 days', 2, case when '$3' = 'failed' then 'smtp said no' end) returning id" | head -1; }
+mk() { # business email status role [invited_at] [app: made in the business app, no admin page audit row]
+  q "with n as (insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, invited_at, expires_at, reminder_count, last_error)
+       values ('$1', '$2', 'Test Person', '$O', '$3', '$4', ${5:-now() - interval '1 hour'}, now() + interval '3 days', 2, case when '$3' = 'failed' then 'smtp said no' end) returning id, business_id),
+     a as (insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+       select business_id, '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"$4\", \"by\": \"platform_admin\"}'::jsonb from n where '${6:-}' <> 'app')
+     select id from n" | head -1; }
 resend() { srv "select public.zella_admin_staff_invite_resend('$1', '$2', '$3', '${4:-$REASON}') ->> 'status'"; }
 cancel() { srv "select public.zella_admin_staff_invite_cancel('$1', '$2', '$3', '${4:-$REASON}') ->> 'status'"; }
 st() { q "select status from public.business_invitations where id = '$1'"; }
@@ -60,7 +63,7 @@ OWN=$(mk "$A" owner.a@staffmanage.test pending owner)
 [ "$(resend "${U}3" "$A" "$OWN")/$(cancel "${U}3" "$A" "$OWN")" = "OWNER_NOT_HERE/OWNER_NOT_HERE" ] && [ "$(st "$OWN")" = pending ] \
   && ok "the owner's invitation isn't changed here (it has its own Resend and Cancel, D-115)" || bad "owner"
 # D-173: an Admin invitation the business app made is never sent again from the admin path; nothing changes (CodeAnt on #705)
-ADM=$(mk "$A" admin.inv@staffmanage.test failed admin)
+ADM=$(mk "$A" admin.inv@staffmanage.test failed admin "now() - interval '1 hour'" app)
 ADMB=$(q "select status || '/' || reminder_count || '/' || coalesce(last_error, '-') || '/' || expires_at || '/' || updated_at from public.business_invitations where id = '$ADM'")
 [ "$(resend "${U}3" "$A" "$ADM")/$(q "select status || '/' || reminder_count || '/' || coalesce(last_error, '-') || '/' || expires_at || '/' || updated_at from public.business_invitations where id = '$ADM'")/$(q "select count(*) from public.audit_logs where entity_id = '$ADM'")" = "ADMIN_OWNER_ONLY/$ADMB/0" ] \
   && ok "an Admin invitation isn't sent again from the admin path: refused, the row and the audit log unchanged (D-173)" || bad "admin resend: $(resend "${U}3" "$A" "$ADM")"
@@ -197,6 +200,12 @@ H2=$!; sleep 1
   && ok "Send again counts the hour before the day, as every invitation writer does, so none can deadlock on the counters" || bad "counter order: Send again holds the day counter while waiting for the hour"
 wait "$H1" "$H2"
 [ "$(st "$INV3")" = pending ] && ok "Send again then finishes once the hour counter is free" || bad "after counter wait: $(st "$INV3")"
+
+# Send again only for an invitation made on the admin page (its staff_invited audit row by platform_admin): one the
+# business app made is refused before any change, limit or audit row (CodeAnt on #705)
+APPI=$(mk "$A" app.made@staffmanage.test failed staff "now() - interval '1 hour'" app); APPB=$(ROW "$APPI")
+[ "$(resend "${U}3" "$A" "$APPI")/$(ROW "$APPI")/$(q "select count(*) from public.audit_logs where entity_id = '$APPI'")" = "NOT_ADMIN_INVITATION/$APPB/0" ] \
+  && ok "a business app invitation isn't sent again from the admin path; nothing changes" || bad "app made resend: $(resend "${U}3" "$A" "$APPI")"
 
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"

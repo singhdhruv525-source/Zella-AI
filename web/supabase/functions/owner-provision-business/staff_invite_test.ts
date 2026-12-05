@@ -127,3 +127,8 @@ Deno.test("a payment status that can't be checked has its own words (D-150, fail
   assertEquals(STAFF_INVITE_ERRORS.PAYMENT_STOP_UNKNOWN,
     ["Zella Voice couldn't check this business's payment status. Nothing was saved. Try again in a few minutes.", 503]);
 });
+
+Deno.test("Send again on a business app invitation has its own words (CodeAnt on #705)", () => {
+  assertEquals(STAFF_INVITE_ERRORS.NOT_ADMIN_INVITATION,
+    ["This invitation was made in the business's own app, so it's sent again from there. Nothing was changed.", 409]);
+});
