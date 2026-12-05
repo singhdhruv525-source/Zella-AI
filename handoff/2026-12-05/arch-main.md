@@ -1,0 +1,3978 @@
+# Zella Voice: complete target architecture
+
+**What this document is:** the complete required design of the Zella Voice SaaS platform, written by the principal
+architect from first principles. It states what Zella Voice must be, not what exists.
+It is the blueprint every change to the web app, database, workflows and voice system is measured against.
+
+**How to use it:**
+- Every requirement has an ID (`REQ-…`). Changes, pull requests and tests cite the IDs they implement.
+- `ZELLA_VOICE_RULES.md` holds the binding rules this design obeys (`TEN-…`, `SEC-…`, …).
+- Values that are business, legal or product choices are **never invented here**. They appear as **[DECISION D-n]** and
+  are listed in §23. Until a decision is made, the setting exists but has no default, and the feature stays off.
+
+**Brand:** the product and company are always written in full: **Zella Voice**.
+
+**Decisions applied:** the owner's product decisions of 9 Nov 2026 are written into every section below and listed in
+§23 (decided vs. still open). **Launch market: United States only**; the design stays multi-country ready.
+
+---
+
+## Contents
+
+| Part | Sections |
+|---|---|
+| A. Foundations | [1 Product](#1-product) · [2 Actors and roles](#2-actors-and-roles) · [3 Principles](#3-principles) · [4 System context and containers](#4-system-context-and-containers) · [5 Responsibility boundaries](#5-responsibility-boundaries) |
+| B. Core platform | [6 Multi-tenant isolation](#6-multi-tenant-isolation-architecture) · [7 Domain model](#7-domain-model) · [8 Automation engine](#8-automation-engine) · [9 Communication core](#9-communication-core) |
+| C. Journeys | [10 SaaS lifecycle](#10-saas-lifecycle) · [11 Inbound calls and the AI receptionist](#11-inbound-calls-and-the-ai-receptionist) · [12 Missed calls](#12-missed-calls) · [13 Leads and outgoing lead calls](#13-leads-and-outgoing-lead-calls) · [14 SMS and email](#14-sms-and-email) · [15 Appointments, check-in and waitlist](#15-appointments-check-in-and-waitlist) · [16 Knowledge](#16-knowledge) · [17 Billing, plans and usage](#17-billing-plans-and-usage) |
+| D. Applications | [18 Web application](#18-web-application) (public pages, CRM, admin, Create Business) |
+| E. Operations | [19 Integrations](#19-integrations) · [20 Security and privacy](#20-security-and-privacy) · [21 Reliability, observability, delivery](#21-reliability-observability-delivery) · [22 Industry-driven platform](#22-industry-driven-platform) · [23 Decisions](#23-decisions) · [24 Safe build sequence](#24-safe-build-sequence) · [25 Still needed](#25-what-is-still-needed-from-the-owner-or-counsel) |
+| F. Specifications | [26 Locations](#26-locations-multi-location-businesses) · [27 Roles](#27-role-and-permission-matrix-business-roles) · [28 Notifications](#28-notification-matrix) · [29 Data schema](#29-data-schema) · [30 Functions and endpoints](#30-function-and-endpoint-catalogue) · [31 Events](#31-event-catalogue) · [32 Metrics](#32-metric-dictionary) · [33 Templates](#33-default-templates-and-scripts) · [34 Consent](#34-consent-capture-proposed-for-counsel-review) · [35 Import](#35-data-import) · [36 API](#36-public-api-and-outgoing-webhooks) · [37 Runbooks](#37-runbooks) · [38 Errors](#38-error-and-status-catalogue) · [39 Legal](#39-legal-documents-and-sub-processors) · [40 Mobile and staff calling](#40-owner-mobile-experience-and-staff-calling) |
+
+---
+
+# Part A: Foundations
+
+## 1. Product
+
+Zella Voice answers the phone for small businesses so no customer is missed. It is three products on one platform:
+
+| Product | Who uses it | What it does |
+|---|---|---|
+| **AI receptionist** | callers, customers | Answers every call; answers questions from the business's approved knowledge; books, moves and cancels appointments; takes messages; transfers to a person; calls leads and missed callers back when the business allows it |
+| **Business CRM** | business owners and teams | One place for customers, leads, calls, messages, appointments, follow-ups, industry records, reports and settings |
+| **Platform admin** | Zella Voice staff | Creating and supporting businesses, numbers, plans, monitoring, security, abuse and audit |
+
+A fourth, internal product supports the business itself:
+
+| Product | Who uses it | What it does |
+|---|---|---|
+| **Zella Voice growth** | Zella Voice sales and marketing | Public website, Zella Voice's own sales leads, demos and signups. **Fully separate from every business's data.** |
+
+### 1.1 Promises that drive every requirement
+
+| ID | To the business | To their customers |
+|---|---|---|
+| P1 | Every call is answered | You reach someone who helps |
+| P2 | Only true things are said about your business | Correct answers, or an honest "I'll have them call you" |
+| P3 | Your data is yours alone | Your details stay private |
+| P4 | No spam, no wrong or badly timed messages | You hear from the business only when it is useful and wanted |
+| P5 | You stay in control | You can always stop messages and reach a person |
+| P6 | It works, and you hear first when it doesn't | Your booking is real |
+
+### 1.2 Glossary
+
+| Term | Meaning |
+|---|---|
+| Business | a tenant: one customer of Zella Voice |
+| Member | a person's membership in a business, with a role |
+| Customer | a person a business serves (caller, client, patient, guest). A **lead** is a customer not yet converted |
+| Interaction | any call, message, email, booking or note on a customer's timeline |
+| Work item | a durable row that represents something to do later (reminder, follow-up, callback, attempt) |
+| Live switch | a setting that lets a channel act in the real world; off = dry run |
+| Capability | a kind of operation a business offers (bookings, check-in, waitlist, orders, money, dispatch, classes, tables) |
+| Module | an area of the CRM, enabled per industry and per business |
+| Record type | a configurable industry object (pet, vehicle, matter, policy, job …) |
+
+---
+
+## 2. Actors and roles
+
+```mermaid
+flowchart LR
+  subgraph Platform["Zella Voice (platform)"]
+    ZO[Zella Voice owner]
+    ZA[Platform admins<br/>operations · billing · support ·<br/>security · read-only · sales]
+  end
+  subgraph Tenant["One business (tenant)"]
+    O[Owner] --> AD[Admin] --> M[Manager] --> S[Staff] --> V[Viewer]
+  end
+  subgraph Outside["Outside"]
+    CU[Customers and callers]
+    PR[Providers<br/>voice · SMS · email · calendar ·<br/>leads · payments · AI]
+    PS[Prospects of Zella Voice]
+  end
+  ZA -. audited admin functions .-> Tenant
+  CU --> Tenant
+  PS --> Platform
+```
+
+**REQ-ROLE-01: business roles** (ordered; each includes the ones below it, except where stated):
+
+| Role | Can | Cannot |
+|---|---|---|
+| Owner | everything in the business, including billing, ownership transfer, deletion, data export | — |
+| Admin | settings, team (not owners or other admins unless the owner allows), automations, integrations, receptionist | billing, ownership, deletion |
+| Manager | daily operations, money records, approvals, transcripts (unless the industry forbids), reports | settings, team, integrations |
+| Staff | assigned and team work: calls, callbacks, bookings, messages, records | money settings, other staff's private data, transcripts unless the owner allows |
+| Viewer | read only; no amounts; no transcripts | any write |
+
+**REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
+- `businesses.view` / `businesses.manage`
+- `telephony.manage`
+- `comms.manage`
+- `ai.configure`
+- `integrations.manage`
+- `billing.view` / `billing.manage`
+- `plans.manage`
+- `support.manage`
+- `security.view` / `security.manage`
+- `audit.view`
+- `analytics.view`
+- `growth.manage` (Zella Voice's own sales pipeline; **later**, with REQ-ADM-18: the permission doesn't exist yet)
+
+The Zella Voice owner has all permissions and is the only one who manages platform admins.
+
+---
+
+## 3. Principles
+
+| ID | Principle | Consequence |
+|---|---|---|
+| PRN-1 | **The database is the rules engine** | Permissions, tenant isolation, eligibility, consent, timing, retries and policies are enforced in Postgres functions and row security. Apps and workers ask; they never decide. |
+| PRN-2 | **Adapters are thin** | Edge functions authenticate, validate, call one rule and translate the answer. Workers claim, call one provider and report. |
+| PRN-3 | **Every external action is at-least-once, made safe** | Idempotency keys, dedupe, an `unknown` outcome state, reconciliation before retry. Exactly-once is never claimed for provider actions. |
+| PRN-4 | **Events create durable work** | An event writes a work item with a due time; schedules only wake workers and run reconciliation and health checks. |
+| PRN-5 | **Configuration over code** | Industries, capabilities, policies, templates and terminology are data. No per-industry code branches. |
+| PRN-6 | **Off by default, dry run when off** | Every channel and AI feature has a live switch; off records exactly what would have happened. |
+| PRN-7 | **Honest state everywhere** | Separate statuses for lead, attempt, conversation, task and appointment. "Delivered" only with proof. Nothing silently dropped. |
+| PRN-8 | **The AI is constrained, not trusted** | Facts only from tools and approved knowledge; actions only through server-checked tools; uncertainty leads to a message, callback or person. |
+| PRN-9 | **Privacy by default** | Collect the minimum; classify; mask in logs; retention per class; sensitive industries stricter. |
+| PRN-10 | **Every change is reversible** | Migrations with rollbacks; feature switches; kill switches per channel and per business. |
+
+---
+
+## 4. System context and containers
+
+```mermaid
+flowchart TB
+  subgraph Users
+    pros([Prospects])
+    own([Business teams])
+    cust([Customers / callers])
+    zv([Zella Voice staff])
+  end
+  subgraph Web["Web (Cloudflare Pages)"]
+    site[Public website<br/>zellavoice.com]
+    app[Web app<br/>app. · admin. · public links]
+  end
+  subgraph Core["Supabase"]
+    auth[Auth<br/>passwords · links · MFA]
+    edge[Edge functions<br/>adapters]
+    pg[(Postgres<br/>rules engine · RLS)]
+    cron[[Scheduler]]
+    vault[(Vault)]
+    files[(Storage)]
+  end
+  subgraph Workers["Workflow workers (n8n)"]
+    wk[Claim → act → report]
+  end
+  subgraph Providers
+    voice[Voice + telephony<br/>Vapi + carrier numbers]
+    sms[SMS provider]
+    mail[Email provider]
+    cal[Calendars<br/>Google · Microsoft]
+    leads[Lead sources<br/>Google Ads · Meta · forms]
+    pay[Payment provider]
+    llm[AI model provider]
+    obs[Monitoring<br/>uptime · logs · pager]
+  end
+  pros --> site --> edge
+  own & zv --> app --> auth
+  app --> pg
+  app --> edge
+  cust --> voice --> edge
+  cust --> sms --> edge
+  cust --> mail --> edge
+  cust --> app
+  edge --> pg
+  cron --> pg
+  pg -- wake when due --> wk
+  wk --> pg
+  wk --> voice & sms & mail & cal & llm
+  leads --> edge
+  pay --> edge
+  pg --- vault
+  edge --- files
+  edge & wk & pg -.-> obs
+```
+
+**Containers:**
+
+| Container | Technology | Responsibility |
+|---|---|---|
+| Public website | static site + form endpoint | marketing, demo requests, signup entry |
+| Web app | React (single bundle, three surfaces; code-split by surface) | CRM, admin, customer self-service pages |
+| Auth | Supabase Auth | identity, sessions, MFA, invitations, recovery |
+| Rules engine | Postgres functions + RLS | all business rules, queues, audit |
+| Edge functions | Deno | provider webhooks, voice endpoint, OAuth, provisioning, signed links |
+| Scheduler | pg_cron | wake workers, reconciliation, health, timers |
+| Workers | n8n (replaceable by edge workers) | provider calls for queued work |
+| Storage | Supabase Storage | files, brand assets, recordings (if stored) |
+| Vault | Supabase Vault | provider secrets, signing keys |
+| Monitoring | external uptime check, log drain, pager | alerting outside the platform it watches |
+
+---
+
+## 5. Responsibility boundaries
+
+| Concern | Owner layer | Never in |
+|---|---|---|
+| Who may do what | Postgres (role checks + RLS) | UI, workers |
+| Which business a request belongs to | derived in the adapter from session, verified number, signed token or signature, then checked in Postgres | request body, AI arguments |
+| Whether a message or call may happen now | Postgres (contact policy engine, §9.3) | workers, UI |
+| When work is due, retries, back-off | Postgres work items | workers |
+| Talking to providers | workers and edge adapters | Postgres (except waking workers) |
+| Mapping provider results to outcomes | one shared adapter module per provider, used by every caller | duplicated per workflow |
+| Display, wording, honest states | web app | business rules |
+| Booking authority | Zella Voice database | external calendars (mirror and busy-time source only) |
+| Payments and card data | payment provider | Zella Voice (never stores cards) |
+| Alerting | external monitoring | only inside the system being watched |
+
+---
+
+# Part B: Core platform
+
+## 6. Multi-tenant isolation architecture
+
+**One Zella Voice platform. Many independent businesses. Shared infrastructure. Strict database-enforced isolation.**
+
+Zella Voice is a shared, multi-tenant SaaS platform. Every business gets an independent workspace with its own:
+- configuration;
+- communication environment;
+- AI receptionist;
+- operational data boundary.
+
+Business A, Business B and Business C share the Zella Voice application and infrastructure, and operate as three
+independent businesses.
+
+### 6.1 Non-negotiable principles
+
+| ID | Principle |
+|---|---|
+| ISO-01 | One shared Zella Voice application codebase and platform |
+| ISO-02 | One shared Supabase Postgres infrastructure |
+| ISO-03 | Tenant isolation **enforced by the database**: row security, ownership checks, constraints |
+| ISO-04 | Independent business configuration and operations |
+| ISO-05 | No cross-business data access |
+| ISO-06 | No cross-business booking conflicts (conflicts are scoped to one business and one resource) |
+| ISO-07 | No shared AI context or communication history |
+| ISO-08 | Every tenant-owned record belongs to exactly one verified business |
+| ISO-09 | Platform administration is separate from business administration |
+| ISO-10 | Privileged access and sensitive operations are audited |
+
+### 6.2 High-level tenant architecture
+
+```mermaid
+flowchart TB
+  Z["Zella Voice: shared platform"]
+  Z --> AUTH["Authentication and authorization"]
+  Z --> API["Secure backend and edge functions"]
+  API --> DB[("Shared Postgres database")]
+  DB --> RLS["Row security + tenant ownership + constraints"]
+  RLS --> A
+  RLS --> B
+  RLS --> C
+  subgraph A["Business A: independent workspace"]
+    A1["CRM and customers"]
+    A2["Calls, SMS, email"]
+    A3["Appointments and calendar"]
+    A4["Scripts and templates"]
+    A5["Knowledge and AI agents"]
+    A6["Vapi assistant A"]
+    A7["Automations"]
+  end
+  subgraph B["Business B: independent workspace"]
+    B1["CRM and customers"]
+    B2["Calls, SMS, email"]
+    B3["Appointments and calendar"]
+    B4["Scripts and templates"]
+    B5["Knowledge and AI agents"]
+    B6["Vapi assistant B"]
+    B7["Automations"]
+  end
+  subgraph C["Business C: independent workspace"]
+    C1["CRM and customers"]
+    C2["Calls, SMS, email"]
+    C3["Appointments and calendar"]
+    C4["Scripts and templates"]
+    C5["Knowledge and AI agents"]
+    C6["Vapi assistant C"]
+    C7["Automations"]
+  end
+```
+
+Each workspace uses the same Zella Voice features; its data and configuration belong to that business alone.
+
+### 6.3 Who may act: identity and authorization
+
+Every access is checked **in the database**, against the business that owns the data:
+1. the authenticated identity;
+2. for signed-in users, an **active** membership in that business and the role's permissions;
+3. for actors who are not members (inbound calls, customer links, provider webhooks, background workers), the
+   narrow, server-only check of their context below, which is bound to one business and never grants a member's role;
+4. for platform staff, a named platform permission through an audited admin function.
+
+| Context | How the business is established | How the actor is established |
+|---|---|---|
+| Web app user | from the row being touched (never from a business ID the browser sends) | Supabase session + `business_members` (active) + role |
+| Inbound call | verified **called number** or **Vapi assistant / phone-number ID** → business mapping | caller number = weak customer identity (REQ-ID-01) |
+| Provider webhook (SMS, email, leads, payments) | verified provider identifier (number, inbound address, lead-form key, connection) → business mapping | signature over raw bytes + timestamp + replay protection |
+| Customer link | signed token bound to one business and one record | token |
+| Background worker | business ID carried in a **signed work envelope** (§6.9), re-verified by the database | service credential, server-only functions |
+| Public API caller (§36) | the business bound to the API key | hashed per-business key + its scopes (REQ-API-01); never a member's role |
+| Platform staff | — | platform permission + MFA + audited admin function |
+
+- **REQ-ID-01** Changing or cancelling a booking, or hearing appointment details by phone, needs more than caller ID
+  [D-18, decided 18 Nov 2026]: hearing details needs the name on the booking and its date from the number it was made
+  with; cancelling or moving needs the booking's confirmation code; three failed checks per call, then only a message;
+  a caller's new email or phone for a customer on file waits for the team (`sql/zella_caller_verification.sql`).
+- **REQ-ISO-01** Removing a member, suspending a business or changing a role takes effect on the **next request**:
+  sessions are re-checked against membership on every call, and open work items re-check business status at claim
+  time.
+
+### 6.4 Database-level isolation
+
+**Ownership model.** Every table is exactly one of:
+
+| Scope | Rule | Examples |
+|---|---|---|
+| **Tenant-owned** | `business_id NOT NULL`, references `businesses` | customers, appointments, calls, conversations, conversation messages, SMS, email, AI agents and configs, knowledge, automations and runs, integrations, notifications, support tickets, usage records |
+| **Platform-owned** | no `business_id`; readable by members only where needed; writable only by platform functions | industries, presets, plans, platform settings |
+| **Mixed** (platform default + business override) | explicit `scope` column (`platform`, `industry`, `business`) with a check constraint: `scope = 'business'` ⇔ `business_id IS NOT NULL` | message templates, spam rules, automation presets |
+
+**Database security requirements:**
+
+| ID | Requirement | How |
+|---|---|---|
+| REQ-DB-ISO-01 | Row security enabled **and verified** on every table | CI test: fail if any table lacks RLS or a tenant table lacks a membership policy |
+| REQ-DB-ISO-02 | Server-side tenant authorization in every function | the first statement authorizes the caller against the **row's** business: membership and role for signed-in users; for actors who are not members, the narrow check of their context in §6.3 (verified number, signed token, verified signature, verified envelope) |
+| REQ-DB-ISO-03 | **Composite foreign keys** for tenant relationships | e.g. `appointments (business_id, customer_id) → customers (business_id, id)`; every tenant table has `unique (business_id, id)` so children can reference it |
+| REQ-DB-ISO-04 | **Tenant-scoped unique constraints** | e.g. `unique (business_id, phone_e164)` for customers; `unique (business_id, vin)`; never global uniqueness on business data |
+| REQ-DB-ISO-05 | Child tables carry their own `business_id` | conversation messages, agent configs, report runs, reminder logs: denormalised, kept consistent by composite FKs |
+| REQ-DB-ISO-06 | Tenant-aware **storage** policies | object paths start with the business **UUID**; policies check membership against that UUID; files are served through short-lived server-signed URLs |
+| REQ-DB-ISO-07 | Tenant-aware **Realtime** | if Realtime is used, only through RLS-filtered `postgres_changes`, or private channels named per business with membership-checked authorization; never public broadcast of tenant data |
+| REQ-DB-ISO-08 | Service-role operations are secured | service credential only server-side; server functions take the business from the verified envelope and re-check record ownership; no "act on any ID" functions |
+| REQ-DB-ISO-09 | Privileged operations audited | audit row: actor, business, action, before and after, with sensitive personal data and secrets redacted (field name and "changed" only) |
+| REQ-DB-ISO-10 | Records referencing another business's resources are **rejected** | composite FKs (preferred), with a trigger guard as a backstop |
+| REQ-DB-ISO-11 | Frontend filters are never a security boundary | every list and RPC returns only what RLS and functions allow |
+
+### 6.5 CRM independence
+
+| CRM feature | Business A | Business B |
+|---|---|---|
+| Customer records, notes, tags, status | independent | independent |
+| Lead pipeline and stages | independent | independent |
+| Appointments | independent | independent |
+| Staff and assignments | independent | independent |
+| Tasks | independent | independent |
+| Custom fields and record types | independent | independent |
+| Reports | independent | independent |
+| Communication history | independent | independent |
+
+- **REQ-CRM-ISO-01** The same person can be a customer of Business A and Business B as **two separate records**.
+  Updating A's record (for example the phone number) never changes B's.
+- **REQ-CRM-ISO-02** A custom field or record type created by A never appears in B. Industry defaults are copied
+  into a business as its own rows (or read as platform templates); business changes never write back to the template.
+- **REQ-CRM-ISO-03** Duplicate detection, merging and search run **inside one business only**.
+
+### 6.6 Communication isolation: calls, SMS, email
+
+```mermaid
+flowchart TD
+  IN["Incoming call, SMS or email"] --> ID["Identify the provider event<br/>and its business mapping"]
+  ID --> VER{"Mapping verified<br/>and unambiguous?"}
+  VER -- no --> Q["Reject or quarantine<br/>alert platform ops"]
+  VER -- yes --> CTX["Load only that business's context"]
+  CTX --> CRM["Its CRM"]
+  CTX --> AI["Its AI configuration"]
+  CTX --> HIS["Its communication history"]
+  AI --> RES["Generate response"]
+  RES --> OUT["Send through that business's<br/>authorized sender"]
+```
+
+Every business has independent:
+- call history, recordings and transcripts;
+- SMS and email conversations;
+- email signatures;
+- call scripts and message templates;
+- AI-generated responses;
+- callbacks and missed-call records;
+- spam classifications and allow/block lists;
+- communication preferences;
+- consent and opt-out records.
+
+| ID | Requirement |
+|---|---|
+| REQ-COM-ISO-01 | A provider event that maps to no business, or to more than one, is **quarantined** (`quarantined_events`) and alerted. It is never guessed. |
+| REQ-COM-ISO-02 | Outbound messages are sent only from the sender identities (numbers, email domains or addresses) registered to that business. Each send re-checks that the customer, destination and sender belong to the same business. |
+| REQ-COM-ISO-03 | Opt-outs and consent are recorded **per business**: a STOP to Business A does not opt the person out of Business B. Platform-level legal blocks are a separate, explicit list. |
+| REQ-COM-ISO-04 | Changing A's missed-call template never changes B's; templates resolve platform → industry → **A's own override**. |
+| REQ-COM-ISO-05 | Platform-wide spam intelligence may use counts across businesses (e.g. "seen at 3 businesses") but never exposes another business's data or customer identity. |
+| REQ-COM-ISO-06 | **Texting sender (owner decision D1, built, not applied: `sql/zella_texting_sender.sql`, map in `docs/admin/TEXTING_SENDER.md`).** A customer text goes only from the business's own active Zella Voice number, and only once its texting registration (10DLC, `texting_registrations`) is approved; otherwise it is skipped with the reason `no_own_number` or `texting_registration_not_approved`. The database picks the sender at prepare time (`zella_text_sender`) and checks it again at the dispatch boundary (`zella_log_outbound_sms`). The shared platform number (`sms_from_number`) is for Zella Voice's alerts to a business's own team only (`zella_claim_staff_sms`). |
+| REQ-COM-ISO-07 | **Inbound texts (built, not applied: `sql/zella_texting_inbound.sql`).** `zella_receive_inbound_sms` binds a text to the business that owns the number it was sent to. The one exception to REQ-COM-ISO-03: a STOP to the shared platform number, which every business used before REQ-COM-ISO-06, opts the sender out of texts from every business that really texted them in the last 90 days, with an alert; nothing else to the shared number, and nothing to an unowned number, is given to any business (quarantined with an alert in `platform_alerts`). No provider webhook calls it yet. |
+| REQ-COM-ISO-08 | **Text pumping guard (owner decision D8, built, not applied: `sql/zella_texting_range_guard.sql`).** More than 20 live texts to one number range (+1, area code, exchange) within 10 minutes pauses that range (`sms_range_holds`) with an urgent `sms_range_paused` alert; texts to it are held (back to pending with the reason) until an admin with comms.manage lifts the pause with a reason (audited). |
+
+### 6.7 Vapi and AI receptionist isolation
+
+```mermaid
+flowchart TB
+  V["Vapi platform"] --> A["Assistant A"]
+  V --> B["Assistant B"]
+  V --> C["Assistant C"]
+  A --> AC["Business A configuration"] --> AK["A knowledge + A CRM + A scripts"]
+  B --> BC["Business B configuration"] --> BK["B knowledge + B CRM + B scripts"]
+  C --> CC["Business C configuration"] --> CK["C knowledge + C CRM + C scripts"]
+```
+
+Each assistant loads only its own business's:
+- name and identity;
+- instructions;
+- hours and time zone;
+- knowledge;
+- services and prices;
+- staff and transfer settings;
+- availability;
+- customer context;
+- authorized tools.
+
+**Critical rule (REQ-VOX-ISO-01):** the AI model never decides its own tenant.
+- The business is resolved from a **verified** Vapi assistant ID, phone-number ID or provider-event mapping.
+- That business is bound to the call on the server.
+- **Every tool call is authorized against that bound business**; tool arguments can never name or switch a business.
+- A caller saying "switch to Business B" changes nothing.
+
+| ID | Requirement |
+|---|---|
+| REQ-VOX-ISO-02 | Inbound **and** outbound assistants are per business (or built per call from that business's settings); no shared assistant carries business data. |
+| REQ-VOX-ISO-03 | Tool results contain only the bound business's data; customer lookups match only inside it. |
+| REQ-VOX-ISO-04 | Transfer numbers are resolved server-side from the bound business; the model never sees them. |
+| REQ-VOX-ISO-05 | Webhook replays and duplicates are idempotent per business and provider call ID. |
+| REQ-VOX-ISO-06 | **Refuse and alert (owner, 27 Nov 2026; D-52).** When an inbound call's called number and its Vapi phone ID name phone number rows of two different businesses (whatever the rows' status), the call belongs to **neither**: it is treated as a call for an unknown number, with the neutral line that names no business, no business configuration, caller context or record is loaded or written, the call settings' business id is not used, and Zella Voice admins get one urgent platform alert (`call_routing_conflict`) per pair of rows. The number alone, the ID alone and a matching pair resolve as before. `sql/zella_call_routing_conflict.sql`: built, not applied. |
+
+**Call routing (traced 27 Nov 2026).** One function maps a call to a business: `zella_business_for_number(called
+number, Vapi phone ID, call settings fallback)` (`sql/zella_phone_numbers.sql`, changed by
+`sql/zella_call_routing_conflict.sql`). A null answer means "no business", and every path refuses on it:
+
+| Path | Function | With no business |
+|---|---|---|
+| assistant-request (voice-rules) | `zella_assistant_for_call` | delivery `unknown_number`; voice-rules says "Sorry, we can't take your call right now. Please call again a little later." or hands the call to the platform's standby assistant when `assistant_fallback_id` is set; no business configuration is read |
+| tool-calls (voice-rules; n8n Brain Tools, Voice Rules, Assistant Tools, Appointment Booking) | `zella_ai_voice`, `zella_ai_tool`, `zella_report_unanswered`, `zella_store_lookup_begin`, with `p_business_id` null | refused (`UNKNOWN_BUSINESS` or `unknown_business`); nothing read or written |
+| status-update | `zella_record_call_status` | `unknown_business`, no call row |
+| transfer-destination-request | `zella_transfer_destination` | refused, no number |
+| end-of-call-report (voice-rules; n8n Call Results) | `zella_record_inbound_call` | `unknown_business`; no call row, caller, lead, callback or message |
+
+A call row is created only by `zella_record_call_status`, `zella_ai_voice` and `zella_record_inbound_call`, each only
+with a business, so a later step of the same call can't find a business through the call row either. The forward
+number check in `zella_call_gate` asks with the number alone (unchanged). Outbound calls carry their own business.
+A Vapi number that still has a fixed assistant set at Vapi (instead of the server URL) is outside this path: the
+caller hears that assistant's greeting, though every tool and record is still refused.
+
+### 6.8 Appointment isolation and double-booking protection
+
+**Rule A: different businesses never conflict.** Business A, B and C may each book 10:00 AM. There is no global
+appointment uniqueness anywhere in Zella Voice.
+
+**Rule B: the same business cannot double-book the same exclusive resource.**
+
+| Business | Resource | Time | Result |
+|---|---|---|---|
+| A | Provider 1 | 10:00 | allowed |
+| A | Provider 1 | 10:00 (overlapping) | **conflict** |
+| A | Provider 2 | 10:00 | allowed |
+| B | Provider 1 of B | 10:00 | allowed |
+
+The booking check considers:
+- `business_id`;
+- the resource (provider, staff member, room, chair, table, technician, vehicle);
+- start and end, including buffers;
+- appointment status (only active statuses block);
+- the business time zone;
+- configured capacity (a class or a resource with capacity > 1).
+
+| ID | Requirement |
+|---|---|
+| REQ-APT-ISO-01 | Each appointment reserves one or more resources through a reservation table: `appointment_resources (business_id, appointment_id, resource_id, period tstzrange, status)`. |
+| REQ-APT-ISO-02 | Database-level guarantee: an **exclusion constraint** on reservations, `EXCLUDE USING gist (business_id WITH =, resource_id WITH =, period WITH &&) WHERE (status is active)` (needs `btree_gist`). Capacity resources use a counted check inside the booking transaction under a per-resource advisory lock. |
+| REQ-APT-ISO-03 | Bookings run in one transaction: lock → re-check availability (hours, holidays, external busy times) → insert reservation → insert appointment. An exclusion violation returns `slot_taken` with alternatives. |
+| REQ-APT-ISO-04 | Idempotent booking: the same request key returns the same appointment. |
+| REQ-APT-ISO-05 | Support: independent calendars per business; multiple staff and resources; configurable durations and buffers; business working hours; time-zone-aware scheduling; cancellation and rescheduling that release and re-reserve atomically. |
+| REQ-APT-ISO-06 | A staff override of a resource conflict is **not allowed by default**. If ever enabled, it is a separate business setting with a reason and an audit record [D-35]. |
+| REQ-APT-ISO-07 | **Several bookings at the same time are normal.** Each staff member, chair, room, technician and restaurant table is its own resource; two stylists or two tables at 10:00 never conflict. "Any available staff member" picks a free resource at booking time. |
+| REQ-APT-ISO-08 | **Capacity.** A resource with capacity 1 is exclusive (exclusion constraint). A resource with capacity > 1 is shared: a stylist who overlaps 2 clients, a class with 12 spots, a dining area taking 40 covers. Each reservation uses `units` (people or guests); the database refuses a reservation when the units in use at any moment would exceed capacity, under a per-resource transaction lock so simultaneous bookings queue instead of overbooking. |
+| REQ-APT-ISO-09 | **Restaurants.** Two booking modes per location: **table mode** (tables with minimum and maximum seats; a party is seated at a table that fits, or at a **table combination** such as T1 + T2 for 8, which reserves every table in it) and **covers mode** (a dining area with a covers capacity per time slot; each booking uses its party size). Turn time is the booking's duration. Party size is stored on the appointment. |
+
+### 6.9 Automation and n8n isolation
+
+n8n never runs an automation without a verified tenant context. Every execution carries a **work envelope**:
+
+| Field | Purpose |
+|---|---|
+| `business_id` | verified owner |
+| `automation_id` | which rule |
+| `event_id` | triggering event |
+| `work_item_id` | the claimed item |
+| `subject_id` | customer or record, when relevant |
+| `idempotency_key` | duplicate protection |
+| `business_timezone` | timing |
+| `claim_token` | proves the worker holds this claim |
+
+- **REQ-AUT-ISO-01** Before any action, the database re-verifies that the business, automation, customer,
+  destination (phone, email, transfer number) and sender all belong together. Any mismatch → refuse, dead-letter,
+  alert.
+- **REQ-AUT-ISO-02** Workers never choose destinations; the database `prepare` step returns them from the verified
+  records.
+- **REQ-AUT-ISO-03** Retries re-use the same envelope and are re-verified; a retry can never run another business's
+  work.
+- **REQ-AUT-ISO-04** Supabase stays the authority for rules and data; n8n only orchestrates.
+
+These must never happen:
+- Business A's reminder using Business B's customer phone number;
+- A's missed-call callback using B's transfer number;
+- A's knowledge automation updating B's knowledge.
+
+### 6.10 Storage, recordings and sensitive information
+
+```text
+<business_uuid>/recordings/…
+<business_uuid>/documents/…
+<business_uuid>/knowledge/…
+```
+
+- Paths start with the business **UUID**, never a name or slug.
+- Paths alone are not security: storage policies check membership against the path's business UUID, and downloads
+  use short-lived **server-signed URLs** issued after an authorization check.
+- Brand assets that must be public (logos) live in a public bucket containing nothing sensitive.
+- Recordings, transcripts, documents and knowledge files are always private.
+
+### 6.11 Configuration scopes
+
+| Configuration | Scope |
+|---|---|
+| Default Zella Voice behaviour | platform |
+| Industry terminology and default templates | industry |
+| Greeting, AI voice and personality | business |
+| Call scripts, SMS and email templates | business (with protected compliance content, REQ-MSG-06) |
+| Business hours, appointment rules | business |
+| Staff transfer settings | business |
+| Knowledge answers | business |
+| Automation rules | business |
+| Location hours, holidays, number, transfer destinations, services offered, location knowledge | location (REQ-LOC-02) |
+
+```mermaid
+flowchart LR
+  P[Zella Voice platform defaults] --> I[Industry defaults] --> B[Business customization] --> L[Location changes] --> R[Record changes] --> ACT[Active configuration]
+```
+
+A location uses the business's setting unless that setting is changed for the location; a change at one location
+never changes another location (owner, 2 Dec 2026, `ARC-6`). The number is the exception: it is never inherited,
+every location has its own dedicated Zella Voice number (`COM-11`, D-07, REQ-LC-10).
+
+A business customizes permitted defaults without ever changing another business's settings or the shared template.
+
+### 6.12 Cross-tenant security tests (required before production)
+
+Three isolated test businesses (A, B, C), each with an owner, admin, manager, staff and viewer:
+
+| Test | Expected |
+|---|---|
+| A reads B's customer | rejected |
+| A edits B's appointment | rejected |
+| A accesses B's call recording or transcript | rejected |
+| A retrieves B's knowledge | rejected |
+| A changes B's SMS template | rejected |
+| A triggers B's automation | rejected |
+| A subscribes to B's Realtime data | rejected |
+| A's assistant or tool call targets B (including "switch to B") | rejected |
+| A links its appointment to B's customer or resource | rejected |
+| A books the same time as B | **allowed** |
+| A double-books the same exclusive resource (including concurrently) | rejected (one succeeds) |
+| A and B edit their own templates | both allowed, independent |
+| A and B run separate reminders at the same time | both allowed, correct destinations |
+| Duplicate webhooks | one effect |
+| Forged tenant ID in a webhook or request body | rejected |
+| Removed staff member's next request | rejected |
+| Suspended business: queued work | skipped with reason |
+| Viewer or staff attempts a forbidden write | rejected |
+| Malicious browser requests (direct RPC/REST) | rejected by RLS and functions |
+
+### 6.13 Acceptance and status
+
+This section is the required design. Tenant isolation is **accepted only when** the automated tests in §6.12 prove
+two things: cross-business access is rejected, and legitimate independent operations still work.
+
+| Acceptance criterion | Proven by |
+|---|---|
+| Row security on every table, with a membership policy on every tenant table | CI schema test |
+| The two step sign in policy `zella_mfa_required` (RESTRICTIVE, to `authenticated`, `zella_mfa_satisfied()`) on every table with row security, including tables added later | `tests/mfa_policy_gap/run.sh` guard (fails on any table without it unless listed with a reason); `docs/admin/MFA_POLICY_GAP.md` |
+| Every security-definer function authorizes the caller first (membership and role; or the §6.3 non-member check for server, link and API-key functions; or the platform permission for audited admin functions; or the reviewed public list) | CI static test |
+| Every tenant relationship uses a composite foreign key with `business_id` | CI schema test |
+| Every uniqueness rule on business data includes `business_id` | CI schema test |
+| `business_id NOT NULL` on every tenant table; explicit scope on mixed tables | CI schema test |
+| Storage paths keyed by business UUID; policies check membership; signed URLs only | storage policy tests |
+| Realtime (if used) only through RLS or membership-checked private channels | Realtime tests |
+| Booking conflicts scoped to business + resource; exclusion constraint holds under concurrency | concurrency test |
+| Business bound from verified provider mapping; tools authorized against it; "switch business" has no effect | voice runtime tests |
+| Unmapped or ambiguous provider events quarantined | webhook tests |
+| Opt-outs and consent per business | messaging tests |
+| Worker envelope re-verified before every action; retries keep the same business | worker tests |
+| Privileged operations audited | audit tests |
+| §6.12 three-business suite passes in CI and staging | CI + staging |
+
+### 6.14 Future features
+
+Every new feature must follow this architecture. That includes new CRM modules, AI agents, Vapi tools, SMS and email
+workflows, appointment features, integrations, industry modules, automations, reports and dashboards.
+
+**A feature is not complete until** all of these are in place: its tenant ownership, its authorization, its data
+relationships (composite FKs), and its cross-business tests.
+
+---
+
+## 7. Domain model
+
+### 7.1 Bounded contexts
+
+```mermaid
+flowchart LR
+  T[Tenancy<br/>businesses · members ·<br/>invitations · settings]
+  C[Customers<br/>customers · consents ·<br/>relationships · leads]
+  V[Voice<br/>numbers · assistants ·<br/>calls · tool calls]
+  O[Outreach<br/>callbacks · attempts ·<br/>sequences]
+  M[Messaging<br/>messages · templates ·<br/>conversations · suppressions]
+  S[Scheduling<br/>services · hours · resources ·<br/>appointments · waitlist · check-in]
+  K[Knowledge<br/>items · versions · gaps · evals]
+  R[Records<br/>record types · records ·<br/>files · secrets · money]
+  A[Automation<br/>rules · events · work items ·<br/>executions · dead letters]
+  B[Billing<br/>plans · subscriptions ·<br/>usage ledger · entitlements]
+  P[Platform<br/>admins · alerts · incidents ·<br/>audit · support · provider health]
+  G[Growth<br/>prospects · demos ·<br/>signups: separate schema]
+  T --> C & V & S & K & R & B
+  C --> O & M & S
+  V --> O
+  A --> O & M & S & R
+```
+
+### 7.2 Core entities (target)
+
+| Entity | Key fields | Notes |
+|---|---|---|
+| `businesses` | id, name, industry_key, industry_version, time_zone, status (draft, setup, testing, live, paused, suspended, cancelling, cancelled), locale, plan | tenant root |
+| `modules`, `industry_modules`, `business_modules` | module catalogue; per industry: available / default / required; per business: on or off | REQ-IND-06 |
+| `industry_record_types`, `industry_services`, `industry_automation_presets`, `industry_ai_profiles`, `industry_kpis` | versioned industry defaults copied into each business (REQ-IND-03) | platform-owned |
+| `business_members` | business_id, user_id, role, status | REQ-ROLE-01 |
+| `customers` | business_id, names, phones[], emails[], lifecycle (lead, customer, inactive), source, owner (assignee) | one person per business; dedupe by normalised phone and email |
+| `contact_consents` | business_id, customer_id or address, channel, purpose (service, marketing), status, evidence (how, when, text shown), source | append-only history |
+| `suppressions` | business_id, address, channel, reason (opt_out, invalid, bounced, complaint, legal) | checked before every contact |
+| `locations` | business_id, name, address, time_zone, hours, status | a business has one or more locations (§26) |
+| `phone_numbers` | business_id, location_id, e164, provider, mode (new, forwarding_target), purpose (inbound, outbound, both), forwarding verified, caller-ID and SMS registration | dedicated per business and location |
+| `assistants` | business_id, kind (inbound, outbound), version, config hash, status | built from settings per call |
+| `calls` | business_id, direction, from, to, provider_call_id (unique), status, end_reason, classification (§12.1), duration, handled_by (ai, staff), transfer_status, recording/transcript refs, correlation_id | one row per provider call |
+| `call_tool_calls` | call_id, tool, idempotency_key (unique), args keys, result, verified | AI actions |
+| `callbacks` (outreach tasks) | business_id, customer_id, reason (missed_call, new_lead, needs_person, transfer_failed, requested), handler (ai, staff), status, attempts, sequence_id, next_due_at, assignee, outcome | REQ-OUT-* |
+| `call_attempts` | callback_id, attempt_no, scheduled_at, started_at, from_number, provider_call_id, provider_status, attempt_outcome, conversation_outcome, duration, handler, summary, policy_decision, failure_reason, next_action, next_due_at, correlation_id | REQ-OUT-20 |
+| `messages` | business_id, customer_id, channel (sms, email), direction, purpose, template_id, body, status (§9.5), provider_id, delivery evidence, dedupe_key (unique), correlation_id | texts and emails |
+| `message_jobs` | the work item behind each automated message | REQ-MSG-* |
+| `conversations` | business_id, customer_id, channel, state | CRM inbox |
+| `appointments` | business_id, customer_id, service, staff, resources, start/end, status, source, booking_state, linked record, attendance timestamps | REQ-APT-* |
+| `waitlist_entries`, `waitlist_offers` | entry preferences; offer slot, token, expires_at, state | REQ-WL-* |
+| `knowledge_items`, `knowledge_versions`, `knowledge_gaps` | status (draft, ready, archived) | REQ-KNW-* |
+| `automation_rules` | business_id, trigger, conditions, actions, channel, audience, enabled | owner-visible |
+| `events` (outbox) | business_id, type, payload, idempotency_key, status | REQ-AUT-01 |
+| `work_items` | queue, business_id, due_at, status, attempts, claim, last_error, idempotency_key | REQ-AUT-02 |
+| `usage_ledger` | business_id, source event, quantity, unit, kind (usage, adjustment), period | append-only |
+| `plans`, `subscriptions`, `entitlements` | limits per plan (owner-defined) | REQ-BIL-* |
+| `audit_logs` | actor, business, action, before/after (sensitive fields redacted), at | append-only; **never deleted with a business** (ACC-10, owner 16 Nov 2026): when a business is deleted its rows keep, with `business_id` set to null, and the deletion's own row keeps the business id and name |
+
+---
+
+## 8. Automation engine
+
+### 8.1 Three kinds of automated work
+
+| Kind | Example | Mechanism |
+|---|---|---|
+| **Event-triggered** | missed call → callback; booking → confirmation | database trigger or webhook writes an **event** and **work items** in the same transaction |
+| **Durable future job** | reminder 24 h before; retry at next calling window | a work item with `due_at` |
+| **Reconciliation / health** | calls without reports; stuck claims; provider health; tenant self-checks | scheduled jobs |
+
+- **REQ-AUT-01 Outbox.** Every business event is written once to `events`, with an idempotency key, in the same
+  transaction as the change that caused it.
+- **REQ-AUT-02 Work items.** A work item has: queue, business, due time, status, attempt count, claim token,
+  claim expiry, last error, idempotency key, correlation ID and cancellation reason.
+- **REQ-AUT-03 Claim protocol.** Workers claim with `FOR UPDATE SKIP LOCKED`, take a batch limit, and must report
+  within the claim timeout. A claim that expires **before** the dispatch boundary (REQ-AUT-06) returns the item to
+  `due`; one that expires **after** it (the item is `sending`) moves to `unknown` and is reconciled before any retry
+  (REQ-AUT-05). Workers never retry by themselves.
+- **REQ-AUT-04 Retry policy** is per queue in the database: growing delay, max attempts, then a dead letter and an
+  alert.
+- **REQ-AUT-05 Unknown outcome.** If a provider call's result is lost, the item enters `unknown`. It is **reconciled
+  with the provider before any retry**.
+- **REQ-AUT-06 Re-check before acting.** Eligibility (business status, consent, suppression, contact hours (REQ-MSG-07),
+  stop conditions, entitlements) is evaluated **at claim time**, not when the item was created, and consent, suppression
+  and cancellation are checked once more **immediately before the provider call**; if that final check refuses, the
+  worker does not send. The final check and the move to `sending` are **one database transaction** that locks the
+  item **and the recipient's consent row** (per business, address and channel); opt-out and suppression writes take
+  the same lock, so the two are serialized and neither can slip between the check and the commit. This is the
+  dispatch boundary. An opt-out or cancellation committed before it stops the send. One that arrives
+  after it cannot recall a send already handed to the provider: that send's result is recorded (or reconciled as
+  `unknown`, REQ-AUT-05) and shown on the timeline, and the opt-out applies to everything not yet dispatched.
+- **REQ-AUT-07 Cancellation.** Work items are cancelled by the events that make them irrelevant: a booking moved or
+  cancelled, a reply received, an opt-out, a rule disabled, the business paused. Cancellation also reaches **claimed**
+  items not yet past the dispatch boundary (REQ-AUT-06) and voids their claim token, so the worker's final check
+  refuses. Every cancellation stores its reason.
+- **REQ-AUT-08 Visibility.** Every work item and its outcome is visible to the business (on the customer timeline
+  and the relevant page) and to platform operations.
+
+### 8.2 Work item lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> scheduled
+  scheduled --> due: due_at reached
+  due --> claimed: worker claims
+  claimed --> sending: final check passed (dispatch boundary)
+  sending --> succeeded: provider accepted
+  sending --> due: provider refused, retry later
+  sending --> unknown: result lost or worker stopped
+  claimed --> skipped: rule said no (reason)
+  claimed --> dry_run: live switch off
+  unknown --> succeeded: reconciled
+  unknown --> due: reconciled as not done
+  claimed --> due: failed, retry later
+  claimed --> due: claim expired before sending
+  claimed --> dead_letter: retries exhausted → alert
+  scheduled --> cancelled: made irrelevant (reason)
+  due --> cancelled
+  dead_letter --> due: person retries
+  succeeded --> [*]
+  skipped --> [*]
+  dry_run --> [*]
+  cancelled --> [*]
+```
+
+### 8.3 Waking workers (dispatcher)
+
+- **REQ-AUT-10** Workers are woken when work is due (on insert of due work, and once a minute as a safety net). The
+  database calls the worker webhook only if that queue has due work.
+- **REQ-AUT-11 Back-off without starving new work.**
+  - A queue is "stuck" only when its **oldest due item has not changed** across N wake-ups **[D-22]**.
+  - A stuck queue is woken less often, but any **newly due item** wakes the worker immediately.
+  - The stuck item is also alerted and, after its retries, dead-lettered.
+- **REQ-AUT-12** A master switch stops all worker wake-ups; each queue has its own switch.
+- **Wake on insert (REQ-AUT-10), how it is built.** `zella_kick_dispatch()` runs AFTER INSERT on the eight queue tables
+  (`automation_events`, `followup_tasks`, `staff_notifications`, `appointment_reminders`, `meta_events`, `meta_outbox`,
+  `website_pages`, `website_sources`) and calls the dispatcher `zella_dispatch_n8n()`, which still calls a workflow only
+  when its queue has due work and honours the master switch `n8n_dispatch_enabled` (REQ-AUT-12). At most one kick every
+  2 seconds; a follow up due later doesn't kick (the once a minute safety net, the `zella_dispatch` job, wakes it). A
+  kick never blocks or fails the save: errors are caught, the kick row is taken with SKIP LOCKED, and the kick gives up
+  after a 2 second lock wait. The triggers are created switched off, like `zella_kick_platform_emails` (§14.4): switching
+  them on is a live switch for the owner. Source: `sql/zella_event_dispatch.sql` (built 26 Nov 2026, not applied).
+  Known gap: the dispatcher's back off (8 seconds after a call, 15 minutes for a queue whose count doesn't fall) also
+  holds back a newly due item, so REQ-AUT-11's "any newly due item wakes the worker immediately" is not met yet.
+
+### 8.4 Automation catalogue (target)
+
+| # | Automation | Kind | Trigger | Main checks at claim | Action | Stop / cancel | Visible in |
+|---|---|---|---|---|---|---|---|
+| A1 | Inbound call handling | event | call arrives | number → business; business live | AI receptionist | — | Calls |
+| A2 | Missed-call callback | event → work | call classified missed (§12) | consent, suppression, calling hours, already handled? | AI or staff callback sequence | reply, booked, opt-out, staff closed | Callbacks |
+| A3 | Missed-call text | event → work | missed call | SMS consent; sent immediately (a reply to the caller's own action); one per missed-call follow-up | text | reply, callback reached | Callbacks, timeline |
+| A4 | Lead intake | event | lead source webhook / form / staff | source auth, dedupe | create or update lead, assign | — | Leads |
+| A5 | Lead call sequence | work | new eligible lead | §13.5 stop conditions, consent, calling hours | outgoing call attempts | §13.5 | Leads, Callbacks |
+| A6 | Lead follow-up message | work | attempt outcome rules | consent per channel and purpose | SMS / email | reply, resolved | timeline |
+| A7 | Booking confirmation | event → work | appointment booked | consent | message | cancelled | appointment |
+| A8 | Reminders | work | appointment start minus offsets | still booked, consent, reminder window 07:00–21:00 (REQ-MSG-07) | message | moved, cancelled | appointment |
+| A9 | Reschedule / cancellation confirmation | event → work | appointment changed | consent | message | — | appointment |
+| A10 | Check-in reminder (**later phase**, with self check-in) | work | before start | still booked | message with check-in link | checked in, cancelled | appointment |
+| A11 | No-show follow-up | event → work | marked no-show | policy | message or call | rebooked | timeline |
+| A12 | Post-visit follow-up / feedback | work | marked completed | industry policy, one check-in per visit | message or draft | — | timeline |
+| A13 | Review request | work | completed + review link | classification [D-16] | message | — | timeline |
+| A14 | Waitlist offer | event → work | slot freed | next eligible entry | offer with link | accepted, expired, slot gone | Waitlist |
+| A15 | Callback reminder (staff) | work | callback due soon | still open | staff notification | done | Callbacks |
+| A16 | Overdue alerts | schedule | callbacks or leads past due | still open | escalate to assignee, then owner | done | Callbacks, Leads |
+| A17 | Staff notifications | event → work | anything needing a person | member preferences | email / SMS / in-app | read | Notifications |
+| A18 | Daily summary, weekly review, scheduled reports | schedule | business local time | has content | email | — | Reports |
+| A19 | Knowledge readiness | event → work | item saved | — | validate → ready | edited again | Knowledge |
+| A20 | Knowledge gap handling | event | unanswered question | — | gap + optional AI draft for approval | answered | Knowledge |
+| A21 | Calendar sync | event → work + schedule | booking change; periodic busy pull | connection healthy | push event / pull busy | disconnect | Integrations |
+| A22 | Provider health | schedule | — | — | test each provider | — | Admin |
+| A23 | Call reconciliation | schedule | call without final report | — | fetch provider record | reconciled | Calls (admin) |
+| A24 | Usage metering | event | call finalised | — | ledger entry | — | Billing |
+| A25 | Thresholds and plan limits | schedule + at use | usage | the business's plan (REQ-BIL-08); defaults until plans exist | warn / limit humanely; never cut a live call | — | Billing |
+| A26 | Payment policy | event + schedule | payment failed | grace policy | warn → read-only → suspend | paid | Billing |
+| A27 | Spam scoring and response | event | call/text/email/booking | — | score, restrict temporarily, notify | allow-listed | Spam |
+| A28 | Industry rules | event + schedule | record status, due dates, stale records, seasonal, service due | policy | task / message / draft | — | Automations |
+| A29 | Retention and deletion | schedule | data past retention | legal hold | delete or anonymise | — | Admin, audit |
+| A30 | Data-rights requests | event + schedule | request created | identity verified | export / delete within deadline | done | Admin |
+| A31 | Setup / trial / renewal nudges | schedule | — | — | owner notices | done | — |
+| A32 | Self-checks | schedule | — | — | tenant isolation and permission tests on live metadata | — | Admin alerts |
+| A33 | Growth: prospect follow-up | event → work | Zella Voice website lead | prospect consent | sales task / email | converted, opted out | Growth (platform only) |
+
+**Calendar links are set by calendar sync only** (owner, 4 Dec 2026; replaces CodeRabbit PR #210): trigger `zella_appointment_link_guard` refuses a signed in member's write that sets an appointment's `external_event_id`, or changes an existing appointment's `id` or `business_id` (`CALENDAR_LINK_SERVER_ONLY`); a member can still choose a new appointment's `id` when creating it, so calendar sync can never be pointed at an unrelated event in the business's calendar. It doesn't depend on the column list, so later columns (the Locations work's `location_id`) are unaffected; calendar sync still saves the event id; the n8n calendar workflow is unchanged (`sql/zella_calendar_link_guard.sql`, built, not applied). It covers writes from the moment it is applied; event ids stored before are checked with the read only, counts only `tests/calendar_link_guard/pre_apply_check.sql` before applying, and a person looks at any it counts.
+
+---
+
+## 9. Communication core
+
+### 9.1 Channels
+
+| Channel | Inbound | Outbound | Provider | Status evidence available |
+|---|---|---|---|---|
+| Voice | calls to the business number | callbacks, lead calls | Vapi + carrier numbers | ringing, answered, end reason, duration; voicemail detection only if the provider reports it |
+| SMS | replies, STOP/HELP | service and marketing texts | SMS provider (Telnyx planned) | accepted, sent, delivered/failed (delivery receipts required: REQ-MSG-12) |
+| Email | replies | service and marketing emails | Resend | accepted, delivered, bounced, complained |
+| Web links | reschedule, waitlist, check-in, unsubscribe, continue plan | — | web app | clicked, used |
+| Staff notifications | — | in-app, email, SMS | same | read (in-app) |
+| Human transfer | — | warm or cold transfer to authorised numbers | voice provider | connected, failed, no one available |
+| Messaging apps (WhatsApp, Instagram, Messenger) | messages to the business's connected accounts | replies and approved templates | Meta [D-39] | sent, delivered, read (where the provider reports it) |
+| Owner push | — | urgent staff alerts (§28, REQ-MOB-01) | Web Push [D-40] | accepted by the push service only |
+
+### 9.2 Every outbound contact passes the same path
+
+```mermaid
+flowchart LR
+  e[Event or schedule] --> w[(Work item)]
+  w --> c[Claim]
+  c --> p{{Contact policy engine<br/>REQ-MSG-01}}
+  p -- no --> s[Skipped + reason]
+  p -- needs a person --> d[Draft for approval]
+  p -- yes --> t[Template / script<br/>filled and checked]
+  t --> l{Live switch?}
+  l -- off --> dr[Dry run recorded]
+  l -- on --> pr[Provider]
+  pr --> st[Status events → honest status]
+  st --> tl[Timeline + CRM page]
+```
+
+### 9.3 Contact policy engine
+
+**REQ-MSG-01:** one database function decides, for (business, customer or address, channel, purpose, kind),
+whether contact may happen **now**. It returns allow, deny (with reason), defer-until (with time) or draft-required.
+It checks, in order:
+
+1. Business status (live, not paused or suspended) and the channel's live switch.
+2. Suppression list (opt-out, invalid, bounced, complaint, legal).
+3. Consent for the channel **and purpose** (service vs marketing), with evidence.
+4. Industry policy (sensitive industries: drafts, no relationship-revealing previews).
+5. **Frequency (REQ-MSG-08), two layers:**
+   - **Plan limits (commercial):** the business's plan sets the quantities, such as call attempts per sequence,
+     callbacks, minutes and messages (REQ-BIL-08).
+   - **Platform contact ceiling (protective):** the most any single customer can be contacted, set by the Zella Voice
+     owner and never raised by a plan [D-38]. It covers attempts per sequence, unprompted messages per day and
+     check-ins per visit.
+   - The effective limit is the **lower** of the two.
+   - **Where a business's plan sets no value for these contact limits**, these defaults apply:
+     - at most 2 call attempts per sequence, each followed by at most one message;
+     - one unprompted message per customer per day per business;
+     - one after-visit check-in per visit.
+   - Replies to the customer are never capped.
+6. Stop conditions of the sequence (reply received, resolved, booked, closed).
+7. **Contact hours (REQ-MSG-07)**, on the **business's own clock** (the location's when it has one; owner, 2 Dec 2026,
+   decisions AA20 and AA21, D-03, `COM-3`), with a night check on top: when the recipient's own time zone is known (the
+   zone stored on their customer record; an area code is only an estimate and is not used), nothing reaches them before
+   07:00 or after 21:00 there. Replies and messages caused by the customer's own action skip the night check (AA25).
+   Outside its window an item moves to the next allowed time and is never dropped, except an appointment reminder,
+   whose planned time moves only earlier (below). When no allowed time exists at all, the item is
+   skipped as `no_allowed_time` with one staff task (AA26, `AUT-4`). Calls keep 08:00–21:00 in the called person's
+   zone (the customer's, else the business's). One database function decides every case, `zella_contact_window`
+   (§9.6):
+
+   | Contact | Allowed window | Outside the window |
+   |---|---|---|
+   | Calls (callbacks, lead calls) | the business's opening hours; businesses open 24/7 use 08:00–21:00 unless they set a narrower permitted window | wait for the next opening |
+   | Replies, and messages caused by the customer's own action (answers to their texts, missed-call text, booking confirmation) | immediately, any time, no night check (AA25) | — |
+   | Follow-up text or email after a call attempt | the same window as calls | sent at the next opening |
+   | Appointment reminders | 07:00–21:00 | when planned, moved only **earlier** to an allowed time after now and before the visit (for example to 20:00 the evening before); when prepared late (the worker ran after its due time), it waits for the next allowed time before the visit (owner, 3 Dec 2026); when no such time remains before the visit, skipped with the reason `no_time_before_visit` (AA22) |
+   | Other service messages (reschedule/cancellation follow-ups, post-visit, feedback, waitlist offers) | 09:00–19:00 (waitlist offers for a slot within 24 h: immediately when it is 07:00 to 21:00 in the customer's time zone, or the business's when the customer's isn't known, otherwise at 07:00 there (owner, 3 Dec 2026); for a later slot 09:00–19:00) | next window |
+   | Marketing (reactivation, promotions, cross-sell) | 09:00–19:00 | next window |
+
+   The calling window must also satisfy US calling-time rules (federal and state) for the called person's local time;
+   counsel confirms which call types they cover [D-04]. Emergency inbound availability **never** grants permission for
+   outbound calls.
+8. Plan limits (REQ-BIL-08): enforced from the business's plan (§17). Contact limits without a plan value use the
+   defaults in item 5. Minutes, texts, emails, seats, phone numbers and locations have **no default**: Create Business
+   step 11 requires a value for each, and a business cannot go live without them (REQ-BIL-01).
+9. Template completeness (no unfilled placeholders).
+
+**REQ-MSG-02 Opt-outs are immediate and cross-channel by purpose:**
+- A STOP reply suppresses SMS for that business.
+- "Don't call me" suppresses calls.
+- An email unsubscribe suppresses marketing email.
+- "Do not contact" suppresses everything.
+
+Opt-outs cancel, at once, the pending and claimed work items and open sequences that the opt-out covers: same business,
+same customer or address, same channel, and the same purpose (an email unsubscribe cancels marketing email only;
+service messages such as booking confirmations continue; "do not contact" covers everything). The only send an
+opt-out cannot stop is one already past the dispatch boundary when it arrived (REQ-AUT-06); its result is recorded.
+
+### 9.4 Templates and scripts
+
+- **REQ-MSG-03** Templates are versioned per business, with industry defaults. Placeholders are typed; a missing
+  value blocks the message.
+- **REQ-MSG-04** Every message identifies the business and says how to stop (SMS) or unsubscribe (marketing email).
+- **REQ-MSG-05** Outbound call scripts are approved guidance per business and purpose, not free-form prompts. The
+  AI follows the business's script.
+- **REQ-MSG-06 Protected template content.**
+  - Businesses can edit tone, wording, greetings, appointment details and other permitted content of every
+    confirmation, reminder and follow-up (text and email).
+  - Protected fields cannot be removed: business identity and disclosure, STOP/opt-out instructions, unsubscribe
+    links, and provider and carrier compliance fields.
+  - Templates are validated on save **and** before every send; a template missing mandatory language cannot be
+    saved or sent.
+
+### 9.5 Honest status model
+
+| Status | Meaning | Proof required |
+|---|---|---|
+| Scheduled | waiting for its time | — |
+| Queued | due, waiting for a worker | — |
+| Attempting | claimed, being sent or dialled | claim |
+| Provider accepted | provider took the request | provider ID |
+| Ringing | call ringing | provider event |
+| Answered | the call was picked up (by a person **or** a machine) | provider event |
+| No answer / Busy | not picked up | provider end reason |
+| Voicemail / machine | provider classified it as a machine | provider classification. Never inferred |
+| Delivered | handset or mailbox confirmed | provider delivery event |
+| Failed | provider refused or failed | provider error |
+| Unknown | result lost; being reconciled | — |
+| Cancelled | no longer needed (reason) | — |
+| Skipped | a rule said no (reason) | — |
+| Not sent (test mode) | live switch off | — |
+
+- **REQ-MSG-10** These labels are defined once and used everywhere: the CRM, the admin, exports and the AI's own
+  summaries.
+- **REQ-MSG-11** "Answered" never means "contacted". "Contacted" is a **conversation outcome** (§13.6).
+- **REQ-MSG-12** SMS delivery receipts and email events update message status. Without a receipt, the UI shows
+  "Sent", never "Delivered".
+
+---
+
+# Part C: Journeys
+
+### 9.6 Time zones: the business's clock (owner decisions AA20, AA21, AA22, 2 Dec 2026)
+
+Every automation is planned on the business's own time zone, or the location's when it has one (`DB-10`). The database
+clock is UTC; nothing reads `current_date` or `date_trunc(..., now())` for a business's day, week or month.
+
+| Function | What it decides | File |
+|---|---|---|
+| `zella_subject_time_zone(business, location)` | **The one time zone lookup** (`ARC-7`): the business's zone, or America/New_York when it has none or an unknown one | `sql/zella_contact_window.sql` |
+| `zella_contact_class(channel, kind)` | which `COM-3` window a contact keeps: call, call_followup, reminder, service, marketing, prompt (at once, night check on top), immediate (replies); `zella_contact_next` also takes offer (waitlist offers within 24 hours: at once, night check in the customer's zone or else the business's) | same |
+| `zella_contact_next(class, business, customer, at, location, start, end)` | the earliest allowed moment at or after `at`: the class's window on the business's clock (`start`/`end`: an automation's own window, calls included; for service and marketing it only narrows 09:00–19:00; a business open 24/7 calls 08:00–21:00 and skips its closure days), then the customer's night check, repeated until both hold; never earlier. **Null when no moment fits**: the hours never meet the customer's 07:00–21:00, or the business has no open time in the next 60 days (full-day closures). The claims decide with this one | same |
+| `zella_contact_window(...)` | the planners' form: the same answer, or `at` itself when `zella_contact_next` is null. That fallback is **not** an allowed time: the claim's `zella_contact_next` returns null for it and the item ends as `no_allowed_time` | same |
+| `zella_business_local_now`, `zella_business_today`, `zella_business_moment` | the business's wall clock, its today, and a local time back to an instant (23- and 25-hour days exact) | `sql/zella_business_clock.sql` |
+| `zella_performance_review_range(business, from, to, days)` | the performance review's numbers between two instants (server only; the weekly review asks for its completed local week) | same |
+| `zella_business_month` | the business's calendar month (usage, AI caps) | `sql/zella_usage_month.sql` |
+
+Who uses them: every producer that plans a callback, lead call, follow-up, offer or reminder; every claim that hands
+work to n8n (`zella_claim_callbacks`, `zella_claim_followup_calls`, `zella_claim_followup_tasks`,
+`zella_claim_followup_texts_base`, `zella_claim_followup_emails_base`, `zella_claim_reminders`); `zella_prepare_sms`
+for marketing (outside its window: `outside_contact_hours`, and `zella_skip_followup_task` moves the task, never drops
+it). Waitlist offers for a slot within 24 hours go at once, but only 07:00–21:00 in the customer's zone, or the
+business's when the customer's is unknown (class `offer`, owner decision 3 Dec 2026); the time to answer starts when the text is sent and ends by
+the slot's start. An offer whose text could only go once the slot has started is not sent (skipped
+`offer_no_longer_open`; the expiry job hands the slot on), and `zella_offer_slot` counts only offers it makes, so a
+customer who can't be reached in time does not use up the business's offer limit. An entry offered again cancels its
+earlier offer's text still waiting (`offer_replaced`). The claim reads the offer only within the task's own business
+(`TEN-3`) and checks the slot's start on the clock after the offer's lock.
+Owner-facing jobs act in each business's own hour from the hourly group: KPI check, trials, renewals, setup,
+failed messages, data-rights and reconnect notices at 08:00 (failed messages counted from yesterday's 08:00 to
+today's, local); integration reminders and gap reports Monday 08:00 (a missed or failed integration reminder is made
+up later that week, 08:00–20:59 local); the weekly review Monday 00:00 (the completed Monday-to-Sunday week, local
+midnight to local midnight), emailed from 08:00. The spam weekly report uses the
+business's week. Times in customer messages name the business's zone (for example "10:00 AM EST") when the customer's
+own zone is known and different (n8n `sms-plan.js`, `email-plan.js`, `sms-task-plan.js`, `call-plan.js`; the claims
+put `customer.timezone` in the payload). A claim moves work whenever its allowed time is later than now, even by seconds;
+nothing is handed to n8n before its window opens. The no-show follow-up keeps its automation's own window
+(`window_start`, `window_end`, default 09:00–19:00) for calls, texts and emails, when queued, claimed and retried. The receptionist says an order's day in the business's zone
+(`zella_store_lookup_begin` returns `timezone`; `voice-rules/orders.ts`). A business's zone must be one Postgres knows
+(trigger `zella_business_timezone_check`, `BAD_TIMEZONE`).
+
+Replies to the customer's own message and confirmations of a booking they just made go at once, at any hour (AA25).
+When a business's allowed hours never overlap the customer's 07:00–21:00, or it is closed for longer than the 60-day
+search, `zella_contact_next` finds no time: the
+claim ends the item as skipped (a callback: `needs_review`, no automated call) with the reason `no_allowed_time`, and
+`zella_contact_no_time` opens one staff task for it (AA26, `AUT-4`).
+
+**Locations merge (`claude/locations-backend`).** That branch's `zella_appointment_time_zone(appointment)` is not
+merged here and its logic is not copied. At merge:
+1. Replace the body of `zella_subject_time_zone(p_business, p_location)` (a new migration, version-guarded on this
+   file's md5) with: when `p_location` is not null and belongs to `p_business`, `zella_location_effective(p_location,
+   'time_zone') #>> '{}'` if Postgres knows it; else the business's zone as now. Keep the signature.
+2. Make `zella_appointment_time_zone(a)` a one-line wrapper: `zella_subject_time_zone(a.business_id, a.location_id)`,
+   so there is still one lookup.
+3. Pass the row's location where there is one: `callbacks.location_id` (`zella_create_callback`, `zella_claim_callbacks`,
+   `zella_record_callback_attempt`, `zella_reschedule_callback`, `zella_update_callback`), `appointments.location_id`
+   (`zella_schedule_reminders`, `zella_claim_reminders`, `zella_appointment_after`, `zella_queue_no_show_followup`,
+   `zella_handle_staff_unavailable`, `zella_offer_slot`) as the `p_location` argument of `zella_contact_window` and
+   `zella_subject_time_zone`. Tasks without a location keep the business's zone.
+4. `zella_business_open` and `zella_available_slots` still read the business's hours; switching them to the
+   location's hours is the locations branch's own change (REQ-LOC-07).
+5. `sql/zella_overnight_hours.sql` builds the open time from `zella_open_ranges(business, from_day, to_day)`; the
+   locations branch's hours (which refuse `closes <= opens`) adopt it for a location's hours, so past-midnight hours
+   work there too.
+
+**Dates and times shown and stored (date and time zone review, F1 to F24; AA23, AA27, 2 Dec 2026).** Seven files,
+built, not applied, each version-guarded with an exact rollback, tested by `tests/datetime/run.sh` (both session zones,
+UTC and Pacific/Honolulu). Generated from `sql/generators/datetime/` (exact text edits on the live bodies, md5s measured in a scratch copy of its own per run, dropped however the run ends and named on stderr if it can't be; each predecessor's text and md5 read in one query; one run at a time per checkout, each file written under its own name and put in place, with its rollback, only after this run's migration applied to the base; psql never inherits `PGHOSTADDR` or `PGSERVICE`; every migration and rollback accepts only a whole state, applied with all its helpers or not applied with none of them, and refuses anything in between (`VERSION_MISMATCH`, `ROLLBACK_DRIFT`), so a helper that existed before is never adopted and then dropped; before the base is touched, an intent (`sql/rollback/<name>_rollback.sql.publishing`: the base and both renames) is written whole (a synced file renamed into place); the next run reconciles any intent left behind, applying the pending migration to its base again (a no-op once applied) and then putting both files in place, and clears pending files that have no intent; `tests/datetime/gen_test.py`). The slot checks in `tests/datetime/run.sh` run in the coming year, counted from its spring-forward and fall-back Sundays, because the slot search starts at `now()`:
+
+| File | What it adds or changes |
+|---|---|
+| `zella_ai_dates.sql` | `zella_when_words(at, tz, with_time)`, `zella_local_words`, `zella_zone_place`: "Feb 1, 2027 at 9:00 AM, Chicago time" (AA27), the one way the database writes a moment in words; a time in the repeated hour of a fall-back night also names its offset ("1:30 AM, New York time (UTC-04:00)", from `zella_utc_offset(at, tz)`), and a fixed-offset zone is named by its real offset (`Etc/GMT+5` is "UTC-05:00"); `zella_offset_instant(text)`: an ISO time only with Z or an offset. The per-call prompt (`zella_brain_prompt`) says "TODAY: It is Sunday, Mar 14, 2027 at 4:05 PM, Los Angeles time"; `zella_ai_booking` and `zella_ai_manage_booking` refuse a `start` without its offset (need_info), and so does the tool check (`_shared/vapi-brain-tools.js`). A party too large for the AI gets no slots, so check_availability tells it the asked day's offset to give with the preferred time; on a day the clock changes inside it (its midnight is skipped, as in Santiago, or happens twice, as in Havana, or its offset changes before its end; the day before a skipped midnight has one offset all day), a message for the team instead |
+| `zella_calendar_all_day.sql` | `zella_replace_calendar_busy`: an all-day event (n8n sends its days; an Outlook one read back in the zone it was made in, `calendar-pull-map.js`) blocks local midnight to local midnight. It checks no membership: only `service_role` (the Calendar Sync worker) may run it, and the suite checks that grant. When an Outlook event's zone can't be read (a custom zone, or none) and its UTC time could be either of two days, the mapper blocks both, never only the eastern one; over 500 events it merges the timed ones exactly first and keeps all-day events as their days when that fits, widening them only when it doesn't. The mapper reads an Outlook all-day event's days in its current zone when Graph sends one; otherwise (the zone it was made in may be stale) the UTC time of day decides, and between 10:00 and 12:00 UTC, where either day is possible, both are blocked. It fails the refresh when a bound can't be read, and over 500 events merges overlapping all-day spans as days before any widening. When a business's time zone changes, the trigger `zella_business_timezone_calendar` (`zella_calendar_timezone_refresh_trg`) moves its calendar all-day blocks by calendar date to the new zone's midnights in the same transaction (a midnight the old zone skipped, stored as 01:00, keeps its date; a bound an older writer stored at a UTC midnight is read as that UTC date) (availability is right before any pull, and after a failed one; timed events are untouched) and marks its active calendar connections due, so the next pull confirms them; a pull claimed before the change no longer clears that marker when it completes (only a marker its claim leased into the future is cleared). Over 500 entries, all-day spans must end after they start (else the refresh fails), stay their own days, and only timed blocks are joined; the days are widened only when 500 or more separate day spans remain. **Deploy order:** apply this file before the mapper goes live (the old function reads bare dates in the session's zone); roll the mapper back before this file |
+| `zella_overnight_hours.sql` | `business_hours`: `closes <> opens` (an earlier closing time is the next morning; 23:59 is midnight); `zella_open_ranges` (a `tstzmultirange` of the instants the business is open, closures included, every day of the window read) from `zella_wall_instants` (a wall-clock range as instants, split at the offset change); slots are checked in elapsed time and next_open is the first open instant in UTC order, so the repeated hour counts once each; slots, open or closed, and saving hours work across midnight and from Saturday into Sunday; an opening at 24:00 is refused. Hours belong to the day they start on (owner decision, 3 Dec 2026): a closure replaces that day's own hours with its special hours ("Closed all day": none), and the night before still runs past midnight into it (Friday 18:00 to 02:00 is open at 01:30 on a closed Saturday); several special hours on one day all apply (the latest opening to the earliest closing). The offset change is found to the microsecond. A picked skipped wall time is read forward, a repeated one is the second (as Postgres and `lib/time.js zoneInstant` read it). Every zone here comes through `zella_subject_time_zone` (owner decision, 4 Dec 2026): a stored zone Postgres doesn't know falls back to the platform default instead of breaking a slot search or an open check. `zella_business_open` and `zella_open_ranges` refuse a signed-in caller who is neither a member nor an active Zella Voice admin (server calls have no session). Days are counted as dates (date + integer), whatever the session's zone. **Deploy order:** apply this file before the web release whose hours message says an earlier closing time means the next morning; roll the web app back before this file |
+| `zella_money_dates.sql` | billing emails and notices, cancellation, deletion and retention dates on the business's clock; `zella_auto_reload_spent(business, at)` (the monthly auto-reload cap counts the business's month, from its first instant: a month-start midnight that happens twice counts from the first); an invoice period across New Year names both years; a pack receipt's date is the day it was paid on the business's clock (`settled_at`, which is the verified Stripe event's time, never later than now, else `purchased_at`); the trial-end notice promises a card charge only for `charge_automatically`, and names the invoice to pay for `send_invoice` |
+| `zella_owner_dates.sql` | time-off notices, note stamps, a day's end at the next local midnight (daily report, Your day, table board), order lookup days; each business's zone for "Your day" through `zella_subject_time_zone` (a stored zone Postgres doesn't know falls back instead of stopping the run); the table board's list ends at local midnight while a table's state still looks 30 minutes ahead across it; the reservations a table's 30-minute look ahead reaches past midnight come back separately (`after_midnight`), so the table panel can still seat or move them; the daily report and table board read the zone through `zella_subject_time_zone` too; the order lookup report reads the zone directly once and works out its first day once per call (today from the business clock), and `p_days` is the last `p_days` calendar days on the business's clock, today included (owner decision, 3 Dec 2026), whatever the session's zone: a lookup counts when its business date, the one it is grouped by, is that day or later, so a repeated midnight loses nothing |
+| `zella_date_cosmetics.sql` | `appointments.timezone` set from the business on insert and on a move, and follows it (trigger `zella_appointment_timezone`, `zella_business_timezone_follow`); labelled double-booking note; `zella_rate_limit_day` (60 invitations a business day, one counter per business date) |
+| `zella_display_timezone.sql` | `profiles.display_timezone` (nullable, checked, `BAD_TIMEZONE`), `zella_save_my_display_timezone` (one upsert), `zella_my_profile` returns it; a reapply never takes over a column or trigger of those names with another definition (VERSION_MISMATCH). **Display only** (AA23, `PRV-1`): no rule reads it |
+| `zella_american_dates.sql` | the last day-before-month texts (milestones, the moments notice, the dispute alert) in American order (AA27); no public function formats a date day first; the dispute alert's respond-by always names its UTC offset ("1:30 AM, Los Angeles time (UTC-08:00)", `zella_local_words` and `zella_utc_offset`), so a time in the repeated hour is one instant |
+
+In the web app, `web/src/lib/time.js` is the one formatter: every moment is formatted with an explicit zone
+(`formatInstant`, `formatWords`, `formatCalendarDate` for date-only values, `zoneMidnight`, `dayRangeOf`,
+`daysBackStart`, `zoneInstant` for pickers). Three zones: the business's clock (business screens pass it; "today",
+totals, pickers); the screen zone (settings and billing: the open business's zone, else the viewer's; labelled "ET");
+the viewer's zone (`profiles.display_timezone`, else the device): "your time" beside a business time only when the
+clocks differ, and the platform admin's times, labelled. A profile answer is applied only when no zone was set since its request started
+(`applyProfileZone` with `viewerRevision`); a save is reported only when its answer says what was saved
+(`savedZoneFrom`); the admin starts on the device zone until the signed-in person's profile loads. Date editors keep the
+zone their fields were filled in; screens whose day bounds depend on a zone rebuild their request when it changes, and
+`lib/useZoneDay.js` moves "today" on at the zone's midnight (Spam & abuse). `npm run lint` runs `scripts/check-dates.mjs`, which refuses a
+`toLocale…String` or `Intl.DateTimeFormat` without a `timeZone`, the device's clock (`getHours`, `setDate`, ...) and
+today as the UTC date outside `lib/time.js`. The business CSV export keeps each UTC time and adds a local column named
+with the zone (`web/src/csvExport.js`). The customer reschedule and waitlist pages name the business's zone and the
+customer's own time when the device's clock differs.
+
+## 10. SaaS lifecycle
+
+```mermaid
+flowchart LR
+  v[Website visit] --> pl[Prospect lead<br/>Zella Voice growth]
+  pl --> demo[Demo / call]
+  demo --> cb[Create Business<br/>by Zella Voice staff]
+  cb --> inv[Owner invited / verified]
+  inv --> setup[Setup wizard]
+  v --> app[Zella Voice app or website<br/>self sign-up]
+  app --> setup
+  setup --> num[Number + receptionist]
+  num --> test[Activation tests]
+  test --> live[Live]
+  live --> use[Daily use]
+  use --> bill[Billing, usage, reports]
+  use --> sup[Support]
+  use --> off[Pause / cancel / export / delete]
+```
+
+| Area | Requirement |
+|---|---|
+| **10.1 Public website** | REQ-LC-01: marketing pages, pricing (owner-defined), demo request and signup entry. Forms post to an edge endpoint with rate limiting and bot protection, creating a **prospect** in the growth schema. |
+| **10.2 Zella Voice sales leads** | REQ-LC-02: prospects, demos, stages, owner and follow-up tasks in the growth schema; visible only with `growth.manage`; prospect emails follow the same consent rules. Never stored in a tenant. **Later (owner, 16 Nov 2026):** not before launch (REQ-ADM-18). |
+| **10.3 Business onboarding** | REQ-LC-03 (owner, 4 Dec 2026; replaces D-06): a business starts in one of **two ways**, built on the same server functions, and every rule is decided in the database (`NN-6`). **(a) Created by the Zella Voice team** in the platform admin (Create Business, §18.6), for businesses that want a Custom plan and for anyone who can't sign up themselves (owner, 4 Dec 2026): the team picks the plan and sends the owner an invite link; the invite link, on a phone, first asks the owner to download the Zella Voice app (or opens it when it is already installed); on a computer it finishes setup on the web, with the same steps in the browser, and offers the app too. Either way the steps are: set a password, verify documents, review the plan, pay (while payments are live), then the dashboard: an Apex or Custom business lands on the web dashboard; a Core or Nova business finishes setup on the web and is then pointed to the app, because it has no web CRM access (REQ-MOB-01a, owner 4 Dec 2026) (REQ-LC-21). **(b) Self sign-up**, in the Zella Voice app (§40) or on the website: create an account (email and password, plus Sign in with Apple and Google; owner, 4 Dec 2026, closes D-60; Apple and Google are sub-processors, `PRV-8`) and confirm the email → choose the business type (industry) → phone: a new Zella Voice number or forwarding the existing number (REQ-LC-10) → setup: business profile, services and answers, the receptionist's voice and personality, what it may handle, review → verify identity (REQ-LC-21 step 4: the Zella Voice team reviews the uploads by hand; an ID service such as Persona only later, with the owner's approval, as a new sub-processor, `PRV-8`, `VEN-6`; owner, 4 Dec 2026) → choose a plan: Core, Nova or Apex, or ask for Custom (REQ-BIL-01) → pay (a self sign-up never starts a trial on its own; only an approver gives one, D-79; owner, 4 Dec 2026) → go live checks (REQ-LC-14) → live. **Its first number** (owner, 4 Dec 2026): the business's dedicated Zella Voice number, whether it is published as a new line or is the target the existing number forwards to (REQ-LC-10), is bought at once as soon as the business has paid and passed the ID check, with no separate approval by an owner for that one number (replaces, for this case only, the 2 Dec 2026 rule that every number order needs them); this applies once payments and the ID check are live, and only through the number-buying live switch (`NN-3`, `ARC-8`). Extra numbers bought later and number moves keep their approvals. A self signed-up business gets no number bought until identity is verified, a plan is chosen and payment is confirmed (while payments are live); it is never live and never calls, texts or emails a customer until every go live check passes, including the test calls on that number, and the live switches it needs are approved (`BIZ-9`). Sign-up is rate limited and bot protected (`SEC-12`). **All 28 industries may sign themselves up** when this phase opens (owner, 4 Dec 2026). Dependency, not resolved here: `BIZ-8` launches the regulated industries (healthcare, dental, legal, financial services, insurance, childcare) only after legal review, so their self sign-up stays closed until that review passes; until then those businesses are created by the team. Every business gets an isolated workspace; **no demo data is ever loaded into production**. Duplicates are prevented by normalised name, phone and domain checks. |
+| **10.3a Owner onboarding journey** | REQ-LC-21: after the owner is invited, the owner goes through seven steps in order: welcome; password and two step sign in (checked on the server from the auth records and an `aal2` session, never from the screen); check your details (business, hours and services, team, AI receptionist and phone, each "Looks right" or "Change" with a note that reaches Zella Voice); verify your identity; your plan (from `business_plans`); pay or start a trial; you're all set. Progress is stored per business, so "Finish later" resumes at the same step. Every rule is a database function the owner calls with their own session (`zella_owner_onboarding_*`), never behind admin permissions: active owner of **that** business only, idempotent, audited with before and after (DB-13). The owner can't pass identity until it succeeds or an admin approves it in Verification; after the allowed failed checks it goes to manual review. Checkout opens only after identity. **Pay step (owner, 27 Nov 2026):** a glass checkout with Stripe's own card fields and billing address mounted inside the page in Stripe's iframes (a Checkout Session with `ui_mode` custom; no redirect, no card field of ours, NN-9; the card illustration fills in only from Stripe's events and preview); `billing-api` returns the session's client secret only after checking the session is ours, and the step shows "Payment received" only after the server confirms a verified, bound payment (`docs/PAYMENTS_ARCHITECTURE.md` §6.1). Built switched off, not applied (`sql/zella_stripe_embedded_checkout.sql`). **Add ons and the agreement (owner, 27 Nov 2026):** packs ticked in the receipt are lines of the same single payment (codes only from the page, priced and granted by the server from the verified first invoice), and every Pay needs a required "I agree" box whose words the server rebuilds, checks by sha256 and records (`docs/PAYMENTS_ARCHITECTURE.md` §6.1, §6.12; `sql/zella_stripe_owner_pay.sql`). Identity is provider neutral: manual upload (the `owner-onboarding` edge function, into the private documents bucket) works now; a provider's results arrive at `identity-webhook` (signed, each event once, off by default). The owner's four open decisions are one server constant, `zella_onboarding_rules()`. Contract for the screens: `docs/OWNER_ONBOARDING_CONTRACT.md`. Built, not applied (`sql/zella_owner_onboarding.sql`). |
+| **10.4 Authentication and recovery** | REQ-LC-04: email + password, email links that need a click on our page, recovery by email, MFA (TOTP) required for platform staff and owner-enforceable for members, session revocation on role change (removal or role change ends every session of that admin: `zella_end_user_sessions`, from admin_update), leaked-password protection on. |
+| **10.5 Business creation** | REQ-LC-05: creates the tenant, owner membership (pending until accepted), industry defaults, capabilities, policies, templates, default automations (off until reviewed), and an audit record. Idempotent by a creation key. |
+| **10.6 Invitations** | REQ-LC-06: bound to email, role-limited (admins invite at most staff/manager; only owners invite admins), expiring, revocable, resendable; accepted only from a session proven to own the email. |
+| **10.7 Setup** | REQ-LC-07: wizard (§18.5) with save-and-resume, honest checklist, server-side readiness. |
+| **10.8 Industry configuration** | REQ-LC-08: industry sets terminology, capabilities, modules, record types, message policy, safety lines and default automations. The owner can adjust within allowed bounds. |
+| **10.9 AI receptionist setup** | REQ-LC-09: greeting, voice (approved list, only voices that speak the business's languages), languages (English, Spanish or both, **as the plan allows**; set by the Zella Voice team at Create Business and changed later only by the Zella Voice team from the admin business page, REQ-VOX-12), call handling rules, **transfer destinations** (who gets transferred calls: the owner by default, or the people the business names, with hours; set when the business is created and editable later), escalation rules, emergency script, after-hours behaviour, voicemail greeting. |
+| **10.10 Phone numbers** | REQ-LC-10: when a business is registered it chooses one of two options. **(a) A new Zella Voice number** (bought through Telnyx), which the business publishes as its line. **(b) Call forwarding:** the business keeps its existing number and forwards it to its Zella Voice number. Either way, **every business (and every location) gets its own dedicated Zella Voice number**, never shared. That number is the caller ID for the AI's outgoing calls and the sender for texts, so customers can call or text back and reach the same business. With forwarding, ownership and forwarding are verified by a test call. Showing the business's own existing number as outbound caller ID is a later option that needs carrier verification. Live calling is never switched on until provider configuration and test calls are verified. Routing: called number → business and location, enforced in the database. **Who approves the purchase:** a number ordered for a business the team creates, an extra number and a number move need either of the two owners (AP4, AA15); a self signed-up business's first number is bought at once after payment and the ID check, with no separate approval (owner, 4 Dec 2026; REQ-LC-03, `BIZ-9`). |
+| **10.11 Knowledge** | REQ-LC-11: §16. Activation requires a minimum knowledge set [D-24]. |
+| **10.12 Services, hours, prices, booking rules** | REQ-LC-12: services (duration, price **entered by the business**, buffers, resources, staff), opening hours, holidays, closures, notice and horizon, approval-required bookings. |
+| **10.13 Provider connections** | REQ-LC-13: calendar (Google, Microsoft), lead sources, store (Shopify), reviews. OAuth with signed state; health checks; reconnect prompts. |
+| **10.14 Testing and activation** | REQ-LC-14: an activation checklist the server computes. Each item must pass before the business goes live: hours, at least one service or "no bookings", knowledge minimum, number routed, test inbound call answered and recorded, test message (dry run), transfer number verified, owner sign-off. Results are stored in `activation_tests`. Owner onboarding (REQ-LC-21) adds two checks that `zella_activation_report` shows and `zella_request_activation` checks again itself: **owner identity verified** and **first payment confirmed** (a confirmed Stripe payment bound to the business's own Checkout, never just any payment record). Built, not applied. (The payment check waits for a confirmed payment only while payments are live, the lane F payment gate, F-13.) **Pay before go live (owner, 16 Nov 2026):** while `payments_live` is on, the gate requires a confirmed Stripe payment bound to the business before it goes live (REQ-BIL-29); while the switch is off, the gate doesn't require a payment. An owner who finished the payment step while payments were off is not blocked afterwards and is flagged for the owner (default chosen pending owner decision). Whether a business on a trial goes live on its confirmed saved card trial setup (REQ-BIL-12) instead of a first payment is still waiting on the owner (`docs/MEMORY.md`). |
+| **10.15–10.18 CRM, admin, billing, reports** | §18, §17, REQ-RPT below |
+| **10.19 Support and incidents** | REQ-LC-19: in-app support requests, tickets linked to the business, audited support access, incident status page, notification of affected businesses. |
+| **10.20 Pause, cancel, export, retention, offboarding** | REQ-LC-20: there is **no pause** (D-25); the owner can schedule cancellation (signed "continue my plan" link), export everything (CSV/JSON + files), and data is deleted on the retention schedule after cancellation. All steps audited. |
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2d902e3d49ff893080d403c1962e8df0e3eba318cc8ee8ebcab26ce619e40c4d -->
+
+**REQ-LC-04 Admin authenticator changes:** An active platform admin who already has a verified authenticator
+needs a permit to verify another one. `owner-provision-business` (`me_mfa_authorize_add`) asks the database for it
+(`zella_authorize_admin_mfa_add`, server only) only after a code from an existing authenticator entered in the last
+five minutes; the permit (`admin_mfa_permits`, server only) is for that one pending authenticator. The trigger
+`zella_admin_mfa_verify` on `auth.mfa_factors` uses the permit up in the same transaction that verifies the new
+authenticator, and refuses without one (`ADMIN_MFA_ADD_REQUIRES_FRESH_CODE`). `zella_admin_mfa_remove` refuses Supabase
+Auth's own delete of an active admin's verified authenticator (`ADMIN_MFA_REMOVE_REQUIRES_SERVER`); the audited
+server removal keeps the last one. First set up and business members' two step sign in are unchanged.
+See `sql/zella_admin_mfa_enrollment.sql` (ACC-19, ACC-30, SEC-17; built, not applied).
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+**REQ-RPT-01 Reports:**
+- Daily summary at 08:00 business time: calls, missed, leads, bookings, overdue callbacks.
+- Weekly review.
+- Scheduled report emails.
+- On-screen analytics.
+
+All are computed in the business time zone, DST-safe, and visible only to permitted roles.
+
+---
+
+## 11. Inbound calls and the AI receptionist
+
+### 11.1 Call flow
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor C as Caller
+  participant V as Voice provider
+  participant E as Voice endpoint (edge)
+  participant DB as Rules engine
+  C->>V: calls business number
+  V->>E: assistant request (signed)
+  E->>DB: authenticate request, number to business, business live?
+  DB-->>E: assistant built from current settings (or fallback: message-taking)
+  loop conversation
+    C->>V: speaks
+    V->>E: tool calls
+    E->>DB: tool (idempotent, permission + capability checked)
+    E-->>V: one result per call, within budget
+  end
+  opt person needed
+    V->>E: transfer request
+    E->>DB: authorised destination now?
+  end
+  V->>E: status events + final report
+  E->>DB: call finalised → classification → events
+  Note over DB: missed-call work, usage entry, timeline, notifications
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-VOX-01 | The assistant is assembled **per call** from current settings; every delivery is recorded (`served`, `not_ready`, `unknown_number`). |
+| REQ-VOX-02 | If the business is not ready or the database is unreachable, a **standby assistant** answers, takes a message and promises a callback; the message is stored once recovered. |
+| REQ-VOX-03 | Tools: check hours; search knowledge; look up / update caller; check availability; book / find / reschedule / cancel appointment; take message; request follow-up; report emergency; transfer to a person; report unanswered question; look up order (if Orders on). Each is idempotent per tool-call ID, permission- and capability-checked, answered within budget (DB step p95 < 800 ms; whole request well under the provider timeout). |
+| REQ-VOX-04 | Facts only from tools and `ready` knowledge; read back before committing; never advise on medical/legal/financial matters; emergencies → emergency services first; identify as an assistant if asked. |
+| REQ-VOX-04a | **Emergency reporting is always on (owner, 4 Dec 2026, #228; `AI-4`):** the `report_emergency` tool and the emergency script are on for every business, and no business setting, module, plan or capability can turn them off; the server refuses such a change. |
+| REQ-VOX-04b | **Emergency with passing calls switched off (owner, 4 Dec 2026, D-81):** when a business has switched off "pass calls to a person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`. |
+| REQ-VOX-05 | Booking changes over the phone require REQ-ID-01. |
+| REQ-VOX-06 | Transfers only to numbers each business authorises: the owner by default, or the people or roles the business chooses, with hours (on-call rota). The transfer number is never shown to the AI model; the backend performs the transfer. If the recipient doesn't answer, the AI: (1) detects the failed transfer; (2) returns to the caller; (3) says the person is unavailable right now; (4) offers to take a message or arrange a callback; (5) creates **one** urgent callback task; (6) notifies the right staff member. It never says a transfer succeeded when it did not. |
+| REQ-VOX-07 | Unanswered questions are always logged, with or without caller contact. |
+| REQ-VOX-08 | Every call is finalised exactly once from the final report: duration, end reason, classification, summary, transcript and recording references (per privacy settings). Calls without a final report are reconciled with the provider within 15 minutes [D-26]. |
+| REQ-VOX-09 | Call recording is **off** until recording consent and caller disclosures are legally reviewed [D-27]. When enabled, it follows the business's notice and consent settings. Retention: recordings and transcripts 90 days (owner, 18 Nov 2026, §23.1c; §20). |
+| REQ-VOX-10 | AI changes (prompt, tools, model, voice) pass the per-industry evaluation set before release. |
+| REQ-VOX-13 | **Silent callers (owner, 25 Nov 2026).** If the caller says nothing for **1 minute**, the receptionist ends the call politely (a short goodbye, then hang up). The assistant config ends the call after 60 seconds of caller silence (`voice_silence_timeout_seconds`), after one "Are you still there?" at 30 seconds, with the goodbye spoken first (Vapi `customer.speech.timeout` hooks, `sql/zella_silence_timeout.sql`: built, not applied; until it is applied the provider's default applies); a silent call is classified from the provider's end reason, never counted as answered. |
+| REQ-VOX-14 | **No card or bank details (owner, 27 Nov 2026; `NN-9`).** A platform rule for every business, which no business can change: the receptionist never asks for, reads back, writes down or saves payment card numbers, card security codes or bank details. If a caller starts to give them, it stops them politely and says the business will send a secure payment link or a member of staff will follow up, then offers a follow up request. It is the last section of every receptionist's instructions (`zella_brain_prompt`), after the business's own instructions and live notices. `sql/zella_no_card_details.sql`: built, not applied. |
+| REQ-VOX-11 | **Inbound voicemail.** A caller can leave a voicemail instead of talking to the assistant: on request ("I'd like to leave a message"), when a transfer fails, or through the standby assistant. The caller hears that they are leaving a recorded message. The voicemail is stored privately for that business, transcribed, shown on the customer timeline and in Callbacks, and creates one callback task. It is kept 30 days (as recordings, §20). A voicemail is the caller's own recorded message; it is separate from call recording, which stays off until legal review. |
+| REQ-VOX-12 | **Languages.** The receptionist speaks the languages the business's plan includes: English, Spanish, or both. With both, it answers in the business's primary language and switches when the caller speaks the other. Templates, knowledge and scripts exist per language; a missing translation falls back to the primary language. Every price-list plan (Core, Nova, Apex and Custom) includes English, Spanish or both at no extra cost (owner, 4 Dec 2026); the per-plan language count below applies to the older per-business plans. Until plans exist, English is the default and Spanish can be enabled per business by the Zella Voice team. Only the Zella Voice team (platform admins with businesses.manage) sets or changes a business's languages, within its plan. Business owners and staff can see them but cannot change them; the server refuses the change. A plan with 1 language means English only; a plan with 2 lets the team add Spanish; a business with no plan and no subscription has no limit, and the admin page says so. Voices follow the languages: a voice in one language (Cartesia English or Spanish) is offered and accepted only while the business speaks that language, a multilingual voice always; if a saved voice stops fitting (Spanish removed), calls use the platform default voice and the assistant configuration notes it (`sql/zella_admin_languages.sql`). |
+
+---
+
+## 12. Missed calls
+
+### 12.1 Final classification (exactly one per inbound call)
+
+| Classification | Definition | Default next step |
+|---|---|---|
+| `answered_ai_resolved` | AI handled it; no person needed | none |
+| `answered_ai_unresolved` | AI answered; caller needs a person or follow-up | callback (`needs_person`) |
+| `answered_human` | transfer connected; a person talked | none (close any open callback) |
+| `transfer_failed` | caller asked for a person; transfer failed or no one available | urgent callback |
+| `abandoned_before_answer` | caller hung up before the assistant answered | missed-call journey |
+| `not_answered` | rang without being answered (provider or capacity issue) | missed-call journey |
+| `failed` | provider or system error | missed-call journey **if** the caller number is known and the caller is eligible (REQ-MC-11) + platform alert |
+| `voicemail_left` | the caller left a voicemail (REQ-VOX-11) | callback task with the transcript; the automated missed-call callback is skipped if the voicemail already resolved the request |
+| `spam` | spam rules matched | none (logged) |
+| `unknown` | final report missing | reconcile (REQ-VOX-08), then classify |
+
+"Missed" = `abandoned_before_answer`, `not_answered`, and `failed` with a known number.
+
+### 12.2 Missed-call journey
+
+```mermaid
+flowchart TD
+  m[Call classified missed] --> grp{Open missed-call follow-up<br/>for this number?}
+  grp -- yes --> merge[Attach to it<br/>count repeat calls]
+  grp -- no --> cr[Create follow-up<br/>sequence]
+  merge & cr --> spam{Spam?}
+  spam -- yes --> log[Log only]
+  spam -- no --> pol{Contact policy<br/>allows?}
+  pol -- no --> staff[Staff task only]
+  pol -- yes --> txt[Immediate missed-call text<br/>if messaging consent]
+  txt --> chk{After 2–5 min:<br/>voicemail resolved it?<br/>staff already called?<br/>genuinely missed?}
+  chk -- resolved --> done2[Close · note]
+  chk -- still open --> a1[AI callback attempt 1<br/>inside calling window]
+  a1 -- not reached --> m1[Contextual text<br/>if consent]
+  m1 --> a2[Attempt 2 after 2–3 h<br/>inside calling window]
+  a1 -- reached --> stop
+  a2 --> stop{Stop condition?<br/>reply · reached · booked ·<br/>opt-out · closed · exhausted}
+  stop -- reply --> inbox[CRM inbox; pause attempts]
+  stop -- reached --> done[Resolved outcome]
+  stop -- exhausted --> nr[Needs a person + notify]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-MC-01 | Repeat calls from the same number within the open follow-up are grouped, not duplicated; each call still appears on the timeline. |
+| REQ-MC-02 | At most one immediate missed-call text per missed-call follow-up (REQ-MC-10). |
+| REQ-MC-03 | A reply from the customer pauses pending attempts and puts the conversation in the inbox. |
+| REQ-MC-04 | If staff called the customer (logged call or manual attempt), the automated sequence stops unless staff choose to continue. |
+| REQ-MC-05 | Opt-out at any point cancels the remaining sequence for that channel. |
+| REQ-MC-06 | Failed SMS or call attempts follow their own retry rules; when exhausted → "Needs a person" with the full attempt history. |
+| REQ-MC-07 | Business controls on each follow-up: pause, resume, retry now, assign, close with outcome. |
+| REQ-MC-08 | Safe testing: test mode records every decision as a dry run; a test number list can be enabled for real end-to-end tests. |
+| REQ-MC-09 | Settings per business, with these **defaults**: AI callback on; first attempt about 2–5 minutes after the missed call; the number of attempts **set by the business's plan** within the platform ceiling (until plans exist: at most **2**), about 2–3 hours apart (inside the calling window); a contextual text between attempts if messaging consent exists. Businesses can turn the AI callback off (staff task instead). |
+| REQ-MC-10 | **Immediate missed-call text** (default on, where messaging consent and preferences allow): "Hi, this is {{business_name}}. Sorry we missed your call. We can help you shortly. How can we assist?" (editable, REQ-MSG-06). Once per missed-call follow-up. |
+| REQ-MC-11 | **Before the first callback**, the system verifies: the call was genuinely missed; any voicemail the caller left hasn't already resolved the request; no staff member has already returned the call; the caller is eligible (consent, suppression, spam). |
+| REQ-MC-12 | **Withheld or anonymous number:** no automated callback and no attempt to identify the caller. Staff get a notification or task: "Anonymous caller missed at {time}". |
+| REQ-MC-13 | **Spam before every callback:** high-risk spam is blocked or handled by the spam policy. Medium-risk or uncertain calls get **no automatic callback** and go to a staff review queue. A spam classification can never start outbound contact. |
+| REQ-MC-14 | When both attempts fail: callback status "needs a person", a staff task, and the full attempt history on the timeline. |
+
+---
+
+## 13. Leads and outgoing lead calls
+
+### 13.1 Two separate lead worlds
+
+| | Zella Voice prospects (growth) | Business leads (tenant) |
+|---|---|---|
+| Storage | platform growth schema | tenant `customers` (lifecycle = lead) |
+| Access | `growth.manage` platform staff | business members by role |
+| Calls | by Zella Voice sales staff (or AI if decided) from Zella Voice numbers | from the business's own outbound number |
+| Rules | same contact policy engine, platform as "business" | business's policy |
+
+### 13.2 Lead intake
+
+```mermaid
+flowchart TD
+  src[Lead source] --> au{Authenticated?<br/>signature · key · session}
+  au -- no --> rj[Reject + rate-limit]
+  au -- yes --> bz[Business resolved from the key/connection]
+  bz --> nm[Normalise phone, email, name]
+  nm --> dd{Existing customer<br/>or open lead?}
+  dd -- yes --> up[Update + add source event]
+  dd -- no --> new[Create lead]
+  up & new --> cons[Record consent evidence<br/>from the source]
+  cons --> spam{Spam / duplicate<br/>submission?}
+  spam -- yes --> hold[Hold for review]
+  spam -- no --> route[Assign: rules → staff / team]
+  route --> el{Eligible for<br/>outgoing call sequence?}
+  el -- yes --> seq[Start lead call sequence]
+  el -- no --> task[Staff task + optional message]
+```
+
+Sources:
+- REQ-LEAD-01: Google Ads lead forms (per-business key).
+- REQ-LEAD-02: website forms (form key, bot check). The bot check (for example a CAPTCHA) is added when the Zella Voice
+  website is built, and must be on before automatic texts or calls to website form leads go live (owner, 18 Nov 2026).
+- REQ-LEAD-03: incoming calls (caller saved as a lead).
+- REQ-LEAD-04: inbound SMS and email from unknown senders.
+- REQ-LEAD-05: Meta lead ads (signed webhook, then a fetch).
+- REQ-LEAD-06: manual entry and CSV import (staff; import requires a stated consent basis).
+- REQ-LEAD-07: other connected sources through the same intake function.
+
+### 13.3 Outgoing call configuration (per business)
+
+| Setting | Values | Default |
+|---|---|---|
+| Lead calls enabled | on/off | off |
+| Handler | AI / staff / AI then staff | **AI** (if the lead asks for a person: transfer to the owner or the people the business chooses, REQ-VOX-06) |
+| Eligible sources | Google Ads forms, website forms, Meta lead forms, manually added leads, approved CRM/API integrations | all of them, but a source never authorises a call by itself: every lead passes consent, eligibility, duplicate and opt-out checks first |
+| Caller number | one of the business's outbound numbers | required to enable |
+| Calling hours and days | the business's opening hours (24/7 businesses: 08:00–21:00 unless configured narrower), on the business's (or location's) clock, with the night check in the **lead's local time zone when known** (D-03, `COM-3`) | business hours (REQ-MSG-07) |
+| First-call delay | time after the lead arrives | **about 1 minute**; if closed, queued for the next opening |
+| Max attempts, spacing | numbers | **set by the business's plan** within the platform ceiling (REQ-BIL-08); until plans exist **2 attempts per follow-up sequence**, about **2–3 hours** apart |
+| Voicemail behaviour | none / leave approved message | **leave a short, professional voicemail** where consent and calling rules permit; never sensitive information |
+| Follow-up message after an unsuccessful attempt | SMS / email | **one contextual message** after each unsuccessful attempt (text and/or email, by consent); none if the customer already replied or the lead is closed |
+| After the sequence is exhausted | — | lead status **Unreachable** + staff task for manual follow-up; never deleted; staff can reopen |
+| Assignment and escalation | team / person; when to hand to staff | business |
+| Consent basis required | per source; evidence stored with the lead | required for automated (AI-voice) calls and texts. US rules for artificial-voice calls and texts need counsel review [D-04] |
+| Script / guidance | approved per purpose | business (template) |
+| Industry restrictions | from industry policy | industry |
+| Kill switch | per business and platform-wide | on hand |
+
+### 13.4 Lead call sequence
+
+```mermaid
+flowchart TD
+  start([Lead eligible]) --> sch[Schedule attempt 1<br/>after first-call delay,<br/>inside calling hours]
+  sch --> pre{Claim-time checks<br/>§13.5 stop conditions ·<br/>policy · hours · entitlement}
+  pre -- stop --> end1([Sequence ends · reason])
+  pre -- defer --> sch
+  pre -- go --> dial[Dial from the business number<br/>with the business's outbound assistant]
+  dial --> res{Provider result}
+  res -- answered --> conv[Conversation §13.6]
+  res -- no answer / busy --> na[Record attempt]
+  res -- voicemail --> vm[Record; leave message only if allowed]
+  res -- invalid number --> inv[Mark number invalid ·<br/>suppress · end]
+  res -- failed / rejected --> fl[Record failure reason]
+  res -- unknown --> rec[Reconcile before anything else]
+  rec --> res
+  na & vm & fl --> more{Attempts left and<br/>inside overall window?}
+  more -- yes --> fu[Optional follow-up message<br/>per settings + policy] --> sch
+  more -- no --> ex[Exhausted → Needs a person<br/>notify assignee]
+  conv --> out[Save conversation outcome] --> next{Outcome says}
+  next -- resolved / booked / not interested / opt-out --> end2([Sequence ends])
+  next -- callback requested --> cbk[Schedule at requested time] --> sch
+  next -- needs a person --> hp[Assign + notify] --> end2
+```
+
+### 13.5 Stop conditions
+
+They are rechecked **immediately before every call, SMS or email** (REQ-OUT-10):
+
+| Condition | Effect |
+|---|---|
+| Opt-out, "don't call", do-not-contact, suppression | end; suppress channel |
+| Not interested | end; lead status lost (reason) |
+| Resolved by AI or staff | end |
+| Appointment booked (if the sequence is set to stop on booking) | end |
+| Customer replied by text or email | pause; inbox; staff decides |
+| Staff paused or closed the lead | pause / end |
+| Invalid number | end; mark number invalid |
+| Business disabled the sequence, or paused the business | pause all attempts at next claim |
+| Outside calling hours or past the overall window | defer / end |
+| Attempts exhausted | end → Needs a person |
+| Consent missing or withdrawn | end |
+| Duplicate or spam confirmed | end |
+| Entitlement exhausted | defer; notify owner |
+
+### 13.6 When the lead answers
+
+| Step | Requirement |
+|---|---|
+| 1 | Provider reports answered (REQ-OUT-11). Machine detection is used **only** if the provider classifies it and its accuracy is acceptable; otherwise the assistant listens before speaking. On voicemail, leave the short approved message (D-10). |
+| 2 | Introduce: the business name, that this is an assistant, why it is calling (reply to their enquiry), per the approved script. |
+| 3 | Ask permission to continue; on "no" → record `declined_now` and offer a better time or stop. |
+| 4 | Handle the request with the **same tools as inbound**: answer from knowledge, offer times, book (after confirmed success only), take a message, transfer, schedule a callback, record "not interested", record opt-out. |
+| 5 | Save the **conversation outcome** (REQ-OUT-12): `booked`, `resolved`, `callback_requested`, `message_taken`, `transferred`, `not_interested`, `opted_out`, `wrong_person`, `language_barrier`, `no_conversation` (answered but nothing meaningful), `hung_up_early`. |
+| 6 | Update the lead status and the timeline; cancel future attempts per §13.5; notify staff if a person is needed; start permitted follow-up. |
+
+**"Contacted" (REQ-OUT-13)** is set only for the conversation outcomes the business counts as contact [D-17]. Never
+for `no_conversation` or `hung_up_early`.
+
+**REQ-OUT-14 Picked up and hung up** counts as an **unsuccessful attempt**, not contact:
+- the attempt is recorded with outcome `hung_up_early`, with notes on the callback in the CRM;
+- one contextual follow-up message is sent if messaging consent exists and the lead hasn't replied or closed;
+- the next attempt follows the normal spacing.
+
+### 13.7 When the lead does not answer
+
+| Attempt outcome | Recorded | Retry? | Message after? | Notes |
+|---|---|---|---|---|
+| `no_answer` | yes | if attempts left | per settings | — |
+| `busy` | yes | yes, at least the spacing later | per settings | — |
+| `voicemail` | yes (provider classified) | yes | yes: leave a short professional voicemail (no sensitive details), then one contextual text or email if consent | — |
+| `invalid_number` | yes | no | no | suppress number |
+| `rejected` (carrier/provider) | yes | limited | no | alert if repeated (possible spam labelling) |
+| `provider_failure` | yes | yes, **not counted** toward the 2 customer attempts (our failure, not theirs) | no | alert |
+| `timeout` | yes | after reconciliation | no | — |
+| `unknown` | yes | **only after reconciliation** | no | prevents duplicate calls |
+
+**When the sequence is exhausted** (the plan's attempts, 2 until plans exist, plus their follow-up messages):
+- the lead status becomes **Unreachable**;
+- a staff task is created for manual follow-up;
+- the assignee is notified, with the full attempt history;
+- automated contact stops.
+
+The lead is never deleted, and staff can reopen it, which starts a new sequence only if they choose.
+
+**Sequence summary (defaults):**
+
+```mermaid
+flowchart LR
+  L([Eligible lead]) --> C1[Call 1<br/>about 1 min later<br/>in business hours]
+  C1 -- reached --> R[Conversation<br/>outcome]
+  C1 -- not reached --> F1[One contextual<br/>text / email]
+  F1 -- customer replies --> T[Two-way AI messaging<br/>agrees a good time]
+  F1 -- no reply --> C2[Call 2<br/>2–3 h later]
+  T --> C2b[Call at agreed time]
+  C2 -- reached --> R
+  C2 -- not reached --> F2[Final text / email:<br/>how to reach us]
+  F2 --> U[Unreachable +<br/>staff task]
+```
+
+### 13.8 Attempt history (REQ-OUT-20)
+
+Every attempt stores:
+- business, lead/customer, sequence and callback IDs;
+- attempt ID and number;
+- scheduled and actual start, in UTC plus the business time zone;
+- calling number and provider call ID;
+- final provider status;
+- **attempt outcome** and **conversation outcome**;
+- duration, and handler (AI assistant version or staff member);
+- summary and transcript reference (if permitted);
+- failure reason;
+- the policy decision (which checks passed);
+- next action and next due time;
+- correlation ID and audit entries.
+
+**Five statuses, never merged (REQ-OUT-21):**
+
+| Status | Values (target) |
+|---|---|
+| Lead status | new, working, contacted, qualified, booked, converted, not_interested, unreachable, lost |
+| Attempt status | scheduled, attempting, ringing, answered, no_answer, busy, voicemail, invalid_number, rejected, failed, unknown, cancelled, skipped |
+| Conversation outcome | §13.6 list |
+| Callback / task status | open, scheduled, in_progress, paused, waiting_reply, needs_person, resolved, closed, cancelled |
+| Appointment status | §15 |
+
+---
+
+## 14. SMS and email
+
+### 14.1 Message catalogue (target)
+
+| Message | Trigger | Purpose | Channels | Timing | Cancel when | Reply handling |
+|---|---|---|---|---|---|---|
+| Missed-call text | missed call | service | SMS | immediately | caller reached | inbox; pause attempts; AI may reply (§14.3) |
+| Lead follow-up | sequence rule | service (first contact to an enquiry) [D-04] | SMS, email | after attempt N | resolved, reply | inbox |
+| Booking confirmation | booked | service | SMS/email (customer preference) | immediately | cancelled | inbox; "C" not required |
+| Reminder(s) | before start | service | same | REQ-MSG-30 schedule; 07:00–21:00, moved earlier | moved, cancelled, checked in | inbox |
+| Reschedule / cancellation confirmation | changed | service | same | immediately | — | inbox |
+| Check-in reminder / link (**later phase**) | before start | service | SMS | with self check-in | checked in | — |
+| Waitlist offer | slot freed | service | SMS (+ email if chosen) | immediately, inside 07:00–21:00 in the customer's zone (the business's if unknown), else at 07:00 | expired, slot gone | link |
+| No-show follow-up | no-show | service | per policy | per policy | rebooked | inbox |
+| Post-visit / feedback | completed | service | per industry | per industry | — | inbox |
+| Review request | completed + link | [D-16] | per policy | per policy | — | — |
+| Reactivation, cross-sell, promotions | schedule / rule | **marketing** | SMS/email with opt-in | 09:00–19:00 | opt-out | inbox |
+| Callback reminder | staff, before due | internal | in-app, email, SMS | before due | done | — |
+| Staff notification | needs a person, escalation, new lead | internal | per member preference | immediately | read | — |
+| Business reports | schedule | internal | email | 08:00 local / weekly | — | — |
+| Weekly platform report (Zella Voice admins) | schedule | internal | in app alert; admin email digest once email is live | Mondays 08:00 UTC, for the week before, once | never; one report per week | figures in Settings, `reports.view` |
+| Integration disconnected | health | internal | email + in-app | immediately, then daily | reconnected | — |
+| Billing notifications | payment events | internal | email | immediately | paid | — |
+| Knowledge notices | gaps, conflicts | internal | email + in-app | weekly | resolved | — |
+| Invitation, password, sign-in | auth | transactional | email | immediately | — | — |
+
+**REQ-MSG-30 Reminder times.** Owner decision of 1 Dec 2026: **each business chooses its reminder times**
+(`automations.trigger_config.hours_before` of its `appointment_reminder` automation: at most 3, each from 0.25 to 168
+hours in 15 minute steps, checked by the database trigger `zella_reminder_hours_check`; an empty list means none).
+Without a choice, the industry's default applies (`industry_configurations.automation_defaults`), then the platform
+default below (`ARC-6`). The `COM-15` wording that matches this is proposed in `docs/admin/RULE_PROPOSALS.md`
+(P-2026-12-01-1); the owner decided its open points on 1 Dec 2026 (T1-T4: at most 3, 15 and 30 minutes kept,
+moved to 20:00, waiting reminders recalculated when applied); the rulebook edit is the owner's. Built in `sql/zella_reminder_times.sql` (not applied yet):
+`zella_reminder_plan` works out every reminder time in one place, `zella_schedule_reminders` queues them, and
+`zella_claim_reminders` checks the window again when it hands a reminder to the sender.
+
+Platform default (business time zone), computed from the notice between booking and appointment:
+
+| Booked | Reminders |
+|---|---|
+| more than 48 h ahead | 24 h and 2 h before |
+| 1–48 h ahead (not same day) | one, 2 h before if that is still in the future; otherwise 1 h before |
+| same day (at least 1 h ahead) | one, 1 h before |
+| less than 1 h ahead | confirmation only, no reminder |
+
+Rules for reminders:
+- Reminders are sent only between **07:00 and 21:00** on the business's clock and, when the customer's own zone is
+  known, also in theirs (AA21; `sql/zella_contact_window.sql`). A reminder that would fall outside moves **earlier**,
+  never later: to 20:00 the same evening, or the evening before when it fell before 07:00, until both hold. If no
+  earlier time remains after the booking was made, that reminder is **skipped with its reason recorded**
+  (`appointment_reminders` status `skipped`, error `no_time_before_visit`; AA22) and the confirmation stands.
+- The customer's local time zone is `customers.timezone` when the business has recorded it (`sql/zella_customer_timezone.sql`).
+  Changing it, or the business's, re-plans waiting reminders.
+- Whole-day offsets (24 h, 48 h, ...) keep the appointment's clock time in the business's zone across daylight-saving
+  changes (23 or 25 real hours); other offsets are real hours (`DB-10`).
+- When the sender claims a reminder outside the window (it was late), it waits for the next 07:00 if that is still
+  before the appointment, otherwise it is skipped with the reason `outside_contact_hours`.
+  reminder planned outside that window moves **earlier**. A reminder prepared late waits for the next allowed time
+  before the visit (owner, 3 Dec 2026). If no such time remains, that reminder is skipped with the reason
+  `no_time_before_visit` (AA22) and the confirmation stands.
+- Rescheduling cancels pending reminders and recalculates from the new time.
+- Cancelling cancels them.
+- Never a duplicate: one dedupe key per appointment, version and offset; two offsets that the window moves to the
+  same time make one reminder.
+- Reminders are informational and need no reply, but replies are understood (REQ-MSG-40).
+- **Confirmations** go by text **and** email (each where consent and address exist).
+- Every booking also appears in the business's CRM calendar at once.
+
+Every message goes through §9.2–9.5 with a dedupe key (`kind:entity:version`). Each send is visible on the customer
+timeline (customer messages) or in notifications (internal messages), with an admin view across businesses.
+
+### 14.2 Inbound replies
+
+- **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
+  the CRM inbox and pauses related sequences.
+- **REQ-MSG-21** Email replies arrive through the inbound email domain into the inbox, signed and rate-limited.
+- **REQ-MSG-22** Staff reply from the inbox; replies are service messages and go immediately.
+
+### 14.3 Two-way AI messaging (text and email)
+
+```mermaid
+flowchart TD
+  in([Customer text or email]) --> stop{STOP / unsubscribe<br/>or opt-out wording?}
+  stop -- yes --> opt[Suppress at once ·<br/>confirm opt-out ·<br/>cancel sequences]
+  stop -- no --> own{Who owns this<br/>conversation?}
+  own -- staff --> inbox[Inbox only;<br/>AI stays silent]
+  own -- AI --> ctx[Load customer, lead<br/>and conversation context]
+  ctx --> cls{Complex, sensitive,<br/>angry or uncertain?}
+  cls -- yes --> esc[Hand to staff ·<br/>pause AI · notify]
+  cls -- no --> act{Request}
+  act -- confirm / cancel / reschedule --> bk[Booking backend ·<br/>reply only after it confirms]
+  act -- question --> kb[Answer from ready knowledge,<br/>else say staff will follow up]
+  act -- good time to call --> sch[Reschedule the next<br/>call attempt to that time]
+  bk & kb & sch --> rep[One reply ·<br/>dedupe key per inbound message]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-MSG-40 | The AI may reply automatically by text and email to inbound replies, where the customer has consented and the business's rules allow it. It uses the existing conversation and the lead or appointment context. |
+| REQ-MSG-41 | STOP and other opt-out wording are honoured **immediately**, before any AI processing. |
+| REQ-MSG-42 | Exactly one reply per inbound message (dedupe key = inbound message ID); no reply loops (max AI replies per conversation per hour [D-32]). |
+| REQ-MSG-43 | Booking changes go through the authorised booking backend; the AI describes a change as done only after the backend confirms it. |
+| REQ-MSG-44 | Complex, sensitive or uncertain conversations, and every message in regulated industries, are escalated to staff. |
+| REQ-MSG-45 | Staff can take over any conversation. AI replies then stay paused until a staff member explicitly hands control back. The current owner (AI or staff) is shown in the inbox. |
+| REQ-MSG-46 | If the customer gives a good time to call, the next call attempt is moved to that time, inside the calling window. |
+| REQ-MSG-47 | AI messaging usage and cost are metered per business (REQ-BIL-07). |
+
+---
+
+### 14.4 Emails from Zella Voice to businesses
+
+Everything Zella Voice itself sends to a business (owner, billing contacts, team) is one catalogue with one layout,
+`web/supabase/functions/_shared/businessEmails.js` (listed in `docs/BUSINESS_EMAILS.md`; billing rules in
+`docs/BILLING_EMAILS.md`), used by the admin preview and by the sender, so both show exactly the same email.
+
+**Senders (owner, 30 Oct 2026).** `support@zellavoice.com` is a real shared mailbox: replies people write to a
+business or a customer go out from support@ (billing@ and info@ are aliases of it). Automatic emails come from a
+no reply address, `Zella Voice <no-reply@zellavoice.com>` (billing ones as set in `docs/BILLING_EMAILS.md`), always
+with Reply-To support@, so a reply is never lost. The sender name a business sees on these emails is always Zella Voice.
+Every email a business sends to its own customers (reminders, confirmations, follow ups and marketing; owner, 26 Nov
+2026) comes from the
+**business's own email address**, with the business's name as the sender. It is set up as a step of Create Business
+(the admin wizard, with the business), one of two ways: a business with its own domain verifies it for sending (DNS records Zella Voice gives it, verified
+through Resend), and a business on Gmail or Outlook connects its mailbox and sends through it. Until the address is
+connected the email still goes out, as `<business name> <no-reply@zellavoice.com>` with the business's email as
+Reply-To, so reminders never stop and a customer's reply still reaches the business (`zella_prepare_email`, the
+fallback that is built today). **Not built yet:** domain verification per business, the mailbox connection, and
+sending through either. This settles open decision D-19 (Gmail/Outlook mailbox integration: build).
+
+**Business email address rules (owner, 26 Nov 2026; settles D-19a):**
+- **Replies** go to the business's own inbox. Every reminder and confirmation carries Confirm, Reschedule and Cancel
+  buttons that update the CRM at once, so no reply email has to be read. Reading replies into the CRM may come later,
+  for connected mailboxes only (it needs extra mailbox permissions and provider review).
+- **Mailboxes at launch:** Gmail and Outlook. Any other mailbox (Yahoo, iCloud, the business's own mail server) uses the
+  verified domain route or the fallback.
+- **Apple (owner, 26 Nov 2026):** Apple offers no sign in connection for iCloud Mail or iCloud Calendar, only an app
+  specific password, which would mean Zella Voice holding a business's login, so Apple is not connected at launch. An
+  iCloud+ business with its own domain uses the verified domain route; an `@icloud.com` or `@me.com` address uses the
+  fallback. Apple Calendar is not supported at launch (a business can share its iCloud calendar into a Google calendar);
+  it may be added later if businesses ask for it.
+- **Who sends, and the limits:** with a verified business domain, or the fallback, Zella Voice sends through its own
+  email provider (Resend), so only the business's Zella Voice plan limit applies. With a connected Gmail or Outlook
+  mailbox, the provider itself must send (an email claiming a gmail.com or outlook.com address from any other server is
+  rejected or marked as spam), so that provider's daily cap (about 500 a day for free Gmail, about 2,000 for Google
+  Workspace) applies on top of the plan limit; Zella Voice stops at 80% of it, with pacing (owner, 27 Nov 2026,
+  below). Zella Voice still decides what is sent and when.
+- **At a mailbox's daily cap:** the rest of that day's emails go out through the fallback (business name at
+  no-reply@, Reply-To the business email), so time sensitive reminders never stop; the business is told it reached the
+  cap and is pointed to the verified domain route, which has no provider cap.
+- **DNS records:** the business adds them itself, guided by the Zella Voice team during Create Business with a step by
+  step page; the setup screen shows Verified when they work. The Zella Voice team never holds a business's domain or
+  website login. Until verified, the fallback is used.
+- **Plans:** available on every plan.
+
+**Business email address: the owner's decisions of 27 Nov 2026** (built, not applied or deployed; see "how it is built"
+below and the requirements table at the end of this section):
+- **Who connects the mailbox: the owner, plus an admin link.** The business's owner connects Gmail or Outlook from CRM
+  Settings at any time, as built. In addition, during Create Business, a Zella Voice admin can send the owner a one
+  time "Connect your mailbox" link by email. The link opens the same connect flow for that business, so the owner signs
+  in with Google or Microsoft themselves and never shares a password. It works once, expires after 7 days, is bound to
+  that business and that owner, and the role is checked on the server; only a hash of its token is stored. The admin
+  never gets mailbox access. The link email goes through the platform email path, held while `email_live` is off.
+- **Daily limits: 80% of the provider's limit, with pacing.** Per connected mailbox: free Gmail 400 a day, Google
+  Workspace 1,600, Outlook.com (personal) 240, Microsoft 365 8,000, and at most 20 a minute for every type. A mailbox
+  whose type can't be determined gets the lowest cap for its provider. At the daily cap the rest of that day's emails go
+  from Zella Voice's address with the business's name, as decided on 26 Nov 2026; pacing makes the next email wait, it
+  never sends it from the fallback.
+- **Pending email domains expire after 7 days.** A domain registered with Resend but not verified is removed
+  automatically after 7 days. The business gets reminder emails on day 2 and day 5 through the platform email path, held
+  while `email_live` is off. A Zella Voice admin can remove a pending domain at once (for example when another business
+  proves it owns it). Until removal the business sends from Zella Voice's address with its own name. Removal calls the
+  Resend domains API through the existing code path. The daily job that does this is created switched off.
+
+**Business email address: how it is built** (built in steps, none applied or deployed; each needs the owner's approval).
+
+```mermaid
+flowchart TD
+  due([A customer email is due]) --> prep["zella_prepare_email<br/>consent, plan limit, template"]
+  prep --> who{"zella_business_email_sender"}
+  who -- "domain verified and<br/>business_email_routes.domain on" --> dom["From: business address<br/>through Resend"]
+  who -- "mailbox connected,<br/>routes.mailbox on,<br/>under its daily cap" --> pace{"20 mailbox emails<br/>in the last minute?"}
+  pace -- no --> mb["From: mailbox account<br/>through Gmail API or Graph sendMail"]
+  pace -- "yes: pace_until" --> wait["zella_business_email_paced<br/>the reminder or follow up waits,<br/>its try given back"]
+  who -- otherwise --> fb["Fallback: business name at no reply,<br/>Reply-To the business email"]
+  mb -- "provider refuses:<br/>daily cap or sign in" --> ref["zella_business_email_mailbox_refused<br/>rest of the day by fallback,<br/>business told once a day"]
+  ref --> fb
+```
+
+- **Data** (`sql/zella_business_email.sql`): `business_email_senders`, one row per business that started a setup: the
+  route (`domain` or `mailbox`, one at a time; starting one clears the other), the domain's address, DNS records
+  (public values) and Resend's domain id, or the mailbox's provider (`gmail`, `outlook`) and account, with the refresh
+  token only in Vault (`zella_mail_<provider>_<business>`, like calendar connections). A domain belongs to one business
+  (unique index), so no business can send as another's domain (REQ-COM-ISO-02). Row security: owners, admins and
+  managers read their own row (not the Vault secret's name); nobody writes it directly.
+- **Who may set it up:** an active owner or admin of the business, or a Zella Voice admin with `businesses.manage`
+  (Create Business). The edge function derives the person from their own sign in and passes it to server only
+  functions (`TEN-3`, `TEN-4`). A mailbox is connected only by the business's own owner or admin, who signs in with
+  Google or Microsoft themselves (`zella_business_email_mailbox_can_connect`): the Zella Voice team never holds a
+  business's logins; it may only email the owner a one time link to that page (owner, 27 Nov 2026, below). Free mailbox domains (gmail.com, outlook.com and the like) and Zella Voice's own
+  domains can't be set up as a business domain. Every change is audited, never with a token.
+- **Switches** (`ARC-8`): `business_email_routes` = `{domain: false, mailbox: false}`. While a route's switch is off,
+  its business still uses the fallback. `email_live` still decides whether anything is sent at all.
+- **Limits:** the plan's email limit applies to every route (`zella_message_gate`, unchanged). A mailbox also has a
+  daily cap (`business_email_mailbox_caps`, owner, 27 Nov 2026, set by `sql/zella_business_email_caps.sql`: 80% of the
+  provider's limit, free Gmail 400, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000, and `per_minute` 20;
+  it was 500, 2,000, 300 and 2,000 before), counted in the business's own day from the emails logged for that mailbox
+  (queued ones included). The mailbox's type comes from the provider's own sign in (`business-email`,
+  `mailboxKind`: Google's `hd` claim means Workspace, a gmail.com address free Gmail; Microsoft's consumer tenant means
+  Outlook.com, any other tenant Microsoft 365; free mail domains are always personal) and is passed to
+  `zella_business_email_mailbox_saved` as `p_mailbox_kind`; a type that can't be determined is stored as not known and
+  `zella_business_email_mailbox_cap` gives it the lowest cap for the provider. **Pacing:** under the daily cap, when the
+  mailbox already has 20 emails logged in the last 60 seconds, `zella_business_email_sender` answers `pace_until` (when
+  the oldest of them is a minute old) with note `mailbox_paced`; the Email Sender's and Follow up Emails' Decide step
+  then finishes with `zella_business_email_paced`, which puts the reminder or follow up back until then (at most two
+  minutes away) with its try given back, so nothing is logged or sent and nothing goes from the fallback because of
+  pacing. Each run claims at most 20 emails, so one run never goes over; the Email Sender and Follow up Emails running in
+  the same minute for one business can briefly go over by up to one run, and a provider refusal then takes the refusal
+  path below (which still reads any 429 as the daily limit: open, see `docs/MEMORY.md`). At the cap, or when the provider refuses for a quota reason
+  (`zella_business_email_mailbox_refused`), the rest of that business's day goes through the fallback; the refused
+  email's reminder or follow up goes back due now without using up a try, and owners and admins get one staff
+  notification that day. A refusal because the sign in no longer works marks the mailbox "reconnect needed" and uses
+  the fallback until it is reconnected.
+- **The token** is handed out only by `zella_business_email_mailbox_credentials`, for one outbound email that is
+  still queued, logged for that business's connected provider and from its account.
+- **Sending** (`sql/zella_business_email_send.sql`): `zella_prepare_email`, which every customer email goes through
+  (confirmations, reminders, follow ups, marketing), merges `zella_business_email_sender`'s answer into its own, so
+  `from`, `from_name` and `reply_to` come from the rule above, with `sender_route`, `transport` and `sender_note`. The
+  n8n Email Sender and Follow up Emails log the transport and route with each email (`email_messages.metadata`) and
+  send `resend` through Resend, so a verified domain needs no change in n8n: Resend sends from any domain verified in
+  the same Resend account. Replies go to the business's own inbox: the fallback's Reply-To is the business email
+  (it used to prefer the inbound address, `zella_inbound_email_address`; reading replies is not in scope, owner,
+  26 Nov 2026), and follow up emails now carry it too. When a failed email is tried again under the same key,
+  `zella_log_outbound_email` records what is sent this time (sender, content, transport).
+- **Confirm, Reschedule and Cancel** (`sql/zella_email_action_buttons.sql`): the Email Sender asks for buttons on
+  every confirmation and reminder (`action_buttons`), and `zella_prepare_email` adds them on the message's own
+  reschedule link, only when it is on Zella Voice's app address (`app_base_url`; without it, no buttons). Confirm is
+  `/r/<code>?do=confirm`, Reschedule `/r/<code>`, Cancel `/r/<code>?do=cancel`; the HTML gets three buttons (colours
+  copied from `tokens.css`, as `businessEmails.js` does) in place of the "Need a new time?" sentence, the text the
+  three addresses; the confirmation code stays. The page asks first and acts only on its own button (`SEC-20`): the
+  reschedule-appointment function (rate limited as a change) calls `zella_reschedule_attend`, which checks the link
+  with `zella_reschedule_lookup`, rechecks the appointment under its row lock (upcoming, booked; never a missed
+  visit's rebook link) and does what a texted CONFIRM or CANCEL does (`zella_reminder_response`): the CRM shows it at
+  once, and a cancellation withdraws its reminders, tells the team and offers the time to the waitlist.
+- **Setup in Create Business** (the `business-email` edge function, `BusinessEmailSetup.jsx` on the wizard's Phone &
+  integrations step): an admin with `businesses.manage` enters the business's address; `business-email` (signed in,
+  rate limited per person and per business) asks `zella_business_email_domain_begin` first, then adds the domain at
+  Resend (`POST /domains`, or finds the one Zella Voice's Resend account already has, by its exact name) and keeps its
+  DNS records (`_domain_saved`). The page shows them step by step (sign in at the domain's DNS host, add the records,
+  press Verify), with a Copy button for each value; the business adds them itself. Verify asks Resend to check again
+  (`POST /domains/{id}/verify`, then `GET /domains/{id}`) and records the answer (`_domain_checked`): Verified, or not
+  yet. Disconnecting goes back to the fallback and removes the domain at Resend. The Resend key with domain
+  permission is the edge function secret `RESEND_DOMAINS_API_KEY`, in the same Resend account as the sending key, so
+  a verified domain can send. Every call to Resend has a 10 second limit; Resend's own error text never reaches the
+  page.
+- **Connecting a mailbox** (`business-email`, `sql/zella_business_email_mailbox.sql`, Settings > SMS, email and
+  messages > Business email address): the calendar-connect pattern. Only the business's own owner or admin
+  (`zella_business_email_mailbox_can_connect`; never Zella Voice staff) starts it; a random value for this one sign in
+  is stored (hash only) in `oauth_states` under `gmail` or `outlook_mail`, kept apart from the calendar's `google` and
+  `outlook` (the signed state names them too, so the calendar's check refuses a mailbox state); the provider's page
+  asks for `gmail.send` (Google; never a read scope) or `Mail.Send` (Microsoft); the provider sends the person back,
+  the code goes on to the app in the address fragment, and the same signed in person finishes it: the value is used up
+  once, the code exchanged, the refresh token stored in Vault (`_mailbox_saved`) and a domain set up before removed at
+  Resend. The From address is the mailbox's own account (from the ID token). Secrets: `GOOGLE_MAIL_CLIENT_ID`,
+  `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
+  `MAILBOX_REDIRECT_URL`.
+- **Sending through a mailbox** (n8n Email Sender and Follow up Emails): an email logged with transport `gmail` or
+  `outlook` goes `Is mailbox` → `Get mailbox key` (`zella_business_email_mailbox_credentials`, this queued email only)
+  → the provider's token box (Custom Auth credentials `Zella Google mail client`, `Zella Microsoft mail client`) →
+  `Build mailbox send` (Gmail: the whole email, RFC 5322, base64url, `users.messages.send`; Graph: `sendMail` with
+  Reply-To, saved to Sent Items; header values can't carry line breaks; a name that isn't plain ASCII is encoded) →
+  `Send via mailbox` (no credential; the access token in its header). Gmail's answer carries an id; Graph answers 202
+  with none, so the record keeps `graph:<our id>`. A quota refusal (Gmail 429, `dailyLimitExceeded` and the like,
+  `RESOURCE_EXHAUSTED`; Graph 429, `ErrorExceededMessageLimit`) or a sign in refusal (401, `invalid_grant` at the token
+  box) finishes with `zella_business_email_mailbox_refused`; anything else is a normal retry. Both workflows keep no
+  execution data (a token passes through). Graph can't add a List-Unsubscribe header (custom headers must start with
+  x-), so marketing through Outlook carries the unsubscribe link in the body only, and Graph sends with the account's
+  own display name rather than the business name.
+- **The owner's "Connect your mailbox" link** (`sql/zella_business_email_mailbox_link.sql`, `business-email`, owner,
+  27 Nov 2026): in Create Business (`BusinessEmailSetup.jsx`, the mailbox choice) a Zella Voice admin with
+  `businesses.manage` (`zella_business_email_platform_admin`) presses "Email the owner a link". `business-email` makes a
+  32 byte random token, and `zella_business_email_mailbox_link_issue` stores only its SHA 256 hash in
+  `business_email_mailbox_links`, bound to the business and to its owner (an active owner first, else one still to
+  accept the invitation), expiring in 7 days; a new link replaces the open one, at most 5 a day per business, none while
+  a mailbox is connected; audited without the token or hash. `business-email` writes email S8 (Connect your mailbox,
+  `businessEmails.js`, strict) with the link `/app/settings/messages/business-email?business=<id>#mailbox_link=<token>`
+  (the token in the fragment, so it never reaches a server log or a Referer) and queues it with
+  `zella_queue_platform_email` (`email:S8:<link>:1`, always sent), so it is held as test mode while `email_live` is off.
+  The outbox copy of the email holds the link, like any emailed link; on its own it does nothing. The owner opens it,
+  signs in to Zella Voice, and Settings, Business email address calls `mailbox_link_open`:
+  `zella_business_email_mailbox_link_redeem` checks the hash, that it is open, not expired, bound to this person, and
+  that they are still an active owner of an active business (the role, on the server), then marks it used (once) and
+  answers the business. The page then offers the usual Connect Gmail and Connect Outlook, which is
+  `zella_business_email_mailbox_can_connect` as before: the admin who sent the link can never connect, start or finish
+  the mailbox sign in. The status read shows the latest link's state (open, used, expired, replaced) and dates only.
+- **Pending email domains** (`sql/zella_business_email_pending_domains.sql`, owner, 27 Nov 2026):
+  `business_email_senders.domain_pending_since` is set by a trigger when a domain is set up or becomes unverified
+  (pending or failed at Resend), kept while it stays unverified, and cleared once verified or gone; domains already
+  pending when the file is applied start their 7 days then. The daily job `zella_business_email_pending_domains_run()`
+  (pg_cron `zella_business_email_pending_domains`, 17:41 UTC, **created switched off**; at most 200 businesses a run)
+  sends the day 2 and day 5 reminders as warnings (`zella_notify`, kind `business_email_domain_pending`, to the bell and,
+  through `zella_claim_notification_emails` and the platform outbox, by email N1 to the owners and admins; held while
+  `email_live` is off), once each, with the date the domain is removed in the business's own time zone. From day 7, and
+  never sooner than 36 hours after the day 5 reminder (so a job switched on late still warns first), the domain is
+  removed from the business (`zella_business_email_domain_drop`: back to the fallback, audited
+  `business_email.domain_expired`, the business told) and its Resend domain is queued in
+  `business_email_domain_removals`. A Zella Voice admin with `businesses.manage` can remove an unverified domain at once
+  (`zella_business_email_domain_remove_pending`, reason required, audited `business_email.domain_removed_by_admin`, the
+  business told; never a verified domain), from the wizard's "Remove this pending domain now". The removal at Resend is
+  `business-email`'s existing `DELETE /domains/{id}` call: at once for an admin's removal, and for the job's through
+  `zella_business_email_kick_removals` (only when a removal is due, `business_email_url` is set and the Vault secret
+  `zella_business_email_jobs_secret` exists; the function checks it with `zella_business_email_jobs_check`). Each
+  removal is claimed with a token (`zella_business_email_domain_removals_claim`), finished with
+  `zella_business_email_domain_removal_done` (2xx or 404 is removed; otherwise tried again later, with a longer wait),
+  skipped when a business uses that Resend domain again, and failed with an admin alert
+  (`business_email_domain_removal_failed`) after 5 tries. The status read gives the removal date only while the job is
+  on, so the screen never promises a removal that will not happen. **To switch the job on** (a live switch, the owner's
+  approval first): set `business_email_url` to the business-email function's address, then
+  `select cron.alter_job(job_id := (select jobid from cron.job where jobname = 'zella_business_email_pending_domains'), active := true);`.
+
+| ID | Requirement (business email address, owner, 26 and 27 Nov 2026) |
+|---|---|
+| REQ-BEM-01 | The business's owner or admin connects Gmail or Outlook from CRM Settings at any time, signing in with Google or Microsoft on the provider's own page. Zella Voice never holds a business's password, and Zella Voice staff never connect a mailbox (`zella_business_email_mailbox_can_connect`). |
+| REQ-BEM-02 | During Create Business, a Zella Voice admin with `businesses.manage` can email the owner a one time "Connect your mailbox" link. It opens the existing connect flow for that business. |
+| REQ-BEM-03 | The link works once, expires after 7 days, is bound to one business and one owner, and is checked on the server against the signed in person and their current owner role. Only a SHA 256 hash of its token is stored; the token travels only in the email, in the address fragment. |
+| REQ-BEM-04 | The admin who sends the link never gets mailbox access: the link only lets the owner open the page where they connect the mailbox themselves. |
+| REQ-BEM-05 | The link email (S8) goes through the platform email path (`zella_queue_platform_email`), held as test mode while `email_live` is off. Sending, opening and every refusal are audited without the token. |
+| REQ-BEM-06 | A new link replaces the open one; at most 5 links a day per business; none while a mailbox is connected. |
+| REQ-BEM-10 | Each connected mailbox has a daily cap of 80% of its provider's limit: free Gmail 400, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000. |
+| REQ-BEM-11 | A mailbox sends at most 20 emails a minute, whatever its type. The next email waits for the minute to pass; it is never sent from the fallback because of pacing. |
+| REQ-BEM-12 | The mailbox's type comes from the provider's own sign in; a type that can't be determined gets the lowest cap for that provider. |
+| REQ-BEM-13 | At a mailbox's daily cap the rest of that business's day goes from Zella Voice's address with the business's name, Reply-To the business email, and the business is told once that day. |
+| REQ-BEM-14 | The plan's email limit applies on top of every cap, on every route. |
+| REQ-BEM-20 | A domain registered with Resend and not verified is removed from the business automatically after 7 days, and from Zella Voice's Resend account through the existing Resend domains call. |
+| REQ-BEM-21 | The business's owners and admins get a reminder email on day 2 and on day 5 through the platform email path, held while `email_live` is off. A domain is never removed sooner than 36 hours after the day 5 reminder. |
+| REQ-BEM-22 | A Zella Voice admin with `businesses.manage` can remove an unverified domain at once, with a reason, audited; a verified domain is never removed this way. The business is told. |
+| REQ-BEM-23 | Until removal, and after it, the business's customer emails come from Zella Voice's address with the business's own name. Once removed, the domain is free for another business to set up. |
+| REQ-BEM-24 | Every removal at Resend is a recorded work item (`business_email_domain_removals`): claimed with a token, retried with a growing wait, skipped when the Resend domain is in use again, failed with an admin alert after 5 tries. |
+| REQ-BEM-25 | The daily job is created switched off; switching it on is a live switch for the owner. The screens show a removal date only while it is on. |
+| REQ-BEM-26 | Tests never call Resend, Google or Microsoft: the database suites run on the isolated test database, the edge function's tests mock every provider. |
+
+**Billing emails (owner, 16 Nov 2026): build now, held.** The billing emails in `docs/BILLING_EMAILS.md` (invoices,
+receipts, renewal notices and the rest) are to be built now, with their tests (not built yet), and stay held: nothing queues or sends them
+until Stripe is live (billing step 4) and `email_live` is on, each switched on with the owner's approval.
+
+**One intent queue (`sql/zella_email_intents_one_queue.sql`, built, not applied; ARC-7).** Billing emails (A to I) and
+location and number emails (P, S7) are decided by the database into one queue, `billing_email_intents` (one key per
+notice, `email:<code>:<business object>[:<occurrence>]`; `people` names who it is for, or null for the business's
+owners), claimed by one function (`zella_billing_email_claim`; a named person moved to a lower role since the intent was
+written no longer gets it, except P15, which is about that person and reaches them whatever their role) and written by one worker
+(`_shared/billingEmails.ts`, run by the billing worker and by `platform-emails`) with the catalogue's strict rendering
+into the platform outbox. While `email_live` is off, each run of the claim (`zella_claim_platform_emails`) finishes the
+outbox rows then due as `dry_run` (test mode) and sends nothing; a `dry_run` row is final and is never sent later. A row
+that is still `queued` when `email_live` is turned on (the claim never ran on it while email was off, or its next try
+was not yet due) would have been sent by the first claim after the switch, however old (checked on an isolated copy,
+4 Dec 2026). Owner decision, 4 Dec 2026 ("Don't send old ones", `sql/zella_email_switch_on_cutoff.sql`, built, not
+applied): the moment `email_live` is turned on is recorded (`email_live_on_at`, by a trigger on the setting, in the
+same change as the audited switch), and the claim finishes any row still `queued` that was created before that moment
+as `dry_run` with the reason "Queued before email was switched on"; it is never handed out. Rows created after the
+moment are sent as before.
+An intent missing a fact the email needs, or with no one to send it to, stays in `billing_email_intents` as `held`,
+with its error, and never reaches the outbox. Billing dates are on the business's own
+clock in American style and name only facts the database holds (`sql/zella_billing_email_fixes.sql`).
+
+**One email layout and the Must emails (owner decision MA4; `sql/zella_email_must.sql` and
+`sql/zella_email_documents.sql`, built, not applied).** Every email to a business and its team is one catalogue entry
+of data only (tone, icon, label, subject, headline, summary, parts and a button) rendered by the one shared layout in
+`_shared/businessEmails.js` (ARC-7): the official Zella Voice logo from the app's own `/brand/` path (140 by 29, the
+white file in dark mode), the business's logo or an initials tile, a tinted band with a label chip, the summary card
+with stats, the parts (rows, now and after, receipt, timeline, stats, meter, alert, checklist), one button and at
+most two quiet links, and a footer naming who it was sent to and their real role, why, how to stop or change it and
+support. Tables and inline styles, 600 px with the Outlook wrapper, color scheme metas and dark classes, under 100 KB;
+icons are PNGs from `/brand/email/`. The plain text copy is written from the same facts, and the admin preview calls
+the same function. The generic notification email (N1) carries only the notification's kind in neutral words, never
+its title or text (COM-5, PRV-3). The Must emails of the email review are queued by the database in each event's
+transaction through the call point `zella_business_email` (one key per event, this business's people only, TEN-7):
+message only on and off (M2, M3), suspended by Zella Voice and lifted (M4, M5), someone made an owner or admin (M15),
+a whole business export starts (M16), a privacy request at 21 days, 28 days and overdue (M17, hourly sweep), texts or
+emails at 105% (M21), Zella Voice changes the receptionist's languages or greeting (M24), the fallback or transfer
+number changes (M25, last 4 digits only), an invitation expires (M27, to the invited address); and texts and emails at
+80% and 100% (U1 to U4). M7, M19, M20 and M26 are P16, E14, E15 and D5. **The waiting emails whose events exist on
+other branches** each have their own trigger file (built, not applied; each refuses with VERSION_MISMATCH until its
+source migration is applied, apply order in `docs/BUSINESS_EMAILS.md`): M6 on the first `emergency_ack_alerts` row
+(`sql/zella_email_emergency_ack.sql`, owners; no caller data), M8 when a number move is approved
+(`sql/zella_email_number_moves.sql`, the losing business's owners only, never the receiving business), M9 when a texting
+registration is approved (`sql/zella_email_texting_registration.sql`, owners and admins, only with an own active number,
+D1), M1 from the database sweep `zella_email_read_only_sweep` (every 15 minutes, Stripe only, once per unpaid spell,
+audited `billing.read_only_started`; `sql/zella_email_read_only.sql`) on the computed read only stage, M22 when an
+industry update becomes available, at its 30, 14 and 3 day reminders and when it applies by itself
+(`sql/zella_email_industry_updates.sql`, owners; what changes in words from the two version documents) and M23 when the
+owner applies safety lines to every business of an industry (`sql/zella_email_safety_lines.sql`, each business's
+owners). Owner decisions AA31 to AA34 (built, not applied): M10 when a texting registration is rejected (no fix-by
+date); a per-business texting pause for carrier spam flags (`sql/zella_texting_pause.sql`: `business_texting_pauses`,
+paused by `comms.manage`, back on only by an owner (either of the two owners), checked at the `sms_messages` insert, the dispatch
+boundary) with M11 (`sql/zella_email_texting_pause.sql`); ownership transfer (`sql/zella_ownership_transfer.sql`:
+`ownership_transfers`, a code emailed to the owner, the new owner's acceptance, a 48 hour wait, then the old owner is an
+admin; the job `zella_ownership_transfer_complete_due` every 15 minutes) with M12 at every step; ticket-scoped support
+access (`sql/zella_support_access.sql`: `support_access_grants`, `support.manage`, read only, 2 hours, every view audited,
+the owner emailed with M13 and able to close it); and the outbox claim withdraws an M6 whose call was acknowledged
+meanwhile (AA34). M14 (impersonation) is not built (C5). M24 also follows the voice: a business's own voice
+(`business_voice`, by anyone) or a new platform default voice it inherits (`voice_tts_voice_id`), named by display
+names from `voice_tts_choices`, never an id (AI-19). M18 (owner decision AA29, `sql/zella_email_purge_notice.sql`): the
+purge queues one notice per owner in its own transaction, before the business is deleted, into
+`business_purge_notices` (no business key); platform-emails sends it straight to the owner, and the address and facts
+are erased as soon as it is finished (sent, a dry run while `email_live` is off, or given up after 5 tries with an
+alert). If it can't be queued, the purge still runs and an alert is raised. The footer's legal line is the legal name,
+Zella Voice LLC, and the postal address once `legal_postal_address` is set (AA30). Documents (receipts with no Stripe invoice, plan
+change and location change confirmations) are a printable US Letter page, never an attachment and never a PDF
+library (ARC-10): `business_documents` (facts fixed when made, amounts in cents) behind `business_document_links`
+(the SHA-256 of a 64 character code, one document of one business, 7 days, SEC-16), opened by the public
+`document-link` edge function (rate limited, data only) for the app's `/documents` page, which prints it or saves it
+as a PDF. Stripe's PDF stays the document for invoices and credit notes.
+
+Delivery (`sql/zella_email_delivery.sql`, the `platform-emails` edge function):
+1. Event based first, like the n8n dispatcher: a new notification or a new outbox email wakes `platform-emails` at
+   once (`zella_kick_platform_emails`, once per insert statement, never able to fail the insert). A once a minute job
+   is only the safety net for retries and anything a kick missed. Both are created switched off; switching them on is
+   a live switch for the owner. The database calls only when there is work (notifications waiting, or outbox emails
+   due) and only once `platform_emails_url` is set. The call carries a secret created inside Vault; the database checks
+   it, so no secret lives in the function.
+2. Notifications that go by email (`zella_claim_notification_emails`: daily summary, weekly review, every warning or
+   urgent alert, all on by default; a stored per person choice is honoured, but no screen writes one, since there is
+   no notification preferences page (§28); one person's notification to that person, the rest to owners and admins) are written as email N1 in strict mode (a missing fact stops the email, never a sample value) and queued in
+   the platform outbox (`platform_emails`) under `email:N1:<notification>:<person>`, unique per business.
+3. Due outbox emails are sent through Resend with `<business_id>:<key>` as the idempotency key and finished with the
+   claim token they came with; after 5 failed tries an email is held for a person with an admin alert.
+Nothing leaves while `email_live` is off, without a sender address, or without the provider key. While it is off, each
+claim run finishes the due rows as `dry_run` (final, never sent); rows the claim has not processed yet stay `queued`,
+and once `sql/zella_email_switch_on_cutoff.sql` is applied the first claim after `email_live` is turned on finishes
+them as `dry_run` too ("Queued before email was switched on"; owner decision, 4 Dec 2026).
+The n8n Owner Emails workflow is retired (its claim returns nothing), so no notification is emailed twice. Emails with
+their own facts (welcome, billing, security confirmations) are queued by the event that has those facts: billing ones
+per Stripe event in step 4; sign up, invitation and password emails are sent by Supabase Auth. Emails to a business's
+customers are separate (`email_messages`, §14.1) and carry consent and quiet hours rules.
+
+## 15. Appointments, check-in and waitlist
+
+### 15.1 Lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> held: slot held during a call (expires)
+  held --> requested: business approves bookings
+  held --> booked
+  requested --> booked: approved
+  requested --> declined
+  booked --> confirmed: customer confirms (optional)
+  booked --> checked_in
+  confirmed --> checked_in
+  checked_in --> in_service
+  in_service --> completed
+  booked --> no_show
+  confirmed --> no_show
+  booked --> cancelled
+  confirmed --> cancelled
+  booked --> booked: rescheduled
+  completed --> [*]
+  no_show --> [*]
+  cancelled --> [*]
+  declined --> [*]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-APT-01 | Zella Voice's database is the **booking authority**. External calendars are mirrors plus busy-time sources. |
+| REQ-APT-02 | Availability = hours − closures − holidays − existing bookings − holds − buffers − staff/resource conflicts − **external busy times**. External busy times must be fresh (push notifications, or a pull no older than N minutes before offering a slot [D-28]). |
+| REQ-APT-03 | Booking takes a per-business lock, re-checks availability inside the lock, and writes once (idempotent per request). |
+| REQ-APT-04 | Uncertain result (timeout): the next request with the same key returns the first result; the AI says only what the system confirms. |
+| REQ-APT-05 | External conflict after booking (calendar shows a clash): flag for staff; never silently move a customer. |
+| REQ-APT-06 | Confirmation and reminders are created on booking and cancelled or replaced on change. |
+| REQ-APT-07 | All times in the business time zone; customer-facing times in the customer's zone if known. |
+| REQ-APT-08 | Customer self-service: signed links to view, reschedule or cancel (policy windows apply). |
+
+### 15.2 Check-in
+
+| ID | Requirement |
+|---|---|
+| REQ-CHK-01 | Staff check-in: arrived → checked in → in service → completed, each logged with who and when. Undo is possible within a window. |
+| REQ-CHK-02 | **Initial version: staff-managed check-in only.** The design keeps room for customer self check-in later (a signed link in the reminder, a reply "HERE", or a QR code at the location), switched on per business through a business-level permission. |
+| REQ-CHK-03 | Late arrival and no-show rules: after N minutes [D-36], prompt staff to mark no-show. Nothing is assumed automatically. |
+| REQ-CHK-04 | Check-in cancels pending reminders for that appointment. |
+
+### 15.3 Waitlist
+
+| ID | Requirement |
+|---|---|
+| REQ-WL-01 | Customers join by phone (AI), by link, or through staff, with preferences (service, staff, days, times, earliest/latest). |
+| REQ-WL-02 | When a slot frees up, the matching entries are ranked [D-29: first-come, priority, or best fit]. |
+| REQ-WL-03 | Offers go **one at a time** by default, with an expiry [D-29]. Optional "first to accept" broadcast mode, protected by the booking lock: later accepters are told politely that it is taken. |
+| REQ-WL-04 | Acceptance books under the lock after re-checking availability (including external busy times). |
+| REQ-WL-05 | When the slot disappears (booked by staff, external busy), open offers are withdrawn at once. |
+| REQ-WL-06 | Offers are service messages; they respect suppression and contact hours (REQ-MSG-07: immediately if the slot is within 24 h, otherwise 09:00–19:00). |
+| REQ-WL-07 | The CRM shows entries, offers sent, expiries and acceptances. |
+
+---
+
+## 16. Knowledge
+
+```mermaid
+flowchart LR
+  in1[Owner writes] --> dr[(Draft)]
+  in2[Website import] --> sg[Suggestion] --> dr
+  in3[Unanswered question] --> gp[(Gap)] --> ai[Optional AI draft] --> sg
+  dr --> rv{Validated · approved}
+  rv --> rd[(Ready)]
+  rd --> use[Used by the receptionist]
+  rd -- edited --> dr
+  use -- no answer --> gp
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-KNW-01 | Only `ready` items are used. Readiness is set **in the database** when the owner approves an item; it does not depend on an external worker being on. |
+| REQ-KNW-02 | Every edit creates a version; an approval applies only to the version approved. |
+| REQ-KNW-03 | Gaps are logged for every unanswered question, counted, and shown weekly. |
+| REQ-KNW-04 | When the receptionist can't answer, the AI writes the best suggested answer (Anthropic API), from the business's own information only. The owner (or an authorised user) reviews, edits and publishes it. Drafts are never used until approved. |
+| REQ-KNW-07 | AI drafting usage and estimated cost are tracked per business. Each business has a configurable internal monthly budget, with alerts at configurable thresholds (default 75% and 90%). Platform admins can see usage and cost. Retries are capped to prevent runaway loops. Reaching the budget pauses **optional drafting only**: it never disables the core receptionist. |
+| REQ-KNW-05 | Conflicting items are detected and shown. |
+| REQ-KNW-06 | Per-industry evaluation cases run before any AI change and weekly. |
+
+---
+
+## 17. Billing, plans and usage
+
+The owner's decisions of 12 Nov 2026 (D-34, D-41) set the commercial policy below. Values marked **open** are listed in
+§23.2 and are not built until the owner decides them. Every amount is in **USD**, stored as integer cents (`BIL-7`).
+
+```mermaid
+flowchart LR
+  ev[Call finalised · message sent ·<br/>AI used] --> led[(Usage ledger<br/>append-only, idempotent)]
+  led --> ent{Entitlement check<br/>at use time}
+  ent -- within --> ok[Proceed]
+  ent -- 80% / 100% --> warn[Alert in app + email]
+  ent -- at 100% --> ar{Auto-reload on<br/>and within spend cap?}
+  ar -- yes --> pack[Buy the owner's chosen pack] --> ok
+  ar -- no --> lim[Calls → fallback number<br/>a live call is never cut]
+  pp[Payment provider<br/>Stripe] --> wh[Signed webhook<br/>idempotent] --> sub[(Subscription)]
+  sub --> grace[Failed plan payment: everything stops at once ·<br/>back on when a payment succeeds · data kept]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-01 | **Plans (owner, 4 Dec 2026; replaces the "every plan is typed by hand" launch approach of 12 Nov 2026).** Zella Voice sells **ready plans, Core, Nova and Apex**, and **Custom plans for bigger businesses**. Every plan includes the AI receptionist and the business's CRM. A ready plan's price, setup fee, allowances and caps come from the published price list (§17.3, `pricing_versions`); nobody types them, and the database refuses a ready plan whose values differ from the price list (`PRICE_LOCKED`). Prices and plans are set only by the owner in the price list (`BIL-1`). **Custom** is for bigger businesses: its values are entered as a request that an approver approves before it can be used (an approver is either of the two Zella Voice owners or an admin an owner chose, `approvals.decide`, never for their own request; owner, 4 Dec 2026, D-79; the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap, D-80) (custom plan requests and the approvals list); an unapproved Custom plan has no effect. **Where a plan is chosen:** the Zella Voice team picks it at Create Business (Plan and pricing step: pick a plan, the price fills in; Custom opens the request); a self signed-up owner picks it in sign-up (REQ-LC-03). **Changing plan later:** the business owner (owner role only, `TEN-9`) changes plan or add-ons in the CRM, in the app or on the web; Custom still needs approval. Zella Voice admins with `billing.manage` can also change a business's plan and add-ons from the admin (two step sign-in, audited); a Custom price, a discount or a trial still needs an approver (D-79). **Upgrades** start at once and are charged a prorated amount for the rest of the billing period plus the difference between the two setup fees, which the owner sees and confirms first. **Downgrades** start at the next billing period, with no refund. Each change is a new audited plan version (`business_plans`). Minutes, texts, emails, seats, phone numbers and locations always have a value; contact limits left blank use the defaults in §9.3 item 5. **Limits and caps (owner, 25 Nov 2026):** the business owner may choose a lower monthly spending limit and what happens at the limit (REQ-BIL-23, REQ-BIL-32), never above the plan's. English, Spanish or both are included in every plan at no extra cost (owner, 4 Dec 2026; replaces "price depends on the plan and its languages"). Every total shown to a business says "Plus applicable sales tax" (REQ-BIL-36). |
+| REQ-BIL-02 | Usage is metered from an append-only ledger (one entry per finalised call; adjustments, never edits). Our failures are never billable. |
+| REQ-BIL-03 | Entitlement **check points** sit at use time: assistant assembly, outbound claims, messaging claims, AI features. The core receptionist is never cut mid-call. |
+| REQ-BIL-04 | The payment provider (**Stripe**, D-34) handles cards, saved payment methods, subscriptions and invoices; Zella Voice stores no card data (`NN-9`). Webhooks are signed and idempotent. No real charge, refund or new payment integration goes live without the owner's explicit approval. |
+| REQ-BIL-05 | **Billing & Subscription page** for business owners (owner role only, enforced by the database, `TEN-9`): plan and price, usage against every allowance, packs and their expiry, auto-reload settings and spend cap, invoices and receipts, payment method (provider-hosted), cancel, request a refund. **Usage is live (owner, 14 Nov 2026, required, not built yet):** when a call ends or a text or email is sent, the usage the owner sees in the CRM (Today and Billing) must update within seconds, without a refresh. Today the usage card refreshes every minute, on focus and when a usage notice arrives. |
+| REQ-BIL-06 | Failed payment follows §17.8 and `BIL-6`: everything stops at once and resumes as soon as the current period's invoice is paid; no data is deleted for non-payment within the export window. |
+| REQ-BIL-07 | **AI usage and cost tracking:** voice minutes, AI drafting, AI messaging and call intelligence are metered per business, with estimated cost, internal budgets, threshold alerts and a platform admin view. Budgets for optional features never stop the core receptionist. |
+| REQ-BIL-08 | **Plan-defined limits.** Each plan sets the business's quantities (§17.1). They are enforced at the entitlement check points (REQ-BIL-03). Plans choose values **within** the platform contact ceiling (REQ-MSG-08); they never raise it. |
+| REQ-BIL-09 | **Every charge has an invoice or receipt** from the payment provider, showing Zella Voice's business details and any tax (§17.8). **Zella Voice emails it automatically (owner, 14 Nov 2026):** every payment (the first one, each renewal, a payment by link or in the app) sends the owner the invoice and a Paid email; the provider's own invoice emails are off, so nothing arrives twice (`docs/BILLING_EMAILS.md`). |
+| REQ-BIL-10 | **Admin adjustments** (free minutes, waived fee, extended trial, service credit, discount) are made only through audited platform-admin functions with the `billing.manage` permission, with a reason; each is a separate ledger entry. |
+
+### 17.0 The plans (price list v11, 1 Dec 2026, with the owner's decisions of 2 and 4 Dec 2026)
+
+Source: the owner's `Zella_Voice_Pricing_v11` price list (1 Dec 2026, internal) and `Zella_Voice_Add-ons_v3`. Where a later
+owner decision changed it, the later decision wins and is named. The database holds these values as catalog `v11`
+(`sql/zella_pricing_v11.sql`, built, not applied); the screens show only what the database returns (`NN-6`). Every
+industry pays the same price; English and Spanish are included on every plan at no extra cost.
+
+| | Core | Nova | Apex | Custom |
+|---|---|---|---|---|
+| Who it is for | small, single location | growing, most popular | multi-location | large businesses that outgrow Apex |
+| Price per month | $239 | $499 | $1,099 (P5; the price list said $1,079) | from $2,499, quoted per deal |
+| Price per year (10 months' price) | $2,390 | $4,990 | $10,990 (P5) | 12-month contract, monthly or yearly with 2 months free |
+| One-time setup fee | $199 | $349 | $799 | from $1,999, quoted after a discovery call |
+| Activation | within 3 business days | within 5 business days | within 7 business days | within 10 to 15 business days |
+| AI minutes per month | 200 | 600 | 1,750 (P5; the price list said 2,000) | 4,000 at the starting price |
+| Texts per month | 400 | 800 | 1,750 | 3,500 |
+| Emails per month | 1,000 | 2,500 | 5,000 | 10,000 |
+| Users | 2 | 5 | unlimited | 10 or more, no upper limit |
+| Locations and phone numbers included | 1 | 1 | 3 | 5 (up to 10) |
+| Extra phone number | $15/month (up to 2) | $15/month (up to 5) | $15/month (up to 10) | $15/month |
+| Extra location | not available | $39/month (up to 2) | $39/month (no limit) | $20/month each after 5, up to 10 |
+| Extra user | $15/month (up to 3) | $15/month (up to 10) | included | included |
+| AI voices | 2 | 6 | 12 | 12 plus a custom brand voice |
+| Calls at the same time | 2 | 5 | 10 | 20 |
+| Longest call | 10 minutes | 10 minutes | 10 minutes | 10 minutes |
+| AI talk-back (calls back missed callers and leads) | no | no | yes, uses plan minutes (off until counsel approves the consent wording, L1) | yes |
+| Automations | 10 standard | 12 (adds lead nurture, recall and win-back) | 15 (adds up to 5 custom workflows, multi-location rules, industry software sync) | all 15, plus up to 10 custom workflows |
+| Automation runs per month | 1,000 | 2,500 | 6,000 | in the contract |
+| CRM | built-in CRM and calendar, 1,000 contacts | adds pipeline, tasks, team approvals, reply drafts; 10,000 contacts | 50,000 contacts | 100,000 contacts, single sign-on on request |
+| Custom fields | none | 20 | unlimited | unlimited |
+| Knowledge size | 5,000 words | 20,000 words | 50,000 words | in the contract |
+| Integrations | calendar | calendar plus 2 connectors | up to 5, including 1 custom integration, webhooks and API | up to 10 |
+| Call recordings and transcripts | $19/month add-on | kept 30 days | kept 90 days | kept 1 year (recording stays off until counsel reviews it, P4) |
+| Spam protection | basic | full | per location | per location |
+| Reports | weekly summary | detailed | detailed, for each location | detailed and custom, for each location |
+| Support | email, within 2 business days | chat and email, next business day | priority, within 4 business hours, named manager | priority within 2 business hours, named account manager, review every 3 months |
+| Texts sent per day | 100 | 300 | 750 | in the contract |
+| Default spend cap on extra usage | $100/month | $300/month | $600/month | in the contract |
+| Minute packs | up to 2 a month (500 extra minutes) | no limit (1,500 extra minutes) | no limit (3,000 extra minutes) | in the contract |
+| Overage | $0.40 a minute, $0.05 a text, $0.003 an email | same | same | $0.30 a minute |
+| Rollover | minutes only: up to 20% of plan minutes for one month, monthly and yearly plans (P7). **Texts and emails never roll over** (owner, 4 Dec 2026) | same | same | same |
+
+**Setup fee covers:** owner ID check, the phone number (new or forwarding) and US texting registration, the industry
+template, knowledge, the greeting in English and Spanish, the AI voice, business hours and fallback number, the plan's
+automations in the business's own words, calendar and booking rules, contact import (500 / 5,000 / 25,000), spam
+protection, test calls and rounds of changes (Core 2 calls and 1 round within 14 days; Nova 5 calls, 2 rounds within 30
+days and a training call; Apex 3 rounds within 60 days, a 60-minute training call and a 30-day check-in). **Upgrades:**
+the business pays the difference in plan fee and the difference in setup fee (price list p9, p32).
+
+**Custom minimums** (price list p20, confirmed by the owner 4 Dec 2026): at least 10 users, **and** 4 or more locations or 3,000 or more minutes a month, checked against the business's real size (never the allowances typed); every Custom request carries a written "Why Custom", and one below the minimum also needs a written reason before an approver sees it (built on `claude/plan-step-ui`, `sql/zella_plan_step_guard.sql`, not merged or applied); **Below the minimum at approval (owner, 4 Dec 2026, with D-79):** if a Custom request falls below the current minimum price on the price list in force by the time it is approved and carries no written reason, the approver may type the reason while approving; it is saved with the approver's name and the time and audited (`DB-13`). Without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`). On `claude/plan-step-ui` (#227) the approval check on the price list in force is built; the approver typing the reason is to match there;
+price never below $2,499 a month or a 60% gross margin, whichever is higher; more minutes are $260 per extra 1,000 a month.
+
+**At a cap** (price list p22): alerts at 80% and 100%; then what happens follows the owner's chosen option (REQ-BIL-32: stop, auto-reload or pay as you
+go, with one monthly spending limit); the price list's "the AI keeps answering and follow-up texts and emails pause" is
+one outcome, not the rule; calls are never cut off silently; at about 9 minutes the AI wraps up and at 10 transfers or
+takes a message; over three times the plan's minutes for two months in a row, the owner reviews the account, talks to
+the business and suggests an upgrade; nothing changes automatically (REQ-BIL-25).
+
+**Where the price list and later decisions differ (owner to confirm where marked):**
+
+| Topic | Price list v11 | What the system follows now |
+|---|---|---|
+| Apex | $1,079, 2,000 minutes | $1,099, 1,750 minutes (P5, 2 Dec 2026) |
+| Apex yearly | $10,790 | $10,990, 10 months of $1,099 (P5) |
+| Rollover | yearly plans only, all usage (texts and emails too) | minutes only, monthly and yearly (P7); no rollover for texts or emails (owner, 4 Dec 2026) |
+| Discounts | up to 10% without approval | every discount needs approval (owner, 4 Dec 2026) |
+| Free trial | on request; 5 days, 50 minutes, 50 texts | on request, an approver decides who gets one (4 Dec 2026, D-79); 5 days with 20 minutes, 5 texts and 5 emails (owner, 4 Dec 2026, keeps D-41) |
+| Refund window | 24 hours from payment; setup fee and unused packs follow the same 24 hours if no work started | 24 hours from payment, as the price list; the setup fee and unused packs too if onboarding work hasn't started; usage never refunded (owner, 4 Dec 2026; replaces 48 hours in REQ-BIL-39) |
+| Failed payment | answering pauses after 10 days unpaid | everything stops immediately, the AI answering included, and resumes as soon as the current period's invoice is paid (owner, 4 Dec 2026; closes D-63; `BIL-6` changed) |
+| Longest call | 10 minutes on every plan | 10 minutes, then a transfer or a message (owner, 4 Dec 2026; replaces 20 minutes) |
+| Fair use review | three times the plan's minutes two months in a row | 3 times the plan minutes two months in a row: the owner reviews and talks to the business; nothing is cut off automatically (owner, 4 Dec 2026; closes D-45) |
+| Automations | 10 standard, 2 premium, 3 advanced (15 in all) | screens show the price list's count: 10 standard automations on every plan (12 on Nova, 15 on Apex). The add-ons list's "9 Essentials" names a subset, not the screen count (owner, 4 Dec 2026) |
+| Price hold | existing customers keep their plan price for 12 months; 30 days' notice of changes | as the price list for plans: existing customers keep their plan price for 12 months, then 30 days' notice. Add-ons: 30 days' notice at any time, no hold, the new price from the next month (owner, 4 Dec 2026, round 6; closes D-47) |
+| Sales tax | "ask an accountant" (D-50) | the line "Plus applicable sales tax" under every total (owner, 4 Dec 2026); the tax itself is still D-50 |
+| Phone number at sign-up | created instantly at sign-up | self sign-up: bought at once when the business has paid and passed the ID check, with no separate approval for that first number (owner, 4 Dec 2026; REQ-LC-10); extra numbers and number moves keep their approvals |
+| Identity check | Persona, one ID, before service starts | the Zella Voice team reviews the uploads by hand first; an ID service such as Persona later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`; owner, 4 Dec 2026, REQ-LC-21, REQ-ADM-02) |
+| Cancellation | service deactivated promptly after the request, no refund for the rest of the period | service continues to the end of the paid period, no refund for the rest (owner, 4 Dec 2026; REQ-BIL-44; the price list's "promptly" is replaced) |
+| Data after cancellation | kept after cancellation, erased within 30 days when the customer asks | deleted 30 days after cancelling, after an export offer (owner, 4 Dec 2026; REQ-BIL-49, `PRV-4`; the price list's "kept until asked" is replaced) |
+| Lowest margin for a deal | no deal below 55% gross margin at full usage | lowest 55%, target 60%: below 55% needs the owner's approval; the screens aim for 60% (owner, 4 Dec 2026; REQ-BIL-55) |
+
+### 17.1 What a plan controls
+
+Each business's plan is picked by the Zella Voice team in Create Business (§18.6, step 11) or by the owner in self
+sign-up (REQ-LC-03, owner 4 Dec 2026), within the policy below (§17.2–17.12). The system meters every dimension from day one.
+
+| Plan dimension | Metered from | Checked at | When the limit is reached |
+|---|---|---|---|
+| AI voice minutes (inbound) | usage ledger, per finalised call | assistant assembly | warn at 80% and 100%; at 100% (and no auto-reload) new calls go to the business's fallback number (REQ-BIL-21); a live call is never cut |
+| AI voice minutes (outbound) | usage ledger | outbound claim | attempts wait; owner notified |
+| Missed-call callbacks per period | callbacks created | callback claim | staff task instead of an AI callback |
+| Call attempts per follow-up sequence | attempts | attempt claim | sequence ends → staff task (within the platform ceiling, REQ-MSG-08) |
+| Lead-call sequences per period | sequences started | sequence start | lead goes to staff |
+| SMS segments and emails | messages sent | message claim | marketing and routine messages stopped; appointment confirmations and reminders continue within a 5% buffer (D-43) |
+| Two-way AI messaging conversations | AI replies | AI reply | conversation goes to staff |
+| AI knowledge drafts | drafts created | draft job | drafting pauses; receptionist unaffected |
+| Team seats | active members | invitation | invitation refused with a clear reason, or an extra user added ($15/month, §17.3) |
+| Phone numbers and locations | assigned numbers, locations | assignment | refused with a clear reason, or an extra location added ($39/month, §17.3) |
+| Languages (English only, Spanish only, or both; both are included in every plan at no extra cost, owner 4 Dec 2026) | plan feature, changed only by the Zella Voice team | receptionist setup and per call | languages outside the plan are not offered |
+| Premium voices, integrations | feature flags | setup | option not offered |
+
+**Where the limits are checked (built, not applied: `sql/zella_plan_limits_closed.sql`, 1 Dec 2026).** Seats, phone
+numbers and languages are read from the business's own saved plan whether or not a subscription exists; a shared plan
+applies only through a subscription to a business without a plan of its own. A business with no saved plan has no
+plan-based seat or number limit (`BIL-8`; `zella_plan_limit_state` reports `no_plan` with a null limit) and is held to
+English and Spanish (E2). Whether to require a plan once plans are rolled out is the owner's decision. Languages are checked by which ones, not only how many. A number moved to another business
+is counted there. Locations, contact limits, the spending limit and the other `BIL-8` quantities are not enforced yet
+(`docs/admin/PLANS_BACKEND_MAP.md` §5).
+
+**Admin Plans and offers page reads (built, not applied: `sql/zella_admin_plans_page.sql`).** `zella_admin_plans_page`
+and `zella_admin_offers_page` (`billing.view` and a two step sign in) give one page with exact totals, prices as stored in
+integer minor units with currency, through the edge actions `plans_page` and `offers_page` (`docs/admin/PLANS_BACKEND.md`).
+
+### 17.1a Plan page safeguards (Create Business step 11)
+
+Ready plans (Core, Nova, Apex) take their values from the price list, so these checks matter mainly for **Custom**
+plans, whose values are typed (owner, 4 Dec 2026, REQ-BIL-01). They protect against mistakes and loss-making deals. All
+checks run in the database (`NN-6`); the page only displays their results.
+
+```mermaid
+flowchart LR
+  in[Team enters price, setup fee,<br/>caps, languages, trial] --> m[Margin check<br/>estimated cost vs price]
+  in --> l[Sensible-limit check]
+  m --> w{Any warning?}
+  l --> w
+  w -- no --> rv[Review screen]
+  w -- yes --> ack[Shown in red · must be<br/>acknowledged with a reason]
+  ack --> rv
+  rv --> ok{Confirm?}
+  ok -- edit --> in
+  ok -- confirm --> save[Plan saved as a new version ·<br/>audit log · invite can be sent]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-55 | **Profit warning.** As values are entered, the page shows the plan's **estimated monthly cost, revenue and margin**: included minutes × cost per minute, texts × cost per text part, emails × cost per email, plus phone numbers and texting registration per location, against the monthly price (a yearly price counts as one twelfth; the setup fee is shown separately). Cost and margin are shown only to the two owners (owner, 4 Dec 2026); other admins see the plan without them. Unit costs come from the platform's cost table (`voice_pricing` and equivalents), maintained by the Zella Voice owner. A plan that **would lose money** (margin below 0%) shows a red warning; a margin below the owner's **target margin** (a platform setting, 60% by default, the owner's email-pack target) shows a caution. **Owner, 4 Dec 2026:** the lowest margin is 55% and the target 60%; a plan below 55% needs the owner's approval, and the screens aim for 60%. The calculation is a database function, so the screen, the review step and the audit record all use the same numbers. |
+| REQ-BIL-56 | **Sensible limits.** Values outside platform-set bounds show a warning: for example **more than 10,000 minutes** a month, or **a price of $0**. The bounds are platform settings the Zella Voice owner can change (starting with these two; further bounds such as texts, emails, users and locations are added the same way). A warning never silently blocks: the team can continue only by acknowledging it with a written reason. |
+| REQ-BIL-57 | **Review screen before the invite.** Before the owner invite can be sent, the team sees one summary: tier label, price and interval, setup fee, every cap, languages, trial on or off, the estimated margin, and every acknowledged warning with its reason. Confirming saves the plan as a new `business_plans` version and writes an **audit record** with who confirmed it, when, the values and the acknowledged warnings. Any later change to a business's plan goes through the same review and audit. |
+
+### 17.2 Free trial
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-11 | **Trial (owner, 4 Dec 2026):** 5 days with **20 AI minutes, 5 texts and 5 emails**. No plan includes a trial: only an approver with `billing.manage` turns one on (an approver is either of the two Zella Voice owners or an admin an owner chose, `approvals.decide`, never for their own request; owner, 4 Dec 2026, D-79; the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap, D-80), per business, on any plan (Core, Nova, Apex or Custom); it is off unless they turn it on, and the database refuses anyone else (`TRIAL_OWNER_ONLY`, built on `claude/plan-step-ui`, not merged or applied). Before 4 Dec 2026 the team switched it on in Create Business when a business asked. |
+| REQ-BIL-12 | **Card required at the start, not charged until the trial ends.** The owner adds a card on the setup link; nothing is charged during the trial; when it ends the setup fee and the first payment are charged unless the owner cancelled (owner, 4 Dec 2026). The owner's invite link leads to: create password → see the plan, what is included and the amount that will be charged when the trial ends → add a payment method on the provider's hosted page (autopay mandate). The business can cancel at any time during the trial at no charge. |
+| REQ-BIL-13 | Texts to customers start only after the business's texting registration (10DLC) is approved (§19). Until then texts go to the business owner only. Built, not applied: REQ-COM-ISO-06 (`texting_registrations`, `zella_text_sender`). |
+
+### 17.3 Add-on packs and extras (price list v11 and add-ons v3, owner decisions 2 Dec 2026)
+
+The plans (Core, Nova, Apex, Custom), their limits, every add-on and pack, overage and the 44 automations are platform
+configuration in the database, catalog version `v11` (`sql/zella_pricing_v11.sql`, tables `pricing_*`; built, not
+applied). Catalog rows are never edited: a price change is a new catalog version applied by the owner and audited
+(`pricing.catalog_published`). The map, the read contract and what each limit enforces: `docs/admin/PRICING_BUILD.md`.
+
+A business's add-ons (owner decision O7) are `business_addons` (`sql/zella_business_addons.sql`; built, not applied):
+one row per add-on with its catalog version, quantity and status (chosen in setup, active, stopped), never a price. The
+database enforces what the plan allows and how many, refuses extra locations (E8) and AI call-back as an add-on, keeps
+usage packs one-off, starts add-ons at once and stops them at the end of the month, and stops paying for add-ons a new
+plan includes. `zella_admin_addons_quote` prices them from the catalog with the discount on the plan fee only.
+Extra users and extra numbers raise the enforced seat and number limits (`zella_plan_limits`); each extra number added
+makes a number order request that another owner approves before anything is bought; packs chosen in setup are granted at
+go live for 90 days; a downgrade stops add-ons the new plan doesn't offer at the period end. What the business should
+know is kept in `business_addon_notices` (records only, nothing is sent). Owner decisions AD1 to AD4.
+Contract and map: `docs/admin/ADDONS_BACKEND.md`.
+
+| Pack | Prices (v11) |
+|---|---|
+| AI minutes | $30 = 100 min · $70 = 250 min · $130 = 500 min · $250 = 1,000 min |
+| Texts | $18 = 500 · $34 = 1,000 · $80 = 2,500 · $150 = 5,000 |
+| Emails | $10 = 10,000 · $22 = 25,000 · $40 = 50,000 |
+| Automation runs | $35 = 1,000 (in the catalog; buying or granting it is not built) |
+| Extra location | $39 per month (Nova up to 2, Apex no limit); Custom $20 each after 5, up to 10 |
+| Extra user | $15 per month (Core up to 3, Nova up to 10; Apex and Custom include users without limit) |
+| HIPAA add-on | priced per business (**open**, D-49); offered only once the agreements in §17.11 are in place |
+
+Pack prices are one price on every plan (Custom: in the contract) and last 90 days. The catalog limits Core to 2 minute
+packs a month; it is enforced when packs are chosen in setup, and the grant and purchase paths are being added (team
+decision, 4 Dec 2026: enforced on every grant and purchase; `docs/admin/PRICING_BUILD.md`). Overage is stored in thousandths of a cent (minute 40 cents, Custom 30; text 5 cents; email 0.3 cents). A
+business's plan-fee discount (0 to 100%, entered at creation, owner decision P3) is `business_plan_discounts` (with `business_plan_discount_receipts` keeping the key of a save that changed nothing, so
+a retry never undoes a newer change); it never
+applies to the setup fee, usage, packs or add-ons, and rounds to whole cents, half up. A pack lasts 90 days from
+purchase and never rolls over (P9, D-42); only the plan's own minutes roll over (REQ-BIL-19).
+
+**Add-ons (Add-ons price list v3, 1 Dec 2026; built as catalog rows, not applied).** Three kinds: automation add-ons,
+service add-ons and usage packs. Rules: no setup fee on any add-on; one price on every plan; packs and most automations
+start at once, everything else within 1 business day; billed with the plan, the first month prorated to the days left;
+stop any time, running to the end of the month; the monthly spend cap has alerts at 80% and 100% (the add-ons price list said it covers add-ons
+and usage; replaced). The spend cap counts only extra usage (packs bought automatically and overage), never the fixed monthly add-on
+fees (owner, 4 Dec 2026; closes D-65).
+
+**Owner decisions on add-ons (4 Dec 2026):**
+
+- **Offered at launch: only add-ons that work today.** Every other add-on has its own sellable switch, off by default,
+  which the owner turns on once it is proven (`ARC-8`, `NN-3`). At launch: extra users, extra numbers, the automation
+  packs (once dispatch is tested), advanced spam protection, the daily owner summary and detailed reports. **Not sold
+  until enforced (owner, 4 Dec 2026, later the same day):** extra call lines, extra synced calendars and extra CRM
+  contacts stay hidden until the system really enforces their limits; each is switched on once it works. Their limits
+  are built now, then they are sold (owner, 4 Dec 2026, round 1). Hidden until switched on: Facebook and Instagram leads, call intelligence,
+  custom brand voice, toll-free number, online store connection, auto knowledge refresh, website and Google leads (until
+  proven) and the inbound email assistant. Not built yet: the per-add-on sellable switch.
+- **Call recordings on a plan without them (Core; owner, 4 Dec 2026, round 3, replaces "billing starts only when
+  recording is switched on"):** the CRM shows "Not included in your plan" with an Add button. The business owner adds it,
+  pays first, then it switches on and every call's recording and transcript is shown, the same pay-first flow as every
+  add-on. Recording itself stays off until the legal review (`PRV-4`, `AI-21`), so this add-on is not sellable (hidden)
+  until counsel and the owner approve recording.
+- **Yearly plans:** add-ons are billed monthly and separately, on the same day of the month, at the monthly price; the 2
+  months free applies to the plan only, never to add-ons.
+- **Upgrade:** an add-on the new plan includes is credited at once for its unused part, on the same prorated upgrade
+  charge, so nobody pays twice (replaces the add-ons price list's "stops from the next bill" and the built behaviour of
+  stopping it at the period end, `docs/admin/ADDONS_BACKEND.md` §6).
+- **Custom plans:** the add-ons step shows only add-ons with a stated Custom price (extra phone numbers $15 a month;
+  extra locations $20 a month once locations are sold); everything else is priced in the Custom contract.
+- **Adding add-ons later:** a live business adds add-ons itself from its CRM, owner role only (`TEN-9`). It pays first,
+  and the add-on starts once the payment is confirmed; while payments are off nothing is charged and nothing starts
+  (`NN-3`, `ARC-8`). This answers D-66.
+- **Extra phone numbers picked in setup** (round 3) are added after go live, in Numbers; the first number comes with
+  setup.
+- **A failed add-on payment** (round 3): the add-on does not start and stays off until a payment succeeds; nothing is
+  charged.
+- **A failed renewal of an add-on already on** (round 4, closes D-74): that add-on pauses at once; only that add-on, the
+  calls and the plan keep working; it switches back on when a payment succeeds.
+- **A new add-on price** (rounds 4 and 6, closes D-47): it applies from the next month after 30 days' notice, at any
+  time; add-ons have no 12-month price hold (plan prices keep theirs, REQ-BIL-35). Existing businesses are told 30 days before (the notice email goes only while its live switch
+  is on, `ARC-8`, `NN-3`).
+
+**Team decisions under the rules (4 Dec 2026, not commercial):**
+
+- In setup, the add-ons' first month is prorated from go live and shown as an estimate; Stripe's preview is the
+  authority for live charges (`NN-11`, `UX-1`).
+- Extra numbers and locations have one source of truth, the per-business extra lines (`billing_extra_lines`, AA24;
+  `ARC-7`).
+- Billing history is never deleted by a cascade; only the audited purge removes it (`BIL-2`, `PRV-4`).
+- Core's monthly minute-pack cap is enforced on every grant and purchase (`NN-6`).
+
+- **Downgrade that loses a paid add-on** (closes D-64): a feature the lower plan sells as an add-on stops at the change,
+  unless the business owner ticks "Keep as a paid add-on", which keeps it at the add-on price.
+- **The add-ons step can be skipped** (closes D-67): "Continue without add-ons".
+- **Nova single automations** (closes D-69): no cap; any automation Nova doesn't include can be added, as many as the
+  business wants. Core keeps its allowance of 2 packs or 4 single automations.
+- **Every industry, the same plans** (closes D-70): the plans and prices apply to all 28 industries alike, with no
+  per-industry plan or price. A business's own industry pack comes with its plan; an "extra industry pack" is another
+  industry's pack. Which automations make up each industry's own pack is industry configuration (`BIZ-4`, `BIZ-10`).
+- **Profit view** (closes D-71 and D-72): it includes add-on costs. Costs and profit, everywhere, are shown only to the
+  Zella Voice owner and the partner, never to delegated approvers (owner, 4 Dec 2026, round 6). The plan step on
+  `claude/plan-step-ui` now follows it (commit 8efb34cd: `zella_can_see_costs`, owner and partner only), not merged or
+  applied.
+- **An admin adds an add-on to a live business:** when the business can't add it from its CRM, it contacts Zella Voice
+  (email or any channel) and a Zella Voice admin adds it. That makes a bill on the business's Billing page, to be paid at
+  once and valid for 48 hours; the business owner gets an email with the invoice and a Pay now button (only while the
+  live email switch is on, `ARC-8`, `NN-3`). The add-on switches on only after the payment is confirmed (pay first, as in
+  the CRM). Unpaid after 48 hours, the bill expires and nothing is switched on.
+- **Still open:** D-68 (counsel), D-73 (bills: designer questions) and D-75 (backend questions) (§23.2). D-72 is
+  decided; `claude/plan-step-ui` implements it (commit 8efb34cd, `zella_can_see_costs`), not merged or applied.
+
+*Automation add-ons* (the 44 automations: 9 Essentials on every plan; Follow-up Plus, Win-back and recall, Membership and
+package packs; 3 industry packs (Events, Restaurants and walk-ins, Education and tours) included when it is the business's
+own industry; AI call-back on Apex and Custom only, never sold as an add-on):
+
+| Add-on | Core | Nova | Apex |
+|---|---|---|---|
+| Follow-up Plus pack (6) | $19/month | included | included |
+| Win-back and recall pack (7) | $29/month | included | included |
+| Membership and package pack (6) | $19/month | included | included |
+| Extra industry pack (5) | $19/month | $19/month | included |
+| Single automation from a pack | $7/month | $7/month | included |
+| Extra custom workflow | not available | not available | $49/month (5 included) |
+
+Core can add up to 2 packs or up to 4 single automations; Nova has no cap on single automations (owner, 4 Dec 2026). Every automation can be switched on or off and its wording
+changed in the dashboard.
+
+*Service add-ons* (one monthly price, no setup fee; "included" means the plan has it):
+
+| Service | Core | Nova | Apex |
+|---|---|---|---|
+| Call recordings and transcripts | $19/month | included, 30 days | included, 90 days |
+| Longer recording storage (1 year) | not available | $15/month | $15/month |
+| Call intelligence (lead score, reason, mood, topics) | $25/month | $25/month | included |
+| Auto knowledge refresh (weekly website re-read) | $15/month | $15/month | included |
+| Custom brand voice (with consent) | not available | $39/month | $39/month |
+| Extra call line (one more call at the same time) | $25/month (up to 2) | $25/month (up to 5) | $25/month (up to 10) |
+| Advanced spam protection | $9/month | included | included |
+| Website and Google leads | $19/month | included | included |
+| Facebook and Instagram leads | $39/month | $39/month | included |
+| Inbound email assistant (up to 1,000 emails/month) | $39/month | $39/month | included |
+| Online store connection | $29/month | $29/month | included |
+| Extra phone number | $15/month (up to 2) | $15/month (up to 5) | $15/month (up to 10) |
+| Toll-free number | $19/month | $19/month | $19/month |
+| Keep the existing number | free | free | free |
+| Extra location (own number, hours, greeting, staff) | not available | $39/month (up to 2) | $39/month (no limit) |
+| Extra user | $15/month (up to 3) | $15/month (up to 10) | included |
+| Extra synced calendar | $9/month (up to 3) | $9/month (up to 10) | included |
+| Extra CRM contacts (10,000) | $25/month (up to 10,000 more) | $25/month (up to 40,000 more) | $25/month (up to 100,000 more) |
+| Daily owner summary | $15/month | included | included |
+| Detailed reports | $29/month | included | included |
+| Extra connector | not available | $49/month | $49/month |
+| Custom integration (two-way sync) | not available | not available | $149/month |
+
+**Most popular** (shown first and marked in the screens): Follow-up Plus pack, Win-back and recall pack, call recordings
+and transcripts, call intelligence, website and Google leads, Facebook and Instagram leads, extra phone number, extra user.
+Add-on automations send from the plan's own texts and emails first, then rollover, then packs. On the Custom plan,
+add-ons are priced inside the contract.
+
+*Only by upgrading* (never sold as add-ons): pipeline stages, tasks, team roles and approvals, suggested reply drafts and
+chat support (Nova); AI call-back to new leads, calls routed by location, reports for each location, webhooks and API access,
+priority support with a named manager (Apex).
+
+*Usage packs* (the pack table above; same price on every plan, each lasts 90 days, never rolls over; Core up to 2 minute packs a
+month): add the automation runs pack, 1,000 runs for $35. Usage is counted in this order: rolled-over minutes, this
+month's plan, packs (oldest first), then overage up to the spend cap. Auto top-up can buy a chosen pack at 100% and still
+respects the spend cap.
+
+*When to suggest a bigger plan (owner, 4 Dec 2026):* when a Core business's monthly add-ons pass $100, Nova is
+suggested; past $200 on Nova, Apex is suggested (a suggestion only; nothing changes without the owner's action); 10 or more users can ask for Custom.
+
+**Paying for a paid extra location or number (AA24; owner's payment notes, 2 Dec 2026; built, not applied,
+`sql/zella_location_number_billing.sql`).** An extra location ($39 a month, $20 on Custom) and an extra number ($15 a
+month; a location's own number is included, LO2) are their own lines ("Extra location", "Extra number") on the
+business's existing Stripe subscription: one Stripe Price per business, kind and amount, created by key, and one
+subscription item per Price with the quantity of active lines (`billing_extra_lines`, tenant owned). Prices come from
+the price list (`pricing_addon_plans`), in integer cents. The flow copies the plan upgrade (§6.6 of
+`docs/PAYMENTS_ARCHITECTURE.md`): an owner (either of the two owners) approves (AA1) → the line waits for payment (nothing is
+created, counted against the allowance, ordered or put on the subscription) → Stripe's preview with one stored
+proration time → the **business owner** confirms the exact amount in the business app (TEN-9) → the update with
+`pending_if_incomplete` → only a paid invoice at the preview's total adds the line (a location is created then and goes
+through its own go-live; its metered days start at go-live, LO5). A failed card or bank check changes nothing and says
+why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoice or cancels it. A line not paid within
+7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
+arrives is refunded automatically and alerted. Closing a location or releasing a number ends the line at the period
+end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
+(BIL-6), nothing separate. The owner's money rules of 3 Dec 2026 (R1 to R8; built, not applied,
+`sql/zella_extra_line_money_rules.sql`, `sql/zella_extra_number_capacity.sql`; details in §6.6a of
+`docs/PAYMENTS_ARCHITECTURE.md`): each payment attempt has its own key carried on Stripe's invoice and only the current
+key is granted, never by Price alone; an invoice arriving for a cancelled line is voided at once; the confirm names the
+quote seen (`QUOTE_CHANGED`); automatic payment off refuses before the quote (`AUTO_DEBIT_OFF`); a refused void ends
+`cancelled` with `VOID_FAILED` and an admin alert; Stripe's paid time against `pay_by` decides a late payment; a release
+during a scheduled downgrade also updates the schedule's next phase; a paid extra number raises the number limit. Payments off: a dry run (ARC-8). The admin side of `zella_admin_business_addons_set`
+(claude/business-addons-backend) can still start an extra number without this approval and confirmation: see that
+branch's merge note.
+
+### 17.3a Discounts, offers and price list versions (owner decisions O1 to O6; built, not applied)
+
+- **One plan-fee discount at a time (O1).** `zella_plan_effective_price(business)` is the only place that combines the
+  list price, the setup discount in force and a running offer: a setup discount wins, offers are refused while one
+  exists, and it counts toward one discount a year. Plan fee only; integer cents, half up. Nothing reaches a Stripe
+  charge yet (`charged_by_stripe: false`); `docs/admin/OFFERS_BACKEND_MAP.md` §5 says what connecting it would take.
+- **Approval of every discount (O2, changed by the owner on 4 Dec 2026).** O2 was approval above 10%; now every plan-fee
+  discount, Custom included, waits for an approver (D-79: either of the two owners or an admin an owner chose, never their
+  own request; the built code recognises the partner once `sql/zella_platform_approvers.sql` is applied). Built on `claude/plan-step-ui` (PR #227,
+  `sql/zella_plan_step_guard.sql`: `approval_above_bp` becomes 0 and only 0 is accepted), not merged or applied; until it
+  is, the built rule below still lets 10% or less apply at once. `discount_approvals` holds requests; an approver decides (`zella_admin_discount_decide`):
+  a Zella Voice owner or an admin the owner granted `approvals.decide` (`platform_admin_grants`; each admin's status from
+  the server-only `zella_admin_approver_status`), never the requester. A setup discount can't be approved after the
+  business's first paid plan invoice (`DISCOUNT_LOCKED`). Requests expire (14 days by default) with a daily reminder record. The owner's rules
+  are settings in `billing_discount_policy` (expiry, approval per offer, yearly offers, forever offers, a per-admin
+  daily limit), changed only by the owner and audited.
+  The edge's `admins_list` reads `zella_admin_approver_status` with the service key after its own `security.view` check
+  (`owner-provision-business/approvers.ts`) and returns each admin's `approver`; when the read fails or isn't installed
+  it fails closed: `approver` is left out and the screen shows it as unknown, never "not an approver".
+- **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
+  version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
+  price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount. The owner decided on 4 Dec 2026 (D-72) that only the two owners see them, everywhere; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` does so since commit 8efb34cd (`zella_can_see_costs`).
+- **Price list versions (O5).** `pricing_catalog_versions.status` (draft, scheduled, published, superseded): the owner
+  drafts, reviews, publishes (new businesses only, or everyone with a `price_change_notices` record after the 12 month hold and 30 days' notice;
+  the hold applies to plan prices only: a new add-on price needs only 30 days' notice (owner, 4 Dec 2026, round 6, D-47; the built rule applies the hold to everything and must change for add-ons); records only, NN-3), schedules (the offers job publishes when due) and restores an earlier
+  version as a new forward publish.
+- **Claims and codes (O6).** A claim stays pending while payments are off (it lapses only after a plan invoice paid
+  without it); one code can be turned off without ending its offer; offer edits are audited before and after.
+
+**The business Billing tab's reads (mock-up MA5; `sql/zella_billing_tab_reads.sql`, built, not applied).** Every
+total on the tab comes from the database in integer cents: the standing (paid up, payment failed, read only, paused,
+canceled, or suspended by Zella Voice with its reason category and date: the payment stage only; an open dispute shows on its own, MA5; read only comes from `sql/zella_billing_read_only.sql` on claude/business-manage-backend when that
+file is applied, before or after this one), days unpaid and when service pauses, the owed
+total, the plan, its discount and whether Stripe's price matches, every line with its end date, the card (brand and last 4
+only; no expiry is kept or returned, NN-9), the paid extras open and closed, the Payments list with owed and in dispute totals and each
+invoice's documents, disputes with their respond-by date, a timeline that names the role that acted, never a person
+(B4: the role recorded at the time when the audit row kept one, else the person's role now), packs, rollover and spend
+above the plan. Every paged list (extras, payments, timeline) has a unique order (time, then source and row id), so pages
+never repeat or skip a row. Stripe's next bill preview is a provider read through the billing-api action
+`next_bill_preview`, cached 15 minutes, never asked while payments are off (ARC-8), and marked `lines_truncated` when
+Stripe said more lines exist. A card reminder queues the existing "update your card" email as a billing email intent at
+most once a day per business (audited as `billing.card_reminder_queued`); it reports "queued", never "sent" (NN-11),
+and an intent the outbox held does not block a further one that day. Delivery tracking for the reminder is not built. Cost and margin per period are for the
+owner and the partner only (O3).
+
+### 17.4 How usage is counted
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-14 | **Calls:** counted per call, rounded up to the next full minute. Calls under 15 seconds and calls flagged as spam are not counted. |
+| REQ-BIL-15 | **Texts:** counted by message part, as carriers count them: GSM-7 text (the GSM character set, which includes common accented letters such as é, è, ñ and ü; ^ { } \\ [ ] ~ \| € take two places) is 160 characters in one part or 153 per part when longer; any other text (other accented or non-Latin letters, emoji) is UCS-2, 70 in one part or 67 per part, with most emoji taking two places. |
+| REQ-BIL-16 | **Emails:** one per email sent, regardless of language. |
+| REQ-BIL-16a | **Usage month without a subscription** (owner decision T5, 1 Dec 2026): the business's own calendar month in its time zone, from the first instant of its first day (a midnight that happens twice starts it at the first one; `zella_business_month`, `sql/zella_usage_month.sql`, not applied yet); with a subscription, its billing period. |
+| REQ-BIL-17 | **Billing date:** without a trial, the day the business owner first signs in through the invite link (creates their password); with a trial (REQ-BIL-12), the day the trial ends, which is also the first charge. Later charges fall on the same day each month (or year); in a month without that day, on its last day. **Monthly plans** reset allowances on each billing date. **Yearly plans** are charged once a year, but allowances still **reset monthly** on the same day each month (D-46), with the same 20% rollover (REQ-BIL-19) and 5% buffer (REQ-BIL-22). |
+
+### 17.5 Order of use, rollover and expiry
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-18 | **Minutes are used in this order:** rolled-over minutes, then plan minutes, then pack minutes (oldest pack first). |
+| REQ-BIL-19 | **Monthly refresh and rollover:** allowances refresh on every monthly billing date (REQ-BIL-17). Up to **20% of plan minutes** roll over for **one** billing period, then expire. Minutes only, monthly and yearly (owner decision P7, 2 Dec 2026: Core 40, Nova 120, Apex 350); after a downgrade, 20% of the lower plan's minutes (`sql/zella_rollover_minutes_cap.sql`); texts and emails never roll over. Packs never roll over: a pack lasts 90 days from purchase (owner decision P9, `sql/zella_pack_90_days.sql`), so the minutes carried in a month never pass the plan's cap. **Example:** a plan with 500 minutes a month; the business uses 380. On the next billing date the monthly price is charged, and once that payment succeeds the new month starts with **500 plan minutes + 100 rolled-over minutes** (20% of 500; the other 20 unused minutes expire). Rolled-over minutes are used first (REQ-BIL-18) and expire at the end of that month. |
+| REQ-BIL-20 | **Replaced on 2 Dec 2026 by P9:** a pack lasts 90 days from purchase and never rolls over (REQ-BIL-19, `sql/zella_pack_90_days.sql`, built, not applied). Kept for history: **Packs follow the plan's rule** (D-42, owner, 13 Nov 2026): at each monthly refresh, up to **20% of each minutes pack's size** rolls over for **one** billing period, then expires; unused pack texts and pack emails expire at the refresh, like plan texts and emails. The billing page shows each pack's expiry date, and before a pack is bought it shows how many days are left in the period and how much of the pack could roll over (REQ-BIL-05). |
+
+### 17.6 Alerts, limits and auto-reload
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-21 | **Alerts at 80% and 100%** of minutes, texts and emails, in the app and by email to the business owner. |
+| REQ-BIL-22 | **At 100% of minutes** (and no auto-reload): a call in progress is never cut (`BIL-5`); new calls go to the business's **fallback number** (REQ-BIL-34). **Texts and emails at 100%** (D-43): marketing and routine messages (follow-ups, missed-call recovery, offers, win-backs) stop; **appointment confirmations and reminders** continue within a **buffer of 5%** of the plan's texts or emails (e.g. 50 texts on a 1,000-text plan). The buffer is not billed to the business (Zella Voice absorbs it), does not roll over and resets each month. At 105% every text or email stops until a pack is bought or the next month starts. **With no paid plan or trial** (owner decision, 29 Nov 2026) every text and email to customers stops, reminders included, with the reason `no_active_plan`; staff alerts still go. |
+| REQ-BIL-23 | **Auto-reload** (optional, off by default): the business owner sets the **threshold** (e.g. 10 minutes left) and the **pack** bought when it is reached, plus a **monthly spend cap** at or below the plan's monthly spending limit (REQ-BIL-01; owner, 25 Nov 2026). A reload never exceeds the cap; each reload is charged when made, receipted and shown on the billing page. |
+
+### 17.7 Fair use and plan suggestions
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-24 | **A single call lasts at most 10 minutes** (owner, 4 Dec 2026, as the price list v11; replaces the 20 minutes of 12 Nov 2026). At about 9 minutes the AI tells the caller it needs to wrap up. Before the limit the AI transfers the caller to the business's transfer destination (set at Create Business) or ends the call politely. |
+| REQ-BIL-25 | **Fair use (owner, 4 Dec 2026; closes D-45):** a business that uses more than **3 times** its plan minutes two months in a row is reviewed by the owner, who talks to it and suggests an upgrade. Nothing is cut off automatically. |
+| REQ-BIL-26 | **Upgrade suggestion:** usage over 80% of minutes two months in a row, or packs bought two months in a row. **Downgrade offer:** usage under 40% three months in a row. Both are suggestions to the owner; nothing changes without their action. |
+| REQ-BIL-27 | **Discounts:** every plan-fee discount, Custom included, needs the approval of an approver (either of the two Zella Voice owners or an admin an owner chose, `approvals.decide`, never for their own request; owner, 4 Dec 2026, D-79; the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap, D-80); replaces "approval above 10%". One at a time, and at most one per business per year. Offers and discounts are created, changed, approved and applied only by a Zella Voice owner (`BIL-1`); any billing admin can pause, end or archive one. The database refuses a second pending or confirmed redemption within 12 months (`one_per_year`). *Built, not applied: `sql/zella_offers_owner_only.sql`.* |
+
+### 17.8 Billing rules
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-28 | Paid **in advance**, monthly or yearly, in USD, by card or any method the provider supports, on the billing date. **Auto debit (owner, 14 Nov 2026):** on by default, so the saved card is charged on the billing date; the owner can switch it off and then pays each invoice with the **Pay now** link in the email or in the app (Settings, Billing). Either way the owner gets a renewal notice **3 days before every renewal** (yearly plans also 7 days before), even with auto debit on, and the urgent billing emails (payment failed, final notice, service paused) also go by text. The full list is `docs/BILLING_EMAILS.md`. |
+| REQ-BIL-29 | **Sign-up to payment** (both ways in REQ-LC-03): the plan is chosen (by the team at Create Business, or by the owner in self sign-up) → the owner has a password and two step sign-in → identity verified → sees what they are getting → pays (or starts the trial, REQ-BIL-12). **Pay before go live (owner, 16 Nov 2026)** applies only once Stripe is live; until then the go live gate (REQ-LC-14) doesn't wait for payment. |
+| REQ-BIL-30 | **Upgrades** take effect immediately: the owner pays the prorated difference, plus the difference between the two setup fees (price list v11, owner 4 Dec 2026), less a credit for the unused part of any add-on the new plan includes (owner, 4 Dec 2026), and gets the extra allowance for the rest of the cycle; full new allowances start next cycle. *Until payments are built (step 4), every plan change, upgrade or downgrade, applies from the next billing date, so no extra allowance is given without the prorated charge.* **Downgrades** take effect on the next billing date; features and add-ons above the lower plan end then. |
+| REQ-BIL-31 | **No pause.** A business that stops using Zella Voice cancels and can return later (D-25). |
+| REQ-BIL-32 | **Packs** are charged at purchase. **At 100% of minutes the owner chooses one** (D-44): **stop** (new calls go to the fallback number), **auto-reload** a pack (REQ-BIL-23), or **pay as you go** (the AI keeps answering and each extra minute is billed at the business's own per-minute rate, set on the plan page in Create Business; offered only when that rate is set). One monthly spending limit applies to whichever is chosen: the owner sets it at or below the plan's limit, which Zella Voice admins set at Create Business (REQ-BIL-01; owner, 25 Nov 2026). Pay-as-you-go minutes are billed at the end of the cycle. Minutes from a call already in progress when calls stop are not charged. |
+| REQ-BIL-33 | **Failed payment (owner, 4 Dec 2026; closes D-63; `BIL-6`):** when a business's plan payment fails, **everything stops immediately**, the AI receptionist answering calls included, as well as automations, texts and emails to customers and add-ons. This replaces the 5 days overdue of 12 Nov 2026 and the price list's 10 days. Stripe still retries the payment (days 2, 3 and 4, `docs/PAYMENTS_ARCHITECTURE.md` §6.3) with an email and an in-app notice each time, and **service resumes as soon as the current period's invoice is paid** (an older period's paid invoice is recorded only, `docs/PAYMENTS_ARCHITECTURE.md` §6.3). Data is never deleted for non-payment inside the export window (REQ-BIL-49). **Open for build (D-76):** what callers hear while service is stopped (for example the call forwards to the business's own number, REQ-BIL-34, or goes unanswered). |
+| REQ-BIL-34 | **Fallback number:** every business sets one at Create Business; calls go there whenever the AI is paused or unavailable. |
+| REQ-BIL-35 | **Price changes (owner, 4 Dec 2026, round 6; closes D-47):** **plan prices** are held for **12 months** for existing customers (the price list's hold), then change after 30 days' written notice. **Add-on prices** have no hold: 30 days' notice at any time, the new price from the next month. Existing businesses are told 30 days before by the price change notice email, sent only while its live switch is on. Who counts as a founding customer is no longer a separate question: the hold is for every existing customer. |
+| REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
+| REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
+
+### 17.9 Refunds and cancellation
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-38 | **Refund window: 24 hours** (owner, 4 Dec 2026; replaces the 30-day money-back guarantee of 12 Nov 2026): the plan fee is refunded in full if asked for within 24 hours of the payment. Usage (calls, texts, emails) is never refunded. No refunds after 24 hours. The built refund code still follows the 30 days and must change before payments go live (`sql/zella_stripe_refunds.sql`, `docs/PAYMENTS_ARCHITECTURE.md` §6.7). |
+| REQ-BIL-39 | **Setup fee:** refundable in full within **24 hours** of payment and only if onboarding work hasn't started (owner, 4 Dec 2026; was 48 hours); non-refundable once the Zella Voice team has started creating the business. The plan fee follows the same 24 hours; usage already used is never refunded. |
+| REQ-BIL-40 | **Packs and overage:** used or part used packs and overage are not refundable. An unused pack is refundable within **24 hours** of purchase if no work has started (owner, 4 Dec 2026; was 14 days). |
+| REQ-BIL-41 | ~~**One guarantee per business.**~~ **Replaced on 4 Dec 2026:** there is no money-back guarantee any more, only the 24-hour window (REQ-BIL-38). |
+| REQ-BIL-42 | **After 24 hours** (owner, 4 Dec 2026; was 30 days, and 7 days for an annual renewal): no refunds for the current period and no partial refunds for unused days, monthly or yearly. Plans cancelled later are not refunded, except after prolonged service failures, where a prorated refund is at the Zella Voice owner's discretion. |
+| REQ-BIL-43 | **Errors:** duplicate or wrong charges are refunded in full after checking, within 5–10 business days, to the original payment method. **Outages** are handled with service credits (REQ-BIL-46), not refunds. |
+| REQ-BIL-44 | **Cancel** on the Billing & Subscription page (or Settings). It takes effect at the end of the current billing period; access continues until then. No cancellation fee and no contract. |
+| REQ-BIL-45 | **Request a refund** on the Billing & Subscription page. The button is active only when the business is eligible under REQ-BIL-38–43; otherwise it is greyed out, and pressing it shows why. **Eligibility is decided by the server**, not the page (`SEC-5`); a refund is a sensitive action (second confirmation, audit, `SEC-18`) and is paid out only through the provider after the owner's approval. |
+
+### 17.10 Support, service credits and data
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-46 | **Service credit:** if AI answering is down for more than 4 hours in a day because of Zella Voice or one of its providers, the business gets one day free (monthly fee ÷ 30) per affected day, on request within 30 days. Credits apply to the next invoices, have no cash value, and are capped at one month's fee. |
+| REQ-BIL-47 | **Support follows the plan** (price list v11, adopted 4 Dec 2026): Core email, reply within 2 business days; Nova chat and email, next business day; Apex priority within 4 business hours with a named manager; Custom priority within 2 business hours with a named account manager. Every business gets guided onboarding. **Uptime:** no formal uptime guarantee at launch; service credits are the remedy. |
+| REQ-BIL-48 | **Recordings and transcripts** are chosen per business at Create Business; they stay off until the recording rules are legally reviewed (D-27, REQ-VOX-09). |
+| REQ-BIL-49 | **Data:** CRM data and summaries are kept while the account is active. Owners can export contacts and call history as CSV at any time. After cancellation data stays available for export for 30 days, then it is deleted; backups are cleared within 90 days (§20). |
+| REQ-BIL-50 | **Phone numbers:** businesses can port numbers in or out at no charge (porting takes days to weeks, depending on the carrier). Zella Voice numbers are released 30 days after cancellation unless ported out. |
+
+### 17.11 Acceptable use and agreements
+
+| ID | Requirement |
+|---|---|
+| REQ-BIL-51 | **AI disclosure at the start of every call:** the receptionist says it is an AI receptionist for the business, using the name the business chose. A recording notice and consent question are added only when recording is on (REQ-BIL-48). Consent for confirmation texts is asked during the call before any are sent (`COM` rules). |
+| REQ-BIL-52 | **Emergencies:** Zella Voice is not an emergency service. The AI tells callers in an emergency to call 911, and urgent calls can be routed to staff. |
+| REQ-BIL-53 | **Prohibited use:** illegal activity, impersonation or deception, harassment, fraud and spam. Zella Voice can suspend an account that breaks these rules. Businesses are responsible for lawful use of their call data and for having consent to contact people. |
+| REQ-BIL-54 | **Industry agreements:** the Zella Voice owner personally sends each business its industry agreement by email (not from the admin dashboard). For healthcare, the HIPAA add-on is offered only after business associate agreements are in place with every vendor that would handle the data (Vapi, Supabase, Telnyx, n8n, Anthropic, the email and payment providers), reviewed by counsel (D-49). No compliance is claimed by this document. |
+
+### 17.12 Owner checks before charging real money
+
+Before the first real charge: the Stripe account of the Wyoming LLC verified, with a US bank account for payouts (D-51); tax
+advice (D-50); terms of service, refund policy and privacy policy reviewed by counsel (§39); the owner's explicit
+approval to switch payments on.
+
+---
+
+# Part D: Applications
+
+## 18. Web application
+
+### 18.1 Surfaces and routing
+
+| Surface | Host / path | Users | Auth |
+|---|---|---|---|
+| Public website | `zellavoice.com` | prospects | none |
+| Business CRM | `app.zellavoice.com/app/*` | business members | session + business membership |
+| Platform admin | `admin.zellavoice.com/*` | platform staff | session + platform permission + MFA |
+| Customer pages | `/r/<token>` reschedule, `/w/<token>` waitlist, `/c/<token>` check-in (later phase), `/u/<token>` unsubscribe, `/continue-plan`, `/status` | customers, public | signed token / none |
+| Auth pages | `/welcome` (email link landing with Continue), sign-in, reset | everyone | — |
+
+- **REQ-WEB-01** Each surface is code-split; customer pages never load CRM or admin code.
+- **REQ-WEB-02** URL-based routing with leave guards for unsaved changes.
+- **REQ-WEB-03** All data through RPCs or RLS-protected reads; no direct writes to tables that only the server may
+  change.
+- **REQ-WEB-04** Every page has distinct loading, empty, error, stale, unauthorized and success states.
+- **REQ-WEB-05** Accessibility at WCAG 2.2 AA; 360 px and 1280 px layouts; performance budget per the rulebook (UX-22).
+- **REQ-WEB-06** Design tokens only; one component library; industry terminology everywhere.
+
+### 18.2 Page specification format
+
+Each page below lists: **job** (what the user needs to do), **data** (sources), **actions**, **roles**, **states**
+(beyond the standard ones), **connected automations**, **provider dependencies**.
+
+### 18.3 Business CRM pages
+
+The pages below are the full catalogue. **Which pages a business sees, what they are called, and which fields,
+statuses and booking controls they show all come from the business's effective industry configuration (§22).** For
+example, a restaurant sees Tables and "guests" and "reservations"; a dental practice sees "patients" and recalls; an
+e-commerce shop has no Calendar. Pages are built once and filled from configuration; record pages are generated from
+record type definitions (REQ-IND-07).
+
+| ID | Page | Job | Data | Actions | Roles | Notes / connected automations |
+|---|---|---|---|---|---|---|
+| REQ-CRM-01 | **Today** | What needs me now | needs-a-person calls, due callbacks, leads waiting, today's bookings, check-ins, failed sends, alerts | open, call, assign, mark | all (viewer read) | A2, A5, A15, A16 |
+| REQ-CRM-02 | **Calls** | Review every call | calls with classification (§12.1), handler, outcome, transfer, duration, summary; transcript if permitted | set outcome, call back, create callback, open customer | all; transcripts manager+ (industry rules) | A1, A23 |
+| REQ-CRM-03 | **Outgoing calls** | See every attempt | attempts with attempt + conversation outcome, next action | retry now, pause, stop, listen/summary | staff+ | A5, A2 |
+| REQ-CRM-04 | **Callbacks** (missed calls, lead calls, needs a person) | Work the follow-up queue | callback/sequence status, attempts, due time, assignee | call now (staff), schedule, assign, pause, resume, close with outcome | staff+ | A2, A5, A15, A16 |
+| REQ-CRM-05 | **Leads** | Convert enquiries | leads by status, source, owner, age; speed-to-lead | add, import, assign, start/stop sequence, convert, mark lost | staff+ | A4, A5, A6 |
+| REQ-CRM-06 | **Inbox** | Reply to customers | conversations (SMS, email), unread, assigned | reply, assign, close, mark spam | staff+ | MSG-20–22 |
+| REQ-CRM-07 | **Customers** | Know each person | profile, contact details, consent and suppressions, **unified timeline** (§18.4), records, appointments | edit, merge duplicates, export (owner), delete (owner) | staff+ (viewer read) | — |
+| REQ-CRM-08 | **Calendar** | Manage bookings | appointments, holds, blocks, external busy times | book, move, cancel, block time | staff+ | A7–A9 |
+| REQ-CRM-09 | **Check-ins** | Run arrivals | today's appointments with arrival state | arrived, checked in, in service, completed, no-show, undo | staff+ | CHK-* |
+| REQ-CRM-10 | **Waitlist** | Fill gaps | entries, offers, expiries | add, remove, offer manually | staff+ | A14 |
+| REQ-CRM-11 | **Industry records** | Industry objects | records by type, status, due dates, files, private fields (managers/assigned staff) | create, update status, attach files | staff+ | A28 |
+| REQ-CRM-12 | **Money** (if capability on) | Invoices and payments recorded (no cards) | charges, payments | raise (staff), record payment/refund (manager+) | staff+ | — |
+| REQ-CRM-13 | **Tasks & follow-through** | Internal work | tasks, approvals, milestones, problems | complete, assign | staff+ | A28 |
+| REQ-CRM-14 | **Suggested messages** | Approve drafts | drafts with reason | send, edit, discard | staff+ | A12, sensitive industries |
+| REQ-CRM-15 | **Sending failed** | Fix failures | failed messages and calls with reason | retry (queued), fix contact, dismiss | owner/admin retry | §8.2 |
+| REQ-CRM-16 | **Reports** | Understand performance | answered rate, missed, speed-to-lead, bookings, sources, AI resolution, costs vs plan | schedule reports | owner/admin/manager | A18 |
+| REQ-CRM-17 | **AI receptionist** | Configure the voice | greeting, voice, rules, transfers, hours, escalation, test call; languages read only (set by the Zella Voice team, REQ-VOX-12) | edit, publish version, test (languages: view only) | owner/admin | REQ-VOX-* |
+| REQ-CRM-18 | **Knowledge** | Teach the receptionist | items (draft/ready), gaps, suggestions, conflicts | add, approve, archive | owner/admin/manager | A19, A20 |
+| REQ-CRM-19 | **Automations** | Control what happens automatically | every automation (A2–A28 that apply), its switch, settings and last outcomes | toggle, edit settings, pause all | owner/admin | — |
+| REQ-CRM-20 | **Outreach settings** | Lead calls and missed-call follow-up | §13.3 and REQ-MC-09 settings | edit (owner/admin) | owner/admin | — |
+| REQ-CRM-21 | **Lead sources** | Connect sources | forms, Google keys, Meta pages, imports | create keys, connect, test | owner/admin | A4 |
+| REQ-CRM-22 | **Integrations** | Calendars, store, reviews | connection health | connect, reconnect, disconnect | owner/admin | A21 |
+| REQ-CRM-23 | **Team** | People and access | members, invites, roles, on-call; who receives urgent texts (the owner decides, a member can't opt out; there is no notification preferences page, §28) | invite, change role, remove | owner/admin | — |
+| REQ-CRM-24 | **Settings** | Business profile, hours, services, policies, templates, appearance | — | edit | owner/admin | — |
+| REQ-CRM-25 | **Billing** | Plan and usage | plan, usage vs limits, invoices | change plan, payment portal, cancel | owner | §17 |
+| REQ-CRM-26 | **Support** | Get help | tickets | open, reply | owner/admin | — |
+| REQ-CRM-27 | **Spam protection** | Handle abuse | incidents, allow/block lists | confirm, allow, block | owner/admin | A27 |
+| REQ-CRM-28 | **Security log, data rights** | Oversight | sign-ins, privileged changes, requests | export, respond | owner | A30 |
+
+### 18.4 Unified customer timeline (REQ-CRM-30)
+
+One chronological list per customer, scoped to one business. It shows:
+- incoming calls (classification and summary);
+- outgoing attempts (attempt and conversation outcome);
+- missed calls;
+- SMS and email in both directions (honest status);
+- replies;
+- callback requests and their status;
+- appointments and their changes;
+- check-ins;
+- staff actions and notes;
+- consent changes and opt-outs;
+- automation outcomes, including **skipped with reason**;
+- record events.
+
+Each item links to its source, and the timeline is filterable by type.
+
+### 18.5 Platform admin pages
+
+| ID | Page | Job | Permission |
+|---|---|---|---|
+| REQ-ADM-01 | Overview | platform health and growth KPIs | any |
+| REQ-ADM-02 | Businesses (search, filters by status, detail) | find and support a business; pause/suspend; view readiness, numbers, usage, alerts. The list is one database read, `zella_admin_businesses_page` (search, filters, sort, pages, exact totals, stage counts including `complete`, owners with emails from the account, plans, problems, last call; under 30 ms at 1,000 businesses), falling back to the edge action `businesses_list` on a server without it. Opening the page first runs `businesses_open`, which finishes due cancellations (BIZ-03) while the scheduled jobs are off. Due cancellations also have their own database job, `zella_cancellations_due` (every 15 minutes, `zella_cancel_due_batch(200)`, at most 200 businesses a run, oldest first; owner decision E11, 1 Dec 2026, `sql/zella_cancellations_job.sql`), created switched off until the owner switches it on (ARC-5, SCL-2); the page open path stays as the fallback. The page is a desk (owner decision 1 Dec 2026): stage chips and a compact list, and on screens 1,100 px and wider a preview of the business the admin chooses, with its journey and one next step worked out from the server's go live checks (`web/src/business/journey.js`); the business page shows the same. Write buttons show only to roles with the permission the server checks | `businesses.view/manage` |
+| REQ-ADM-03 | **Create Business** | §18.6 | `businesses.manage` |
+| REQ-ADM-04 | Users & platform roles | manage platform staff | Zella Voice owner |
+| REQ-ADM-05 | Plans & offers | define plans and promotions | `plans.manage` |
+| REQ-ADM-06 | Billing | subscriptions, failed payments, credits | `billing.*` |
+| REQ-ADM-07 | **AI and phone** (one area, owner decisions AP1 and AA16, 2 Dec 2026; §18.5b) | Today, Numbers, Receptionists, Calls, Quality, Providers and Switches in one sidebar item: buy, assign, move and release numbers, caller-ID and texting registration status, assistants, calls and the per-call explainer, call samples, emergencies, provider health and (owner and partner only) rates, live switches | `businesses.view` to read; each action's own rule in the database |
+| REQ-ADM-08 | Provider keys (Settings) | the provider keys only, as "Added" or "Not added" (never the values); provider health and test results moved into AI and phone (AP1) | `integrations.manage` |
+| REQ-ADM-09 | Automation queues | queue depth, oldest due, stuck queues, dispatcher state, dead letters, retry | ops |
+| REQ-ADM-10 | Outgoing call attempts (cross-business) | spot carrier rejections and anomalies | ops |
+| REQ-ADM-11 | Failed messages | cross-business failures | `comms.manage` |
+| REQ-ADM-12 | Spam & abuse | incidents, global rules | `security.*` |
+| REQ-ADM-13 | Support | tickets, audited access to a business | `support.manage` |
+| REQ-ADM-14 | Audit logs | every privileged action; filters (business, action, person, dates, record) with a (created_at, id) cursor; CSV export of at most 10,000 entries, itself audited (`audit.exported`) | `audit.view`; export also needs the owner or super admin role |
+| REQ-ADM-15 | Monitoring & incidents | alerts, status page incidents | ops |
+| REQ-ADM-16 | Platform settings & kill switches | live switches per channel, per business override, maintenance mode | Zella Voice owner |
+| REQ-ADM-17 | Industry configuration | presets, policies, safety lines, defaults | `ai.configure` |
+| REQ-ADM-18 | Growth (prospects, demos) | Zella Voice sales pipeline. **Later (owner, 16 Nov 2026): not before launch**; no page, menu item or permission until then | `growth.manage` (later) |
+
+Owner decisions of 16 Nov 2026 on platform admin pages (§23.1a):
+- **Growth (REQ-ADM-18): later**, not before launch.
+- **One platform wide default receptionist script (AI-GLOBAL-PROMPT): later.** A default that rolls out to every
+  business without overwriting a business's own script is not built before launch; each business keeps its own script
+  (Create Business step 5, industry presets in REQ-ADM-17).
+- **Weekly platform summary report for Zella Voice admins: yes.** Being built in `claude/weekly-admin-report`.
+
+**REQ-ADM-02 detail data (one business):** `business_detail` (`owner-provision-business/detail.ts`) returns, beside the
+setup data: the server's readiness ladder (`zella_business_readiness`), the latest plan (prices only with
+`billing.view`), this period's balances from `billing_periods` and `allowance_buckets` (never
+`zella_billing_overview`, which can open a period: opening the page writes nothing), the business's numbers (20),
+unresolved alerts (10 and a count), the go live checklist (`zella_activation_report` and the latest test call, with
+`businesses.manage`), call routing worked out like `zella_admin_routing_get`, what calls get
+(`zella_assistant_delivery_status`, the 10 latest deliveries without caller data, 7 day not ready counts), each
+member's last sign in and two step status (with `businesses.manage`), the activity total (with `audit.view`) and the
+shared connection state (`zella_business_connections`, lane C's one definition of connected and live). Each
+part reports `available: false` on its own when its table or function is missing, so one card never fails the page.
+
+**REQ-ADM-02 audit rows (BIZ-17):** every setup and lifecycle action on a business records the state before
+(`old_data`) and after (`new_data`). A business's contact fields are recorded by name only (`contact_fields_changed`)
+and people's emails masked. Receptionist edits record `config_hash` before and after (what calls got; edits apply to
+the next call, COM-04 option B). The before values travel to the audit builder on a Symbol key, which JSON leaves out,
+so they never reach the browser. The nine setup saves are different: each writes its audit row in its own database
+transaction, so a failed audit write rolls the data and the saved-step marker back with it (nothing is saved, no
+`auditWarning`). For the actions that still audit from the edge after acting (the lifecycle actions and the rest), a
+failed audit write never undoes the action (it has already happened): it raises an urgent `audit_write_failed` platform
+alert (deduplicated per action) and the response carries `auditWarning`.
+Suspensions, reactivations and cancellations are also recorded by the database trigger `zella_audit_privileged` on the
+businesses row, so they are never unrecorded.
+
+**REQ-ADM-02 verification documents (the Verification desk):** each business's registration and owner ID (and any
+tax registration or professional license) are reviewed by a Zella Voice admin with `businesses.manage`, in the
+database (`sql/zella_admin_documents.sql`, NN-6, ARC-2). `zella_admin_documents_page(p)` lists waiting (oldest first),
+rejected, verified or all documents, or the businesses still missing a required one, for one business or all, in
+pages of 25, 50 or 100, with exact totals for every filter and the oldest waiting upload (SCL-1, UX-1: no row cap
+undercounts). Rows carry the business, its industry and identity, kind, file name, size, upload time, age, status,
+reason, checklist and the last documents request, never file contents, paths or links: the file opens only through
+`document_view`, a signed link that works for 60 seconds and is audited. `zella_admin_document_decide` verifies or
+rejects one document only if its status is still the one the reviewer saw (STALE otherwise, under the row lock, so a
+second reviewer never overwrites the first); verifying needs the three checks (the name matches, it is current, it is
+readable), rejecting a reason of 10 to 500 characters. The checklist (`business_verification_documents.review_checks`)
+and reason are stored with the decision and the `business.document_verified` or `_rejected` audit row (before and
+after, no file contents) is written in the same transaction (DB-13). A rejected required document still counts as a
+failed identity check on the owner's onboarding step (`zella_onboarding_document_rejected`). The edge actions
+`documents_page` and `document_decide` (`owner-provision-business/platform.ts`) call both as the admin; the older
+`documents_queue` and `document_review` stay for older web apps (DB-6). `document_review` (the setup wizard's owner
+step, `onboarding.ts`) keeps its request and answer shape but decides through `zella_admin_document_decide` too, as the
+admin, with the status the admin saw (new optional field `expectedStatus`; an older web app's request uses the status
+read just now) and the checklist (new optional field `checks`); a verify without all three checks is refused
+(CHECKS_INCOMPLETE) and the database writes the audit row. What still works for an older web app: a reject with a
+reason of 10 to 500 characters; its Verify, which sends no checks, is refused (CHECKS_INCOMPLETE) until it is updated.
+The edge never writes a decision itself: until the function
+is applied, `document_review` is refused (NOT_INSTALLED, 503, nothing changed), so the status, reviewer, checklist and
+audit row are only ever written together in that one transaction, every decision replaces the checklist (a decision
+without one clears it), and a decision whose audit write failed rolled back with it and can simply be sent again (I8;
+owner decision on PR #167). "Ask for a new copy" is the existing
+`document_request` (`zella_request_documents`): it asks for the missing required documents (a rejected one counts),
+once a day per business, with the generic email S4; it carries no reason and doesn't cover optional kinds. Built, not
+applied.
+
+**Live risk fixes, 2 Dec 2026 (ADMIN_GAPS #1, #3, #7, #8, #10; each built, not applied):**
+- *Second person on documents* (`sql/zella_document_second_person.sql`, SEC-18, B3): a trigger on
+  `business_verification_documents` refuses a decision by the uploader (SECOND_PERSON_REQUIRED) on every path, the old
+  `document_review` action included, and a same-status decision too (a rejected document rejected again); only the
+  update that records a first approval is not a decision. For a regulated industry (`industries.regulated`) verifying takes two different
+  admins: the first "verify" is recorded as a first approval (`first_verified_by`), the second verifies; one admin may
+  reject, which clears a first approval on every path (the old edge action too, and on a document already rejected). The desk says "First approval recorded" from the answer, never "Verified". Its rollback clears a first approval still held (an audit row
+  `business.document_first_approval_cleared` keeps who approved), since the writers it restores don't clear one.
+- *Industry launch gate* (`sql/zella_industry_launch_gate.sql`, BIZ-8): a trigger on `businesses` lets a business be
+  created in, or moved to, only a `launched` industry, or a `pilot` one when the business has `industry_pilot`
+  (set by a platform admin with `platform.configure` and two step sign in, at creation with a reason or by
+  `zella_admin_business_pilot_set`, audited). Applying it launches every industry except the regulated ones (L7), on
+  the first application only: a rerun launches nothing; healthcare and dental stay `not_launched` until HIPAA, legal, financial
+  services, insurance and childcare until legal review.
+- *Transfer and fallback numbers* (`sql/zella_transfer_numbers_us.sql`, D3, AI-14): a trigger on `ai_agent_configs`
+  refuses a new or changed number that isn't a US number (`zella_us_destination_problem`: international, Canada, the
+  Caribbean, Bermuda, 456 and premium 900 or 976 are refused); numbers saved before are not rewritten (DB-5), and
+  `zella_admin_routing_save` checks a number only when it is new or changed, so other routing edits still save.
+  `zella_us_e164` accepts valid US numbers only (L8): it never reads another country's number as a US one (a plus
+  sign anywhere but first is refused), so at call time a saved non-US transfer or fallback number stops working and
+  the caller gets the message-taking fallback. `zella_normalize_e164` is unchanged: inbound number matching, number
+  registration and on call phones keep it (on call policy is a follow up for the owner).
+- *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
+  `zella_brain_closures(business, at)`, in the business's own date.
+- *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing
+  routing reports how many receptionists it checked; Messaging's Sent counts provider accepted messages; the bell's
+  count is a count query, not the length of its 40 row list.
+
+**REQ-LC-19 audited support access (admin Business page):** each open of a business writes one `business.viewed`
+row per admin and business in 30 minutes (`VIEW_DEDUPE_MINUTES`). People's emails, caller numbers and connection
+accounts are masked on the page; `business_contacts_reveal` (`businesses.manage`) needs a reason of 10 to 300
+characters, writes `support.contacts_revealed` (reason and field names, no values) first and reveals nothing if that
+write fails. Both actions stay out of the business's Activity list and appear in its Support access list for
+`audit.view` holders. Gap: `setup_load` (the wizard's read, `businesses.view`) still returns the owner's email
+unmasked. The Businesses desk's preview reads `business_detail` too, so it records the same view: it loads only for a business the admin chooses (never one picked automatically), and only once the choice has settled for 400 ms, so rows passed over with the arrow keys are not recorded.
+
+**REQ-LC-19 two step reset for a business member (identity check):** before an admin removes a member's two step
+sign in (`member_mfa_reset`, `businesses.manage`), they confirm who is asking: the request comes from the member's
+own email address on file (or the business owner's, for a member of their team), and the admin calls back the
+business phone number on record, never a number given in the request, and confirms the member's name and role. The
+admin ticks "I checked who is asking" and gives a reason (10 to 300 characters). The audit row
+(`member.mfa_reset`: who, the reason, the number of authenticators) is written first; if it can't be, nothing is
+removed. Only that person's verified authenticators are removed, never a Zella Voice admin's (those are reset through
+Users & access), never the acting admin's own, and never for someone who also belongs to another business (their
+authenticator protects that business's sign in too; lane E default, owner can change). A fresh admin code (ACC-19) will be required in front of it once
+built. Built, needs the owner's approval of this procedure before deploy.
+
+**REQ-ADM-21 One definition of connected, answering and live:** every admin page that says whether a business's
+phone, voice, calendar or leads are connected, whether its receptionist is answering, or whether it is live reads it
+from the database (`zella_business_connections(p_business_ids uuid[])` per business, at most 1000 ids per call, and
+`zella_connection_counts()` for totals; `businesses.view` or server code). No page works it out from its own tables.
+Answering (a served call in the last 7 days) is never folded into live. Email is "not tracked" until there is a mailbox
+connection. The states are defined in `docs/PRODUCT.md` §9.1.
+What calls actually got (`assistant_deliveries`) is read by admins through `zella_admin_agent_deliveries_summary(uuid[])`
+and `zella_admin_agent_deliveries(uuid, integer)` (`businesses.view`), aggregated in SQL.
+
+**REQ-ADM-20 Access states:** loading, authorized, unauthorized (signed out, MFA needed, no permission) and failed
+(couldn't check; grants nothing). A refusal always applies; a failed background refresh keeps the current view.
+
+**REQ-ADM-21 One shared admin presentation layer:** every admin page builds its tables, status badges, buttons, KPI
+cards (`Metric`), filters and settings rows from the shared components in `web/src/admin/adminOps.jsx` and
+`web/src/settings/SettingsKit.jsx`, and every pop-up (side panel, dialog, phone sheet) from the one pop-up system in
+`web/src/ui/` (owner decision MA3, REQ-ADM-22), styled in `web/src/styles/components.css` with design tokens only (REQ-WEB-06). One
+tone map gives every status word the same badge colour on every page. The shared helpers say an empty value in words
+("Never", "Not set", "Not available", or the page's own words such as "No calls yet"), never blank or "None"; times,
+counts, lengths and phone numbers go through `web/src/lib/format.js`. A page adds only its own layout on top. The
+components and their rules are listed in `docs/DESIGN_SYSTEM.md`. Not yet everywhere: the Settings panels in
+`web/src/settings/AdminPanels.jsx` and the `Facts`, `when` and `money` helpers in `SettingsKit.jsx` still print "None"
+for some empty cells; they move to the shared helpers in their own change.
+
+**REQ-ADM-22 One pop-up system (owner decision MA3, 2 Dec 2026):** every admin pop-up is `Popup` in
+`web/src/ui/Popup.jsx`: side panels (narrow 480 px, wide 940 px with a live preview column), dialogs (460 px, or 560 px
+when they list changes) and, below 760 px, a phone sheet with a drag strip. One header band in a context tint (business,
+AI and phone, calls, verification, money, calm or danger), an optional step tracker, a scrolling body and a sticky
+footer. Its visual parts are in `web/src/ui/PopupParts.jsx`; confirms are `ConfirmPopup` in `web/src/ui/ConfirmPopup.jsx`,
+whose presets (`GuardConfirm`, `ReasonConfirm`, `IncidentConfirm`, `ActionConfirm`, and the admin's settings `Confirm`)
+keep each confirm's own rules: what is required, when the action waits, what an error says and whether it closes. The
+pure rules (sizes, tints, which control takes focus, what Escape does, the typed word, the step words, the icon for a
+fact, the brand's no break space) are in `web/src/ui/popupLogic.js`, unit tested in `web/tests/popupLogic.test.mjs`.
+Focus moves to the first field, or to the safe button of a danger dialog; Tab stays inside; Escape and the scrim close
+the top layer only (one stack shared with `useDialogFocus`), open the unsaved guard first when there is unsaved input,
+and do nothing while saving; focus goes back to the opener. Every Back, Cancel or Go back that closes a pop-up goes
+through the same guard (`CloseButton`), and a confirm's own fields are disabled while it saves. While a pop-up stays
+open, what happened is shown inside it (the Verification desk's Ask for a new copy and a decision whose answer was
+lost); the page's notice is for a change that closed it. A pop-up changes only the look: every server call stays
+with the page that opens it. Inside the admin (`AdminPopups` in `web/src/ui/popupContext.js`) the settings `Confirm`
+uses it; the business CRM keeps its own approved pop-ups (`Modal`, `BottomSheet`, the booking and spam incident panels,
+the notification bell, its settings confirm), unchanged. GuardDialog, IncidentDialog, ActionDialog, ReasonDialog,
+Drawer, the Verification desk's RejectDialog and the wizard's UnsavedDialog were replaced and removed.
+
+**REQ-ADM-23 Top tabs (owner decision MA6, 2 Dec 2026):** no admin page has a second sidebar. The shared shell
+`TopTabs` in `web/src/ui/TopTabs.jsx` (rules in `web/src/ui/topTabsLogic.js`, unit tested in `web/tests/topTabs.test.mjs`;
+styles `web/src/ui/topTabs.css`) puts a header band in the context's tint and one pinned row of grouped pill tabs, or the
+setup stepper, above content at the full width; it compacts after 48 px of scroll and returns under 8 px, folds Edit
+setup and Refresh into Manage when compact or on a phone, and uses the WAI-ARIA tabs keyboard (`tabKeyTarget`, always
+horizontal). Used by one business's page (`BusinessDetails.jsx`; `business/sections.js` keeps the groups and hints), the
+setup wizard (`CreateBusinessWizard.jsx`, steps from `wizard/groups.js` railGroups), the price list
+(`admin/PriceList.jsx`), plan detail (`admin/PlansHome.jsx`), the admin's Settings (`SettingsWorkspace` with
+`layout="tabs"`; the business CRM keeps its tree) and Industry configuration (an industry picker). `PillTabs` and
+`PillNav` restyle the rows that were already tabs (AI and phone, Security and abuse, `adminOps.jsx` Tabs). Layout only:
+no read, write or server call moved. One read was added on the business page: the Billing tab's badge reads
+`zella_admin_business_billing` (the Billing tab's own read, `billing.view` only) and shows its standing word only for
+Payment failed, Read only, Paused or Suspended (`billingHint` in `business/sections.js`; UX-1), replacing the old "No
+plan" guess from `business_detail`. A refresh keeps the last answer behind the badge while it loads; a read that
+fails shows "Not available", never no badge. The platform Overview's Refresh also reloads the Locations pilot's card
+(`usePilotLocations`), and a pilot list that can't be read shows as not available with Try again, on the Overview and
+on the Businesses desk.
+
+### 18.5a Guarded admin changes (owner decisions C2, D2, E4, AA1, AA2, AA12 to AA14, 2 Dec 2026)
+
+Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the
+admin screens only ask (NN-6). Writes the API roles (`service_role`, `authenticated`, `anon`, `authenticator`) send
+straight to the tables are refused by guards; the functions below run as the database owner.
+
+| Change | Who | Database |
+|---|---|---|
+| Add an admin | A Zella Voice owner. A new admin is **Read only admin** by default. **Super admin** needs a typed reason, recorded in the audit (`admin.super_admin_granted`). | `zella_admin_access_set`, `platform_admins.role` default `read_only_admin` (`sql/zella_admin_access_safety.sql`) |
+| Who approves (AA1, replaces R1) | **An owner (either of the two owners), nobody else.** The partner is data: at most one active platform admin who is not a Zella Voice owner (a partner later made an owner counts as an owner only, so two owner accounts never fill both places), named, changed or cleared only by a Zella Voice owner with a reason (`admin.partner_set`, `admin.partner_cleared`; fresh authenticator code). Never seeded. The partner can't be made a Zella Voice owner (`zella_platform_partner_guard` on `platform_admins`, `PARTNER_IS_OWNER`): the owner clears or changes the partner first, under the same lock as naming one. `platform_admins.can_approve` no longer makes an approver and can't be set (`PARTNER_FUNCTION_REQUIRED`); the column stays unread until a later contract step. | `zella_platform_is_approver(user)`, `zella_platform_approver_kind(user)` (`owner`, `partner` or null), `platform_partner`, `zella_platform_partner_set`, `zella_platform_approvers`; `zella_actor_is_approver` asks `zella_platform_is_approver` (`sql/zella_platform_approvers.sql`) |
+| Make an admin a Zella Voice owner; change what a restricted role may do | An owner asks with a reason; an owner (either of the two owners), who did not ask and is not the person it is about, approves. Applied in the same transaction; 7 days to decide, then closed as expired before a new request for the same person or role. The list reads for `security.view` or an approver. | `platform_access_requests`, `zella_access_request`, `zella_access_decide`, `zella_access_cancel`, `zella_access_requests` |
+| Turn a live switch **off**, or put one business in **message only** | **An owner (either of the two owners)** alone, the typed word OFF and a reason (AA12). Other admins with `platform.configure` or `platform.on_call` **ask to stop**: one open ask per switch, an urgent platform alert for both (`live_switch_stop_asked`); switching off closes it, or an owner (either of the two owners) dismisses it with a reason. Switching off cancels a waiting request to turn the same switch on, also when it already was off. Asking to stop, switching off and the rollback take one lock before reading anything (before any read of `platform_admins`, so none of them waits on the rollback's trigger drop in the other order), so no ask stays open for a switch that is already off, or hidden after a rollback. | `zella_live_switch_off`, `zella_live_switch_ask_stop`, `zella_live_switch_stop_dismiss`, `live_switch_stop_asks`; `live_switch_catalog` (17 switches; payments and retention purges keep their own owner paths); `business_message_only` (`sql/zella_live_switches.sql`, `sql/zella_platform_approvers.sql`) |
+| Turn a live switch **on**, or return a business to full service | **The two owners, both** (AA2, AA13). One asks and the other approves; when another admin asks (`platform.configure`), both approve. Until both have said yes the request is half approved (`waiting_for` names who is missing) and nothing changes. Nobody approves their own request or approves twice. A yes counts only while its giver holds the role they gave it in, and a partner's only from their current appointment: a former partner's yes, or one from before being named again, no longer counts, and that person may say yes again in their new role. Asking is the asker's yes only if they were an owner (either of the two owners) when asking. With no partner named nothing can be switched on (`PARTNER_NOT_SET`). A decision locks `platform_partner` (shared) and the voters' admin rows, so a partner or role change can't slip between the count and the switch. Typed word ON; 2 days to decide. | `live_switch_requests`, `live_switch_approvals`, `zella_platform_vote_counts`, `zella_platform_partner_named`, `zella_live_switch_request_on`, `zella_live_switch_decide`, `zella_live_switch_cancel`, `zella_live_switches` |
+| Change an AI model setting | A value from the owner kept allowed list (`ai_model_choices`, starting with the stored values), asked for with `ai.configure`; applied only when a Zella Voice owner who did not ask approves **and** the latest recorded evaluation run for that value passed (`NEEDS_PASSING_EVAL` otherwise). No evaluation runner exists yet, so no change can apply. | `ai_model_eval_runs` (written only by `zella_ai_model_eval_record`, for the future runner), `ai_model_change_requests`, `zella_ai_model_request`, `zella_ai_model_decide` (`sql/zella_ai_model_gate.sql`) |
+
+**Message only** (`zella_message_only`): the receptionist answers and takes messages, emergencies and transfers work;
+`zella_setup_disabled_tools` adds the booking, appointment change, caller update and follow up tools; `zella_prepare_sms`
+and `zella_prepare_email` refuse with reason `message_only`; a due automatic callback goes to `needs_review` (a person
+calls back; one for a do not call customer still closes as `do_not_contact` first) and a due follow up call is skipped with outcome `message_only`. Edge actions: `safety.ts` in
+`owner-provision-business`; screens: Users and access, Platform roles, System configuration (Live switches), AI
+providers. Asking for or deciding a second person's change, switching on, naming the partner and changing a model need
+a fresh authenticator code; switching off and asking to stop do not. The approvers read (`platform_approvers`), the
+access request list (`access_requests_list`) and deciding a live switch (`live_switch_decide`) or an access request
+(`access_request_decide`) pass the edge for their permission, or for an owner (either of the two owners) whatever their role
+(owner decision, 4 Dec 2026: the two owners approve whatever their role; `APPROVER_ACTIONS`, asked of
+`zella_platform_is_approver`), exactly as their database functions admit. The server key can still write a listed switch
+**off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
+open question for the owner in `docs/SCHEMA_STATUS.md`.
+
+### 18.5b AI and phone (owner decisions AP1 to AP12, AA4 to AA9, AA14 to AA16, 2 Dec 2026)
+
+One admin area, **AI and phone** (REQ-ADM-07), replaces Voice and numbers, AI receptionists, Providers and the AI and
+switch panels (AP1, AA16); Settings keeps only the provider keys. Built and tested on isolated copies, **not applied**
+(`docs/SCHEMA_STATUS.md`). Every read and action is one database function called by `owner-provision-business`
+(`aiphone.ts`, `safety.ts`, `providers.ts`, `settings.ts`) with the signed in admin as the actor; the database decides
+(NN-6). "An owner (either of the two owners)" is `zella_platform_is_approver` (§18.5a).
+
+| Part | Rule | Database |
+|---|---|---|
+| Today | One read: what waits for either of the two owners (number orders, moves, switch requests, asks to stop, AI rollouts, wrong fact verdicts) with who may decide; answer rate (none under 20 calls), failed calls and top reason, tool p95 against 800 ms (none under 100 finished tool calls), numbers needing attention; emergencies nobody handled (however old), unlinked numbers, numbers on closed businesses; the switch strip | `zella_aiphone_today` (`sql/zella_aiphone_today.sql`) |
+| Setup test calls (AA6, `COM-11`) | Live switch `setup_test_calls_live`, off by default, on only with both owners (one asks, the other approves). An admin with `businesses.manage` asks for a test call to a business **still in setup**, only to its own phone or its own Zella Voice number, at most 5 a day, with a reason; a dry run while the switch is off. Only recorded: nothing in the repository places a call. A request keeps the number called, not a key to the number, so a later number move is never blocked and the history stays with the business that asked. Synthetic test calls (AP8) keep their own switch, not built | `setup_test_calls`, `zella_setup_test_call_request`, `zella_setup_test_calls` (`sql/zella_setup_test_calls.sql`) |
+| Number orders (AP4, AA15) | A self signed-up business's first number is the exception: bought at once after payment and the ID check (owner, 4 Dec 2026, REQ-LC-03). Otherwise asked by `telephony.manage`; decided, placed, finished and resolved by an owner (either of the two owners), never the person who asked. Deciding needs an authenticator code entered in the last 5 minutes (`mfa_gate.ts`). The list says who may decide and who may resolve. Waiting 48 hours: one urgent alert to both again, every 48 hours; nothing approves itself | `zella_number_order_*`, `number_orders.reminded_at`, `zella_number_orders_remind`, job `zella_number_orders_remind` hourly, created off (`sql/zella_number_order_approvers.sql`) |
+| Number moves (AA14, R4) | Prepared by `telephony.manage` with the losing business's consent (who, how, when); approved by an owner (either of the two owners), not the preparer; a 24 hour hold; completed by an owner (either of the two owners) after it, the number arriving **paused** at the new business (its fallback answers until it is linked, AP3). Audited on both businesses; the list says who may decide, complete or cancel. Assigning a number (`number_assign`) never moves it to another business (409). No hold override is built | `number_moves`, `zella_number_move_prepare`, `_decide`, `_complete`, `_cancel`, `zella_number_moves` (`sql/zella_number_moves.sql`) |
+| Emergencies (AP9) | An emergency call not acknowledged by a person within 15 minutes alerts the business's team and on call again and raises an urgent platform alert, every 15 minutes, at most 4 times, checked again once each call is locked so overlapping runs never alert twice; acknowledging stops it. The list picks and shows waiting emergencies first | `emergency_ack_alerts`, `zella_emergency_ack_check`, job `zella_emergency_ack_check` every 5 minutes, created off; `zella_aiphone_emergencies` (`sql/zella_emergency_ack.sql`) |
+| Call samples (AP12, AA5, D6, `AI-17`) | Weekly (Monday to Monday, UTC): 2% of each live business's answered calls rounded up, at most 5, at most 200; regulated and other sensitive industries never. The queue shows no caller details; opening a transcript asks for a reason, is audited (`calls.sample_transcript_opened`) under the named permission `calls.content`, and is masked (numbers to the last 4, emails, the customer's name). Verdicts once, the note masked the same way; a wrong fact alerts the two owners, who read the weekly summary | `call_samples`, `zella_call_samples_build` (job Mondays, created off), `zella_call_samples`, `zella_call_sample_open`, `zella_call_sample_verdict`, `zella_call_samples_summary`, `zella_mask_call_text` (`sql/zella_call_samples.sql`) |
+| Find a call (AA5, `SUP-1`) | `support.manage` or `calls.content`, a reason every time, a business name or the caller's last 4 digits, at most 31 days, by when the call started (a call recorded up to 30 days late included); masked results, paginated; every search audited (`calls.searched`) | `zella_aiphone_call_search` (`sql/zella_call_search.sql`) |
+| Knowledge gaps (AA9, `TEN-8`) | Across businesses: counts per industry and per business only; question text stays inside one business | `zella_aiphone_knowledge_gaps` (`sql/zella_knowledge_gap_counts.sql`) |
+| Platform AI changes (AA4, AP11) | States only: proposed (`ai.configure`) → approved for a pilot by an owner (either of the two owners), not the proposer, only with a passing evaluation (`NEEDS_PASSING_EVAL`; no runner exists, so it stays blocked) → one live, non-regulated pilot business → 5% for 48 hours, held automatically on a reported regression (also while awaiting the owner, so a late report still holds it) → awaiting the owner → approved for every business. The list shows every open rollout first, then the latest 50 closed. Nothing is applied to a receptionist | `ai_change_rollouts`, `zella_ai_rollout_*`, `zella_ai_rollouts_tick` (job hourly, created off), `zella_ai_rollouts` (`sql/zella_ai_rollouts.sql`) |
+| Provider rates (AP10, O3) | Seen and added only by the two owners; other admins see calls and minutes with no money keys | `zella_provider_rates`, `zella_provider_rate_add`, `zella_voice_usage` (`sql/zella_provider_rates.sql`) |
+| Spam labels (AP5, AA7) | A manual "reported as spam" flag per number and "request a new number"; no provider monitoring. Not built yet | — |
+| Texting registration (AA8, LO12) | Per business, covering every number; shown on each number row | existing per business record |
+
+Every timed job above is created switched off; each needs the owner's approval to switch on (ARC-5, NN-3).
+
+**Screens** (`web/src/admin/aiphone/`, the approved mock-up MA1; pure rules in `web/src/admin/aiPhone.js`, tested in
+`web/tests/aiPhone.test.mjs`). One sidebar item at `/ai-phone/<view>`, with `/ai-phone/numbers/<id>` and
+`/ai-phone/calls/<id>` for one item; `/agents` and `/voice/*` forward there, and Settings keeps only **Provider keys**
+(`/settings/ai/keys`; the old AI and Voice and numbers Settings pages forward, `settings/moved.js`).
+
+| View | Reads | Asks the database to |
+|---|---|---|
+| Today | `aiphone_today`, `zella_admin_voice_overview` (provider health for the outage banner) | decide a number order, a number move or a switch request (Waiting for you); search calls with a reason (`call_search`) |
+| Numbers | `zella_admin_numbers`, `zella_admin_voice_overview` (counts), `provider_overview`, `number_moves_list`, `setup_test_calls` | assign, link, pause, resume, release, prepare a move, ask for a setup test call, ask to buy or release, decide, complete and cancel moves (`number_move_cancel`, so a stale approved move never blocks the number). Texting registration status: **planned**, not shown (no server read yet) |
+| Receptionists | `ai_models`, `ai_rollouts`, `agents_list`, `zella_admin_routing_get`, `agent_deliveries` | propose, approve, reject, pilot, widen and cancel a platform AI change; save call routing |
+| Calls | `zella_admin_voice_overview`, `zella_admin_calls`, `zella_admin_call_detail` (transcript audited, `telephony.manage`) | nothing. The step by step call explainer: **planned**, not shown (no server read yet) |
+| Quality | `call_samples_summary` (owner and partner) or `call_samples` (`calls.content`), `emergencies_list`, `knowledge_gaps_overview`, `zella_admin_eval_overview` | open a sample with a reason, record a verdict, run a business's knowledge tests |
+| Providers | `zella_admin_voice_overview`, `provider_overview`, `usage_summary`, `voice_pricing_list` (owner and partner), `provider_errors` | add a price (owner and partner, US dollars) |
+| Switches | `live_switches`, `zella_admin_scheduler_health` | turn off (either owner, OFF and a reason), ask to stop (other admins), ask to turn on, decide, cancel, dismiss an ask, message only |
+
+Not built yet, shown in words and never as a number: daily answer rate, failures by reason, tool latency per tool,
+calls at once and businesses near their limit, the step by step call explainer, abuse signals, spam flags, each
+number's monthly cost and texting registration status. Each needs a server read first (`NN-11`).
+
+### 18.6 Create Business (REQ-ADM-03)
+
+```mermaid
+flowchart TD
+  s([Start: idempotent draft]) --> b[1 Business<br/>name · industry · time zone ·<br/>contact · address · locale]
+  b --> o[2 Owner & verification<br/>owner email · documents]
+  o --> h[3 Hours, services, prices<br/>entered by the business · booking rules]
+  h --> t[4 Team & roles<br/>optional]
+  t --> r[5 AI receptionist<br/>voice · greeting · rules ·<br/>transfers · escalation]
+  r --> k[6 Knowledge<br/>minimum set D-24]
+  k --> p[7 Phone<br/>new · port · forward ·<br/>outbound caller ID · fallback number]
+  p --> i[8 Integrations<br/>calendar · lead sources · store]
+  i --> c[9 Communication settings<br/>SMS/email · consent policy ·<br/>missed-call follow-up ·<br/>lead calls · templates]
+  c --> a[10 Automations<br/>each rule on/off + settings]
+  a --> pl[11 Plan & billing<br/>Core · Nova · Apex from the price list,<br/>or a Custom request · trial only by an approver]
+  pl --> rv[12 Review & readiness<br/>server-computed checklist]
+  rv --> act{All required<br/>checks pass?}
+  act -- no --> save[Saved; resume later]
+  act -- yes --> inv[Invite owner → email sent] --> test[Activation tests REQ-LC-14] --> live[Go live]
+```
+
+| Concern | Requirement |
+|---|---|
+| Save, resume, duplicates | Every step is saved server-side; the draft resumes at the first incomplete step. A creation key prevents a second business on a double submit. A duplicate name, phone or domain shows a warning. |
+| Validation | Server-side per step; nothing is written to live tables until the step's checks pass. |
+| Failure and rollback | Each step is atomic. A failed invite leaves the business inactive and retryable. A draft with no change for 30 days (platform setting `draft_abandon_days`) shows as Abandoned on Settings, Business onboarding and raises one alert; it is never deleted automatically, a person uses Delete draft [D-30, recommended default until the owner decides]. |
+| Audit | Every step and every change is audited. |
+| Provider readiness | Numbers, calendar and lead sources are each checked, with a clear "not set up yet" state. |
+| Test call and message readiness | Part of the activation tests before go-live. |
+| Plan & billing (step 11) | The plan, price, setup fee, allowances, caps and trial chosen here are what the owner sees after creating their password, before paying (REQ-BIL-29). Recording and transcripts are chosen here too (REQ-BIL-48). Safeguards: profit warning, sensible limits and a review screen before the invite (REQ-BIL-55–57). Built (not deployed) as the wizard's **Plan & pricing** step (step 9 of today's 10-step wizard, which combines some of the steps above); `owner-provision-business` refuses to finish setup and invite the owner without a saved plan. |
+
+**Setup state in one read (Setup builder, admin redesign screen 3):** `zella_admin_setup_state(p_business_id)`
+(`sql/zella_admin_setup_state.sql`; businesses.view, the permission of `setup_load`, and a two step sign in) returns
+every step's saved values, the progress (onboarding status and provisioning steps), whether a plan is saved (no
+prices), the readiness ladder (`zella_business_readiness`) and the go-live checks `setup_finish` makes from saved data,
+in one read that writes nothing. It never returns file paths, the inbound email token or the creation key. `setup_load`
+stays for older web apps (DB-6). The go-live checks are still decided in the edge when setup is finished
+(`owner_invite.ts`); until `setup_finish` reads them from the database, both must change together (ARC-7). The map of
+every setup action, its permission, audit and where its rules live is `docs/admin/SETUP_BACKEND_MAP.md`. Built, not
+applied.
+
+**Each setup save is one transaction, server only (owner decisions, 3 Dec 2026):** the wizard's nine saves
+(business, owner, operations, team, receptionist, integrations, spam, automations, terminology) are database functions
+(`sql/zella_setup_saves.sql`: `zella_setup_save_*`), granted to the service role only. The edge function checks the
+admin's own session, businesses.manage and the two step sign in (MFA is enforced there), then calls the save with the
+service key, naming the admin as `p_actor`. The save re-checks that `p_actor` is an active platform admin with
+businesses.manage (by user id, fail closed), locks the business row, writes the step's data, merges only its own marker
+into `businesses.setup_data.saved_steps` and writes its audit row, all in one transaction: a failure anywhere leaves
+nothing saved. The audit row says what was saved: read back from the rows for the terminology, integrations,
+automations, receptionist and spam saves; for the business save, the after values are the cleaned request fields it
+just wrote (contact fields named only), and the before values come from the locked row. The request's IP and user agent are
+stored marked as client reported. The request's claims are never changed: the functions a save calls see the server,
+as when the edge function called them itself. For the inner audit writers the save sets the transaction local setting
+`zella.actor` (cleared before it returns); `sql/zella_setup_actor.sql` makes `zella_audit_privileged`,
+`zella_set_report_schedule`, `zella_setup_language_apply` and the knowledge version and item writers fall back to it (`zella_request_actor()`) when
+there is no signed in user. The automation definitions are built in the edge and the switch
+`ZELLA_AUTOMATIONS_START_ON_SAVE` is passed in; the save checks them (a real true or false; each action only a type) and
+`zella_setup_automation_status` decides each status (BIZ-07). A creation key whose business is still a draft returns it
+unchanged; one whose business went past the draft stage is refused (CREATION_KEY_USED). After the save commits,
+`zella_setup_live_sync` (server only) carries the transfer and fallback numbers (`zella_setup_transfer_patch`,
+`zella_setup_fallback_patch`) and the language to the live receptionist; its problems are a warning, never a failed save.
+Review fixes (PR #167 and #182 reviews, 4 Dec 2026): a transfer number is setup's own only while it still equals
+`transfer_number_from_setup` (a number changed in admin call routing is never replaced); the Phone choices without
+their spam settings neither record a marker nor move the ladder; a team member is matched by its id (as a UUID, never
+named twice) or by the client key the wizard gave a new member (`setup_data.team_keys`), never by name and email; a
+revoked owner invitation is left as it is; the Business save names a changed website without its URL; a save whose
+answer was lost is reported as not confirmed (`SAVE_UNCONFIRMED`), never as rolled back; and the early automations
+on/off save records no setup step.
+Owner decisions of 4 Dec 2026: the Phone save writes its spam settings in the same transaction and only then records
+the Phone marker (a spam save alone records it only once the Phone choices are saved), so a reopened draft never skips
+an unapplied spam setting; the owner, Phone and receptionist saves mark their step in `setup_data.live_sync_pending`,
+which a live sync with no warning clears, and the wizard says "Saved. The receptionist update isn't confirmed yet." while
+one is pending; the card on the Businesses list and the wizard reopen a draft at the same step (`savedResume`, read for
+the list by `zella_admin_setup_resume`). Prerequisites and deploy order: SCHEMA_STATUS.md.
+
+---
+
+# Part E: Operations
+
+## 19. Integrations
+
+**REQ-INT-01 Provider adapter contract:** one adapter per provider with:
+- a switch, with dry-run behaviour when off;
+- credentials in Vault or the worker credential store, never in code or logs;
+- timeouts;
+- one shared module that maps provider results to Zella Voice outcomes;
+- signature verification for inbound events;
+- a health check;
+- an exit plan.
+
+| Provider type | Choice | Notes |
+|---|---|---|
+| Voice orchestration | Vapi | inbound assistant per call; outbound assistant per business; server tools |
+| Phone numbers / carrier | **Telnyx**: a dedicated number per business and location, either published as the business line or used as the forwarding target (D-07) | caller-ID and SMS registration per business, one texting registration covering every number of the business (owner decisions LO12 and AA8); spam labels are a manual "reported as spam" flag per number with "request a new number", no provider check or new provider for now (owner decisions AP5 and AA7) |
+| SMS | Telnyx (planned) | A2P 10DLC or local equivalent before live; delivery receipts required |
+| Email | Resend | verified domain; inbound domain; events |
+| Calendars | Google, Microsoft | OAuth, push notifications preferred |
+| Lead sources | Google Ads lead forms, Meta lead ads, website forms | per-business keys / connections |
+| Store | Shopify | order lookup only |
+| Reviews | Google Business Profile | owner-approved replies |
+| AI model | Anthropic (through Vapi for voice; direct for drafts and insights) | caps per business; never trains on customer data |
+| Payments | **Stripe** (D-34), pending the account check in D-51 | Stripe hosted Checkout, embedded in our Pay page in Stripe's iframe (owner, 27 Nov 2026), and saved cards; from inside the CRM "auto charge plus Pay now" (owner, 27 Nov 2026): the saved card is charged on the renewal date, an open invoice can be paid now in Stripe's Payment Element on its own payment (also from the emailed link `/pay/invoice/<id>`, owner only), the card is updated in Stripe's Customer Portal, and packs are bought on the saved card, also as add ons charged separately right after Pay now, each Pay behind a required "I agree" box recorded by the server (`docs/PAYMENTS_ARCHITECTURE.md` §6.11, §6.12); signed, idempotent webhooks; no card data in Zella Voice. The existing billing webhook already verifies Stripe signatures and stays off; switching payments on needs the owner's approval |
+| Speech (through Vapi) | voices and transcription chosen in settings (AI-19), e.g. ElevenLabs, Deepgram | reached only through Vapi; listed as sub-processors |
+| Messaging apps | Meta: WhatsApp Business, Instagram, Messenger [D-39] | same rules as SMS: consent, opt-out, contact hours, one reply per inbound message; WhatsApp templates approved by Meta; per-business connection; signed webhooks |
+| Push notifications | Web Push to the installed web app [D-40] | the encrypted payload holds no personal data, only a title and a link to the item; the push service the phone's browser uses still sees the subscription and message metadata (timing, size); SMS and email stay the fallback |
+| Monitoring | external uptime, log drain, pager [D-31] | outside the platform; logs hold no personal data (PRV-7) |
+
+---
+
+## 20. Security and privacy
+
+| Area | Requirement |
+|---|---|
+| Isolation | §6 (ISO, REQ-DB-ISO, REQ-COM-ISO, REQ-VOX-ISO, REQ-APT-ISO, REQ-AUT-ISO); cross-tenant tests §6.12 for every table, view, function and endpoint |
+| Row security | on every table; tables meant for the server only have no client policies and no grants |
+| Storage | private buckets; per-business paths; content inspection before files are usable |
+| Realtime (if used) | subscriptions are filtered by RLS only; no broadcast of tenant data |
+| Definer functions | pinned search path; role check first; an automated test fails on any definer function without a role check that is not on the public allow-list |
+| Service contexts | a null user is trusted only for the server role; anonymous API requests never pass a role check |
+| Service credentials | edge secrets and the worker credential store only; worker accounts protected by MFA, with a minimal number of people; consider scoped database roles for workers |
+| Webhooks | signatures over raw bytes, timestamp windows, replay tables |
+| Caller identity | REQ-ID-01 |
+| Contact policy | REQ-MSG-01 before every contact |
+| Link tokens | 256-bit random, hashed at rest, single purpose, expiry, revoked when the underlying item changes, never logged |
+| AI | prompt-injection treated as hostile input; tools re-check permissions; no secrets or other customers' data in prompts; eval cases include injection attempts |
+| Sensitive industries | transcripts never to staff; private fields separate; previews never reveal the relationship; drafts for follow-ups |
+| Recordings and transcripts | **Call recording is off** until recording-consent rules, caller disclosures and business settings have been reviewed [D-27]. Access logged; tenant-isolated; deletion requests supported. |
+| Retention (REQ-PRV-01) | Defaults, configurable per platform and per industry; **legal review before launch** (some regulated industries may need longer periods for certain records): **call recordings 90 days** (owner, 18 Nov 2026, §23.1c; was 30), **transcripts 90 days**, **message bodies 2 years**, **audit and security logs 7 years** (unless the applicable legal policy requires otherwise), **a cancelled business's data deleted 30 days after cancellation**, after a final export offer (only audit and security records, which hold no message bodies, transcripts or recordings, are kept to the end of their own retention: deleting a business never deletes its audit history, whose rows keep with `business_id` set to null, and the row recording the deletion keeps the business id and name (ACC-10, owner 16 Nov 2026); anything under an active **legal hold**, including message bodies, transcripts and recordings, is kept until counsel releases the hold; both are readable only through audited platform functions). Deletion is a scheduled job that reaches tables, files and provider copies where possible, with legal hold respected. |
+| Audit | append-only; privileged actions; support access |
+| Retention and deletion | scheduled deletion per data class; legal hold; deletion reaches files and provider copies where possible. **A legal hold always wins over provider recording deletion** (owner, 4 Dec 2026, #220): a hold stops queued deletions at once, and a deletion already in progress at the provider raises a team alert for a person to check. To be rebuilt as a new migration, never by editing an applied one (`DB-7`) |
+| Booking codes in message history | The stored record of a sent text or email stays exactly as sent (a true record); the booking confirmation code is masked when shown (for example ••••). History is never rewritten (owner, 4 Dec 2026, #222) |
+| Erasure and resolution notes (`PRV-5`) | Customer erasure clears `customer_requests.resolution_note` from PR #215 on (`sql/zella_erase_customer_resolution_note.sql`, merged 4 Dec 2026, not applied). Notes left on customers erased **before** #215 are cleaned up by a separate, owner-approved change (owner, 4 Dec 2026): a dry run first (counts per business, never contents), then the owner approves, then it clears only the resolution notes of customers already erased and writes an audit record (`DB-13`); applied after #215's migration. Built by a separate agent; not built yet |
+| Backups | point-in-time recovery; quarterly restore drill; a restore never re-sends messages (dedupe keys and a "restored" flag on work items) |
+| Support access | ticket-linked, time-limited, visible to the business, audited |
+| Rate limiting | every public entry point |
+| Spam false positives | only explicit lists block; automatic restriction needs several signals and is temporary and reversible |
+| Export and offboarding | owner export; deletion schedule |
+| Professional review | legal review is needed for calling and texting rules per country, recording consent, sensitive industries, data residency and retention. No compliance is claimed by this document. |
+
+---
+
+## 21. Reliability, observability, delivery
+
+| Topic | Requirement |
+|---|---|
+| Service levels | voice path 99.9% monthly; tool DB step p95 < 800 ms; messages sent within 5 min of due 99% of the time; web 99.5% (rulebook REL-1) |
+| Recovery | RPO ≤ 5 min, RTO ≤ 1 h voice, ≤ 4 h other |
+| Degradation | DB down → standby assistant takes messages; workers down → queues hold work; provider down → kill switch + clear status |
+| Idempotency and outbox | §8 |
+| Correlation | one correlation ID from the first event (call, lead) through every work item, attempt, message and timeline entry |
+| Metrics | answered rate, abandon rate, time to answer, AI resolution rate, tool latency/errors, booking success, speed-to-lead, attempts per lead, messages by status, queue depth and oldest due, dead letters, cost per call, per business and platform-wide |
+| Alerts | grouped, actionable, routed to an external pager for Sev1 (calls not answered, data exposure, wrong messages at scale) |
+| Environments | local isolated DB; hosted **staging** (Supabase + workers + test numbers); production. Each has its own credentials. |
+| Test fixtures from production (UI-35, owner 16 Nov 2026) | Production **configuration**, never customer data, may be copied into test fixtures, read only, through an allowlist of tables and columns (industries, modules, presets, platform templates, settings keys). Anything not on the allowlist is never copied; no secrets, no business rows. |
+| CI | every pull request runs lint, build, unit tests, function checks, worker tests, database security suite and the migration apply/rollback rehearsal |
+| Migrations | one file per change, idempotent, version-guarded, with rollback; a migration ledger table written by each migration |
+| Deploys | owner-approved, one at a time; verify the deployed version equals the reviewed source; smoke test after |
+| Kill switches | per channel, per business, per automation, platform-wide |
+
+### 21.1 Scaling from 1 to 10,000 people
+
+The platform behaves the same whether one owner or 10,000 people (owners, staff, platform admins) are using it at
+once, and whether one call or hundreds arrive together. Nothing in the design holds per-user state on a server, and
+every tenant query touches only one business's rows.
+
+```mermaid
+flowchart TB
+  people[1 … 10,000 people<br/>admin + CRM] --> cdn[Cloudflare CDN<br/>static app cached at the edge]
+  people --> edge[Edge functions<br/>stateless · scale out automatically]
+  callers[Callers] --> vapi[Vapi + Telnyx] -->|signed events| edge
+  prov[Stripe · Resend · Telnyx<br/>webhooks, bursts] -->|signed| edge
+  edge -->|insert only, fast ack| q[(Inbox · outbox ·<br/>work items)]
+  edge --> pool[Connection pooler<br/>transaction mode]
+  pool --> pg[(Postgres primary<br/>RLS · tenant indexes ·<br/>per-business balance rows)]
+  q --> wk[Workers<br/>claim with SKIP LOCKED · leases ·<br/>scale by adding workers]
+  wk --> pg
+  wk --> ext[Providers<br/>timeouts · idempotent receipts]
+  pg -. when load requires .-> rr[(Read replica<br/>reports · exports · analytics)]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-SCL-01 | **Stateless compute.** Edge functions and workers keep no per-user state between requests, so adding instances adds capacity. Sessions are verified on every request (REQ-ISO-01). |
+| REQ-SCL-02 | **Static web apps on the CDN.** The admin and CRM are static builds served from Cloudflare; the number of people never adds server load for page delivery. |
+| REQ-SCL-03 | **Pooled database connections** in transaction mode for every edge function and worker; no long-lived connection per user. |
+| REQ-SCL-04 | **Tenant-scoped indexes.** Every table read by a business is indexed on `business_id` (plus its time or status column where lists are paged). New queries are checked with `EXPLAIN` in review; list endpoints are paged with keyset cursors, never offset. |
+| REQ-SCL-05 | **O(1) hot paths.** What a call or message needs at the moment it happens (minutes left, contact limits, business status, assistant config) is read from one indexed row per business, maintained in the same transaction as its ledger entry; never by summing history. Locks on those rows are per business, so businesses never wait for each other. |
+| REQ-SCL-06 | **Fast acknowledgement, async work.** Webhooks and provider events are verified, inserted into an inbox with a unique event key, and acknowledged; workers apply them. Bursts are absorbed by the queue, not by the request path. |
+| REQ-SCL-07 | **Queues that scale out:** claim with `FOR UPDATE SKIP LOCKED`, leases, back-off and dead-letter (§8). More workers means more throughput with no double processing. |
+| REQ-SCL-08 | **Fairness.** Per-user and per-business rate limits on write endpoints and per-business caps on queued work, so one busy business cannot slow another (`ISO` principles). |
+| REQ-SCL-09 | **Large tables** (usage ledger, money ledger, messages, audit) are partitioned by month once they pass about 10 million rows; retention jobs drop or archive whole partitions. PostgreSQL enforces a unique key only within one partition, so any key that must be unique for all time (usage idempotency keys) lives in a small **non-partitioned key registry** written in the same transaction (usage keys; money-ledger operation keys, including postings with no provider ID such as service credits). Inbox tables that dedupe provider events (`billing_events`) are not partitioned. |
+| REQ-SCL-10 | **Heavy reads off the primary:** reports, exports and analytics move to a read replica when load requires, so they never slow calls or payments. |
+| REQ-SCL-11 | **Realtime only where needed,** filtered by row security, with bounded subscriptions per page. |
+| REQ-SCL-12 | **Workflow capacity:** time-critical and high-volume jobs (billing, dispatch, reconciliation) run as database-claimed workers, not as n8n runs. n8n Cloud Starter allows about 2,500 runs a month (`docs/MEMORY.md`), so it carries only low-volume workflows until it moves to a larger plan. |
+| REQ-SCL-13 | **Load-tested before launch** in staging with synthetic data: 10,000 virtual CRM users, 1,000 webhooks a minute, 500 call finalisations at once. Targets: CRM reads p95 < 300 ms, webhook acknowledgement p95 < 200 ms, entitlement check p95 < 20 ms, queue age < 60 s. |
+
+**Capacity stages** (each step is triggered by measured load, not by date):
+
+| Stage | People at once | Changes |
+|---|---|---|
+| Pilot | 1–50 | current setup; pooler on; slow-query log reviewed weekly |
+| Launch | 50–1,000 | billing and dispatch workers outside n8n; indexes verified with `EXPLAIN`; alerts on queue age and p95 latency |
+| Growth | 1,000–10,000 | larger database compute; read replica for reports; monthly partitions on the ledgers and events; more workers; n8n on a larger plan or replaced for high-volume flows |
+
+The payment-specific design (idempotency layers, webhook inbox, outbox, reconciliation) is detailed in
+`docs/PAYMENTS_ARCHITECTURE.md` (draft for the owner's review).
+
+**Test plan (acceptance):**
+- two-business isolation;
+- inbound call on a real test number;
+- outbound: answered / no answer / busy / voicemail / invalid / failure / unknown;
+- attempt limits and windows;
+- opt-out mid-sequence;
+- reply before the next attempt;
+- duplicate lead events;
+- missed-call text once;
+- failed SMS and email bounce;
+- booking concurrency;
+- external calendar conflict;
+- reschedule cancels reminders;
+- waitlist acceptance race;
+- DST reports;
+- voice provider failure;
+- worker outage and recovery;
+- business paused with queued work;
+- plan and entitlement changes;
+- admin permission failures;
+- backup restore without duplicate sends;
+- dispatcher back-off with new work.
+
+---
+
+## 22. Industry-driven platform
+
+**Principle (REQ-IND-00):** Zella Voice has one codebase and **28 industry configurations**. Everything a business
+sees and everything the platform does on its behalf is driven by its industry's configuration, and then by the
+business's own permitted customization. No screen, rule or automation contains an `if industry = …` branch. Adding an
+industry, or changing one, is a reviewed configuration change, not new code.
+
+### 22.1 What an industry drives
+
+| Area | Driven by the industry | Business may customize |
+|---|---|---|
+| **CRM modules** | which modules exist, which are on by default, which are required, which are unavailable | turn optional modules on or off |
+| **Terminology** | the words for customer, appointment, staff, service, location, record types (patient, client, guest, diner; appointment, visit, reservation, job, class, stay, consultation) | rename within the allowed set |
+| **Booking model** | how bookings work: staff appointment, restaurant table or covers, field job with arrival window, class with capacity, room stay, consultation, viewing, or no bookings | settings within the model (durations, buffers, notice, capacity) |
+| **Record types** | the industry objects, their fields, statuses (pipelines), unique fields, private fields, files | add fields and statuses; never remove required or private-field protections |
+| **Services** | default services, durations, resource needs | prices (always entered by the business), names, durations |
+| **Resources** | default resource kinds (stylist, chair, technician, vehicle, table, room, class) | the actual staff, tables, rooms |
+| **Automations** | default automation rules and their timing | switch each on or off; settings within limits |
+| **Messages** | default templates per channel and language; message policy (welcome, follow-ups, review requests, drafts-only) | wording, except protected compliance content |
+| **AI receptionist** | tools offered, safety lines, emergency script, questions to ask before booking, knowledge checklist, evaluation cases | greeting, tone, business knowledge |
+| **Today and reports** | which cards appear on Today; which KPIs each report shows | choose among the industry's KPIs |
+| **Privacy and retention** | sensitivity class, transcript access, preview rules, retention overrides, legal-review gate | shorten retention only |
+| **Onboarding** | Create Business steps and required fields for the industry | — |
+
+### 22.2 Configuration model
+
+```mermaid
+flowchart LR
+  P["Platform defaults<br/>modules catalogue · base templates ·<br/>contact ceiling · safety baseline"] --> I["Industry configuration v N<br/>modules · terminology · booking model ·<br/>record types · services · automations ·<br/>templates · AI profile · KPIs · policies"]
+  I --> B["Business customization<br/>allowed overrides only,<br/>each marked as customized"]
+  B --> E["Effective configuration<br/>computed in the database,<br/>read by the app, AI and workers"]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-IND-01 | Industry configuration is **data** in platform tables: `industries`, `modules` (catalogue), `industry_modules`, `industry_record_types`, `industry_services`, `industry_automation_presets`, `message_templates` (industry scope), `industry_ai_profiles`, `industry_kpis`, `ai_eval_cases` (industry scope). |
+| REQ-IND-02 | Industry configuration is **versioned**. Each business records the version it was set up from. |
+| REQ-IND-03 | **Create Business applies the industry**: it copies the industry's defaults into the business's own rows (modules, record types, services, automations, terminology), each marked with its source industry and version and `customized = false`. All of this happens in one transaction. |
+| REQ-IND-04 | **Industry upgrades**: when a new industry version is published, businesses receive new defaults and updated, uncustomized items. Anything the business customized is kept and listed for review. Upgrades are previewed, applied per business, audited and reversible. |
+| REQ-IND-05 | **Effective configuration is computed in the database** (`effective_config(business)`), never assembled in the UI. The web app's navigation, labels and forms, the AI receptionist's tools and prompt, and the workers' rules all read it. |
+| REQ-IND-06 | **Three checks for every module action**, enforced in the database: the industry offers the module, the business has it on, the member's role allows it. The UI hides what fails; the server refuses it anyway. |
+| REQ-IND-07 | **Record screens are generated** from the record type's definition: fields, statuses, required fields, private fields, files, links to customers and bookings. There is no hand-built page per industry. |
+| REQ-IND-08 | **Booking UI and AI booking follow the booking model**: staff picker and services for appointments; party size and table or covers for restaurants; arrival window and job details for field services; spots for classes; check-in and check-out dates for stays; none for e-commerce. |
+| REQ-IND-09 | **Regulated overlay**: industries marked regulated get stricter defaults that a business cannot loosen: drafts-only follow-ups, no automatic review requests, transcripts never to staff, relationship-neutral message previews, legal-review gate before outbound calling, texting or recording. |
+| REQ-IND-10 | **Quality per industry**: every industry has its own AI evaluation set and an automated "industry journey" test (§21) that creates a business of that industry and runs intake, booking, records, messages and privacy checks. An industry launches only when both pass and a pilot business signs off. |
+| REQ-IND-11 | **Industry change for an existing business** is a platform-admin action with a preview: modules and record types of the new industry are added; data is never deleted; incompatible items are listed for the owner. |
+
+### 22.3 Booking models
+
+| Model | Resource used | What a booking holds | Industries (proposed defaults) |
+|---|---|---|---|
+| `staff_appointment` | staff, chair, room | service, staff member, start, duration | Beauty & Salon, Spa & Wellness, Pet Care & Veterinary, Dental, Healthcare, Automotive, Photography & Events |
+| `table` | tables or a covers area | party size, table or combination, turn time | Restaurant |
+| `field_job` | technicians, vehicles | address, arrival window, job type, crew | HVAC, Plumbing, Electrical, Home Services, Cleaning Services, Landscaping & Lawn Care, Pest Control, Property Management |
+| `class` | class with capacity | spots taken | Fitness, Education, Childcare (sessions or tours) |
+| `stay` | rooms | check-in and check-out dates, guests | Hospitality |
+| `consultation` | advisor | topic, advisor, start | Legal, Financial Services, Insurance, Professional Services, Travel |
+| `viewing` | agent | property, start | Real Estate |
+| `none` | — | no bookings; orders and enquiries only | E-commerce |
+| `general` | staff | service, start | Other |
+
+### 22.4 The 28 industry configurations (proposed defaults, to validate with pilot businesses)
+
+Terminology is shown as customer / booking / staff. "Regulated" industries use the overlay in REQ-IND-09.
+
+| # | Industry | Terminology | Booking model | CRM modules on by default (beyond the core) | Record types | Key automations | AI receptionist focus | Regulated |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Beauty & Salon | client / appointment / stylist | staff_appointment | check-in, waitlist, reviews | client preferences, colour formula | confirmation, reminders, rebook nudge, review request | service and stylist choice, any available stylist | no |
+| 2 | Spa & Wellness | client / appointment / therapist | staff_appointment | check-in, waitlist, packages | treatment notes, packages | reminders, intake form, rebook | treatment questions, couples bookings | no |
+| 3 | Fitness | member / class / instructor | class | classes, waitlist, memberships | memberships, member ID (private) | class reminders, waitlist offers, renewal | class schedule, spots left | no |
+| 4 | Restaurant | guest / reservation / host | table | tables, waitlist | party notes, allergies | confirmation, reminder, no-show follow-up | party size, table or covers availability, opening hours | no |
+| 5 | Hospitality | guest / stay / front desk | stay | rooms, check-in | stays, room preferences | pre-arrival, check-out thank-you | dates, room types, policies | no |
+| 6 | Travel | traveller / consultation / agent | consultation | trips | trips, documents | follow-up on quotes | enquiries, callbacks | no |
+| 7 | Education | student / class / teacher | class | classes, enrolments | enrolments, student details (private) | class reminders, enrolment follow-up | schedules, enrolment questions | no |
+| 8 | Childcare | parent / tour or session / staff | class | enrolments, check-in | children (private), guardians | tour reminders | tours, availability, never children's details | **yes** |
+| 9 | Pet Care & Veterinary | pet owner / appointment / vet or groomer | staff_appointment | pets, check-in, reminders | pets, vaccinations | vaccination and service-due reminders | which pet, emergency triage script | no |
+| 10 | Dental | patient / appointment / dentist | staff_appointment | recalls, check-in | patient record (private), recalls | recall reminders (drafts for follow-ups) | booking, emergencies, no clinical advice | **yes** |
+| 11 | Healthcare | patient / appointment / provider | staff_appointment | check-in | patient record (private) | reminders (drafts for follow-ups) | booking, emergencies, no medical advice | **yes** |
+| 12 | Legal | client / consultation / attorney | consultation | matters, intake | matters (private), conflicts check | consultation reminders | intake questions, no legal advice, confidentiality | **yes** |
+| 13 | Financial Services | client / consultation / advisor | consultation | accounts | client profile (private) | consultation reminders | booking, no financial advice | **yes** |
+| 14 | Insurance | policyholder / consultation / agent | consultation | policies, claims | policies (unique number), claims | renewal reminders | quotes, claims intake, no advice | **yes** |
+| 15 | Professional Services | client / consultation / consultant | consultation | projects, quotes | projects, quotes | quote follow-up | enquiries, booking | no |
+| 16 | Real Estate | lead / viewing / agent | viewing | listings, leads | listings, viewings | speed-to-lead call, viewing reminders | property questions, viewing booking | no |
+| 17 | Property Management | tenant or owner / job / technician | field_job | properties, maintenance, dispatch | properties, units, maintenance requests, access codes (private) | job status updates | maintenance intake, emergencies | no |
+| 18 | HVAC | customer / job / technician | field_job | dispatch, recurring visits, quotes | equipment, service agreements, jobs | service-due, quote follow-up, job status | emergency vs routine, arrival windows | no |
+| 19 | Plumbing | customer / job / plumber | field_job | dispatch, quotes | jobs, properties | quote follow-up, job status | emergencies (leaks), arrival windows | no |
+| 20 | Electrical | customer / job / electrician | field_job | dispatch, quotes | jobs, properties | quote follow-up, job status | safety triage, arrival windows | no |
+| 21 | Home Services | customer / job / technician | field_job | dispatch, quotes | jobs, properties | quote follow-up | job intake, arrival windows | no |
+| 22 | Cleaning Services | customer / visit / cleaner | field_job | recurring visits, dispatch | properties, access codes (private) | recurring visit reminders | frequency, access instructions (never read aloud) | no |
+| 23 | Landscaping & Lawn Care | customer / visit / crew | field_job | recurring visits, seasonal | properties | seasonal reminders | service area, recurring schedules | no |
+| 24 | Pest Control | customer / treatment / technician | field_job | recurring visits | properties, treatments | treatment reminders | pest type, safety notes | no |
+| 25 | Automotive | customer / service appointment / technician | staff_appointment | vehicles, quotes | vehicles (unique VIN), repair orders | repair status updates, service-due | vehicle details, status of repair | no |
+| 26 | Photography & Events | client / booking / photographer | staff_appointment | events, quotes | events, contracts | quote follow-up, event reminders | date availability, packages | no |
+| 27 | E-commerce | customer / order / support | none | orders | orders (store link) | order status replies | order lookup, returns policy; never books | no |
+| 28 | Other | customer / appointment / staff | general | core only | — | confirmation, reminders | general enquiries, booking | no |
+
+The **core modules** every industry has: Today, Customers, Leads, Calls, Callbacks, Inbox, Calendar (except E-commerce),
+Knowledge, Automations, Reports, Team, Settings.
+
+### 22.5 Launch approach (US)
+
+- **Lower-risk industries launch first.**
+- **Regulated industries** (Healthcare, Dental, Legal, Financial Services, Insurance, Childcare) launch one by one,
+  only after legal review of outbound calling, texting and recording for that industry, with the regulated overlay
+  (REQ-IND-09) on.
+- **An industry is ready when** its configuration is complete, its evaluation set and industry journey test pass
+  (REQ-IND-10), and a pilot business has run it live and signed off.
+
+## 23. Decisions
+
+### 23.1 Decided by the owner (9 Nov 2026)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-01 | Lead calls are made by the **AI**. If the person asks for a human, the call is transferred to the owner or the people each business chooses. | §13.3, REQ-VOX-06 |
+| D-02 | Lead calls: first call about **1 minute** after an eligible lead arrives (or the next opening). Attempts per sequence **come from the plan** (2 until plans exist), about **2–3 h** apart. **One contextual message** after each unsuccessful attempt. Then **Unreachable** plus a staff task; never deleted; reopenable. | §13.3–13.7 |
+| D-03 | **Contact hours (REQ-MSG-07):** calls in business hours (24/7: 08:00–21:00); replies and customer-caused messages immediately; post-call follow-ups in the calling window; reminders 07:00–21:00, moved earlier; other service messages and marketing 09:00–19:00. **Time zone (changed 2 Dec 2026, §23.1e):** every window is on the business's (or location's) clock; when the recipient's zone is known, the 07:00 to 21:00 night check applies there too, except to replies and customer-caused messages (AA25). Before 2 Dec this was the recipient's zone when known, else the business's. | §9.3, §23.1e |
+| D-23 | **Frequency (REQ-MSG-08):** quantities come from the business's **plan**, within a platform contact ceiling the plan cannot raise. Until plans exist: 2 attempts per sequence (one message after each), one unprompted message per day, one check-in per visit. Replies never capped. | §9.3, REQ-BIL-08 |
+| D-06 | ~~Businesses are created by the Zella Voice team for now; self-service signup is a later phase.~~ **Replaced on 4 Dec 2026** (§23.1f): businesses are created by the team or sign themselves up. No demo data in production. | §10.3 |
+| D-21 | Brand: always **Zella Voice** in full, everywhere (rulebook `BRD-1`). | all |
+| D-07 | At registration the business chooses **a new Zella Voice number (Telnyx)** or **forwarding its existing number**. Every business and location has its own dedicated Zella Voice number, used for outgoing calls and texts. | §10.10 |
+| D-09 | *Superseded by D-41.* (Was: no plans, prices or minute allowances yet.) AI usage and cost are tracked per business. | §17 |
+| D-34 | **Payment provider: Stripe** (Checkout Sessions, with Stripe's card fields and billing address inside our Pay page since 27 Nov 2026, `ui_mode` custom; cards from any country, prices in USD; saved cards and Billing subscriptions; no card data stored by Zella Voice). **Changed 13 Nov 2026** because Zella Voice is registered as a Wyoming LLC; Razorpay was chosen on 12 Nov 2026 when it was planned as an Indian business. Subject to the account check in D-51. | §17, §19, §39 |
+| D-41 | **Commercial policy (12 Nov 2026):** ~~custom per-business plans with no preset prices or values (every value entered per business in Create Business; Base and Pro are labels only)~~ **plans replaced on 4 Dec 2026 (§23.1f): ready plans Core, Nova and Apex from the price list, Custom by approval**; an optional trial, monthly or yearly in advance in USD; 5-day trial with 20 minutes, 5 texts, 5 emails, card at start; fixed add-on pack prices; usage counting, rollover, alerts, auto-reload, fair use, billing, refund, cancellation, service-credit, support and data rules as written in §17. | §17 |
+| D-42 | **Monthly refresh and pack rollover (13 Nov 2026; packs replaced by P9, 2 Dec 2026):** allowances refresh every billing month; up to 20% of plan minutes roll over for one period (P7: minutes only, cap 20% of the plan's minutes, the lower plan's after a downgrade). **P9:** minute, text and email packs last 90 days from purchase and never roll over (`sql/zella_pack_90_days.sql`, built, not applied; add-ons granted with the onboarding payment by `sql/zella_onboarding_pack_90_days.sql`, built, not applied). | §17.5 |
+| D-43 | **Texts and emails at 100% (13 Nov 2026):** marketing and routine messages stop; appointment confirmations and reminders continue within an unbilled 5% buffer that resets monthly; everything stops at 105%. | §17.6 |
+| D-44 | **Overage (13 Nov 2026):** at 100% of minutes the owner chooses stop (fallback number), auto-reload, or pay as you go at a per-minute rate set per business in Create Business; one monthly spending limit, which the owner may set lower than the plan's but never higher (refined 25 Nov 2026: admins set every limit and cap, REQ-BIL-01); minutes from a call already in progress when calls stop are free. | §17.8 |
+| D-46 (part) | **Yearly plans reset allowances monthly (13 Nov 2026):** charged once a year; minutes, texts and emails reset on the same day each month, with the same rollover and buffer. The yearly price (10 months' price for 12, price list v11) came with the plans on 4 Dec 2026; downgrade rollover is P7 (the lower plan's 20%). | §17.4 |
+| D-25 | **No pause.** A business that stops using Zella Voice cancels and can return later. (A business is paused by Zella Voice only for non-payment, REQ-BIL-33.) | §17.8, REQ-LC-20 |
+| D-10 | Leave a **short, professional voicemail** where permitted; no sensitive details; then one contextual message. | §13.7 |
+| D-11 | Not decided separately; missed-call rules apply only when the caller's number is known (REQ-MC-12). | §12 |
+| D-12 | **Immediate missed-call text** (consent permitting); AI callback 2–5 min later after verification; attempts from the plan (2 until plans exist), 2–3 h apart; a contextual text between them; anonymous callers → staff task; medium-risk spam → review queue, no callback. | §12 |
+| D-13 / D-27 | Recording **off** until legal review. Retention: recordings **90 days** (superseded by §23.1c; was 30 days), transcripts **90 days**, message bodies **2 years**, audit and security logs **7 years**, cancelled business **30 days** after cancellation; configurable per platform and industry; **legal review before launch**. | §20 |
+| D-14 | **United States only** at launch; multi-country ready; India not enabled until reviewed. | header, §20 |
+| D-15 | **Staff-managed check-in** first; self check-in designed for later. | §15.2 |
+| D-20 | **Lower-risk industries first**; regulated industries after legal review, with stricter settings. | §22 |
+| Templates | Fully editable except **protected compliance content**. | REQ-MSG-06 |
+| Reminders | Schedule by notice period (REQ-MSG-30); informational; replies understood. | §14 |
+| Two-way messaging | The AI replies by text and email, with staff takeover. | §14.3 |
+| Knowledge AI | Anthropic drafts; owner approves; per-business budget and alerts; never disables the receptionist. | §16 |
+
+### 23.1a Decided by the owner (16 Nov 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Growth page (REQ-ADM-18, ACC-36) | **Later**, not before launch; `growth.manage` is not created until then. | §2, §10.2, §18.5 |
+| Default receptionist script (AI-GLOBAL-PROMPT) | **Later**: no platform wide default script that rolls out to businesses before launch. | §18.5 |
+| Weekly platform summary report | **Yes**, for Zella Voice admins; being built in `claude/weekly-admin-report`. | §18.5 |
+| Billing emails | **Build now**, held until Stripe and email are live. | §14.4 |
+| Audit history (ACC-10) | **Never deleted with a business**: `audit_logs` keeps its rows with `business_id` set to null; the deletion's own row keeps the business id and name. | §7, §20, §29 |
+| Test fixtures (UI-35) | Production **configuration** (never customer data) may be copied read only into test fixtures, through an allowlist. | §21 |
+| Pay before go live | Applies only once Stripe is live; until then the go live gate doesn't wait for payment. | REQ-LC-14, REQ-BIL-29 |
+| Public API, API keys, outgoing webhooks | **Not planned** (recorded in PR #91). | §36 |
+
+### 23.1b Decided by the owner (18 Nov 2026, security audit)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Caller verification (D-18, REQ-ID-01) | Every booking has a **6 character confirmation code** (upper case letters and digits, no 0/O or 1/I/L), unique per business, shown in every booking confirmation and reminder text and email and in the CRM booking view. **Cancelling or moving by phone needs the code**; without it the receptionist offers a message. **Hearing appointment details** needs the name on the booking plus the date, matched to the calling number, and shares nothing else. **3 failed checks per call**, then a message. `update_caller` never overwrites a known customer's email or phone: the change waits for the team to approve. **Message history shows the code masked** (owner, 4 Dec 2026): stored texts and emails keep exactly what was sent, and every read masks it ("Your confirmation code is ••••••"): the views `sms_message_log` and `email_message_log` (the Inbox and Spam page read these), the customer timeline, the customer export and the admin message detail (`sql/zella_message_code_mask.sql`, built, not applied). A later, separate migration removes members' direct reads of `sms_messages` and `email_messages` once the app reads only the views. | §3, `sql/zella_caller_verification.sql`, `sql/zella_message_code_mask.sql` |
+
+### 23.1c Decided by the owner (18 Nov 2026, security audit)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Retention of call recordings and transcripts (D-13, D-27) | **90 days**, deleted automatically; the UI, the docs and the privacy policy say the same. The job is real and scheduled, behind the purge switch, off. | `sql/zella_privacy_retention.sql` |
+| Privacy policy and terms | Drafted for owner and legal review, naming every processor; linked from both sign in pages; the owner accepts both during onboarding (recorded server side). | `sql/zella_privacy_retention.sql`, `/privacy`, `/terms` |
+| AI disclosure and recording line (D-13) | Default greeting "Thank you for calling {business}. I'm the AI receptionist. How can I help you today?"; the AI disclosure can't be removed (checked on the server); "This call is recorded." only while recording is on for the business; recording off by default. Each industry's own default greeting (the one the setup wizard fills in) keeps its opening and closing words and names "the Zella Voice AI receptionist" (for example "Thank you for calling. You're speaking with the Zella Voice AI receptionist. How can I help you today?"), never "I'm Zella" (NN-12; `sql/zella_greeting_brand.sql`, built, not applied). | `sql/zella_call_disclosure.sql`, `sql/zella_greeting_brand.sql` |
+| Account deletion (REQ-PRV-01) | The business owner asks in Settings, a Zella Voice admin confirms; the account is frozen (calls and automations stopped) and purged after a 30 day grace period unless cancelled; storage files removed and recordings at Vapi queued for deletion (behind `vapi_deletion_live`, off); audit history kept with business_id null (ACC-10). | `sql/zella_account_deletion.sql` |
+
+### 23.2 Still open
+
+| ID | Decision | Owner |
+|---|---|---|
+| D-04 | Consent evidence required per lead source for AI-voice calls and automated texts under US rules | owner + counsel |
+| D-05 | Public website hosting and Zella Voice sales pipeline scope (the Growth page is later, §23.1a) | owner |
+| D-08 | Calendar providers at launch (Apple Calendar is decided: not at launch, §14.4) | owner |
+| D-16 | Review requests: service or marketing | counsel |
+| D-17 | Which conversation outcomes count as "contacted" | owner |
+| D-22, D-26, D-28 | Engineering thresholds: dispatcher "stuck" count, reconciliation delay, calendar staleness | engineering |
+| D-24 | Minimum knowledge set before activation | owner |
+| D-29 | Waitlist ranking, offer expiry, broadcast mode | owner |
+| D-30 | Draft expiry for abandoned Create Business drafts (default built: flag after 30 days, alert once, never delete automatically) | owner |
+| D-31 | Monitoring and pager provider | owner |
+| D-36 | Late-arrival minutes before staff are prompted to mark a no-show | owner |
+| D-32 | Limit on AI replies per conversation per hour | engineering |
+| D-33 | Default internal monthly AI budget per business and alert thresholds (75% / 90% proposed) | owner |
+| D-45 | ~~Fair-use review multiple~~ **Decided 4 Dec 2026:** 3 times the plan minutes two months in a row; the owner reviews and talks to the business; nothing is cut off automatically (REQ-BIL-25) | owner, closed |
+| D-46 | Yearly plans: any annual discount; rollover on downgrade (allowance reset decided: monthly). Probably answered: the price list v11 gives 2 months free a year (plans, 4 Dec 2026) and P7 sets downgrade rollover; owner to confirm closing it | owner |
+| D-47 | ~~Founding customers and the 12-month price hold~~ **Decided 4 Dec 2026 (round 6):** plan prices keep the 12-month hold, then 30 days' notice; add-ons have no hold, 30 days' notice at any time (REQ-BIL-35) | owner, closed |
+| D-64 | ~~Downgrade and a lost paid add-on~~ **Decided 4 Dec 2026:** it stops at the change unless the owner ticks "Keep as a paid add-on" (§17.3) | owner, closed |
+| D-65 | ~~Spend cap and fixed add-on fees~~ **Decided 4 Dec 2026:** the cap counts only extra usage (§17.3) | owner, closed |
+| D-66 | ~~Who can buy add-ons in the CRM~~ **Decided 4 Dec 2026:** the business owner role only, paying first (§17.3) | owner, closed |
+| D-67 | ~~Skipping the add-ons step~~ **Decided 4 Dec 2026:** yes, "Continue without add-ons" (§17.3) | owner, closed |
+| D-69 | ~~Nova single-automation cap~~ **Decided 4 Dec 2026:** no cap on Nova; Core keeps 2 packs or 4 singles (§17.3) | owner, closed |
+| D-70 | ~~Industry-to-pack mapping~~ **Decided 4 Dec 2026:** the same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's (§17.3) | owner, closed |
+| D-71 | ~~Add-on costs for the margin view~~ **Decided 4 Dec 2026:** the profit view includes add-on costs, for the two owners only (§17.3) | owner, closed |
+| D-72 | ~~Who sees costs~~ **Decided 4 Dec 2026 (round 6):** only the two Zella Voice owners, everywhere, never delegated approvers; implemented on `claude/plan-step-ui` (commit 8efb34cd, `zella_can_see_costs`), not merged or applied | owner, closed |
+| D-73 | Bills (designer questions, 4 Dec 2026): one rule for how long a bill stays open (48 hours for an admin-made add-on bill against the 7-day default for paid extra lines); whether the business owner can cancel a bill an admin made; how the owner is told (email, in the app, or both); whether the amount stays as quoted when paid later | owner |
+| D-74 | ~~An add-on renewal that fails~~ **Decided 4 Dec 2026:** only that add-on pauses at once; calls and the plan keep working; it switches back on when a payment succeeds (§17.3) | owner, closed |
+| D-75 | Backend questions (4 Dec 2026): at the contacts limit, refuse only manual adds and imports, never calls; the extra synced calendar allowance needs a v12 price list draft; the seed list of which automations make up each industry's own pack | owner |
+| D-68 | Add-ons for counsel: 1-year recording storage, custom brand voice consent, call intelligence mood and lead score in regulated industries, toll-free number verification, new sub-processors (Meta, mailbox access, store platforms, `PRV-8`), automation packs in regulated industries | owner + counsel |
+| D-63 | ~~Failed payment of the plan: when answering pauses~~ **Decided 4 Dec 2026:** everything stops immediately, the AI answering included; back on as soon as the current period's invoice is paid. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in this pull request (REQ-BIL-33) | owner, closed |
+| D-76 | While service is stopped for a failed plan payment: what callers hear (for example the call forwards to the business's own number, or goes unanswered). Open for the build | owner |
+| D-77 | ~~Smaller plans and the web CRM~~ **Decided 4 Dec 2026:** the web CRM is only for Apex and Custom; Core and Nova are app only, blocked on the server (REQ-MOB-01a) | owner, closed |
+| D-78 | A downgrade from Apex (or Custom) to Nova or Core: when web CRM access ends (for example at the change, or at the next billing period) and what the business is told; its data stays either way | owner |
+| D-79 | ~~Who approves Custom prices, discounts and trials~~ **Decided 4 Dec 2026:** an approver, meaning either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need `billing.manage`), never for their own request (the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap, D-80). Approving never grants cost visibility (D-72) | owner, closed |
+| D-80 | ~~Is the partner an owner?~~ **Decided 4 Dec 2026:** yes; Zella Voice has two owners, and the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, 4 Dec 2026). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, 4 Dec 2026). | owner, closed |
+| D-81 | ~~Emergency when passing calls to a person is off~~ **Decided 4 Dec 2026:** no override and no transfer; the AI directs the caller to emergency services, records the emergency, and alerts the business by email from Zella Voice and the app and CRM pop-up, never a text (changed later the same day); other urgent alerts unchanged (REQ-VOX-04b) The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`. | owner, closed |
+| D-82 | ~~How phone designs are decided~~ **Decided 4 Dec 2026:** "Everything related to phone design should be handled by uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design tokens and the rulebook still apply (REQ-MOB-18) | owner, closed |
+| D-48 | Trial limits: one trial per business, phone number and card (proposed) | owner |
+| D-49 | HIPAA add-on: price, and business associate agreements with every vendor handling the data | owner + counsel |
+| D-50 | Tax treatment for the Wyoming LLC: US state sales tax on software (Stripe Tax can calculate and collect it) | owner + accountant |
+| D-51 | Stripe account for the Wyoming LLC: verified (EIN, the owner's identity, business address, a US bank account for USD payouts), Billing enabled, sandbox keys made; then the sandbox proofs in `docs/PAYMENTS_ARCHITECTURE.md` §16.8 | owner |
+| D-54 | ~~Variable charges in USD~~ **Closed 13 Nov 2026 with the move to Stripe:** auto-reload and yearly pay as you go are off-session charges on the saved card; monthly pay as you go is an invoice item on the renewal invoice (`docs/PAYMENTS_ARCHITECTURE.md` §6.4, §6.9) | — |
+| D-52 | ~~Inbound call routing when a call's number and Vapi phone ID match two different businesses' rows~~ **Decided 27 Nov 2026 (refuse and alert):** neither business; treated as an unknown number; Zella Voice admins alerted (REQ-VOX-ISO-06, §23.1e) | — |
+| D-53 | ~~Whether n8n workflow failures are emailed to platform admins once email is live, or shown in the dashboard only~~ **Closed 28 Nov 2026 (owner):** the separate migration was dropped; the `workflow_failed` alert rule decides (destination bell keeps it out of email, urgent alerts always email) | owner |
+| D-35 | Whether a business may ever override a resource conflict (default: never) | owner |
+| D-38 | Platform contact-ceiling values (maximum attempts per sequence, unprompted messages per day) that no plan can exceed | owner |
+| D-39 | WhatsApp, Instagram and Messenger as messaging channels: in launch scope or later (the current code has Meta workers; not yet a decision) | owner + counsel |
+| D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
+| D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
+| D-57 | Live call status for the phone's live strip ("Ava is on a call") and unread inbox counts: later, as their own task (owner, 25 Nov 2026, §23.1d) | owner |
+| D-58 | The Zella Voice app's look: the current Zella Voice theme or a new one from the Stitch file (owner: "we will decide theme later") | owner |
+| D-59 | ~~How the app is built~~ **Decided 4 Dec 2026 (round 6):** React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts; the written trade-off `ARC-10` requires goes in the app's first pull request | owner, closed |
+| D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
+| D-61 | App Store and Google Play developer accounts and the publisher name | owner |
+| D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
+
+### 23.1d Decided by the owner (24 to 27 Nov 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Decisions given in chat (24 Nov) | Written into this document (and the rulebook when it is a rule) in the same pull request as the work that implements them; a decision with no code change goes in its own docs pull request straight away; always logged in `docs/MEMORY.md` with its date (`AGT-9`). Audit of the chat: `docs/OWNER_DECISIONS_AUDIT.md` | `AGT-9` |
+| CodeRabbit findings (25 Nov) | Claude fixes every finding itself, requests a new review, and merges only when every merge condition holds | `docs/MEMORY.md` §1, `NN-5` |
+| Full review before merge (25 Nov) | "Make sure coderabbit review everything": the last review before a merge is a full review of the final head ("@coderabbitai full review"), not an incremental one | `docs/MEMORY.md` §1 and §5, `NN-5` |
+| Limits and caps (25 Nov) | Zella Voice admins set every plan limit and cap at Create Business and can change them later; the business owner may choose a lower monthly spending limit and what happens at the limit, never above the plan | REQ-BIL-01, REQ-BIL-23, REQ-BIL-32, D-44 |
+| Silent callers (25 Nov) | After 1 minute with no voice the receptionist ends the call politely | REQ-VOX-13, `AI-24` |
+| Urgent texts (25 Nov) | Always on for team members; only the business owner changes who receives them | §28, REQ-CRM-23 |
+| CRM polish (25 Nov) | The owner approved 26 polish changes to the CRM Today page ("yes to whole CRM"): polish only, Glass, the dock, the picture palette and the Zella Voice brand kept; no feature, section or order changes; Today's subtitle is the date, with the business name on a second, quieter line (revised the same day: no "A · B" meta line); the motion changes (no lift, bounce, spring, shine or ripple; one easing curve) apply to every CRM page; the admin dashboard does not change. List in `docs/DESIGN_SYSTEM.md` (CRM polish) and `docs/ZELLA_COPY_CHANGELOG.md` | `web/src/styles/crm-polish.css`, `web/src/BusinessToday.jsx`, `AGT-9` |
+| Admin dashboard polish (25 Nov) | 21 admin dashboard design changes approved: polish only, Glass and the brand kept, admin only (the CRM does not change) | `docs/DESIGN_SYSTEM.md` "Admin polish" |
+| Phone navigation (25 Nov) | All of P1 to P29 of the phone navigation proposal are approved for **both** apps ("Yes to all"): a bottom bar with five tabs, the side panel, bottom sheets, a sticky main action, skeletons, pull to refresh, swipe rows with visible buttons, toasts with Undo and a live strip. The admin gets the full version too | REQ-MOB-02, REQ-MOB-04 to REQ-MOB-11 |
+| Phone menu button (25 Nov) | On phones the header menu button is removed; More opens the side panel | REQ-MOB-05 |
+| Phone tabs by industry (25 Nov) | Restaurant: Today, Calendar, Tables, Inbox, More. Salon: Today, Calendar, Clients, Inbox, More. The work tab says "Calendar" for every industry | REQ-MOB-04 |
+| Admin phone tabs (25 Nov) | Overview, Businesses, Support, Operations, More | REQ-MOB-04 |
+| Owners choosing their own tabs (25 Nov) | Later, not now | §23.2 (D-56) |
+| Live call status (25 Nov) | Later, as its own task: no "call in progress" strip and no unread inbox counts. The live strip shows only what existing data supports: callers waiting for a person (CRM) and open incidents (admin) | REQ-MOB-08, §23.2 (D-57) |
+| Phone breakpoints (25 Nov) | Under 768 wide: the bottom bar and side panel in both apps, including the admin from 600 to 767. From 768 to 1023 the icon rail stays as before | REQ-MOB-11 |
+| REQ-MOB-12 | **"Needs you now" in the notification bell** (owner, 25 Nov 2026): the CRM bell lists one note per item Today's "Needs you now" shows (each caller waiting for a person, each overdue task, the calls to review in Spam protection), counted in its unread total, on every screen size; a tap opens the same page as the item. Built in the app from the data "Needs you now" already reads (`web/src/crm/needsNowNotes.js`), never written to `staff_notifications`, whose rows are picked up for email, text and push delivery: these stay in the app (no live sending without approval). A note leaves the bell as soon as its item is dealt with; read state is kept on the device per business. A server notification about the same call or task (`escalation_unacknowledged`, `task_overdue`) is not shown twice, and leaves the bell (marked read when unread) once that call or task is dealt with, proven by a read newer than it that worked and holds every row its count says exist (the waiting callers are one request with an exact count, up to 500). A source whose read failed keeps its last items, says some of it couldn't be checked, and never clears anything or forgets read notes. |
+| Needs you now in the bell (25 Nov) | "Needs you now should show in the notification": every item in Today's "Needs you now" (callers waiting for a person, overdue tasks, calls to review in Spam protection) is also in the CRM notification bell and its unread count, on phones and desktops, and opens the same page. In the app only: no text, email or push | REQ-MOB-12 |
+| CRM look (25 Nov) | The owner approved the CRM items C9, C10, C16, C17, C18, C27, C29, C37, C40, C41, C42 and C51 ("yes to all A and C") for every CRM page except Today: grey icons without coloured tiles, the accent only for today, quiet notification pop ups, readable Glass floor plan names, calmer charts and stars; no feature, section or order changes; the admin dashboard does not change | `web/src/styles/crm-look.css`, `docs/DESIGN_SYSTEM.md` "CRM look" |
+
+| Admin pages polish (25 Nov) | Every admin page except Overview ("yes to all A and C", items A1 to A59 without the phone items): real icons, the approved weights, no text under 12px, neutral notes, number colours as a small dot, corner steps, calm wizard motion, quiet row danger buttons, readable audit changes. Polish only: features, sections and their order stay; admin only (the CRM does not change) | `docs/DESIGN_SYSTEM.md` "Admin pages polish" |
+
+| Wording (27 Nov, changed 28 Nov) | 27 Nov plain and calm, changed 28 Nov: playful notifications back, money and service serious. CRM notifications and success toasts may be playful (variants, jokes, exclamation marks); money and billing, service problems, errors, urgent or safety alerts (server's own title) and security stay plain and serious, one line each. One name, "AI receptionist" (the business's own name for it may stay); the admin menu says "AI receptionists". US spelling, one term per concept, sentence case, no hyphens (except the billing words add-on, add-ons, one-time, 6-digit, 5-day and sign-in, owner 4 Dec 2026, `BRD-6`), commas instead of middle dots, no raw server errors on screen. Frontend and email wording only | `docs/DESIGN_SYSTEM.md` Writing guide, `docs/MEMORY.md` §5, `AGT-9` |
+| Admin and CRM page audits (25 Nov) | Every item approved, "yes to all A and C" (admin A1 to A59, CRM C1 to C51), built in batches. The wording batch: labels in sentence case, "and" for "&" in the CRM, the line above each title names its sidebar place, titles match the sidebar, times, phone numbers and time zones in words (`web/src/lib/format.js`), one ellipsis for "still working", failed loads say what didn't load with Try again, empty lists offer their add button, no file names or database talk on admin screens. Frontend wording only | `docs/ZELLA_COPY_CHANGELOG.md`, `docs/PRODUCT.md` §8 and §9, `AGT-9` |
+| Who connects the mailbox (27 Nov) | "Owner, plus admin link": the business's owner connects Gmail or Outlook from CRM Settings at any time; during Create Business a Zella Voice admin can also email the owner a one time "Connect your mailbox" link (single use, 7 days, a hash only, bound to the business and the owner, the role checked on the server; the admin never gets mailbox access; sent through the platform email path, held while `email_live` is off) | §14.4, REQ-BEM-01 to REQ-BEM-06 |
+| Mailbox daily limits (27 Nov) | 80% of the provider's limit with per minute pacing: free Gmail 400 a day, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000, at most 20 a minute for all; a type that can't be determined gets the provider's lowest cap; at the cap the business's emails go from Zella Voice's address with its name | §14.4, REQ-BEM-10 to REQ-BEM-14 |
+| Pending email domains (27 Nov) | An unverified domain registered with Resend is removed automatically after 7 days, with reminder emails on day 2 and day 5 (platform email path, held while `email_live` is off); a Zella Voice admin can remove one at once; until removal the business sends from Zella Voice's address with its own name; any scheduled job is created switched off | §14.4, REQ-BEM-20 to REQ-BEM-26 |
+
+### 23.1e Decided by the owner (2 Dec 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Who "the owner" is | "Me and my partner can do everything": the two owners may each give any approval reserved for the owner. Only the two of them approve a live switch, a number order (since 4 Dec 2026 not a self signed-up business's first number, REQ-LC-03), anything that costs money (discounts, Custom prices and trials: an approver, D-79); other platform admins ask and do daily work | Rulebook "Who the owner is" |
+| Turning a switch on and off | On needs both the two owners: one asks, the other approves; when another admin asks, both approve. Off: either of the two owners ("only you two"); other admins ask, which alerts both | Rulebook Part 3, REQ-ADM-16 |
+| Moving a number between businesses | Any admin prepares it; an owner (either of the two owners) approves, with the business's consent and a 24 hour hold | Rulebook "Who the owner is" |
+| Contact hours clock | "The automation will act according to that specific business time zone": every message window is on the business's (or location's) clock; when the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there, and calls also meet US calling-time rules. Replies and messages caused by the customer's own action go at once, at any hour, without the night check (AA25). Work with no allowed time at all is skipped with the reason `no_allowed_time` and one staff task (AA26). Decisions AA20, AA21, AA25 and AA26, written up in §9.6 on `claude/timezone-automations` (#190) | `COM-3`, `DB-10`, D-03 |
+| Late bookings | Reminders follow how far ahead the booking was made (`COM-15`); a planned reminder time moves only earlier; a reminder prepared late waits for the next allowed time before the visit (owner, 3 Dec 2026); one with no such time before the visit is skipped with the reason `no_time_before_visit` (`AUT-4`), never sent at night, and the confirmation stands. Decision AA22, written up on `claude/timezone-automations` (#190) | `COM-3`, `COM-15` |
+| Location settings | Settings resolve platform → industry → business → location → record; a location uses the business's setting unless changed for it. Its phone number is never inherited: each location has its own dedicated Zella Voice number (`COM-11`) | `ARC-6`, §6.11, REQ-LOC-09 |
+
+### 23.1e Decided by the owner (27 Nov 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Call routing conflict (27 Nov) | "Refuse and alert": when a call's number and Vapi phone ID point to different businesses, use neither; treat it as a call for an unknown business with a neutral message naming no business; load no business configuration, caller context or records; alert Zella Voice admins through the existing admin alert | REQ-VOX-ISO-06, D-52, `TEN-12`, `sql/zella_call_routing_conflict.sql` (built, not applied) |
+| No card details (27 Nov) | A platform rule for every business that businesses can't override: the receptionist never asks for, reads back or records payment card numbers, security codes or bank details; a caller who starts to give them is politely stopped and told the business will send a secure payment link or have a staff member follow up | REQ-VOX-14, `NN-9`, `AI-25`, `sql/zella_no_card_details.sql` (built, not applied) |
+
+### 23.1f Decided by the owner (4 Dec 2026)
+
+| Topic | Decision | Applied in |
+|---|---|---|
+| Plans | Ready plans Core, Nova and Apex from the price list, plus Custom plans for bigger businesses through a request and approval. Every plan includes the CRM. Replaces "every plan is typed by hand" | REQ-BIL-01, §17.1a, `BIL-8` |
+| Changing plan | The business owner changes plan or add-ons in the CRM (app or web); Custom needs approval. Zella Voice admins can also change them from the admin (`billing.manage`, two step sign-in, audited) | REQ-BIL-01 |
+| Upgrades and downgrades | Upgrade: at once, prorated for the rest of the period, plus the difference between the two setup fees, shown and confirmed first. Downgrade: from the next billing period, no refund | REQ-BIL-01, REQ-BIL-30 |
+| Self sign-up | Businesses can sign themselves up in the app or on the website, alongside team-created businesses. Nothing goes live before identity, plan, payment (once payments are live; while they are off the go live gate doesn't wait for payment, REQ-LC-14, owner 16 Nov 2026) and go live checks. Replaces D-06 | REQ-LC-03, REQ-BIL-29, `BIZ-9` |
+| Free trial | No plan includes a trial. An approver decides, per business, who gets one (any plan; who approves: D-79 row below); it is off unless they turn it on. With a trial the owner adds a card on the setup link, nothing is charged during the trial, and the setup fee and first payment are charged when it ends unless they cancel; without one, the owner pays when finishing setup | REQ-BIL-11, REQ-BIL-12 |
+| Discounts | Every plan-fee discount, Custom included, needs the approval of an approver (replaces "approval above 10%"; who approves: D-79 row below) | §17.3a, REQ-BIL-27 |
+| Custom minimum | At least 10 users **and** (4 or more locations **or** 3,000 or more minutes a month), checked against the business's real size, never the allowances typed; a written "Why Custom" is required | §17.0 |
+| Refunds | 24 hours from payment for the plan fee; the setup fee and unused packs too if onboarding work hasn't started; usage is never refunded (replaces the 30-day guarantee and the 48 hours) | REQ-BIL-38 to 42, `BIL-10` |
+| Rollover | Minutes only (P7), up to 20% of the plan's minutes for one month; texts and emails never roll over | REQ-BIL-19 |
+| Add-ons | Add-ons v3: automation add-ons, service add-ons and usage packs, one price on every plan, no setup fee; the 8 most popular marked | §17.3 |
+| Add-ons at launch | **Superseded in part by "Add-ons not sold until enforced" and "Add-ons, round 1" below:** extra call lines, synced calendars and CRM contacts are hidden until their limits are built. As first decided: only add-ons that work today are offered. Each other add-on has its own sellable switch, off by default, turned on by the owner once proven. At launch: extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if not proven, inbound email assistant | §17.3, `ARC-8` |
+| Call recordings on Core | ~~The $19 a month add-on can be bought, but billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
+| Add-ons on yearly plans | Billed monthly and separately, on the same day, at the monthly price; no 2 months free on add-ons | §17.3 |
+| Add-ons on upgrade | An add-on the new plan includes is credited at once for the unused part, on the same prorated upgrade charge (replaces "from the next bill") | §17.3, REQ-BIL-30 |
+| Billing words | Only add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen in text people read | `BRD-6`, `docs/DESIGN_SYSTEM.md` (on `claude/plan-step-ui`) |
+| Sales tax wording | Every total says "Plus applicable sales tax" (the plan step's words on `claude/plan-step-ui`); the tax itself stays open (D-50) | REQ-BIL-36 |
+| Spanish | English, Spanish or both are included in every plan at no extra cost | REQ-BIL-01 |
+| Profit check | Cost and margin are shown only to the two owners, everywhere, never to delegated approvers (round 6, closes D-72); the profit view includes add-on costs (round 2). Implemented on `claude/plan-step-ui` (commit 8efb34cd) | §17.1a, §17.3 |
+| Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later. Published in the United States only; the platform admin controls app and self sign-up businesses like any other | REQ-MOB-01, REQ-MOB-13 to 17, `UX-24` |
+| Longest call | 10 minutes, then a transfer or a message; replaces the 20-minute rule | REQ-BIL-24, §17.0 |
+| Cancellation | Service continues to the end of the paid period, no refund for the rest (the price list's "promptly" is replaced) | REQ-BIL-44 |
+| First number at self sign-up | Bought instantly once the business has paid and passed the ID check, with no separate approval by an owner for that first number; applies once payments and the ID check are live (`BIZ-9`). Extra numbers later and number moves keep their approvals (changes the 2 Dec 2026 rule for this case only) | REQ-LC-03, REQ-LC-10, rulebook "Who the owner is" |
+| Data after cancellation | Deleted 30 days after cancelling, after an export offer (`PRV-4` stands; the price list's "kept until asked" is replaced) | REQ-BIL-49, `PRV-4` |
+| Round 5 | Document checks at sign-up: the Zella Voice team reviews uploads by hand first; an ID service (such as Persona) later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`). Self sign-up, when that phase opens: all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal review. Self sign-up never starts a trial on its own; only an approver gives trials (D-79). App sign-in: email and password, plus Sign in with Apple and Google. Closes D-60 and D-62 | REQ-LC-03, REQ-LC-21, §17.0 |
+| Round 6 | Plan prices keep the 12-month hold, then 30 days' notice; add-ons: 30 days' notice at any time, no hold (D-47). Costs and profit only for the two owners, never delegated approvers (D-72). The app is built with React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (D-59). Plan payment failure: the owner said "immediately" (closed later the same day, row below) | REQ-BIL-35, §17.3, §23.2 |
+| Failed plan payment | Everything stops immediately, the AI answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside the export window. The owner chose this knowing it changes the grace policy and affects P1 (closes D-63). Open for build: what callers hear while stopped (D-76) | `BIL-6`, REQ-BIL-06, REQ-BIL-33 |
+| Sub-processors for sign-in | Apple and Google approved as sub-processors for Sign in with Apple and Google (`PRV-8`) | §39 |
+| BIZ-9 wording | Accepted as written in this pull request: no number is bought until identity is verified, a plan is chosen and payment is confirmed (while payments are live); nothing goes live or contacts a customer until every go live check passes, including the test calls on that number. The owner's merge of #214 is the written approval | `BIZ-9`, REQ-LC-03 |
+| Automations on screens | 10 standard automations per plan, as the price list (12 on Nova, 15 on Apex); the add-ons list's "9 Essentials" is the subset naming, not the screen count | §17.0 |
+| Erased customers' old notes | Notes left on customers erased before #215 are cleaned up by a separate, owner-approved change: dry run first (counts per business, no contents), owner approves, then it clears only resolution notes of already-erased customers and writes an audit record; applied after #215's migration | `PRV-5`, §20 security table |
+| Backend schema doc | `docs/BACKEND_SCHEMA.md` shows only what is live: regenerated when a migration is applied to production, never for built-but-unapplied work (CLAUDE.md wording proposed in #214) | CLAUDE.md, `docs/SCHEMA_STATUS.md` |
+| Exact rollbacks | Rollbacks stay exact (`NN-10`, `DB-4` unchanged); PRs #206, #208, #216 and #217 closed by the owner | `NN-10`, `DB-4` |
+| Legal hold and provider deletion | A legal hold always wins over provider recording deletion: it stops queued deletions at once; a deletion already in progress at the provider raises a team alert for a person to check. Rebuilt as a new migration (#220), never an edit to an applied one | §20 security table, `PRV-4`, `DB-7` |
+| Booking codes in message history | Stored records of sent texts and emails stay as sent; the code is masked when shown (••••); history is never rewritten (#222) | §20 security table |
+| Google review profile | The business owner proves ownership by signing in to Google (Business Profile authorization); only a verified profile can be linked and used for review replies (#212). The Business Profile API scope is approved (read the connected business's profile and reviews, post owner-approved replies, only for businesses that connect) | §39, `PRV-8`, `VEN-6` |
+| Emergency reporting | Can never be turned off by a business; always on for every business (#228) | REQ-VOX-04a, `AI-4` |
+| Calendar link fields (#210) | Rework approved: the calendar link fields are protected by a database check compatible with the Locations work; the live calendar workflow change is reviewed separately | §14, `NN-6`, `NN-3` |
+| Billing migration order | The billing migrations are applied in this order: sign-up payment (`sql/zella_stripe_owner_pay.sql`) first, then the rollover cap (`sql/zella_rollover_minutes_cap.sql`), the 90-day packs (`sql/zella_pack_90_days.sql`), then the onboarding 90-day packs (#230). PR #233 implements the order (`docs/admin/DEPLOY_ORDER.md` there). Each apply still needs the owner's approval (`NN-4`) | `docs/admin/DEPLOY_ORDER.md` (#233) |
+| Billing email chain | The email fixes (`sql/zella_billing_email_fixes.sql`) first, then the sign-up payment file on top; the date format file (`sql/zella_money_dates.sql`) goes last and waits for the combined messaging-safety migration below | `docs/admin/DEPLOY_ORDER.md` |
+| Messaging-safety migrations | `sql/zella_contact_window.sql` and `sql/zella_live_switches.sql` are combined so both rules apply (contact windows and live switches), in a separate, careful pull request (in progress); neither is applied alone over the other | `COM-3`, `ARC-8`, `NN-3` |
+| Team-created businesses and the invite link | Businesses that want a Custom plan, and anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite link. On a phone the link first asks them to download the Zella Voice app, or opens it when installed; on a computer it finishes setup on the web (same steps) and offers the app. Then: set password, verify documents, review the plan, pay (while payments are live), dashboard | REQ-LC-03, REQ-LC-21, REQ-MOB-01a |
+| App and web CRM | The app is for every business. Smaller businesses don't need the web CRM; the web CRM dashboard is mainly for bigger businesses (Custom and larger). Whether smaller plans are blocked or only not pointed to it was open (D-77), closed below | REQ-MOB-01a |
+| Web CRM by plan (closes D-77) | The web CRM dashboard is available only to Apex and Custom businesses, which can also use the app. Core and Nova businesses are app only and cannot access the web CRM: blocked by the server and the database, not just hidden (`UX-3`, `NN-6`). Build follow-up: a plan capability (for example `web_crm`) checked on the server. Open: what happens to web access on a downgrade from Apex to Nova (D-78) | REQ-MOB-01a, REQ-LC-03 |
+| Who approves (D-79) | Custom prices, plan-fee discounts and turning on a trial are approved by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; a trial also needs `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner only once `sql/zella_platform_approvers.sql` is applied, a gap to close. Costs, margins and profit warnings stay visible only to the two owners (D-72); approving never grants cost visibility. Matches #227's plan step (`zella_can_approve`, `zella_can_see_costs`) | REQ-BIL-01, REQ-BIL-11, REQ-BIL-27, §17.3a, rulebook header |
+| Custom below the minimum at approval | If a Custom request falls below the current minimum price by the time it is approved and has no written reason, the approver may type the reason while approving; saved with the approver's name and time and audited. Without a reason the approval is refused | §17.0, REQ-BIL-01 |
+| Two owners (D-80) | Zella Voice has two owners, the owner and the partner, and both are owners. The docs say "an owner (either of the two owners)" where they said "the owner or the partner", and "the two owners" for D-72 and D-79. Equal rights (owner, 4 Dec 2026): the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, 4 Dec 2026). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, 4 Dec 2026). | rulebook header, D-72, D-79 |
+| Emergency with passing calls off (D-81) | When a business has switched off "pass calls to a person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`. | REQ-VOX-04b, `AI-4` |
+| Phone design (D-82) | "Everything related to phone design should be handled by uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools (`find_ui_references`, `get_journey`); the pull request names the references used. References are patterns only, never copied (no other product's branding, icons or copy). Adds to `UX-21` and `UX-24`; the design tokens and the rulebook still apply | REQ-MOB-18, `docs/DESIGN_SYSTEM.md` (Phone navigation) |
+| Still open | What callers hear while service is stopped (D-76), web access after a downgrade from Apex (D-78), D-58, D-61, and on add-ons D-68 (counsel items), D-73 (bills) and D-75 (backend) | §23.2 |
+| Round 4 | A new add-on price applies from the next month after 30 days' notice, no 12-month price hold, existing businesses told 30 days before (closes D-47; round 6 keeps the 12-month hold for plan prices). A failed renewal pauses only that add-on at once, calls and the plan keep working, back on when a payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks to the business, nothing cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the owner's approval | REQ-BIL-25, REQ-BIL-35, REQ-BIL-55, §17.3 |
+| Add-ons, round 1 | Extra call lines, synced calendars and CRM contacts: their limits are built now, then sold (hidden until built). A downgrade that loses a paid add-on stops it at the change unless the owner ticks "Keep as a paid add-on". The spend cap counts only extra usage, not fixed add-on fees. The add-ons step can be skipped ("Continue without add-ons"). Closes D-64, D-65, D-67 | §17.3 |
+| Add-ons, round 2 | Nova: no cap on single automations (Core keeps 2 packs or 4 singles). The same plans and prices for all 28 industries; a business's own industry pack comes with its plan, an extra industry pack is another industry's. The profit view includes add-on costs, for the two owners only. A Zella Voice admin can add an add-on to a live business: a bill on its Billing page, valid 48 hours, an email with the invoice and Pay now (only while the live email switch is on), and the add-on switches on only after payment; unpaid, the bill expires and nothing switches on. Closes D-69, D-70, D-71; opens D-72 | §17.3 |
+| Add-ons not sold until enforced | Extra call lines, extra synced calendars and extra CRM contacts stay hidden until their limits are really enforced; each is switched on once it works | §17.3 |
+| Add-ons on Custom | The add-ons step shows only add-ons with a stated Custom price (extra numbers $15 a month; extra locations $20 a month once locations are sold); the rest is in the Custom contract | §17.3 |
+| Adding add-ons later | A live business adds add-ons from its CRM, owner role only (`TEN-9`); it pays first and the add-on starts once payment is confirmed; nothing is charged or started while payments are off (answers D-66) | §17.3 |
+| Upgrade suggestion | Monthly add-ons over $100 on Core: suggest Nova; over $200 on Nova: suggest Apex | §17.3 |
+| Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
+| Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
+| Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
+
+### 23.3 Rulebook alignment
+
+`ZELLA_VOICE_RULES.md` is aligned with this document on the owner's instruction. The two must always agree; a change
+to one updates the other in the same pull request.
+
+---
+
+## 24. Safe build sequence
+
+Zella Voice is built in phases. Each phase follows the same safety pattern:
+- built on a branch, with CI running the required tests;
+- rehearsed on an isolated database that is proven to equal production: `tests/lib/build_live.sh` builds the schema
+  baseline plus `sql/MANIFEST` (every applied file, in production's order), and `tests/lib/live_check.sh` compares it
+  with production's read-only fingerprint (`sql/live/production.fingerprint`); `--until <file>` gives the state just
+  before one migration, for its apply and rollback rehearsal;
+- run in staging in **dry-run** mode;
+- moved to production only with owner approval;
+- switched on for **one pilot business** first, with its kill switch ready;
+- observed, then widened.
+
+A phase starts only when the previous phase's **exit test** passes.
+
+```mermaid
+flowchart TD
+  P1[1 · Platform foundations] --> P2[2 · Tenant isolation core]
+  P2 --> P3[3 · Automation and communication engine]
+  P3 --> P4[4 · Inbound AI receptionist]
+  P4 --> P5[5 · Scheduling, confirmations, reminders]
+  P5 --> P6[6 · Missed-call follow-up]
+  P6 --> P7[7 · Two-way AI messaging]
+  P7 --> P8[8 · AI lead calls]
+  P8 --> P9[9 · Knowledge AI and usage budgets]
+  P9 --> P10[10 · CRM and admin completeness]
+  P10 --> P11[11 · Privacy operations]
+  P11 --> P12[12 · Launch: lower-risk industries,<br/>then regulated after legal review]
+```
+
+| Phase | Build | Exit test | Gate |
+|---|---|---|---|
+| **1. Platform foundations** | environments (local, staging, production); CI; migration ledger; backups with a restore drill; auth with MFA for platform staff; leaked-password protection; audit log; external monitoring and pager | CI blocks a failing PR; restore drill restores without re-sending anything | — |
+| **2. Tenant isolation core and industry engine** | the 28 industry configurations (modules, terminology, booking models, record types, services, automations, templates, AI profiles, KPIs); apply-industry on Create Business; effective configuration; businesses, members and roles; ownership model (tenant, platform, mixed scope); `business_id NOT NULL`, composite FKs, tenant-scoped uniques; RLS policies; storage layout and policies; signed URLs; Create Business (team-created) with owner invite | §6.12 three-business suite green in CI | — |
+| **3. Automation and communication engine** | outbox; work items; claim protocol with signed work envelopes; retry, unknown-outcome and reconciliation; dispatcher back-off that never delays new work; dead letters; contact policy engine; status model; protected templates; provider adapters with dry run | a stuck item never delays a new item; a lost result never causes a second action before reconciliation; every skip has a reason | all live switches off |
+| **4. Inbound AI receptionist** | number forwarding with verification; business mapping; per-call assistant; tools bound to the business; transfers with failure handling; standby assistant; call finalisation; usage ledger; knowledge readiness on approval | a real test call on the pilot number: one delivery, correct business, duration, summary, one usage entry; "switch business" has no effect; a failed transfer produces a message and one urgent callback | inbound calls for the pilot; recording off |
+| **5. Scheduling, confirmations, reminders** | resources and reservations with an exclusion constraint; availability; booking, reschedule, cancel; confirmations by text and email; the reminder schedule (REQ-MSG-30); staff check-in; waitlist | concurrent double-booking: one wins; A and B at the same time: both succeed; every notice band produces exactly the right reminders | email live, then SMS live after carrier registration |
+| **6. Missed-call follow-up** | call classification; immediate text; verification before callback; spam gate; anonymous-caller tasks; plan-limited attempts (default 2); staff controls | missed call → one text, a verified callback, never more attempts than the limit; stops on reply or opt-out; medium-risk spam → review queue | outbound callbacks for the pilot |
+| **7. Two-way AI messaging** | AI replies with STOP first, dedupe, loop limits, escalation, staff takeover | STOP before AI; takeover pauses AI; one reply per inbound message; booking changes only after backend confirmation | per-business switch |
+| **8. AI lead calls** | lead intake from all sources with consent evidence; per-business outbound caller ID and assistant; 1-minute first call; plan-limited attempts (default 2); voicemail; contextual follow-ups; Unreachable + staff task; attempt history and timeline | full answer / no-answer / voicemail / failure / unknown matrix in staging; missing consent → no call; a reply between attempts reschedules or stops | per-business switch, **after counsel sign-off on US consent** |
+| **9. Knowledge AI and usage budgets** | AI-drafted answers for gaps; approval flow; per-business AI usage and cost tracking; budgets and alerts; admin cost view | gap → draft → approve → ready → answered; budget reached → drafting pauses, receptionist unaffected | AI drafting switch |
+| **10. CRM and admin completeness** | every page in §18; unified timeline; outgoing-call attempts view; queue and provider views; growth pipeline | every page passes role, state and accessibility checks for all roles | — |
+| **11. Privacy operations** | retention jobs (recordings and transcripts 90 days, §23.1c); export; deletion requests; recording with disclosures | expired data deleted everywhere; complete export | recording only after legal review |
+| **12. Launch** | lower-risk industries first; regulated industries one by one with their stricter settings; self sign-up for lower-risk industries once identity, plan and payment checks are in place (§23.1f); regulated industries after legal review | per-industry evaluation set passes; pilot sign-off | per industry |
+
+---
+
+## 25. What is still needed from the owner or counsel
+
+Everything else in this document is specified. These items need a person's input:
+
+| # | Item | Who | Needed by phase |
+|---|---|---|---|
+| 1 | Platform contact ceiling (D-38); open billing decisions D-45 to D-51; D-53 (D-52 decided 27 Nov 2026) | owner | before charging |
+| 2 | Review of the proposed consent wording (§34), templates (§33), voicemail and recording disclosures, retention periods and US calling and texting rules | counsel | 5, 6, 8, 11 |
+| 3 | Terms of service, privacy policy, data-processing terms and any agreements regulated industries require (§39) | owner + counsel | 12 |
+| 4 | Remaining open decisions in §23.2 | owner | as listed |
+
+---
+
+# Part F: Specifications
+
+Names of tables, functions, events and codes below are the required contract. Details may be refined during the
+build, but only by updating this document in the same pull request.
+
+## 26. Locations (multi-location businesses)
+
+A business can have several locations (branches). It remains **one tenant**: one workspace, one customer list, one
+set of members.
+
+```mermaid
+flowchart TB
+  B[Business: one tenant] --> L1[Location 1<br/>number · hours · time zone ·<br/>staff · resources · calendar]
+  B --> L2[Location 2<br/>number · hours · time zone ·<br/>staff · resources · calendar]
+  B --> SH[Shared across locations<br/>customers · consent · templates ·<br/>knowledge · automations · reports]
+```
+
+| ID | Requirement |
+|---|---|
+| REQ-LOC-01 | Every business has at least one location, created with the business. Single-location businesses never see location pickers. |
+| REQ-LOC-02 | Per location: name, address, time zone, opening hours, holidays, phone number, transfer destinations, staff, resources, services offered. |
+| REQ-LOC-03 | Shared by the business: customers, consent and opt-outs, templates, automations, lead sources. Knowledge items are shared by default and can be marked as applying to one location (for example parking or address). |
+| REQ-LOC-04 | A call to a location's number is answered for that location: its hours, its availability, its transfers. The caller can ask for another location; the assistant can check that location's availability too. |
+| REQ-LOC-05 | Appointments, calls, callbacks and resources carry `location_id`. Booking conflicts stay scoped to business + resource; a resource belongs to one location. |
+| REQ-LOC-06 | Members can be limited to chosen locations (`member_locations`). Owners and admins see all. Reports can be filtered by location. |
+| REQ-LOC-07 | Contact hours use the location's opening hours and time zone. |
+| REQ-LOC-08 | The number of locations is a plan dimension. |
+| REQ-LOC-09 | A location's settings come from the business unless changed for that location (§6.11). Screens say "Same as the business" or "Changed here"; changing one location never changes another. The phone number is not inherited: each location needs its own dedicated Zella Voice number (`COM-11`, REQ-LC-10). |
+
+### 26.1 How locations are built (2 Dec 2026; built, not applied)
+
+Eleven migrations, applied in the order of this table (the order `tests/locations/lib.sh` lists them and
+`tests/locations/rehearsal.sh` applies and rolls back), each with a tested rollback and rolled back in reverse. The
+screens need all eleven: the last six add the reads, the close and number flows and the emails they call (owner
+decisions LO1 to LO15, AA1, AA3, AA6, AA10, AA11; the settings order platform → industry → business → location →
+record is REQ-LOC-09, proposed in PR #178):
+
+| File | What it adds |
+|---|---|
+| `sql/zella_locations.sql` | `locations` (one main per business, named after it, made for every business and by a trigger for new ones; status `setting_up`, `active`, `paused`, `closed`; never deleted), `location_settings` (only what is changed for a location: time zone, address, hours, closed days, greeting, transfers, services, location knowledge), `member_locations` (no rows = every location, so today's members keep all, LO11), nullable `location_id` with a composite foreign key and an index on appointments, calls, callbacks, resources and phone numbers (new rows filled by a trigger; older rows by `zella_location_backfill` in batches once the owner approves, DB-5) |
+| `sql/zella_location_reservations.sql` | `resource_reservations` with two exclusion constraints, (business, staff member, period) and (business, exclusive resource, period), kept by a trigger under the booking lock (LO15, DB-9) |
+| `sql/zella_location_pilot.sql` | the LO14 pilot: the live switch `locations_pilot_enabled` (on needs both owners) and the one pilot business, named by an owner (either of the two owners): Apex, known non-regulated industry, 14 days after the migration |
+| `sql/zella_location_lifecycle.sql` | allowance from the business's plan and the price list (LO1, LO2), add, paid extra requests approved by either of the two owners (AA1, AA3), rename, pause, resume, main, close (owner, typed name), 30 day number hold (LO13), metered extra days (LO5), downgrade refusal (LO6). Since `sql/zella_location_number_billing.sql`, approving a paid extra location no longer creates it: the paid invoice does (§17.3) |
+| `sql/zella_location_go_live.sql` | the ten step go-live checklist per location (AA11), owner sign-off, setup test calls behind the `setup_test_calls_enabled` live switch (AA6) |
+| `sql/zella_location_book_anyway.sql` | AA17: "book anyway" off by default; only the business owner turns it on (`zella_book_anyway_set`, audited); while off an attempt is checked like any booking (SLOT_TAKEN); while on each use is recorded in `book_anyway_uses` (who, when, which booking) and only that booking's reservation may overlap |
+| `sql/zella_location_screens.sql` | `staff_locations` (a staff member linked to chosen locations; none = everywhere); reads for the screens: `zella_location_card` and `zella_location_cards` (open now on the location's clock with today's hours and next opening, AA21; waiting by location, with rows that have no location counted for main and said so; staff, bookable, who works only here; calls today against the same weekday last week) and `zella_location_history` (audit rows, paginated) |
+| `sql/zella_location_close_choices.sql` | the close flow's choices: `zella_location_close_preview` (which future bookings fit at another location and why the others clash) and `zella_location_close_move` (move what fits, cancel clashes only when chosen, move open callbacks; customers told through queued items, drafts in regulated industries, COM-5) |
+| `sql/zella_location_numbers.sql` | each location's number: a new number through the existing number orders, landing at its location, or its own number forwarded and verified by the setup test call; `zella_location_add_with_number`, `zella_location_number_choose`, `zella_location_number_order` |
+| `sql/zella_location_emails.sql` | a confirmation email for every location and number change (P1 to P15, S7 reused): one intent per event in the same transaction (`location_email_intents`); once `sql/zella_email_intents_one_queue.sql` is applied they are written straight into the one queue, `billing_email_intents` (`location_email_intents` is the queue before that file; its rows move across with their status), which is where to look for a waiting or held location email; platform-emails writes each from the shared catalogue (strict) into the platform outbox, where a row the claim processes while `email_live` is off finishes as `dry_run` (never sent later), and a row still `queued` when `email_live` is turned on finishes as `dry_run` at the next claim once `sql/zella_email_switch_on_cutoff.sql` is applied (owner decision, 4 Dec 2026); owners, the acting admin, or only the person affected; dates on the location's clock; wording awaits the owner (`docs/admin/EMAIL_DRAFTS_LOCATIONS.md`) |
+| `sql/zella_email_must.sql` | the Must emails (M1 to M27) and texts and emails at 80% and 100% (U1 to U4) through the one intent queue: triggers on `business_message_only`, `businesses` (suspension), `business_members` (owner or admin), `business_export_jobs`, `allowance_buckets` (reserve used), `business_languages`, `ai_agent_configs` (fallback and transfer number), `business_invitations` (expired), an hourly privacy request sweep; the call point `zella_business_email` for the events whose own function doesn't exist yet; `zella_location_when` in American order with the zone's own name |
+| `sql/zella_email_documents.sql` | our own documents behind signed links: `business_documents`, `business_document_links` (hash only, 7 days, one document of one business), `zella_document_create`, `zella_document_link_url`, `zella_document_link_new` (owners, admins, managers), `zella_document_open` (server only, for the `document-link` edge function); E11 and P7 link their confirmations |
+| `sql/zella_email_emergency_ack.sql`, `sql/zella_email_number_moves.sql`, `sql/zella_email_texting_registration.sql`, `sql/zella_email_read_only.sql`, `sql/zella_email_industry_updates.sql`, `sql/zella_email_safety_lines.sql` | the waiting Must emails on their source branches' events: triggers on `emergency_ack_alerts` (M6), `number_moves` (M8), `texting_registrations` (M9), `business_industry_updates` and `business_industry_update_reminders` (M22), `industry_safety_applications` (M23); the sweep `zella_email_read_only_sweep` and its 15 minute job (M1); each needs its source migration first (VERSION_MISMATCH otherwise); `zella_claim_platform_emails` withdraws a queued M6 whose call was acknowledged (AA34) |
+| `sql/zella_texting_pause.sql`, `sql/zella_email_texting_pause.sql` | AA33: `business_texting_pauses` (tenant owned), `zella_admin_texting_pause` (`comms.manage`), `zella_admin_texting_unpause` (either owner), the dispatch boundary guard on `sms_messages`; M11 on each pause; M10 is in `zella_email_texting_registration.sql` |
+| `sql/zella_ownership_transfer.sql` | AA31: `ownership_transfers` (tenant owned; code hash, tries, the 48 hour wait), request, new code, confirm, accept, cancel, `zella_ownership_transfer_complete_due` (pg_cron, 15 minutes); M12 at every step; audited |
+| `sql/zella_support_access.sql` | AA32: `support_access_grants` (tenant owned, composite key to the business's ticket), open (`support.manage`), read (audited per view), close (owner or opener), list (owners and admins); M13 at once |
+| `sql/zella_email_purge_notice.sql` | the data deletion notice (M18, AA29): `business_purge_notices` (the address only until the notice is finished, no business key), a trigger on `retention_purge_runs` (running, just before the purge's delete), `zella_purge_notice_claim` (dry run and erased while `email_live` is off) and `zella_purge_notice_finish` (sent or given up erases the address), both server only |
+| `sql/zella_email_switch_on_cutoff.sql` | emails queued before email was switched on are never sent (owner decision, 4 Dec 2026, "Don't send old ones"): a trigger on the `email_live` setting records the moment it is turned on (`email_live_on_at`, in the same change as the audited switch); `zella_claim_platform_emails` (replaced, archived first) finishes a row still queued and created before that moment as `dry_run`, "Queued before email was switched on"; rows created after are sent as before |
+| `sql/zella_location_time_zone.sql` | REQ-LOC-07: `zella_appointment_time_zone(appointment)`, the location's time zone when set there, otherwise the business's; the one function reminder planning and contact hours call (not yet called: the business-level planner is PR #168) |
+
+Functions the screens call: `zella_locations_list`, `zella_location_settings`, `zella_location_setting_set`,
+`zella_location_setting_reset`, `zella_member_locations`, `zella_member_locations_set`, `zella_location_allowance`,
+`zella_location_add`, `zella_location_requests`, `zella_location_request_decide`, `zella_location_request_cancel`,
+`zella_location_rename`, `zella_location_pause`, `zella_location_resume`, `zella_location_make_main`,
+`zella_location_close`, `zella_location_number_holds`, `zella_location_number_decide`, `zella_location_extra_days`,
+`zella_location_go_live_state`, `zella_location_signoff`, `zella_location_test_call_request`, `zella_location_go_live`,
+`zella_location_pilot_state`, `zella_location_pilot_set`, `zella_reservation_conflicts`, `zella_book_anyway_set`,
+`zella_book_anyway_uses`, `zella_location_card`, `zella_location_cards`, `zella_location_history`,
+`zella_staff_locations_set`, `zella_location_close_preview`, `zella_location_close_move`, `zella_location_add_with_number`,
+`zella_location_number_choose`, `zella_location_number_order`. Business owners and admins act
+by role; platform admins act with `businesses.manage` (reads `businesses.view`), a two step sign in and a reason;
+everything is audited.
+
+Not built yet (each needs the pilot and, for the voice path, the evaluation set, `AI-15`): the call path answering as
+the called number's location (hours, greeting, transfers, availability, LO3, LO4); availability and the go-live staff
+step reading `staff_locations`; a reviewed "your booking moved to another location" template (the close flow uses the
+generic status line); location limits enforced on appointments, calls and callbacks for limited
+members (only the locations tables honour them today); calling `zella_appointment_time_zone` from the reminder
+planner and contact hours (PR #168, at merge); the worker that places a setup test call; the contract step making
+`location_id` required (DB-6). Restaurant tables keep their own guard (`zella_tables_free` under the per-business booking
+lock, tested with two bookings racing for one table); they have no exclusion constraint of their own.
+
+Decided by the owner (2 Dec 2026): AA17, "book anyway" is off by default and only the business owner turns it on, each
+use recorded; AA18, a paused location still counts against the plan and still bills.
+
+Rules the review of 3 Dec 2026 added (PR #184 and #188 findings): a pending paid request's name stays reserved for a
+rename too; approval locks the business before the request (the order an add uses); a close is refused while an active
+staff member is linked only to that location (`STAFF_ONLY_HERE`; no links means every location, so their last link is
+never removed for them), and staff link changes take the business lock a close takes; a new callback never lands at a
+closed location (the fill trigger waits for a close in flight and uses the main location); a number that moves to
+another business ends the old business's hold on it (`number_left`, trigger `zella_location_hold_number_left`), and a
+keep or move that changes no number row is refused (`NUMBER_NOT_IN_BUSINESS`); `zella_location_close_move` cancels
+clashes only when the caller sends exactly the clashes it showed (`p_clashes`, else `CLASHES_CHANGED`) and reports
+`staff_only_here`; setup test calls are ordered by `seq` (given at insert under the location lock), only a test of the
+current number choice counts, a `new` choice keeps the number step to do until its number is assigned, and go-live
+reads the number choice under a share lock; an ordered number that arrives after its location closed goes to the main
+location; the staged location indexes must be valid (`INDEX_INVALID`); and the locations rollback takes the businesses
+lock and the five tables before the location tables, so it never deadlocks with a new business or a new row.
+Follow-ups the same day: a new callback takes the business row in share mode (the row a close and a main change hold),
+so it is placed after them and never at a closed old main; location email keys for P5, P6, P10, P12 and P13 take a
+number from `location_email_event_seq` per transition (two in one transaction never collide); P15 reaches the person
+affected whatever their role; a passed test call that verifies the same forwarding keeps the choice's revision, so it
+still counts for go-live; and the next opening uses `zella_location_local_first` (the first moment after now that a wall
+time happens, from the real offsets, so a 30 minute fall back such as Lord Howe Island's is handled too) and
+`zella_location_period_next` (also the moment the clock falls back into a period, for weekly hours and short days).
+Owner decision (3 Dec 2026): the main location can be renamed only while the business is the Locations pilot with the
+switch on (`MAIN_RENAME_NOT_ENABLED` otherwise), since a main renamed outside the pilot blocks the core rollback.
+
+### 26.2 The Locations screens (2 Dec 2026; approved mock-up MA2, branch `claude/locations-ui`)
+
+The admin web app calls only the functions above, as the signed in platform admin (`web/src/business/locationsApi.js`);
+every rule, count and refusal comes from the database (NN-6, ARC-2). Words and order are pure and tested
+(`web/src/business/locations.js`, `web/tests/locations.test.mjs`).
+
+| Place | What it shows | Reads and writes |
+|---|---|---|
+| Business page, Set up, **Locations** (`/businesses/<id>/locations`) | First in Set up, only when `zella_location_allowance` says the switch is on for the business and its plan allows more than one, or it already has more than one (REQ-LOC-01: Core and a switched off business see nothing new). Rail hint "1 not live" or a quiet "1 of 3". Header with Add location (or why not), four tiles, the allowance strip, paid requests waiting for approval, number holds due, cards sorted by what needs action first (setting up, live, paused; inside a group the server's order), closed locations | `zella_location_allowance`, `zella_locations_list`, `zella_location_number_holds`, `zella_location_requests`, and per card `zella_location_go_live_state` and `zella_location_settings` |
+| One location (`/businesses/<id>/locations/<locationId>`) | Hero in the state's tint, the ten go-live steps in the server's order, the next step with the one action a function exists for, each setting marked "Same as the business" or "Changed here" (AA10), the time zone word only when it differs from Main's | Writes: `zella_location_setting_set` (greeting, transfers, location knowledge), `_setting_reset`, `_rename`, `_make_main`, `_pause`, `_resume`, `_test_call_request` (only while Setup test calls is on, AA6), `_go_live` |
+| Add location (side panel, 4 steps) | Name and place, where settings start from, the number (set on its first go-live check), the cost from the allowance; within the plan "Add location", past it "Send for approval" (AA1, AA3) | `zella_location_add` |
+| Close location (`/businesses/<id>/locations/<locationId>/close`) | Full page flow with a typed confirmation (SEC-18): what is affected, appointments, the 30 day number hold (LO13), people who work only there, confirm | `zella_member_locations`, `_member_locations_set`, `_make_main`, `_close` |
+| Setup wizard, **Locations** step | After Plan and pricing and Add ons (D2), only when the allowance allows more than one; adds the others on Save and continue | `zella_location_allowance`, `_locations_list`, `_location_add` |
+| Businesses desk and platform Overview | Only the pilot business can have more than one location (LO14), so both read its list once: the row says "3 locations" and "Live, 1 location not live"; the preview lists its locations; the Overview card shows businesses with several, locations live and those still setting up after 7 days (D3) | `zella_location_pilot_state`, `zella_locations_list` |
+
+Since 9620e434 the cards, the location page and the close flow read `zella_location_cards` and `zella_location_card`
+(open now on the location's clock, waiting with overdue, staff, calls today against the same weekday last week; cards
+with overdue work sort before other live ones), `zella_location_history` (the History of changes fold, 10 at a time),
+`zella_staff_locations_set` ("Change who works here"), `zella_location_close_preview` and `zella_location_close_move`
+(the close flow's appointments and callbacks steps, with the clashes and, in a sensitive industry, "Drafts for you to
+approve"), and `zella_location_add_with_number`, `zella_location_number_choose` and `zella_location_number_order` (the
+Number step of Add location and of the wizard, and the location page's number step). Waiting rows with no location
+yet count for Main until the approved fill runs; the screens say "until older records are sorted by location" (UX-1). Still not on the screens:
+editors for hours, closed days, services and address; a read of each staff member's current locations (so "Change who
+works here" offers "Keep as it is" for each person).
+Its pop-ups use the shared pop-up system (`web/src/ui/Popup.jsx`, owner decision MA3): Add location is a wide Popup,
+Pause a narrow one, every other change a ReasonConfirm; the Close flow stays a full page built from the same parts.
+Since the 3 Dec 2026 review the Close flow sends the ids of the clashes it showed with a move that cancels them
+(`p_clashes`; `CLASHES_CHANGED` reads the preview again with nothing chosen), offers the destination for callbacks when
+there are no appointments, disables every change for an admin without `businesses.manage`, and treats a close whose
+reply was lost as done once the list reads the location as closed. Arizona (America/Phoenix) is its own zone word.
+
+Open gap in the server (reported 2 Dec 2026): the go-live texting step reads `texting_registrations`, which no file
+creates, so it is always "not recorded" and to do. No location can pass every check, so `zella_location_go_live`
+can never succeed, and a live location shows 9 of 10 checks done. The screens show this as it is.
+
+## 27. Role and permission matrix (business roles)
+
+✓ = allowed · R = read only · A = only items assigned to them or their team · — = not allowed.
+The database enforces every cell; the UI only reflects it.
+
+| Area / action | Owner | Admin | Manager | Staff | Viewer |
+|---|---|---|---|---|---|
+| Today, calendar, customers, leads: view | ✓ | ✓ | ✓ | ✓ | R |
+| Customers and leads: create, edit | ✓ | ✓ | ✓ | ✓ | — |
+| Customers: merge duplicates | ✓ | ✓ | ✓ | — | — |
+| Customers: export | ✓ | ✓ | — | — | — |
+| Customers: delete | ✓ | — | — | — | — |
+| Private record fields (access codes, member IDs) | ✓ | ✓ | ✓ | A | — |
+| Appointments: book, move, cancel | ✓ | ✓ | ✓ | ✓ | — |
+| Check-in and attendance | ✓ | ✓ | ✓ | ✓ | — |
+| Waitlist: manage | ✓ | ✓ | ✓ | ✓ | — |
+| Calls: view list and summaries | ✓ | ✓ | ✓ | ✓ | R (no summaries in regulated industries) |
+| Transcripts, voicemails, recordings | ✓ | ✓ | ✓ | only if the owner allows; never in regulated industries | — |
+| Callbacks: work, close | ✓ | ✓ | ✓ | A | — |
+| Callbacks and leads: assign to others | ✓ | ✓ | ✓ | — | — |
+| Lead-call sequences: start, pause, stop | ✓ | ✓ | ✓ | A (pause/stop) | — |
+| Inbox: reply, take over from the AI, hand back | ✓ | ✓ | ✓ | ✓ | — |
+| Suggested messages: approve and send | ✓ | ✓ | ✓ | ✓ | — |
+| Sending failed: retry | ✓ | ✓ | ✓ | — | — |
+| Industry records: create, update | ✓ | ✓ | ✓ | ✓ | R |
+| Money: raise a charge | ✓ | ✓ | ✓ | ✓ | — |
+| Money: record payment or refund; see amounts | ✓ | ✓ | ✓ | — (amounts on own items only) | — |
+| Reports | ✓ | ✓ | ✓ | — | — |
+| Knowledge: add, edit, approve (publish) | ✓ | ✓ | ✓ | suggest only | — |
+| AI receptionist settings, voice, call rules, transfer destinations | ✓ | ✓ | R | — | — |
+| Templates and scripts | ✓ | ✓ | R | — | — |
+| Automations and outreach settings | ✓ | ✓ | R | — | — |
+| Hours, services, booking rules, locations | ✓ | ✓ | R | — | — |
+| Lead sources, integrations | ✓ | ✓ | — | — | — |
+| Team: invite or remove staff, managers, viewers | ✓ | ✓ | — | — | — |
+| Team: invite or remove admins; change roles | ✓ | — | — | — | — |
+| Spam lists and review queue | ✓ | ✓ | ✓ | — | — |
+| Security log, data-rights requests | ✓ | ✓ | — | — | — |
+| Billing, plan, cancellation | ✓ | — | — | — | — |
+| Ownership transfer, business deletion, full export | ✓ | — | — | — | — |
+| Own profile (there is no notification preferences page, §28) | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+## 28. Notification matrix
+
+Channels: **App** (in-app, always), **Push** (installed web app), **Email**, **SMS**. **There is no notification
+preferences page (owner, 28 Oct 2026):** alerts are built and on by default for the people listed, including pop ups,
+desktop notifications and urgent texts; the only personal switch is **Notification sound** in Settings, Appearance
+(on by default). **Urgent texts are always on for team members (owner, 25 Nov 2026):** a team member can't switch
+them off for themselves; only the business owner changes who receives them. Urgent items repeat until acknowledged; an
+item still unacknowledged escalates on the timing in the table below.
+
+| Event | Who is told | Channels | Urgency / escalation |
+|---|---|---|---|
+| Emergency reported by a caller | on-call person, then owner | App, Push, SMS (always) | immediate; escalate after 2 min unacknowledged |
+| Transfer failed (caller wanted a person) | intended recipient, then owner | App, Push, SMS | urgent; escalate after 10 min |
+| Call needs a person | assignee or team | App, Push | high; overdue alert after 30 min |
+| Voicemail left | assignee or team | App, Push, Email | normal |
+| Missed call from a withheld number | team | App | normal |
+| Missed-call or lead sequence exhausted (Unreachable) | assignee, managers | App, Email | normal |
+| New lead | assignee | App, Push | normal |
+| Lead waiting too long | assignee, then manager | App, Push | warning |
+| Customer reply the AI escalated | assignee or team | App, Push | high |
+| Booking made, moved or cancelled by the AI or a link | assigned staff | App | info |
+| Customer arrived (check-in) | assigned staff | App, Push | info |
+| Suggested message waiting for approval | team | App | daily digest by Email |
+| Sending failed | owner, admins | App, Email | warning |
+| Medium-risk spam for review | managers | App | normal |
+| Unanswered question / AI draft ready | owner, admins, managers | App; weekly Email | info |
+| Integration disconnected | owner, admins | App, Email | warning; daily reminder |
+| Usage threshold reached (80% and 100% of minutes, texts or emails; texts and emails also at 105%, when even reminders stop; BIL-5, REQ-BIL-21, owner decision MA4) | owner | App, Email (80% optional, 100% and 105% always) | warning; urgent at 100% and 105% |
+| Payment failed | owner | App, Email (always) | urgent |
+| Daily summary / weekly review | owner, admins (on by default) | Email | scheduled |
+| Sign-in from a new device, role change, export | the person; owner for role changes and exports | Email (always) | security |
+| Platform: Sev1 incident, queue stuck, provider down, isolation self-check failure | Zella Voice on-call | Pager, Email | per §21 |
+
+## 29. Data schema
+
+The executable version of this schema is `sql/target/zella_voice_schema.sql`, the 28 industry configurations are
+`sql/target/industries_seed.sql` (generated from `sql/target/generate_industries.py`), and the test suite is
+`sql/target/test.sh`. These files and this section must stay in step.
+
+Conventions for every tenant table:
+- `id uuid` primary key; `business_id uuid NOT NULL` → `businesses`; `unique (business_id, id)`;
+- foreign keys to other tenant tables are composite: `(business_id, x_id)`;
+- `created_at`, `updated_at` (`timestamptz`); soft-delete only where stated;
+- RLS on; no client writes except through functions unless stated.
+
+| Context | Table | Key columns (beyond the conventions) | Key constraints and indexes |
+|---|---|---|---|
+| Tenancy | `businesses` | name, industry_key, status, primary_time_zone, locale, plan_id, primary_language | status check |
+| | `locations` | name, is_main, status (setting_up, active, paused, closed), paused_at/until, closed_at, close_reason, is_extra, went_live_at | unique (business_id, id); one main per business; open names unique per business (lower(name)) |
+| | `location_settings` | location_id, setting_key, value (overrides only, §26.1) | primary key (location_id, setting_key) |
+| | `location_requests`, `location_number_holds`, `location_extra_periods`, `location_go_live_checks`, `location_test_calls` | paid extra requests, 30 day number holds, metered extra days, owner sign-off, setup test calls (§26.1) | composite keys to `locations` |
+| | `business_members` | user_id, role, status | unique (business_id, user_id) |
+| | `member_locations` | member_id, location_id | unique (business_id, member_id, location_id) |
+| | `business_invitations` | email, role, token_hash, expires_at, status | one open invite per (business_id, email) |
+| | `business_settings` | key, value jsonb | unique (business_id, key) |
+| | `transfer_destinations` | location_id, label, phone, member_id, hours, priority, active | phone never returned to clients below admin |
+| Customers | `customers` | first/last name, lifecycle, lead_status, source, owner_member_id, time_zone (built as `timezone`, optional, `sql/zella_customer_timezone.sql`), language, do_not_contact | index (business_id, lifecycle, lead_status) |
+| | `customer_contacts` | customer_id, kind (phone, email), value_normalised, is_primary, valid | unique (business_id, kind, value_normalised) |
+| | `contact_consents` | customer_id or address, channel, purpose, status, evidence jsonb, source, recorded_at | append-only |
+| | `suppressions` | channel, address_normalised, reason | unique (business_id, channel, address_normalised) |
+| | `lead_events` | customer_id, source, source_ref, payload jsonb, idempotency_key | unique (business_id, idempotency_key) |
+| | `customer_notes`, `customer_tags` | customer_id, body / tag | — |
+| Voice | `phone_numbers` | location_id, e164, provider_ref, mode, purpose, forwarding_verified_at | **e164 globally unique** (a number maps to exactly one business). Texting registration is per business, covering every number (AA8, LO12), not a column per number |
+| | `assistants` | location_id, kind (inbound, outbound), version, config_hash, status | — |
+| | `calls` | location_id, customer_id, direction, from_e164, to_e164, provider_call_id, status, end_reason, classification, started/answered/ended_at, duration_s, handled_by, transfer_status, summary, correlation_id | unique (business_id, provider_call_id) |
+| | `call_tool_calls` | call_id, tool, idempotency_key, args_keys, result jsonb, verified | unique (business_id, idempotency_key) |
+| | `voicemails` | call_id, customer_id, storage_path, transcript, duration_s, expires_at | — |
+| | `call_artifacts` | call_id, kind (recording, transcript), storage_path, expires_at | — |
+| Outreach | `sequences` | customer_id, kind (missed_call, lead), status, attempts_made, attempts_allowed, next_due_at, owner (ai, staff), stop_reason, correlation_id | one open sequence per (business_id, customer_id, kind) |
+| | `callbacks` | sequence_id, customer_id, call_id, location_id, reason, priority, status, assignee_member_id, due_at, outcome | index (business_id, status, due_at) |
+| | `call_attempts` | callback_id, attempt_no, scheduled_at, started_at, from_e164, provider_call_id, provider_status, attempt_outcome, conversation_outcome, duration_s, handler, summary, policy_decision jsonb, failure_reason, next_action, next_due_at, correlation_id | unique (business_id, callback_id, attempt_no) |
+| Messaging | `conversations` | customer_id, channel, state, owner (ai, staff), assignee_member_id, last_message_at | one open conversation per (business_id, customer_id, channel) |
+| | `messages` | conversation_id, customer_id, channel, direction, purpose, kind, template_id, language, body, status, provider_id, delivered_at, failed_reason, dedupe_key, correlation_id | unique (business_id, dedupe_key) |
+| | `message_templates` | scope, kind, channel, language, body, protected_parts jsonb, version, active | scope check; unique (business_id, kind, channel, language, version) |
+| | `sender_identities` | location_id, channel, value (number, from-address), registration_status | unique (business_id, channel, value) |
+| Scheduling | `services` | name, duration_min, price_minor, currency, buffer_before/after_min, active | — |
+| | `service_locations`, `service_resources` | which locations offer a service; which resource kinds it needs | — |
+| | `resources` | location_id, kind (staff, room, chair, table, dining_area, class, vehicle, equipment, technician), member_id, name, capacity, seats_min/max, active | tables have capacity 1 and seats |
+| | `opening_hours`, `closures` | location_id, weekday / date range, open, close | — |
+| | `appointments` | location_id, customer_id, service_id, starts_at, ends_at, status, source, party_size, request_key, record_id, attendance timestamps, notes | unique (business_id, request_key) |
+| | `resource_reservations` | appointment_id, location_id, staff_id or resource_id, period tstzrange, exclusive, overlap_allowed, hold_expires_at, active | **EXCLUDE (business_id =, staff_id =, period &&)** and **(business_id =, resource_id =, period &&) WHERE active AND exclusive AND NOT overlap_allowed** (built, `sql/zella_location_reservations.sql`); shared resources stay counted by `zella_resource_free` |
+| | `table_combinations`, `table_combination_members` | location, seats min/max; member tables | restaurant tables that can be joined |
+| | `external_busy` | resource_id, period, provider_event_ref, fetched_at | — |
+| | `waitlist_entries`, `waitlist_offers` | preferences jsonb / entry_id, period, token_hash, expires_at, state | one open offer per freed slot |
+| Knowledge | `knowledge_items` | location_id (optional), title, body, language, status, current_version | — |
+| | `knowledge_versions` | item_id, version, body, approved_by, approved_at | unique (business_id, item_id, version) |
+| | `knowledge_gaps` | question, question_key, times_asked, status, suggested_answer, call_id | unique (business_id, question_key) |
+| | `ai_eval_cases` (platform + business) | scope, industry_key, scenario, expected | scope check |
+| Records | `record_types`, `records`, `record_events`, `record_secrets`, `record_files` | type schema jsonb; record data jsonb, status, due_at; private values; file path and scan status | tenant-scoped unique fields per type |
+| | `charges`, `charge_payments` | customer_id, amount_minor, currency, status / payment method label, amount_minor | no card data |
+| Automation | `automation_rules` | kind, enabled, settings jsonb, audience | unique (business_id, kind) for standard rules |
+| | `events` | type, payload jsonb, idempotency_key, correlation_id, status | unique (business_id, idempotency_key) |
+| | `work_items` | queue, subject ref, due_at, status, attempts, claim_token, claim_expires_at, last_error, idempotency_key, cancel_reason, correlation_id | unique (business_id, idempotency_key); index (queue, status, due_at) |
+| | `work_results`, `dead_letters` | work_item_id, outcome, detail | — |
+| | `quarantined_events` (platform) | provider, raw ref, reason | no business_id by definition |
+| Billing | `plans`, `plan_limits` (platform) | owner-defined | — |
+| | `subscriptions` | plan_id, status, period | one active per business |
+| | `usage_ledger` | kind, quantity, unit, source_ref, entry_kind, period, estimated_cost_minor, idempotency_key | append-only; unique (business_id, idempotency_key) |
+| | `usage_budgets` | kind, monthly_limit, thresholds | — |
+| Platform | `platform_admins`, `platform_permissions`, `platform_settings`, `platform_alerts`, `platform_incidents`, `provider_health`, `support_tickets` (tenant-owned), `audit_logs` (business_id nullable for platform actions, with scope, and set to null when its business is deleted, ACC-10) | — | audit append-only |
+| | `notifications` | member_id, type, title, body, link, urgency, read_at, acknowledged_at | index (business_id, member_id, read_at) |
+| Growth (separate schema) | `prospects`, `prospect_activities`, `demos` | never joined to tenant tables | platform permission `growth.manage` |
+
+## 30. Function and endpoint catalogue
+
+**Database functions** (called by the web app unless marked *server* or *link*; the Platform admin row is called by the
+platform admin app). Every function authorizes the caller first (membership and role for web-app functions; for
+*platform admin* functions the §6.3 platform permission, MFA and an audit record, with no business membership; for
+*server* functions the §6.3 check of the verified number,
+signature or envelope; for *link* functions the §6.3 signed-token check, one business, one record, one action, no
+membership) and returns
+stable error codes (§38).
+
+| Area | Functions |
+|---|---|
+| Workspace | `workspace_get`, `navigation_get`, `today_get`, `notifications_list`, `notification_ack` |
+| Customers | `customer_search`, `customer_get`, `customer_upsert`, `customer_merge`, `customer_delete`, `customer_timeline`, `consent_record`, `suppression_set` |
+| Leads | `lead_create`, `lead_import`, `lead_assign`, `lead_set_status`, `lead_reopen`; *server*: `lead_ingest` |
+| Scheduling | `availability_get`, `appointment_book`, `appointment_reschedule`, `appointment_cancel`, `attendance_set`, `block_time`, `waitlist_add`, `waitlist_offer`; *link*: `waitlist_accept`, `appointment_link_view` |
+| Calls and outreach | `calls_list`, `call_get`, `call_set_outcome`, `callback_create`, `callback_assign`, `callback_log_attempt`, `callback_close`, `sequence_start`, `sequence_pause`, `sequence_resume`, `sequence_stop` |
+| Inbox | `conversations_list`, `conversation_get`, `message_send`, `conversation_take_over`, `conversation_hand_back`, `draft_approve`, `draft_discard`, `failed_retry` |
+| Knowledge | `knowledge_list`, `knowledge_save`, `knowledge_approve`, `knowledge_archive`, `gaps_list`, `gap_resolve` |
+| Settings | `settings_get`, `settings_save`, `hours_save`, `service_save`, `resource_save`, `location_save`, `template_save` (validates protected parts), `automation_save`, `transfer_destination_save`, `receptionist_save`, `receptionist_publish` |
+| Team | `member_list`, `member_set_role`, `member_remove`, `invitation_create`, `invitation_revoke` |
+| Reports | `report_get(metric set, range, location)`, `report_schedule_save` |
+| Voice (*server*) | `voice_authenticate`, `assistant_for_call`, `ai_tool` (dispatches the tools), `transfer_destination_for_call`, `call_status_record`, `call_finalise`, `voicemail_record` |
+| Engine (*server*) | `event_ingest`, `work_claim(queue, limit)`, `work_prepare`, `work_complete`, `work_fail`, `work_unknown`, `work_reconcile`, `contact_policy_check`, `dispatch_due` |
+| Messaging (*server*) | `message_inbound`, `message_status`, `ai_reply_prepare`, `ai_reply_commit` |
+| Owner onboarding | `zella_owner_onboarding_list`, `_get`, `_complete_step`, `_section`, `_plan_accept`, `_identity_status`, `_payment_status`, `_finish_later`, `_resume` (active owner of that business; `aal2` from step 3); *platform admin*: `zella_admin_onboarding_overview`, `_progress`, `_change_done`; *server*: `zella_owner_identity_document_add`, `zella_identity_provider_event` |
+| Platform admin | `admin_me`, `admin_business_list`, `admin_business_get`, `admin_business_create_*` (one per wizard step), `admin_business_set_status`, `admin_number_assign`, `admin_number_release`, `admin_queue_overview`, `admin_dead_letter_retry`, `admin_setting_set`, `admin_audit_list` |
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:14fe1477dba480bed27d7f80881579a5008efb6721437be86aed6d7814ce9c76 -->
+
+**Functions callable without sign-in (SEC-6).** Execute is revoked from `public` and granted deliberately. The list below is a source-level inventory of the 26 functions granted to `anon`. Production status must be
+verified and documented before presenting this as a production inventory (for example, using
+`has_function_privilege('anon', …)`). A new grant to `anon` must be added to this list in the same pull request.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+| Function | Kind | Purpose | Tenant data |
+|---|---|---|---|
+| `zella_pre_request` | definer | PostgREST pre-request hook: refuses a signed-in user who has two-step sign-in set up but hasn't entered the code (`MFA_REQUIRED`) | none |
+| `zella_mfa_satisfied` | definer | the check `zella_pre_request` and the restrictive row policies use; true for anonymous callers | none (reads only the caller's own factors) |
+| `zella_platform_public_info` | definer | the login page's platform name, support contacts, logo, headline and maintenance notice | none (platform settings only) |
+| `zella_public_status` | definer | the public status page: component health and incidents an admin marked public, with their public wording | none |
+| `zella_unsubscribe_lookup` | definer | the unsubscribe page: given a link token, shows the business's name | the business name, only to the token holder |
+| `zella_unsubscribe_email` | definer | records a marketing-email opt-out for the token's customer | writes one consent record; returns the business name |
+| `zella_appointment_holds_time`, `zella_b3_like`, `zella_brain_tool_defs`, `zella_capability_catalog`, `zella_channel_supported`, `zella_currency_exponent`, `zella_digits`, `zella_escalation_trigger_keys`, `zella_language_catalog`, `zella_minor_to_amount`, `zella_offer_channel_requires`, `zella_offer_reason_text`, `zella_offer_rule_requires`, `zella_offer_rule_results`, `zella_offer_summary`, `zella_offer_terms`, `zella_offer_type_requires`, `zella_record_due`, `zella_slot_say`, `zella_valid_email` | invoker | pure helpers: fixed catalogues, formatting and validation of their arguments. They run with the caller's own rights, so they reach no table the caller couldn't already (`zella_offer_summary` / `_terms` take an `offers` row the caller must already be able to read) | none |
+
+Known gap: the two unsubscribe functions are protected by a 128-bit random token (guessing is impractical) but have
+no database rate limit yet, which SEC-6 asks for. Adding one is a production migration and needs the owner's approval.
+
+**Edge endpoints:**
+
+| Endpoint | Caller | Auth |
+|---|---|---|
+| `POST /voice` | Vapi (assistant request, tools, transfer, status, final report) | provider signature + timestamp + replay |
+| `POST /telephony/events` | Telnyx (call and number events) | signature |
+| `POST /sms/inbound`, `POST /sms/status` | Telnyx | signature |
+| `POST /email/inbound`, `POST /email/events` | Resend | signature |
+| `POST /leads/google`, `POST /leads/meta`, `POST /leads/form/{form_key}` | lead sources | per-business key / signature / form key + bot check |
+| `POST /api/v1/leads`, `GET /api/v1/…` | approved integrations (§36) | per-business API key |
+| `POST /links/{kind}` | customer pages (reschedule, waitlist, unsubscribe) | signed token |
+| `GET /oauth/{provider}/callback` | Google, Microsoft, Shopify | signed state |
+| `POST /billing/webhook` | payment provider | signature |
+| `POST /owner-onboarding` | the owner's onboarding screens (identity document upload) | the owner's session, checked by the database (`zella_owner_identity_upload_check`); the server key only signs the upload and records the file |
+| `POST /identity-webhook` | identity provider (Persona later) | HMAC signature over the raw body + timestamp + one event once; off by default (`IDENTITY_WEBHOOK_ENABLED`, and the database rule) |
+| `POST /invites`, `POST /provision` | web app | session + role / platform permission |
+| `POST /workers/{queue}` | scheduler wake-up to workers | shared secret + signed envelope |
+
+## 31. Event catalogue
+
+Every event: `id`, `business_id`, `type`, `occurred_at`, `correlation_id`, `idempotency_key`, `payload`.
+
+| Group | Events | Main consumers |
+|---|---|---|
+| Calls | `call.started`, `call.answered`, `call.finalised` (with classification), `call.transfer_failed`, `call.voicemail_left`, `call.unreconciled` | missed-call flow, usage, timeline, notifications |
+| Outreach | `sequence.started`, `attempt.scheduled`, `attempt.finished`, `sequence.paused`, `sequence.stopped`, `sequence.exhausted`, `callback.created`, `callback.overdue`, `callback.closed` | attempts, follow-up messages, staff tasks |
+| Leads | `lead.received`, `lead.deduplicated`, `lead.assigned`, `lead.status_changed`, `lead.unreachable` | lead sequence, notifications, reports |
+| Messages | `message.queued`, `message.sent`, `message.delivered`, `message.failed`, `message.received`, `consent.changed`, `suppression.added`, `conversation.taken_over`, `conversation.handed_back`, `conversation.escalated` | policy engine, sequences (pause on reply), inbox |
+| Appointments | `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.checked_in`, `appointment.completed`, `appointment.no_show`, `slot.freed`, `waitlist.offer_sent`, `waitlist.offer_accepted`, `waitlist.offer_expired` | confirmations, reminders, waitlist, calendar sync |
+| Knowledge | `knowledge.submitted`, `knowledge.approved`, `gap.logged`, `gap.draft_ready` | readiness, notifications |
+| Business | `business.created`, `business.activated`, `business.paused`, `business.suspended`, `business.cancelled`, `member.added`, `member.removed`, `member.role_changed`, `setting.changed` | claim-time checks, audit |
+| Integrations | `integration.connected`, `integration.disconnected`, `provider.unhealthy`, `provider.recovered`, `event.quarantined` | alerts |
+| Billing | `usage.recorded`, `usage.threshold_reached`, `payment.failed`, `payment.recovered` | notices, limits |
+
+## 32. Metric dictionary
+
+All metrics are per business (optionally per location), in business time, for a chosen period.
+
+| Metric | Exact definition |
+|---|---|
+| Inbound calls | finalised inbound calls, excluding `spam` |
+| Answered rate | calls classified `answered_ai_resolved`, `answered_ai_unresolved` or `answered_human` ÷ inbound calls |
+| Missed calls | `abandoned_before_answer` + `not_answered` + `failed` (known number) |
+| AI resolution rate | `answered_ai_resolved` ÷ calls answered by the AI |
+| Missed-call recovery rate | missed-call sequences ending in a qualifying conversation, a reply or a booking ÷ missed-call sequences |
+| Time to answer | median seconds from call start to the assistant's first word |
+| Leads received | `lead.received` after deduplication |
+| Speed to lead | median time from `lead.received` to the first call attempt or first staff contact |
+| Contacted | a lead with at least one conversation outcome that counts as contact (D-17); never "answered" alone |
+| Contact rate | contacted leads ÷ leads received |
+| Lead conversion | leads reaching `booked` or `converted` ÷ leads received |
+| Unreachable rate | leads ending `unreachable` ÷ leads received |
+| Bookings | appointments created (excluding declined requests), by source: AI call, AI message, staff, link |
+| No-show rate | `no_show` ÷ (completed + no_show) |
+| Messages sent / delivered / failed | by channel; "delivered" only with provider delivery evidence |
+| Callback on-time rate | callbacks first worked before their due time ÷ callbacks due |
+| Usage | ledger totals by kind (minutes, messages, AI) and estimated cost |
+
+## 33. Default templates and scripts
+
+Drafts for counsel review. `{{…}}` are placeholders; **[protected]** parts cannot be removed (REQ-MSG-06). Each
+exists in English and Spanish.
+
+| Kind | Channel | Default wording |
+|---|---|---|
+| Booking confirmation | SMS | "{{business_name}}: you're booked for {{service}} on {{date}} at {{time}}. Need to change it? {{link}} **[Reply STOP to opt out]**" |
+| Booking confirmation | Email | Subject: "Your booking at {{business_name}}". Body: service, date, time, location, change link, business contact. **[business name and address]** |
+| Reminder | SMS | "{{business_name}}: reminder of your {{service}} {{when}} at {{time}}. Change or cancel: {{link}} **[Reply STOP to opt out]**" |
+| Reschedule confirmation | SMS | "{{business_name}}: your booking is now {{date}} at {{time}}. **[Reply STOP to opt out]**" |
+| Cancellation confirmation | SMS | "{{business_name}}: your booking on {{date}} at {{time}} is cancelled. Call or text us to rebook. **[Reply STOP to opt out]**" |
+| Missed-call text | SMS | "Hi, this is {{business_name}}. Sorry we missed your call. We can help you shortly. How can we assist? **[Reply STOP to opt out]**" |
+| After a missed callback attempt | SMS | "{{business_name}}: we tried to call you back. What time suits you? You can also reply here. **[Reply STOP to opt out]**" |
+| Lead follow-up after call 1 | SMS / Email | "Hi {{first_name}}, this is {{business_name}} about your enquiry. We just tried to call. When is a good time to reach you? **[Reply STOP to opt out]**" |
+| Lead final follow-up | SMS / Email | "Hi {{first_name}}, {{business_name}} here. We couldn't reach you. Call or text us at {{business_number}} whenever you're ready. **[Reply STOP to opt out]**" |
+| Waitlist offer | SMS | "{{business_name}}: a {{service}} slot opened {{date}} at {{time}}. Take it here: {{link}} (held until {{expires}}). **[Reply STOP to opt out]**" |
+| Outbound call opening | Voice | "Hi, this is the assistant for {{business_name}}. I'm calling about {{reason}}. Is now a good time?" **[identifies the business and that it is an assistant]** |
+| Outbound voicemail | Voice | "Hi, this is the assistant for {{business_name}} returning your {{call/enquiry}}. Please call or text us at {{business_number}}. Thank you." (no personal or sensitive details) |
+| Inbound greeting | Voice | "Thanks for calling {{business_name}}. How can I help?" |
+| Voicemail prompt | Voice | "Please leave your message after the tone. It will be recorded and passed to the team." **[recording notice]** |
+| Opt-out confirmation | SMS | "{{business_name}}: you're unsubscribed and won't receive more texts. Reply START to resubscribe." **[protected]** |
+| HELP reply | SMS | "{{business_name}}: for help call {{business_number}}. Reply STOP to opt out." **[protected]** |
+
+## 34. Consent capture (proposed, for counsel review)
+
+| Where | Proposed wording | Evidence stored |
+|---|---|---|
+| Website and lead forms | Unticked checkbox: "I agree that {{business_name}} may contact me by phone call, including calls using an automated or AI voice, and by text message at the number I provided, about my enquiry. Consent is not a condition of purchase. Message and data rates may apply. Reply STOP to opt out." | form version, exact text shown, time, IP, checkbox state |
+| Google and Meta lead forms | the same text configured as the form's custom disclosure; leads without it are **not** auto-called | form ID and disclosure version from the source |
+| Inbound call | caller asks to be called or texted back, or the assistant asks "May we call or text you back at this number?" | call ID, time, the caller's answer |
+| Missed call | the caller called the business; a single missed-call text and callback respond to that call [counsel to confirm] | call ID |
+| Manually added or imported leads | staff must select the consent basis and source; none selected → no automated calls or texts | member, time, basis |
+| Marketing | separate, explicit opt-in per channel | as above |
+
+Opt-outs are honoured at once and never need a reason. Consent is per business.
+
+## 35. Data import
+
+| ID | Requirement |
+|---|---|
+| REQ-IMP-01 | Owners and admins can import customers and future appointments from CSV, with column mapping and a preview. |
+| REQ-IMP-02 | Rows are validated, normalised and deduplicated against existing customers; the result lists created, updated, skipped and failed rows with reasons. |
+| REQ-IMP-03 | The importer must state a consent basis per channel for the file. Without it, imported people are stored but excluded from automated calls and texts. |
+| REQ-IMP-04 | Imports never trigger welcome messages, lead sequences or reminders for past dates. Future appointments get reminders by the normal schedule. |
+| REQ-IMP-05 | Imports run as work items, are idempotent per file hash, can be undone within 7 days, and are audited. |
+
+## 36. Public API and outgoing webhooks
+
+**Not planned (owner, 16 Nov 2026):** Zella Voice will not offer a public API, API keys or outgoing webhooks to businesses. Businesses use the Zella Voice CRM and the connections Zella Voice builds (calendar, store, Meta leads, texts, email). The requirements below are kept for reference only and are not to be built unless the owner reverses this.
+
+| ID | Requirement |
+|---|---|
+| REQ-API-01 | Per-business API keys (hashed at rest, shown once, revocable, scoped: leads write, appointments read, customers read). |
+| REQ-API-02 | Versioned REST endpoints under `/api/v1`: create a lead (with consent evidence), read appointments, read customers. Rate-limited per key. Idempotency-Key header honoured. |
+| REQ-API-03 | Outgoing webhooks per business: chosen events (§31) are delivered to the business's URL, signed, retried with back-off, with a delivery log. |
+| REQ-API-04 | An API key can never reach another business; every request is bound to the key's business. |
+
+## 37. Runbooks
+
+| Alert | First action | Then |
+|---|---|---|
+| Calls not being answered | confirm on the status page and with a test call; switch affected businesses to the standby assistant | check voice provider status, endpoint errors, database health; tell affected businesses; review |
+| Voice endpoint slow or failing | check latency by step | database load, recent deploys; roll back the last deploy if it correlates |
+| Queue stuck / dead letters rising | open Automation queues; read the oldest item's error | fix the cause or dead-letter the item; never bulk-retry without reading |
+| Wrong or duplicate messages sent | **turn the channel's live switch off** | find the scope from the ledger; tell affected businesses; fix; switch on for one business first |
+| Provider down (SMS, email, voice) | confirm with the provider's status | leave queues holding work; switch off if errors cause retries; resume and watch the backlog |
+| Carrier flags a number as spam / high rejection rate | pause outbound for that business | check complaint and opt-out rates; registration status; contact the carrier |
+| Suspected cross-business data exposure | **Sev1**: restrict the affected feature; preserve logs | scope with audit logs; inform the owner; follow the breach procedure |
+| Unmapped provider events quarantined | read the event | fix the mapping or reject; never assign by guesswork |
+| Integration disconnected for a business | confirm token state | owner is prompted to reconnect; bookings continue from the Zella Voice calendar |
+| Backup restore needed | owner approval | restore to a new instance; mark work items as restored so nothing is re-sent; verify; switch over |
+| AI budget or spend spike | check the usage ledger by business and feature | pause the optional feature for that business; look for loops |
+
+## 38. Error and status catalogue
+
+Functions return a stable code; the app shows the wording. Unknown codes show: "That didn't work (code X). Try
+again, or contact Zella Voice support if it keeps happening."
+
+| Code | Meaning | Wording shown |
+|---|---|---|
+| `not_signed_in` | no session | "Please sign in again." |
+| `not_allowed` | role or membership does not permit it | "You don't have permission to do that in this workspace." |
+| `not_found` | missing, or belongs to another business | "We couldn't find that." |
+| `business_inactive` | paused, suspended or cancelled | "This workspace is paused. Contact the owner or Zella Voice support." |
+| `capability_off` | the business does not offer this | "This isn't switched on for your business." |
+| `plan_limit` | plan limit reached | "You've reached your plan's limit for {{thing}}." |
+| `validation_failed` | bad input (field list) | per field |
+| `slot_taken` | resource already reserved | "That time was just taken. Here are the nearest free times." |
+| `outside_hours` | outside opening or contact hours | "That's outside opening hours." / scheduled for the next window |
+| `no_consent` | no consent for this channel and purpose | "We don't have permission to {{call/text/email}} this person." |
+| `suppressed` | opted out or invalid address | "This person has opted out of {{channel}}." |
+| `duplicate` | same idempotency key or duplicate record | shows the existing item |
+| `template_invalid` | missing protected content or unfilled placeholder | "This template is missing required wording: {{part}}." |
+| `conflict` | changed by someone else meanwhile | "This was changed a moment ago. Reload to see the latest." |
+| `rate_limited` | too many requests | "Too many attempts. Wait a minute and try again." |
+| `provider_unavailable` | provider did not respond | "We couldn't reach the {{channel}} service. It's queued and will retry." |
+| `unknown_outcome` | result lost, being reconciled | "We're confirming whether this went through." |
+| `link_expired`, `link_invalid` | customer link problems | "This link has expired. Contact {{business_name}} for a new one." |
+
+Status labels are those of §9.5 and §13.8, defined once and reused everywhere.
+
+## 39. Legal documents and sub-processors
+
+Required before launch (written and approved by the owner with counsel; not part of the product build):
+- Terms of service; privacy policy; acceptable-use policy (no unlawful calling or texting);
+- data-processing terms for businesses; a business associate agreement if any healthcare business is onboarded;
+- messaging terms and opt-in disclosures required for carrier registration;
+- a public sub-processor list, kept current:
+
+| Sub-processor | Purpose | Data it receives |
+|---|---|---|
+| Supabase | database, auth, storage, functions | all platform data |
+| Vapi | voice conversations | call audio, caller number, the business context needed for the call |
+| Telnyx | phone numbers, calls, SMS | phone numbers, call routing data, message content |
+| Resend | email | email addresses, email content |
+| Anthropic | AI model for voice, messaging and drafts | conversation content needed for the task; never used for training |
+| Google, Microsoft | calendar sync (when a business connects it) | appointment times and titles |
+| Vapi's speech providers (e.g. ElevenLabs, Deepgram, as set in settings) | voice and transcription | call audio and text needed for the call |
+| Google (Ads lead forms, Business Profile) | lead intake; review replies (when connected) | lead details; review text and owner-approved replies. **Business Profile ownership (owner, 4 Dec 2026, #212):** the business owner proves ownership by signing in to Google (Google Business Profile authorization); only a verified profile can be linked and used for review replies. Google is already approved for sign-in; the Business Profile API scope is **approved by the owner (4 Dec 2026, `PRV-8`, `VEN-6`)**: read the connected business's profile and reviews, and post replies the owner approves, only for businesses that connect |
+| Meta (lead ads; WhatsApp, Instagram, Messenger if D-39 is approved) | lead intake; messaging | lead details; message content and handles |
+| Shopify (when a business connects it) | order lookup | order number and customer contact used for the lookup |
+| Push services (D-40; chosen by each staff member's browser, e.g. Apple, Google, Mozilla) | owner alerts | the push subscription and message metadata (timing, size); the payload is encrypted and holds only a title and a link, no personal data |
+| Monitoring provider (D-31) | uptime, logs, paging | request metadata only, no personal data |
+| n8n Cloud | workflow workers | work envelopes and message content in transit |
+| Cloudflare | web hosting | web traffic |
+| Stripe (payments, D-34) | billing | business billing details and payment details (card entered on Stripe's own pages), payment status; Zella Voice never receives or stores card data |
+| Apple and Google sign-in (D-60; approved as sub-processors by the owner, 4 Dec 2026, `PRV-8`) | sign in to the app and the web CRM | the person's name, email address and the provider's account id; never passwords |
+
+## 40. Owner mobile experience and staff calling
+
+| ID | Decision (principal architect) |
+|---|---|
+| REQ-MOB-01 | **The Zella Voice app (owner, 4 Dec 2026; replaces "a native app is not part of the first version").** Business owners and their team download the **Zella Voice app from the App Store and Google Play**. The app covers sign in, self sign-up and setup (REQ-LC-03), and daily work: Today, calls handled with summaries and recordings where allowed, missed calls to call back, customers and their history, calendar and check-ins, notifications, and settings (automations, plan and billing, security, integrations, help, legal). It uses the **same backend** as the web CRM: the same database functions, edge functions and row security; the app decides nothing (`NN-6`, `ARC-2`) and holds only the public key (`SEC-2`). Urgent items arrive as **push notifications** through Apple and Google push (REQ-MOB-17); SMS and email stay the fallback. The web CRM stays, and installing it to the home screen still works. Screens are designed with the UXKIN plugin, using the owner's Stitch file as the reference for layout and flow; the look is decided later (D-58). Its build approach and the trade-off required by `ARC-10` are D-59. |
+| REQ-MOB-01a | **Who uses the app and who uses the web CRM (owner, 4 Dec 2026; closes D-77):** the app is for every business. The **web CRM dashboard is available only to Apex and Custom businesses**, which can also use the app. **Core and Nova businesses are app only and cannot access the web CRM:** this is enforced by the server and the database, not just hidden in the UI (`UX-3`, `NN-6`). A team-created owner's invite link opens the app on a phone (asking to download it first); on a computer it finishes setup on the web, then an Apex or Custom business lands on the web dashboard and a Core or Nova business is pointed to the app (REQ-LC-03). **Build follow-up:** a plan capability (for example `web_crm`, from the price list) checked on the server for every web CRM request. **Open (D-78):** on a downgrade from Apex to Nova, when web access ends; the business's data stays. |
+| REQ-MOB-02 | The phone layout puts what the business does first, through a bottom bar (REQ-MOB-04); every urgent notification opens the exact item. Updated by the owner's phone navigation decisions of 25 Nov 2026 (§23.1d). |
+| REQ-MOB-03 | Phone navigation applies under 768 wide in both apps (`web/src/navigation/phoneTabs.js` `PHONE_QUERY`). Tablets and desktops keep their sidebar or icon rail; nothing they show changes. |
+| REQ-MOB-04 | **Bottom bar:** five tabs. CRM: Today, a work tab, a focus tab, Inbox, More. The work tab is the first that applies of Dispatch (dispatch on), Calendar (scheduling on), the first Orders record type (orders on), Leads; the focus tab of Tables (tables on), Check ins (clinic, dental or vet with check ins on), Leads (dispatch on), the industry's customers. A page the person's role can't open is skipped. Admin: Overview, Businesses, Support, Operations; a page the role can't open gives its place to Verification, then Audit logs. The rule is pure code with unit tests (`phoneTabs.js`, `web/tests/phoneNav.test.mjs`); it reads `buildNavigation()`'s output, so a tab never shows a page the menu hides. Counts: Inbox (callers waiting for a person), More (spam to review), Support (open tickets), Operations (open alerts), capped at 99+ and part of each tab's name. |
+| REQ-MOB-05 | **Side panel:** More opens every page in the desktop sidebar's groups, plus the business switcher or platform card, the receptionist card or platform status, and the account menu. It is a dialog called Menu: focus moves in and stays in, the page behind is inert, and Escape, the backdrop, a swipe to the left or choosing a page close it, with focus back on More. The header menu button is gone on phones. |
+| REQ-MOB-06 | **Bottom sheets:** the shared dialog (`Modal`), the booking panel and the admin's pop-ups (`Popup`, REQ-ADM-22: panels full screen, dialogs as bottom sheets, each with its own drag strip) show as bottom sheets on phones: half height with a handle (drag up for full, down to close), Escape, a tap outside, focus kept inside. Short sheets (quick actions, the switcher, questions with buttons) take only the height they need. |
+| REQ-MOB-07 | **Thumb zone:** one main action per page pinned above the bar (New booking on Today and Calendar, Seat a walk in on Tables, New task, Add lead, Create business on admin Overview and Businesses); on Today a round button opens Quick actions. No floating round button and no plus tab. |
+| REQ-MOB-08 | **Live strip:** above the bar while something is happening now, from data the app already reads: callers waiting for a person (with the one waiting longest) in the CRM, open platform incidents in the admin. Live call status and unread counts are later work (§23.1d). **Readings that can fail:** every phone count and list (admin open tickets, open alerts and incidents; the CRM's waiting callers, overdue tasks and spam to review) keeps whether its last read worked (`web/src/navigation/phoneHelpers.js` `signalReduce`, `web/src/crm/needsNowSignals.js`). Loading shows nothing; a failed first read shows "!" and "count not available" (the strip: "Incidents couldn't be checked"), never 0 or calm; a later failure keeps the last value marked "may be out of date". Only a real count of zero or more is a successful read. The admin readings need businesses.view (tickets also support.manage) and nothing earlier is shown once a permission is lost. |
+| REQ-MOB-09 | **Quick changes with Undo:** marking a task done and assigning or resolving a support ticket show at once with Undo, and are only sent once the Undo window (5 seconds) has passed, so Undo never needs a reverse call; a failed save puts the change back with a message. Anything without that safe path (money, cancelling a booking, sending a message, marking a callback called, which needs an outcome) keeps its confirm flow. Swipe rows (Tasks, Callbacks, admin Support) always have a visible button for each swipe action. Marking a task done or dismissing it, and assigning or resolving a ticket, are such changes. Several can wait at once; the toast's Undo calls off every one still in its window. The waiting changes are kept by the app, not the page (`pendingStoreFor` in `web/src/navigation/PhoneNav.jsx`, one store per app for the life of the browser tab): leaving the page or switching business neither sends them early nor breaks their Undo, and each is sent by its own timer. A page put into the back/forward cache (pagehide with persisted) sends nothing early: when it comes back (pageshow with persisted) the waiting changes carry on to their original Undo deadlines, never a fresh window, and one already past its deadline is sent then. A real departure (pagehide, not persisted) sends what is waiting at once as `fetch` requests with `keepalive: true` to the same endpoint and headers the client uses (the signed in person's current token; a change that can't go that way makes the browser ask before closing), on a best effort basis because the browser decides whether they finish. Signing out sends what is waiting first and waits for any send already in flight, so nothing chosen is lost. After a send the row keeps its new look until the page has read its list again successfully. A change made in a ticket's panel calls off a quick change still waiting for that ticket. `ticket_update` has no version or updated at check, so the page sends a ticket's writes one at a time in the order they were chosen (`createKeyedQueue` in `web/src/navigation/phoneHelpers.js`): a slow panel save can never land after, and overwrite, a later quick Resolve or Assign. The toast with Undo sits above every dialog and sheet and is in each one's Tab order (`data-dialog-companion`, `trapTab` in `web/src/useDialogFocus.js`), and it stays shown, with the same deadline, when the screen is widened past 768 while an Undo is waiting. |
+| REQ-MOB-10 | **Speed and fit:** tapping the open tab scrolls to the top; each tab keeps its scroll position, search and filters (its page stays in the page, hidden); pull to refresh on Today, Calendar, Inbox, Tasks, Leads, Businesses and Support; grey placeholder shapes while a page loads; messages after an action appear above the bar; the bar hides while the on screen keyboard is open (`visualViewport`); pages keep room at the bottom; safe area insets (`viewport-fit=cover`); every target at least 44 by 44. |
+| REQ-MOB-11 | **Look and motion:** one curve (`cubic-bezier(0.22, 1, 0.36, 1)`): panel 280 ms, sheets 300 ms, backdrop 200 ms; none with reduced motion. All three themes; in Glass the bar, header and panel are frosted and sheets, toasts and the strip almost solid. Styles live in `web/src/styles/phone-nav.css`, loaded last and scoped to `html.pn-phone`, which is only set under 768 wide. |
+| REQ-MOB-13 | **What the app never shows** (rules that the Stitch reference breaks and the app must not): the brand is always "Zella Voice" (`NN-12`); no compliance claims such as HIPAA, SOC 2 or CCPA (`BIZ-6`, `BRD-5`); no AI medical, dental, insurance or payment decisions such as "verified insurance", pain scores or "pre-authorized" amounts (`AI-4`, `PRV-3`); card details only as brand and last 4 (`NN-9`); plan names and prices only from the price list; no internal names such as Supabase. |
+| REQ-MOB-14 | **Store release:** every app release is reviewed and tested like a web release (`QA-4`), and is submitted to the stores only with the owner's approval (`NN-3`, `NN-4`). The app talks to production only in a release build the owner approved; test builds use a test project. |
+| REQ-MOB-15 | **The admin controls app businesses (owner, 4 Dec 2026).** A business that signed up itself, or uses the app, is controlled from the platform admin exactly like a team-created one: Businesses, Verification, plans and Custom approvals, live switches, numbers, suspend, pause and cancel, support and the audit log. The admin adds: **(a)** how each business started (`created_by_team` or `self_signup`, and `app` or `web`), shown as a label on the business and as a **New sign-ups** list on Businesses; **(b)** **block a sign-up**: an admin with `businesses.manage` stops a suspicious self sign-up before go live, with a reason, audited; the business can't continue, and nothing it started reaches the real world; **(c)** **devices**: the admin sees which devices a business's members are signed in on (device name, app or web, last active, never location beyond the country) and can sign one out, audited, as members can for themselves (`SEC-17`, `SEC-18`); **(d)** **app versions**: the backend records each request's app version; the admin sees which versions are in use and can set the lowest version allowed, after which older apps show "Please update Zella Voice" and do nothing else (`BE-8`). Every one of these is a database function with a permission check and an audit record (`NN-6`, `TEN-6`, `DB-13`). |
+| REQ-MOB-16 | **Store launch scope (owner, 4 Dec 2026):** the app is published in the **United States only** (`BIZ-8`): availability is set to the United States in App Store Connect and Google Play Console, and other countries are added only after their calling and messaging rules are reviewed. The publisher is proposed as the Zella Voice LLC (organization accounts; US tax form W-9); the accounts and the publisher name stay open (D-61). Before the first release: the stores' privacy answers match the sub-processor list (§39, `PRV-8`) and link the privacy policy approved by counsel; a person can **delete their account inside the app** (Apple requires it), which follows the data deletion rules (`PRV-5`) and never deletes a business another owner still runs; the encryption question is answered for standard HTTPS only. |
+| REQ-MOB-17 | **App push** (numbered 17 because REQ-MOB-12 is the "Needs you now" bell of 25 Nov 2026): a push carries only a title and a link to the item, never personal data (`UX-24`); Apple and Google push are sub-processors that see timing and size (`PRV-8`, §39). Every urgent push opens the exact item in the app. |
+| REQ-MOB-18 | **Phone design with UXKIN (owner, 4 Dec 2026, D-82):** every phone (small screen, 360 px) design decision, in the app and in the web app's phone layout, is made by first looking at real app references in the UXKIN tools (`find_ui_references` for screens, `get_journey` for flows). The pull request names the references used. References are studied as patterns only, never copied: no other product's branding, icons or copy (`NN-12`). This adds to `UX-21` and `UX-24`; it does not replace the design tokens (`UX-13`, `docs/DESIGN_SYSTEM.md`) or any rule in the rulebook. |
+| REQ-CALL-01 | **Staff calling, first version:** staff tap the customer's number to call from their own phone, then log the result in one tap (reached, no answer, voicemail, wrong number) with a note. The attempt is recorded on the timeline. |
+| REQ-CALL-02 | **Staff calling, later:** click-to-call that rings the staff member and connects the customer through the business's Zella Voice number, so the customer sees the business number and the call is logged automatically. |
+| REQ-CALL-03 | Calls transferred by the assistant go to the business's transfer destinations (REQ-VOX-06), set when the business is created. |

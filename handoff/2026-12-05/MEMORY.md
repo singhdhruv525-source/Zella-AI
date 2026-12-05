@@ -1,0 +1,1470 @@
+# Zella Voice: project memory
+
+The running memory of the project: where things stand, what was decided, what is open, and what was learnt the hard
+way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
+date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->
+
+Last updated: 12 November 2026. It replaces `docs/PROJECT_STATE.md` (last updated 30 October), which is kept only for
+history.
+
+**Payment table access (built, pending production approval):** `sql/zella_payments_read_access.sql` removes the membership-based table read. Business owners and platform billing readers continue through the existing authorized billing interfaces. Server access is unchanged.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+---
+
+## 1. How we work (standing instructions from the owner)
+
+- **No production change without the owner's explicit approval for that specific change:** migrations, deployments,
+  publishing, real calls/texts/emails, live switches, billing changes, destructive actions (`NN-3`, `NN-4`).
+- **Never print credentials** or ask for them in chat, and never copy customer data into fixtures or docs. Never ask
+  the owner to paste a database password into the chat.
+- **Preserve TLS and package integrity checks.** Never disable tests or weaken authorization to make something pass.
+- **Database tests run only in an isolated test environment** (`tests/lib/isolated_guard.sh`), never against
+  production.
+- **Don't modify live customer assistants, switch production numbers or enable sending** without approval. No live
+  notifications while developing or testing.
+- **Say which kind of test proved something:** automated local, staging, or real provider. Never say "everything is
+  fixed" or "production-ready" unless the evidence supports it (`NN-11`).
+- **Every change goes through a pull request** that CodeRabbit reviews. The owner has allowed Claude to merge once the
+  review is clean and the tests pass ("if it needs to be merged you can merge"; `NN-5`). **Claude fixes every CodeRabbit finding
+  itself** (owner, 25 Nov 2026), resolves the fixed threads, requests a new review, and merges only when every merge
+  condition holds: CodeRabbit's check a success on the final head, no new comments, no unresolved threads, a clean merge
+  state. Nobody needs to tick "Fix comments". **The last review before a merge is a full review** ("@coderabbitai full
+  review", owner, 25 Nov 2026: "make sure coderabbit review everything"): an incremental review only reads commits it
+  hasn't seen, so after merges of main it can cover a few files of a large pull request. The owner has two CodeRabbit
+  seats, so up to two reviews run at once.
+- **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
+  update (owner, 17 Nov 2026).
+- **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
+  `docs/ARCHITECTURE.md` (and the rulebook when it is a rule) and into §5 below, with the date of the message; in the
+  same pull request when that pull request implements it.
+- **Never edit an applied migration.** Write a new one. Every migration is version-guarded (it refuses to run on a
+  function body it wasn't written for) and has an exact rollback in `sql/rollback/` that deletes no data.
+- **No model IDs** in commits, PR text, code comments or docs.
+- **Brand:** always "Zella Voice", in full (`NN-12`).
+
+## 2. Accounts and environment
+
+| Thing | Value |
+|---|---|
+| Repository | `singhdhruv525-source/Zella-AI`, default branch `main` |
+| Supabase project | `pffqxlumqhjdbzvvoszm` (Postgres 17) |
+| Web app | `web/` (React and Vite): admin at `/`, business CRM at `/app` |
+| Edge functions | `web/supabase/functions/` |
+| n8n workflows | `n8n/workflows/` (n8n Cloud, Starter plan: 2,500 runs a month, so nothing in n8n runs on a timer) |
+| Domains | `zellavoice.com` (main) and `zellaai.in` (spare), DNS at GoDaddy |
+| Planned hosting | Cloudflare Pages: `app.zellavoice.com` (CRM) and `admin.zellavoice.com` |
+| Email | People's inboxes at GoDaddy; automatic email through Resend (domain verified 30 Oct); Supabase sign-in email through Resend SMTP |
+| Isolated test database | Postgres 16 on socket `/var/lib/postgresql/zella-sec`, port 55433. It stops when the worker restarts; start it again with `pg_ctl` (see `tests/lib`). |
+
+## 3. What is live in production (12 Nov 2026)
+
+**Not launched yet (owner, 15 Nov 2026):** Zella Voice is still being built. The live project holds 4 demo businesses and
+no real customers; tests on it use those demo businesses. Every apply, deploy and live switch still needs the owner's approval.
+
+**Database (checked read only 28 Nov 2026 against Supabase's migration log and the SQL editor applies recorded below):** every migration on `main` is applied; `docs/SCHEMA_STATUS.md` rows that said built, not applied were updated the same day. On 28 Nov 2026, with the owner's
+approval, `sql/zella_voice_samples.sql` and `sql/zella_admin_mfa.sql` were applied and the `voice-sample` edge function
+deployed (details under Open problems). `sql/zella_workflow_alert_email.sql` was dropped on the owner's decision (28 Nov
+2026): production's alert email function had changed since it was written, so it could no longer apply; a kind can be
+kept out of admin emails with its alert rule (destination bell) instead. The seven applied on 12 Nov 2026:
+
+| # | File | How |
+|---|---|---|
+| 1 | `sql/zella_rollback_security.sql` | MCP |
+| 2 | `sql/zella_n8n_webhook_auth.sql` | MCP (no live effect: the Resend vault secrets aren't set) |
+| 3 | `sql/zella_record_files_purge_retry.sql` | MCP |
+| 4 | `sql/zella_replace_business_hours.sql` | owner, SQL editor |
+| 5 | `sql/zella_order_lookup_reservations.sql` | owner, SQL editor |
+| 6 | `sql/zella_review_sql_fixes.sql` | owner, SQL editor (the version fixed in PR #55 that keeps the Zella Voice wording) |
+| 7 | `sql/zella_seating_handoff.sql` | owner, SQL editor; must run after #6 |
+
+Checked after the apply: the guarded function hashes match `main`, seating is in `zella_ai_booking`,
+`zella_audit_privileged_trg` exists, and 19 functions carry "Zella Voice".
+
+Shape: 163 tables (plus three `backup_20261104_*` tables from the 4 Nov industry work), row security on every one,
+340 policies, 861 functions, 111 triggers. Full reference: `docs/BACKEND_SCHEMA.md`. Data: 4 businesses, 3 record
+types, no plans.
+
+**Edge functions deployed** (read from Supabase on 16 Nov 2026: version and last deploy date; setting a secret raises every function's version by one without changing its files):
+
+| Function | Version, last deploy |
+|---|---|
+| `voice-rules` | v8, 15 Nov 2026 (forward on the usage limit; files match `main`) |
+| `record-files`, `google-lead`, `calendar-connect`, `website-lead` | v2, v2, v2, v5, 14 Nov 2026 |
+| `platform-emails` | v2, 15 Nov 2026 (new; files match `main`; answers 401 without the Vault secret) |
+| `staff-invite` | v6, 15 Nov 2026 (files match `main`: two step sign in required, request size limit, plain wording, and the strict `cors.ts`: browsers are allowed only from `ZELLA_APP_URL`'s origin, `ZELLA_ALLOWED_ORIGINS` and localhost) |
+| `continue-plan` | v7, 9 Nov 2026 (behind `main`) |
+| `owner-provision-business` | v18, 16 Nov 2026 (deployed by the owner with the CLI from `main`, built on Supabase's servers with `--use-api`; answers 401 to an unsigned request and gives no `Access-Control-Allow-Origin` to an unlisted website) |
+| `store-connect` | v1, 6 Nov 2026 |
+| `billing-webhook` | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:110632181b1f9a74fbda0022e81c0d18427d5895a1fa7a8630eedad3d3f3152f --> v5, 4 Nov 2026 ([historical inventory](SECURITY_REVIEW_2026-11-04.md#deployed-2026-11-04-owner-approved-fix-all-the-things)); redeployment recorded 24 Nov 2026 ([PR #150 status update](https://github.com/singhdhruv525-source/Zella-AI/commit/0348dea8d6155a3b3ba50af7f52b23bda1269fbf)); version and source revision unverified <!-- /coderabbit-ai-generated:v1 --> |
+| `reschedule-appointment` | v3, 29 Oct 2026 |
+| `smart-action` (named "zella-admin-check") and `zella-admin-check-v2` | v5, 18 Oct 2026: old one-off checks with no source in the repo; candidates for removal, with approval |
+
+<!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:780d50b2b499cc98c7bd16269fd42ff68c0f2989b35172dce4b42bb076f5cca3 --> Not deployed yet from `main`: `continue-plan`, `reschedule-appointment`, `store-connect`. Verify the deployed `billing-webhook` revision before Stripe go live. <!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9e7f82a2344a79e99bb8059dd7bea910ddfc525e6c55c22836f01fc57314405d -->
+
+**App address secrets:** current owner invitation code rejects an unusable `ZELLA_APP_URL` with 503 before Resend resets status or sends, and before the setup-finish send plan claims, sends or activates (BIZ-01). Production deployment and the live `ZELLA_APP_URL` value remain unresolved verification items. The earlier Codespace configuration note does not establish their current state. A new Codespace has a new address, so its `ZELLA_ALLOWED_ORIGINS` entry must be updated when used.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+**Platform email sender (26 Nov 2026):** `platform-emails` sent from the bare `email_from_address` with no Reply-To,
+against architecture §14 (owner, 30 Oct). It now sends as `Zella Voice <address>` with Reply-To from the platform
+setting `support_email` (a value that already has a name is kept). Emails from a business to its own customers must come
+from the business's own address (owner, 26 Nov): a verified business domain, or a connected Gmail or Outlook mailbox, set up as a step of Create
+Business;
+until connected, the built fallback sends as the business name at no-reply@ with Reply-To the business email. The
+rules for replies, mailboxes, limits, DNS and plans are decided (architecture §14.4, settles D-19 and D-19a). The
+domain verification and mailbox connection are not built. Live steps, each with approval: set
+`support_email` to `support@zellavoice.com` (the setting does not exist yet) and redeploy `platform-emails`.
+
+**Business email address, part 1 (26 Nov 2026):** the data model and rules are built, not applied
+(`sql/zella_business_email.sql`, tested on an isolated copy of `sql/baseline` only, `tests/business_email/run.sh`):
+`business_email_senders`, the token only in Vault, one business per domain, two switches off
+(`business_email_routes`), the mailbox daily caps, and the server rules for who sends, the daily cap and provider
+refusals. Apply only with the owner's approval.
+
+**Business email address, part 2 (26 Nov 2026):** sending through a verified domain is built, not applied
+(`sql/zella_business_email_send.sql`, `tests/business_email_send/run.sh`; n8n Email Sender and Follow up Emails
+rebuilt, not re-imported). `zella_prepare_email` takes its sender from `zella_business_email_sender`; the fallback's
+Reply-To is now the business email instead of the inbound address (owner, 26 Nov: replies go to the business's
+inbox). Order: `zella_business_email.sql`, then this file; `sql/zella_caller_verification.sql` must be applied
+before it (its guard knows only production's `zella_prepare_email` and its own), or have its guard extended.
+Until `business_email_routes.domain` is switched on (owner's approval), every business keeps the fallback.
+
+**Business email address, part 3 (26 Nov 2026):** Confirm, Reschedule and Cancel buttons are built, not applied or
+deployed (`sql/zella_email_action_buttons.sql`, `tests/email_action_buttons/run.sh`; reschedule-appointment and the
+`/r/<code>` page; n8n Email Sender rebuilt). They reuse the reschedule link (`/r/<code>?do=confirm|cancel`); the page
+asks first. Order: after `zella_business_email_send.sql`; deploy reschedule-appointment and the web app before (or
+with) the apply, or a pressed button reaches an older function that treats it as a lookup and changes nothing.
+
+**Business email address, part 4 (26 Nov 2026):** the Create Business setup screen and the `business-email` edge
+function (verified domain through Resend's domains API: add, show the DNS records, Verify, disconnect) are built, not
+deployed (tested with Auth, the database and Resend mocked: `business-email/*_test.ts`; never called against
+Resend). Owner steps: a Resend API key with domain permission (full access) in the same Resend account as the sending
+key, saved as the edge function secret `RESEND_DOMAINS_API_KEY`; deploy `business-email` and the web app; each with
+approval.
+
+**Business email address, part 5 (26 Nov 2026):** connecting Gmail or Outlook and sending through it are built, not
+applied, deployed or imported (`sql/zella_business_email_mailbox.sql`, `tests/business_email_mailbox/run.sh`;
+`business-email` mailbox sign in, tested with Google, Microsoft, Auth and the database mocked; Settings > SMS, email
+and messages > Business email address; n8n Email Sender and Follow up Emails with the mailbox path and no saved run
+data). Only the business's own owner or admin connects a mailbox, never Zella Voice staff. Needs
+`sql/zella_oauth_states.sql` applied first. Owner steps (`n8n/GO-LIVE.md` 12a): Google Cloud OAuth client with
+`gmail.send` and Google's app verification for that scope; Microsoft Entra app with delegated `Mail.Send`; the secrets
+`GOOGLE_MAIL_CLIENT_ID`, `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`
+(optional `MAILBOX_REDIRECT_URL`); the n8n credentials `Zella Google mail client` and `Zella Microsoft mail client`;
+then `business_email_routes.mailbox` on, with approval. Known limits: Graph can't set a List-Unsubscribe header or the
+business name as the sender name (the account's own display name shows).
+
+**Business email address, parts 6 to 8 (owner's decisions of 27 Nov 2026):** built, not applied, deployed or imported;
+tested on the isolated test database and with every provider mocked, never against Resend, Google or Microsoft.
+- Part 6, limits (`sql/zella_business_email_caps.sql`, `tests/business_email_caps/run.sh`): caps at 80% of the
+  provider's limit (free Gmail 400, Google Workspace 1,600, Outlook.com 240, Microsoft 365 8,000), 20 a minute, the
+  lowest cap for the provider when the type isn't known (the type comes from the sign in: Google's `hd`, Microsoft's
+  tenant). Pacing: `pace_until` from the sender, and the n8n Email Sender and Follow up Emails put the item back with
+  `zella_business_email_paced` (rebuilt, not re-imported; import them only after this file is applied).
+- Part 7, the owner's link (`sql/zella_business_email_mailbox_link.sql`, `tests/business_email_mailbox_link/run.sh`):
+  a Zella Voice admin emails the owner a one time "Connect your mailbox" link (email S8) from Create Business; hash only,
+  7 days, once, the owner only, the role checked on the server; queued in the platform outbox, held while `email_live`
+  is off. The admin never gets mailbox access.
+- Part 8, pending domains (`sql/zella_business_email_pending_domains.sql`, `tests/business_email_pending_domains/run.sh`):
+  reminders on day 2 and day 5 (warnings, emailed as N1), removal from day 7 (never sooner than 36 hours after the day 5
+  reminder), an admin's removal at once with a reason, and a removal queue for Resend. The daily job
+  `zella_business_email_pending_domains` is created **off**; `business_email_url` is empty and the Vault secret
+  `zella_business_email_jobs_secret` is made by the file. Turning the job on is a live switch (architecture §14.4).
+- Apply order, each with the owner's approval: the five earlier business email files, then caps, link, pending
+  domains; roll back in reverse (rehearsed on an isolated copy: all seven applied, rolled back in reverse and applied
+  again, every public function back exactly). Deploy `business-email` and the web app after the files are applied.
+
+n8n workflows are not re-imported since PR #57. Deploying needs the owner's approval.
+**n8n sync (26 Nov 2026, owner's approval; all 30 workflows still unpublished, nothing run):** 18 live workflows now
+match `n8n/workflows/` on `main` (Knowledge, Spam Response, Review Replies, Call Intelligence, Appointment Booking,
+Assistant Tools, Calendar Sync, Call Results, Email Events, Event Router, Failure Alert, Inbound Email, Meta Sender, Meta
+Webhook, Outbound Calls, Receptionist Brain Tools, Voice Rules, Website Crawler). That brings the security fixes (H2,
+the Resend signature check, M9) and the newer tools to n8n. The other 12 differ only in brand text in code comments and
+their settings. The "Anthropic" credential (added by the owner) is on "Ask AI" in the four AI workflows; the AI switches
+stay off. Not done: the error workflow link to Failure Alert (n8n needs Failure Alert published first) and the
+credentials still to add by hand: Resend, Telnyx, Vapi, Google (reviews), and the Google and Microsoft calendar clients.
+Publishing any workflow needs the owner's approval.
+**Resend (26 Nov 2026, owner's approval):** the owner added a sending access Resend key as the n8n credential "Resend"
+(Header Auth, `Authorization: Bearer ...`) and as the Supabase function secret `RESEND_API_KEY` (every function's
+version went up by one, which confirms a secret was saved). The "Resend" credential is on "Send via Resend" in Email
+Sender, Follow up Emails and Admin Alerts, and on "Check Resend" in Connection Tests (all still unpublished).
+`email_from_address` is now `no-reply@zellavoice.com` (decision R14: Reply-To support@). `email_live` stays off. Then,
+with the owner's approval: `platform_emails_url` set to the `platform-emails` function, both `zella_kick_platform_emails`
+triggers and the `zella_platform_emails` job switched on (first runs succeeded; the 6 waiting notifications became
+skipped because `email_live` is off; nothing was sent). The owner saved `zella_resend_webhook_key` and
+`zella_resend_signing_secret` in Vault and added the Resend webhook (delivered, bounced, complained) to n8n's
+`/webhook/zella/resend`. Published in n8n: Email Events, Email Sender, Follow up Emails. Still to do for email:
+`zella_n8n_secret` in Vault and the `zella_dispatch` job (nothing wakes the n8n senders yet), inbound replies (receiving
+domain, a full access key on "Fetch email", the `email.received` webhook and `zella_resend_inbound_signing_secret`), and
+an end to end test with a test business before `email_live` goes on (owner: the demo businesses are not used for this).
+
+**Google, Microsoft and Telnyx (26 and 27 Nov 2026, owner's approval; nothing switched on, nothing tested yet):**
+Google: a Google Cloud project with one OAuth client (redirect URIs for `calendar-connect` and `business-email`; scopes
+`openid`, `email`, `gmail.send`, `calendar.events`), app in Testing with test users; its client ID and secret saved by the
+owner as the Supabase secrets `GOOGLE_CALENDAR_CLIENT_ID/SECRET` and `GOOGLE_MAIL_CLIENT_ID/SECRET` and the n8n Custom Auth
+credentials "Zella Google calendar client" and "Zella Google mail client". Microsoft: a free Azure tenant (Default
+Directory) owned by support@; the app registration "Zella Voice" (any Entra tenant plus personal Microsoft accounts),
+the same two redirect URIs, delegated `offline_access`, `openid`, `email`, `Calendars.ReadWrite`, `Mail.Send`, `User.Read`
+(no admin consent), a 24 month client secret; saved as `MICROSOFT_CALENDAR_CLIENT_ID/SECRET` and
+`MICROSOFT_MAIL_CLIENT_ID/SECRET` and the n8n credentials "Zella Microsoft calendar client" (now on "Get Microsoft token"
+and "Get Microsoft pull token" in Calendar Sync, which stays unpublished) and "Zella Microsoft mail client". Domain:
+zellavoice.com verified in Entra (publisher domain set) and in Google Search Console (authorized domain added), with
+two TXT records at GoDaddy that must stay. Still to do (launch blockers 41 and 42): the Microsoft AI Cloud Partner
+Program for the verified publisher tick, and Google OAuth app verification once the privacy policy and terms are public.
+Telnyx: the owner made an API key, saved as the Supabase secret `TELNYX_API_KEY` and the n8n Header Auth credential
+"Zella Telnyx" (now on "Check Telnyx" in Connection Tests, unpublished; "Send via Telnyx" still has no credential on
+purpose), and a messaging profile "Zella Voice" (API V2, United States only, no inbound webhook yet, no Telnyx keyword
+auto replies because Zella Voice sends its own STOP and HELP replies with the business name), saved as
+`TELNYX_MESSAGING_PROFILE_ID`. No number bought; `sms_live` and `number_orders_enabled` stay off. Still to do: the
+Telnyx receiver and the profile's webhook, 10DLC registration (needs the public pages), Telnyx with Vapi, and the first
+test number (a billing action, needs the owner's approval).
+
+**n8n:** the 30 workflows were renamed "Zella Voice - …" in n8n on 13 Nov 2026 (owner's approval; name only, all still unpublished), matching `n8n/workflows/`.
+
+**Live switches (read 15 Nov 2026; `usage_enforcement.messages` turned on 29 Nov 2026 with the owner's approval, the rest still off):** `usage_enforcement` = calls off, messages **on**; `calls_live`, `sms_live`, `email_live`, `calendar_sync_live`, `reviews_live`,
+`review_ai_live`, `knowledge_ai_live`, `call_intel_live`, `call_reconcile_live`, `spam_workflow_live`, `spam_ai_live`,
+`website_crawl_live`. `n8n_dispatch_enabled` is true, but the `zella_dispatch` job and the other timed jobs are
+inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked 15 Nov 2026). So the hourly group, and with it the business moments, does not run until `zella_jobs_hourly` is switched on, with approval. `vapi_auth_mode` is `bearer`.
+
+## 4. Open problems
+
+- **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
+  migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
+  `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
+  (`docs/admin/DEPLOY_ORDER.md`). From the sender file on, a business's customer texts are skipped until it has an own
+  active number and an approved registration. Open for the owner: `zella_record_consent` ties an opt-out to a customer
+  by the last 10 digits of the number (`docs/admin/TEXTING_SENDER.md`, section 3).
+- **Locations go-live is blocked by a missing table (3 Dec 2026):** the go-live checklist's texting step
+  (`zella_location_go_live_steps`, `sql/zella_location_go_live.sql`) reads `public.texting_registrations`, and no
+  migration in this repository creates that table yet. Until it exists (with its approval path), the texting step stays
+  to do, so no location can be signed off or go live, and the Locations pilot can't start. Open for the owner: the
+  texting registration migration first (`docs/ARCHITECTURE.md` §26.1, `docs/SCHEMA_STATUS.md`).
+
+- **Plan limits and the Plans and offers page (1 Dec 2026), built, not applied or deployed:** `sql/zella_plan_limits_closed.sql`
+  reads seats, phone numbers and languages from each business's own saved plan with or without a subscription; a shared
+  plan applies only through a subscription to a business without a plan of its own; no plan and no subscription keeps
+  no plan-based limit (`BIL-8`) and English and Spanish. `sql/zella_admin_plans_page.sql` adds the page's reads
+  (`plans_page`, `offers_page`). Offers: a Zella Voice owner creates, approves and changes them; `billing.manage` may
+  pause, end and archive. Open for the owner: approving both migrations, and whether a plan becomes required once
+  plans are rolled out, and whether shared plans are kept (limits only) or retired (`docs/admin/PLANS_BACKEND_MAP.md` §6).
+- **Pricing v11 and the plan discount (owner decisions Pricing 2 Dec 2026, P1 to P9), built, not applied or deployed:**
+  `sql/zella_pricing_v11.sql` stores the v11 catalog and add-ons v3 as immutable platform tables, adds the tiers core,
+  nova, apex and custom beside base and pro (DB-6), and the plan-fee discount (`business_plan_discounts`, audited).
+  The Plans page shows the price list; the setup's plan step enters the discount. Open for the owner: approving the
+  migration (after `sql/zella_admin_plans_page.sql`), and the limits not enforced yet (`docs/admin/PRICING_BUILD.md`).
+- **Plans and offers backend, PR #177 (3 Dec 2026), built, not applied or deployed:** discount approvals and the owner's
+  discount rules (`sql/zella_plan_discount_rule.sql`: `billing_discount_policy`, `discount_approvals`,
+  `platform_admin_grants`), locked tiers and Custom requests (`sql/zella_plan_catalog_lock.sql`: `custom_plan_requests`,
+  `business_plans.catalog_version` and `request_hash`), add-ons (`sql/zella_business_addons.sql`), the reads, discount
+  controls and price list versions; order and rollback in `docs/admin/DEPLOY_ORDER.md`, except add-ons:
+  `sql/zella_business_addons.sql` is not in that list, and its apply and rollback, with its `sql/zella_pack_90_days.sql`
+  prerequisite, are in `docs/admin/ADDONS_BACKEND.md`. CodeRabbit's review fixes are
+  in (locks before checks, retries across a new price list, the invoice reference for a claim, the approval lock after a
+  paid invoice). **`docs/BACKEND_SCHEMA.md` is not regenerated for these tables yet:** the owner has a pending decision
+  to regenerate it only after the migrations are applied (it is generated from the live schema's isolated copy); the
+  generator already carries each new table's purpose. Regenerate it in the pull request that records the apply. Open for
+  the owner: approving each migration in order.
+  **Owner's decisions (4 Dec 2026), built in #177:** a standard tier saved withdraws a waiting Custom request; a new Custom
+  price while one waits needs "Replace it?" (`PENDING_REQUEST_EXISTS`, `pending_request` in the plan read); the add-on
+  quote uses the effective price; publishing a price list is bound to the review's hash (`REVIEW_STALE`); a failed extra
+  number order is replaced by a save naming a new number, and removing or lowering the add-on cancels unplaced orders
+  (approved ones too). Nothing places a real order (NN-3).
+  **Owner's decisions (3 Dec 2026), follow-ups after the stack merges, not built in #177:**
+  - Offer tier eligibility: an offer's `plan` rule names shared plans, not the core, nova and apex tiers, so the plan
+    change preview can't tell whether an offer excludes the target tier. A separate follow-up pull request adds a tier
+    rule to offers and checks it in `zella_admin_plan_change_preview`.
+  - A failed extra-number order: the add-on keeps its quantity when its number order is rejected, cancelled or fails.
+    A follow-up adds a "Request replacement number" action on the add-on card. No automatic retries.
+- **Paying from inside the CRM (owner, 27 Nov 2026), same branch, not merged, applied or deployed.** Needs
+  `sql/zella_stripe_owner_pay.sql` applied after `zella_stripe_invoices.sql`, `zella_stripe_packs.sql` and
+  `zella_stripe_emails.sql` (md5s from a function level stand in; confirm against production); the Customer Portal
+  configured for card update only (§16.6) and its `payment_method_update` flow proven in the sandbox, with whether a
+  past due invoice is retried at once after a card update; Pay now's `confirmation_secret` proven in the sandbox.
+- **Glass Pay step with Stripe's card fields in the page (owner, 27 Nov 2026), branch `claude/glass-embedded-checkout`,
+  not merged, applied or deployed.** Before payments go live it needs: `sql/zella_stripe_embedded_checkout.sql` applied
+  after `zella_stripe_checkout.sql` (owner approval; md5s computed on a stand in copy, confirm against production);
+  `STRIPE_PUBLISHABLE_KEY` set in the same mode as the secret key; the sandbox proofs in
+  `docs/PAYMENTS_ARCHITECTURE.md` §16.8 (notably that a `ui_mode: custom` session returns its `client_secret` and that
+  its confirm accepts a PaymentMethod made by the split card fields; if not, the fallback is the first invoice's own
+  PaymentIntent, which needs the owner's go ahead); and owner decisions: whether the CSP must be enforcing (not report
+  only) for the SAQ A attestation; Stripe's hosted page as the fallback when Stripe.js is blocked is now
+  built for Pay now (owner, 27 Nov 2026); for the onboarding session it is still not built (no hosted link); whether a billing address changed in the checkout should update the business record (not built: we don't
+  store it); Stripe's international card and conversion fees to confirm on the pricing page or Dashboard; and a
+  review of Stripe Radar's rules against the any country decision (owner action).
+- **Add ons and the required "I agree" box (owner decisions, 27 Nov 2026), same branch, not merged, applied or
+  deployed.** Add ons on the pay page: the receipt panel lists the packs on offer as tick box rows grouped by type; the
+  page sends pack codes only. **A single payment at onboarding**: the packs are lines of the same Checkout Session,
+  granted only from the verified, bound first invoice, quarantined on any mismatch; a changed selection expires the
+  open session first. **Separate charges on Pay now**: the plan payment first, then each pack through the pack path
+  with its own key ("Add ons are charged right after your plan."; "Plan paid. 100 minutes not
+  added" with Try again for that pack). **The required agree checkbox** before every Pay, with the server's amounts,
+  rebuilt and hashed by the server, recorded in `billing_payment_consents`. **TODO (real terms versioning):** the terms
+  version recorded with each agreement is a constant (`terms-draft-2026-11-27`, `zella_billing_terms_version()`) until
+  the legal documents are published at `/terms` and `/privacy`; then version them and record the real version (a go
+  live gate, `docs/PAYMENTS_ARCHITECTURE.md` §14). **Open owner decisions:** (1) resolved by the copy pass (27 Nov 2026): the Pay now
+  agreement says "$A to this card and $B for add ons to my saved card"; (2) add
+  ons are not offered with a trial (nothing is charged today then); (3) a refund of an add on bought at onboarding is
+  not offered separately; (4) ~~`docs/BACKEND_SCHEMA.md` must be regenerated before PR #148 merges~~ (replaced 4 Dec
+  2026: it is regenerated only when the migration is applied to production); the generator already has the
+  purposes of the three new tables (`billing_owner_requests`, `billing_payment_consents`, `billing_checkout_addons`).
+  **CodeRabbit round 3 (28 Nov 2026):** agreements bound to their exact add ons, keys and prices; the attempts clear
+  bound to the failed attempt's intent and time; one catalogue read per onboarding start; cancelled pack purchases
+  final with Try again (owner decision: "This add on wasn't bought. You weren't charged."); the pack page's card
+  lookup failure is its own state; Checkout's `paymentFailed` mapped to the decline words. `tests/stripe_e2e/journey_test.ts`
+  now sends the agreement but was not run here (it needs the `zprod3` production schema copy, not on the build server):
+  run it before merge.
+  **CodeRabbit round 4 (28 Nov 2026):** enforced attribution (owner instruction via the coordinator): the Pay press
+  records the PaymentIntent, and a paid invoice's add ons come only from the agreement submitted with the intent that
+  paid it; the invoice is rechecked under its lock; expired or repriced checkouts are never reused; Pay now waits for
+  the saved Auto pay choice; the reviewer config states the card fields rule above. The `_shared/stripe.ts`
+  cardSummary issuer finding was not applied: the owner decided the issuer is shown when Stripe provides it.
+- **Card problems (owner question, 27 Nov 2026):** no screen of ours for the bank's code: live, Stripe.js opens the
+  bank's own check in Stripe's overlay; the page waits ("Waiting for your bank to confirm") and shows the outcome. Wrong
+  details inline, declines by Stripe's `decline_code` (lost and stolen read as generic), Try another card on the same
+  payment, and "nothing was charged" only on a definite answer. To prove in the sandbox (§16.8): the decline codes and
+  `payment_intent_authentication_failure` arrive on confirm as modelled, and a held authorization reads as processing.
+- **Review round 1 of PR #148 (27 Nov 2026):** fixed in the same branch: Auto pay pending while a command is in flight,
+  Auto pay on needs billing-api's fresh card check (`zella_billing_card_checked`), an off choice saved after linking is
+  applied, the rollback's write barrier and trigger drift check, `customer.updated` makes a card set on Stripe's card
+  page the subscription's default (whether the portal does it itself is a sandbox proof), Pay now's return expands
+  `payments`, the fake Stripe's 3D Secure challenge and `return_url` rule, and the page side findings. Lesson: a check
+  that billing-api runs must also be required by the database (here the card check), or a direct call skips it.
+- **Payments open their own CRM page (owner, 27 Nov 2026):** `/app/settings/billing/pay/<invoice id>` and
+  `/app/settings/billing/pack/<code>` inside the CRM shell; Invoices and payments stays the overview; `/pay` and
+  `/pay/invoice/<id>` only redirect there. The duplicate "Invoices" placeholder in the Billing settings menu was removed.
+- **Card fields in our pages approved (owner decision, 27 Nov 2026, review M4):** on the condition that an ENFORCING CSP
+  on the onboarding Pay step and the CRM's payment pages is a go live gate. Built: `web/public/_headers` enforces the
+  policy on `/welcome/setup`, `/app/settings/billing/pay/*` and `/app/settings/billing/pack/*` (the CRM opens those with
+  a full page load); the rest of the site stays report only.
+- **Card display (owner decision, 27 Nov 2026):** the expiry may show on the card while paying (screen only, never
+  stored or sent to our server), and the issuing bank's name when Stripe gives it.
+- **Onboarding fallback (owner decision, 27 Nov 2026, review M3):** if the sandbox proof of `custom` fails, Stripe's
+  hosted Checkout page: billing setting `onboarding_checkout_mode` (`custom` by default, or `hosted`); also used at once
+  when Stripe.js can't load on the Pay step. One open session at a time (an open in page one is expired first).
+- **Payment architecture review of 9c12f3f3 (27 Nov 2026):** fixed: B1 (a pack finished with the bank was charged and
+  never granted: the reopened intent is now linked, and an unlinked pack payment is quarantined), M1 (a pack key kept
+  across lost replies; one pending owner purchase per pack), M2 (the Auto pay choice stored at the start), M5 (the
+  rollback refuses while Auto pay is off anywhere), and minor 1 to 9. M3 and M4 went to the owner (decisions above).
+  Lesson: a payment the owner finishes on an EXISTING intent must get the same link a fresh one gets, or the grant path
+  silently ignores it.
+- **No paying early (owner decision, 27 Nov 2026):** owners can't pay next month before Stripe makes the renewal
+  invoice. Pay now appears only for an open invoice; "Next payment: $249 on <date>" is information only.
+- **Auto pay switch, on by default (owner decision, 27 Nov 2026):** built on this branch, switched off. A switch in the
+  checkout ("Pay automatically each renewal") and in Payments › How you pay (owner only, confirmed both ways). Off sets
+  the Stripe subscription to `send_invoice`, due in 3 days; on needs a working saved card. Our record of the mode
+  changes only from `customer.subscription.updated`. The SQL extends the unapplied `sql/zella_stripe_owner_pay.sql`
+  (now also needs `zella_stripe_cancel.sql` and `zella_stripe_plan_change.sql`, whose customer.subscription.updated
+  handler it changes by two exact text replacements, archived first). The H1 email is queued and held while
+  `email_live` is off; its "card ending" wording waits on the card at render decision. The choice goes to the server
+  with the payment's start (kept on the checkout, applied once the subscription is linked), so a closed tab can't lose it.
+- **Stripe's hosted invoice page in the CRM (owner decision, 27 Nov 2026):** removed from the Payments UI: no "On
+  Stripe" link on invoice rows and no "Pay on Stripe's invoice page" line under the checkout. It is offered only as an
+  error fallback ("Pay on Stripe's secure page") when Stripe.js fails to load or our checkout can't be shown. View on
+  an invoice offers Download PDF from Stripe's `invoice_pdf` URL when we have one. Our emails keep their links.
+- **Privacy Policy draft (open, not edited):** the draft in `sql/zella_privacy_retention.sql` names "Stripe:
+  payments" as a processor but does not say that the billing name and address typed in the checkout go to Stripe
+  with the card. The owner (or counsel) should add it; the legal drafts were not changed. They say nothing like "US
+  cards only", so the any country decision needs no change there. Whether the Address Element's autocomplete calls
+  a host beyond Stripe's (for example a maps service) is to be checked in the sandbox and named there if so.
+
+- **Mailbox refusals for sending too fast (27 Nov 2026, not decided):** the mailbox path still reads any Gmail or Graph
+  429 (and Gmail's `rateLimitExceeded`, `userRateLimitExceeded`) as the daily limit, so the rest of that business's day
+  goes through the fallback. Pacing at 20 a minute makes this rare but not impossible: the Email Sender and Follow up
+  Emails running in the same minute for one business can briefly send more than 20. Telling a per minute refusal apart
+  (put back for a minute instead) needs real provider answers to confirm, so it was not changed.
+- **Mailbox type of mailboxes connected before 27 Nov 2026:** none exist (nothing is applied). If any were connected
+  before `sql/zella_business_email_caps.sql` is applied, their type was guessed from the address's domain; reconnecting
+  reads it from the sign in.
+
+- **Legal document set, drafts only (25 Nov 2026):** `legal-drafts/` holds version 0.2 drafts written from these docs: the
+  Terms of Service (with the Acceptable Use, AI and Call Disclosure, Content Complaints and Service Level schedules),
+  Privacy Policy, Data Processing Addendum, Messaging Terms, Order Form, Trust and Security Overview, team and partner
+  templates, the operations handbook, the consent and carrier pack, a counsel memo, and a separate owner action pack.
+  None is published: `/privacy` and `/terms` still show the v0.1 drafts from `sql/zella_privacy_retention.sql`.
+  Open before publishing: counsel review, the placeholders, retention after cancellation (30 days in the rulebook, 90
+  in v0.1 and the database fallback), and the launch blockers (memo section 4, Owner Action Pack section 7).
+  **Owner's decision (26 Nov 2026):** the public documents are written as final versions for an operating service,
+  with no build status wording; every gap is a launch blocker, and no public document is published until its
+  blockers are cleared. Recording stays off until legal review, and card masking must work before any live call,
+  whatever the public text says. `.coderabbit.yaml` tells the reviewer this for `legal-drafts/` (owner approved).
+  **Owner's decision (27 Nov 2026), Google publication:** publish first. The approved documents are published (saying
+  Google connections are available once Google approves the app), then Google verification is submitted. Connect Gmail
+  and Connect Google Calendar stay hidden until Google approves; Outlook and the business's own domain stay available.
+  Launch blocker 42 is kept for the Google connect options; blocker 41 (Microsoft) is unchanged. Details: counsel memo,
+  owner decision 49 and section 4.
+- **Security headers (security audit M14):** `web/public/_headers` sets nosniff, framing off (X-Frame-Options DENY and
+  CSP frame-ancestors 'none'), Referrer-Policy, Permissions-Policy and HSTS for Cloudflare Pages; the CSP is
+  **report only** until a release runs without reports, then rename the header to `Content-Security-Policy`. Live
+  headers not checked yet (this session can't reach app.zellavoice.com): check with `curl -I` after the next deploy.
+
+- **Client IP behind Supabase's gateway (security audit M10, Suspected):** `_shared/client_ip.ts` now uses
+  `cf-connecting-ip`, else the last `x-forwarded-for` value, never the caller-written first one (website-lead,
+  reschedule-appointment, owner-provision-business audit rows). Not confirmed on the live gateway: deploy a test function
+  that echoes these headers once, and drop `cf-connecting-ip` if Cloudflare is not in front.
+
+| Problem | State | Next step |
+|---|---|---|
+| **Vapi call authentication.** Vapi sends some messages (call status, end-of-call reports) without the Authorization header, so `voice-rules` answers 401. The test assistant was reloaded with the token in every server's headers on 30 Oct. | Open | Owner test-calls the test assistant, then checks `voice-rules` logs. Real assistants need the headers sent from the server side, with approval. |
+| **Edge functions and n8n behind `main`** | Open | Deploy from `main` with approval. |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:3a2e99297a1b365b2d8cbd897dcfa5f1a6889f6588f97a57266aaaf48c8fa616 --> **Call recording policy** (D-13, D-27, REQ-VOX-09): the applied `zella_call_disclosure.sql` sets Vapi’s `artifactPlan.recordingEnabled` from `zella_recording_effective` on the per-call `assistant-request` path (see [schema status](SCHEMA_STATUS.md)). | Applied; Vapi verification open | Keep recording off until legal review. Check Vapi account settings and any stored assistants, including standby, that bypass the per-call config. With owner approval, place a test call with recording off and verify there is no recording artifact or recording announcement. After legal approval, verify on an approved test business that recording produces an artifact and the caller hears the approved disclosure. <!-- /coderabbit-ai-generated:v1 --> |
+| **Cartesia voices (24 Nov 2026, the owner subscribed to Cartesia):** `sql/zella_cartesia_voices.sql` adds six Cartesia voices to the approved list (Katie, Kiefer, Jacqueline, Blake in English; Daniela, Pedro in Spanish), `business_voice.provider`, and the assistant config's Vapi `CartesiaVoice` (provider `cartesia`, voiceId, model from the setting `voice_cartesia_model`, language); the admin wizard's voice picker (`zella_setup_voice_apply`, owner-provision-business). Tested on the isolated copy only (`tests/cartesia_voices/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. The owner adds the Cartesia API key in the Vapi dashboard (Provider keys / credentials, Cartesia). **No Cartesia key goes in Zella Voice's code, settings or Vault:** Vapi calls Cartesia with the key it holds. 2. Done: the file and its prerequisites (`sql/zella_call_disclosure.sql`, `sql/zella_recording_policy.sql`) are applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 3. The web app isn't hosted yet; until it is, the voice picker runs only where the app is run (the codespace). 4. With the owner's separate approval: a test call on a demo business with a Cartesia voice, in English and in Spanish, before offering it. |
+| **Only Zella Voice admins change languages (owner's rule, 24 Nov 2026):** `sql/zella_admin_languages.sql`. Owners could change their receptionist's languages in Settings > Languages; now `zella_business_language_save` refuses everyone but a platform admin with `businesses.manage` (or the zella_owner and super_admin roles) with LANGUAGES_ADMIN_ONLY, audits each change (`receptionist.languages_changed`), and checks the plan (1 language: English only; 2: English and Spanish; no plan and no subscription: no limit, shown as such). The wizard's `zella_setup_language_apply` follows the same plan check and is audited. Voices follow the languages: `zella_business_voice_get` lists, and `_save` and `zella_setup_voice_apply` accept (VOICE_LANGUAGE otherwise), only voices that speak them; `zella_assistant_config` falls back to the default voice for a saved voice that no longer fits and says so in its **notes** (not problems: a problem stops calls). Settings > Languages is read only; the admin business page's AI receptionist tab has a Languages card. Tested on the isolated copy only (`tests/admin_languages/run.sh`) | Applied (Supabase's migration log, checked read only 28 Nov 2026) | 1. Done: applied, and `owner-provision-business` was redeployed on 25 Nov 2026. 2. The web app isn't hosted yet; until it is, owners using an older copy of the app see the old editor and the server refuses their saves. |
+| **Voice samples (owner, 24 Nov 2026):** the voice picker is now a carousel of cards with a play button on Cartesia and ElevenLabs voices. The button asks the new edge function `voice-sample` (signed in members of a business and active Zella Voice admins; only voices on the approved list; rate limited per person and per person and voice) for a short sample of the owner's line ("Hi, thanks for calling. I'm your Zella Voice receptionist. How can I help you today?", in Spanish for Spanish voices). It makes each sample once with the provider's text to speech, keeps it in the private bucket `voice-samples` (`sql/zella_voice_samples.sql`) as `<provider>/<voice id>-<hash of the line>.mp3`, and answers a 5 minute signed link. Vapi voices have none, and neither have the preset ElevenLabs names Vapi uses (burt, marissa, ...): ElevenLabs' API takes only its own voice ids, so only entries with one get a sample. Tested with every provider and storage call mocked (`voice-sample/*_test.ts`) and the bucket on the isolated copy (`tests/voice_samples/run.sh`); never called against Cartesia or ElevenLabs | Applied and deployed 28 Nov 2026 (owner's approval): the bucket and `voice_samples_live` (off) are in production, checked after; `voice-sample` version 1 is deployed and its code equals main. The keys and the switch are still to do | 1. The owner adds `CARTESIA_API_KEY` and `ELEVENLABS_API_KEY` as Supabase edge function secrets in the dashboard (Edge Functions, Secrets), never in chat or code. Until then each card says "Sample not available yet". 2. Done 28 Nov 2026: `sql/zella_voice_samples.sql` applied (rollback `sql/rollback/zella_voice_samples_rollback.sql`; `voice_samples_live` is off). 3. Done 28 Nov 2026: `voice-sample` deployed; the web app is not hosted yet (it runs from the codespace). 4. Only with the owner's explicit approval for that specific action, switch `voice_samples_live` on (a live switch): from then the first press of each voice makes one small paid request to that provider, and later presses reuse the stored sample. While it is off nothing is ever sent to a provider. Cartesia samples need `sql/zella_cartesia_voices.sql` (the voices and `voice_cartesia_model`). The provider request formats were read from their SDKs (Cartesia `@cartesia/cartesia-js` 5.2.0, ElevenLabs `@elevenlabs/elevenlabs-js` 2.80.0), not tried against the real services: check the first sample of each provider by ear. |
+| **Silent callers (owner, 25 Nov 2026: REQ-VOX-13, `AI-24`):** `sql/zella_silence_timeout.sql` gives the assistant two Vapi `customer.speech.timeout` hooks: "Are you still there?" after 30 s of silence, then at 60 s the goodbye with the business's name (English, or Spanish for a Spanish speaking business) spoken before an endCall. New setting `voice_silence_timeout_seconds` = 60 (clamped 60..1000). Vapi's 3.0.0 types have no `silenceTimeoutSeconds` or idle messages on an assistant (only on the transfer assistant), so hooks are the way (`docs/VOICE_RELIABILITY.md`, Silent callers). Accepts production's `zella_assistant_config` or the one `sql/zella_admin_languages.sql` leaves; that file must also accept this one's version before it can run after it. Tested on the isolated copy only (`tests/silence_timeout/run.sh`) | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:c9baf93092fbaa651afd916f506abbf928be3f18f703ea0e986b58cf77e462d6 --> Recorded as applied in production ([Supabase migration log check, 28 Nov 2026](SCHEMA_STATUS.md)); live Vapi timing unverified <!-- /coderabbit-ai-generated:v1 --> | Calls get it on their next `assistant-request` with no sync (numbers still on a stored assistant, and the standby assistant, don't). With approval, a test call: stay silent and time the check and the goodbye; confirm the goodbye is heard in full, the ended reason, and that the check doesn't push the goodbye to about 90 s. |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:9123bd8d8797eb6c820594101faae82df3c1e7e1894bae6c11114bfbf409fc5f --> **Owner invitations without the app address** (`docs/ADMIN_AUDIT_2026-11-16.md` BIZ-01). Current invitationResend and the setup-finish send plan reject an unusable ZELLA_APP_URL with 503 before changing state or sending an invitation. <!-- /coderabbit-ai-generated:v1 --> | Open | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:7c407862abe286bb2872c7e7bf19ce759aff5483cd9bb2bd5a75d6dd5933192c --> Verify production deployment and live ZELLA_APP_URL configuration, then confirm the deployed revision refuses before changing state or sending. These remain unresolved. <!-- /coderabbit-ai-generated:v1 --> |
+| **Admin panel audit** (16 Nov 2026): 210 items across every admin page, 16 of them P1, with a page by page section and a build checklist, in `docs/ADMIN_AUDIT_2026-11-16.md`. Evidence: code review, a local browser crawl and visual pass on the isolated database, and read only production checks. | Open | Owner picks the order; the audit suggests one (permissions first, then sign in, invitations and lifecycle). |
+| **Scheduled cancellations** (BIZ-03, 16 Nov 2026): the daily job only marked a business cancelled and left its AI receptionist on and its subscription active; the full cancellation ran only when an admin opened Overview or Businesses. `sql/zella_cancellations_scheduled.sql` makes the scheduled path do the full cancellation, hourly. | Applied (Supabase's migration log, checked read only 28 Nov 2026) | It acts only once `zella_jobs_hourly` or `zella_jobs_daily` is switched on (the owner's switches). Then remove the page open fallback from owner-provision-business. |
+| **Owner onboarding journey** (owner, 16 Nov 2026): after the admin dashboard work, an owner opens the invitation link, sets a password and two step sign in, checks the details the admin entered step by step, verifies their identity (provider to decide; Persona recommended), sees their plan, pays (Stripe), then goes live. Screens and checklist in `docs/ADMIN_AUDIT_2026-11-16.md`, add on task. | Applied (Supabase's migration log, checked read only 28 Nov 2026); `owner-onboarding` and `identity-webhook` deployed (24 Nov 2026) | The four defaults below stand unless the owner changes one (a one line change in `zella_onboarding_rules()`). Stripe Checkout and the payment gate are applied too (`docs/SCHEMA_STATUS.md`); the Persona connection is still to build. <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:385bca46d7fb1ec85b94d2963985092210b81ce91877d747144697df07d7f3f4 --> A business that is not live still needs verified identity. With payments off, no payment is required. With payments on, the payment gate accepts a bound Stripe payment or a completed step 6. Owners who passed step 6 while payments were off keep that pass and are flagged for owner review (`onboarding_unpaid_before_live`). This is the implemented default pending the owner’s decision before go live. <!-- /coderabbit-ai-generated:v1 --> |
+| **Repo build vs production drift.** The isolated build from the repo differs from production in a few places: production is stricter on execute grants for `zella_arrival_window`, `zella_booking_choices` and `zella_capability_on` (server only) and `zella_cross_sell_ideas` (signed in, not anon); `zella_session_proved_email` is security definer in production; production has `zella_audit_privileged_trg` on `platform_admins`; and the repo build keeps an old `zella_calendar_connect(uuid,text,text,text)` that production dropped. | Open | Bring the repo build in line with production (a test-only change to the builder, or a new migration if the repo is right). |
+| Database test scripts outside the isolated test server: most are guarded through `build_full.sh` or `sql/baseline/restore.sh` (checked 13 Nov 2026); `tests/features/run.sh` and the three in `tests/voice-reliability/` now use `tests/lib/zpsql.sh` and the guard (G-10) | Fixed in PR #60 | — |
+| `tests/voice-reliability/run_all.sh` (and `tests/features/run.sh`, which needs its database) is out of date: it checks its build against production's function bodies of 28 Oct, and five have changed since, so it fails on `main` before any test runs | Open | Refresh the snapshot from production (read-only) and the build scripts, or retire the suite in favour of `tests/deploy/run_all.sh` and `tests/calls/run.sh`. |
+| **Conformance check, 13 Nov 2026:** 14 rules pass across the whole system; 5 gaps fixed in PR #59; G-2, G-4, G-5, G-7, G-8 and G-10 in PRs #60–#65; the database parts of G-2, G-4, G-7 and G-8 applied to production on 14 Nov 2026 with the owner's approval; G-1, G-3 and G-9 still open; G-6 closed in code on 24 Nov 2026 (rate limits on `continue-plan`, `calendar-connect` and `store-connect` with the shared `zella_rate_limit`, no migration), not deployed | Open | Follow the order in `docs/CONFORMANCE_2026-11-13.md`. Deploy the three G-6 functions with the owner's approval (the app's matching wording for the limit ships with the web app). |
+| `tests/deploy/run_all.sh` didn't apply the newer migrations | Fixed in PR #57 (a `LATER` list applies, rolls back and re-applies them; all checks pass locally) | — |
+| **Inbound call routing:** a call whose number and Vapi phone ID match two different businesses' rows is routed by the ID (CodeRabbit, PR #57). Each column is already unique. **Owner decided 27 Nov 2026: refuse and alert** (REQ-VOX-ISO-06, D-52): `sql/zella_call_routing_conflict.sql` makes `zella_business_for_number` return no business for such a pair (whatever the rows' status, and ignoring the call settings' business) and raise one urgent `call_routing_conflict` platform alert per pair of rows; the number alone, the ID alone and matching pairs are unchanged. Every caller already refuses on no business (traced in `docs/ARCHITECTURE.md` §6.7, Call routing). Tested on the isolated local copy only (`tests/call_routing_conflict/run.sh`) | Built, not applied | 1. With the owner's approval, read production's md5 of `zella_business_for_number(text,text,uuid)` (read only): it must be 051170698159c7b440ebb7ca62a3a0eb, else VERSION_MISMATCH, never bypass it. 2. Apply (database only; no edge function, n8n or Vapi change). 3. Check the Voice numbers records for any pair that already conflicts: each one now refuses its calls until it is corrected. Rollback `sql/rollback/zella_call_routing_conflict_rollback.sql`. Open until it is applied with approval and verified (legal launch blocker 31). |
+| **No card or bank details on calls (owner, 27 Nov 2026: REQ-VOX-14, `AI-25`, `NN-9`):** `sql/zella_no_card_details.sql` ends every receptionist's instructions (`zella_brain_prompt`, after the owner's instructions and live notices) with a PAYMENT DETAILS section: never ask for, read back or record card numbers, security codes or bank details; stop a caller who starts to give them, say the business will send a secure payment link or a member of staff will follow up, and offer a follow up request. Businesses can't change it. Tested on the isolated local copy only (`tests/no_card_details/run.sh`); no real call | Built, not applied | 1. With the owner's approval, run the evaluation set (AI-15) and read production's md5 of `zella_brain_prompt(uuid)` (read only): it must be 87466ed3ae42a7f4767fbcae7de238c0. 2. Apply; the next call's assistant request carries it. 3. With approval, a test call where the caller starts to read out a card number. A caller's words still reach the transcript, so a number said before the receptionist stops them can be in the transcript (and the recording, once recording is on). |
+| **Billing step 2 (plans, balances, usage, alerts):** `sql/zella_billing_allowances.sql`, tested on the isolated database (tests/billing, and the full rehearsal in tests/deploy/run_all.sh). Applied to production on 14 Nov 2026 with the owner's approval and checked by read-only fingerprints; the one difference is `zella_language_allowance`, where production keeps its earlier, stricter role check | Applied; next steps open | Next: switch on calls to the fallback number at 100% (a live change; stopping routine texts and emails at 100% is on since 29 Nov 2026); set `voice_max_call_seconds` to 1200 for the 20-minute cap; fill in the unit costs (`billing_rules.unit_costs`); then deploy the step 3 pages (`owner-provision-business`, which refuses to finish setup without a saved plan, was deployed on 16 Nov 2026 as v18). `tests/browser/wizard-journey.cjs` needs the billing migration in its database now. |
+| **Payments provider is Stripe** (D-34 changed 13 Nov 2026: Zella Voice is a Wyoming LLC). Integration reference from Stripe's docs in `docs/PAYMENTS_ARCHITECTURE.md` §16; auto-reload and pay as you go charge automatically (D-54 closed) | Open, owner | The owner completes the Stripe account checklist (§16.7: EIN, identity, US bank account, Billing on, sandbox keys saved as staging secrets by the owner), and decides when a trial business pays the setup fee. |
+| **Stripe payments, built switched off (lane F, 16 Nov 2026):** the owner's instruction "complete everything; once Stripe is made we just add the webhook". Built so far: the Stripe client `_shared/stripe.ts` and the local fake `tests/stripe_fake/fake_stripe.ts` (no test reaches Stripe); the rebuilt `billing-webhook` and the new `billing-worker` with `sql/zella_stripe_pipeline.sql` (gaps C-1 to C-8 closed; the live `zella_reconcile_billing_events` job unchanged); Checkout and the saved card trial for onboarding step 6 (`sql/zella_stripe_checkout.sql`, `billing-api`; <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:f9336a40e98b597322bb1c693c7ffd6fbe2c55ef9d46caac3a7e9480133dc918 --> only a bound Stripe payment counts as payment confirmation; the gate also honors completed step 6 as described below <!-- /coderabbit-ai-generated:v1 -->); renewals, failed payments and the 5 day pause (`sql/zella_stripe_renewals.sql`; Stripe retries, Zella Voice never charges a renewal; 30 days unpaid only alerts a person); packs bought by the owner and auto reload (`sql/zella_stripe_packs.sql`; a PaymentIntent on the saved card; one pending reload at a time; the monthly spend limit; never blocks a usage entry); refund requests with server side eligibility, approved only by the Zella Voice owner (`sql/zella_stripe_refunds.sql`; a Dashboard refund is recorded and alerted); cancel and continue synced to Stripe from `businesses.cancel_at`, latest choice wins (`sql/zella_stripe_cancel.sql`); invoices recorded from Stripe invoice events and the admin Payments panel on Plans & subscriptions (`sql/zella_stripe_invoices.sql`, `web/src/admin/BillingRecords.jsx`); disputes recorded, the account suspended while one is open, shown to admins (`sql/zella_stripe_disputes.sql`); billing emails decided in the database and rendered into the platform outbox, held while `email_live` is off (`sql/zella_stripe_emails.sql`); **owner decision R59 (27 Nov 2026):** Zella Voice may keep only the card brand and last 4 digits that Stripe returns (§9), never the expiry (shown on screen only while paying, from Stripe's preview); the billing templates that show them stay held (MISSING_FIELD card) until storing those fields and the template changes are built and verified; reconciliation that never corrects money, the Events API catch up for a webhook that was down, and one end to end journey test through the fake Stripe (`sql/zella_stripe_reconcile.sql`, `tests/stripe_e2e/journey_test.ts`); not built: pay as you go charging (§6.9). **Plan changes for a business paying through Stripe must go through `zella_admin_plan_change_start`:** a renewal Stripe bills on another plan version than the period's is held for a person (quarantined), never granted; upgrade and downgrade (`sql/zella_stripe_plan_change.sql`: Stripe's preview, the owner confirms, applied only when paid at the preview; downgrades by schedule from the period end; switching monthly and yearly is not built); **owner decision 16 Nov 2026:** the pay before going live check is off until payments are live (`sql/zella_stripe_payment_gate.sql`): while `payments_live` is false, go live doesn't wait for a payment and onboarding step 6 says Payment opens here soon and can be passed; <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:36e7552660a922c8a9a28f7d018284bf5342b5d298d3dc718c2c9493c299495a --> once switched on, pay before going live applies subject to the step 6 exception below (`first_payment`: `not_until_payments_live` while `payments_live` is false, `pay_before_live` while it is true) <!-- /coderabbit-ai-generated:v1 -->; usage alert emails at 80% and 100% of minutes (`sql/zella_stripe_usage_emails.sql`), held until payments and email are live. **Defaults chosen pending owner decision (20 Nov 2026, review of PR #108):** the most conservative choice that matches production today (money never moves twice, nothing charged or refunded automatically that wasn't before, refuse rather than guess): (1) a downgrade already scheduled at Stripe stays, and no other plan change starts until it takes effect or a person cancels it (`DOWNGRADE_SCHEDULED`); (2) missed events are read from a stored watermark that moves only after a complete scan; a longer backfill is a separate, manual, approved step; (3) a pack can't be used while its refund is pending (its units are held at approval and freed if the refund fails); (4) a Checkout session that expires is not paid: the owner starts again, nothing is charged automatically, and a session for a changed plan is expired at Stripe before a new one opens; (5) an owner who finished step 6 while payments were off is not blocked afterwards: switching payments on flags each such business (alert `onboarding_unpaid_before_live`) and changes no access | Applied (Supabase's migration log, checked read only 28 Nov 2026); <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:73e020c5e5ab47ed8b5e09d466fa0cf013eae7b4373d6f12b2b8726db6f18501 --> `billing-api`, `billing-worker` and `billing-webhook` deployments recorded 24 Nov 2026 ([PR #150 status update](https://github.com/singhdhruv525-source/Zella-AI/commit/0348dea8d6155a3b3ba50af7f52b23bda1269fbf)); see the next row for webhook revision verification <!-- /coderabbit-ai-generated:v1 --> | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:eb72b8e56812ab2d062ce568bf7bc3b34f99a50f6c09d35c569b21dabb4779ce --> Follow the [go-live runbook](PAYMENTS_ARCHITECTURE.md#167-the-owners-account-checklist-needs-the-owner-nothing-here-is-done-by-claude). Before adding `STRIPE_WEBHOOK_SECRET`, verify that the rebuilt step 4 webhook is deployed and its tests pass. Confirm the step 6 default with the owner before switching payments on. <!-- /coderabbit-ai-generated:v1 --> |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:68cf93e4603e5de58c78409753127bee8c0bdeb76f27c95002f3aa4223420cc4 --> **`billing-webhook` deployment verification**: step 4 rebuilt the webhook to verify and store events for `billing-worker` ([Stripe design §6.0b and historical audit §17](PAYMENTS_ARCHITECTURE.md)). The [PR #150 status update](https://github.com/singhdhruv525-source/Zella-AI/commit/0348dea8d6155a3b3ba50af7f52b23bda1269fbf) records a 24 Nov 2026 deployment without a version or source revision. | Deployment recorded; revision unverified | Keep `STRIPE_WEBHOOK_SECRET` unset until the owner verifies the deployed source matches the rebuilt step 4 webhook, records the version and deployment date from Supabase, and confirms the step 4 tests pass. If the old revision is still deployed, deploy the rebuild with approval first. <!-- /coderabbit-ai-generated:v1 --> |
+| **Workflow-failure emails:** `sql/zella_workflow_alert_email.sql` would have kept n8n failures in the dashboard only | Dropped (owner, 28 Nov 2026): it no longer matched production | To keep `workflow_failed` out of admin emails, set its alert rule to bell only (urgent alerts still email). |
+| **Unsubscribe functions have no rate limit** (SEC-6 gap, architecture §30) | Fixed, applied 14 Nov 2026 | `sql/zella_unsubscribe_limit.sql`: lookup 30 and save 10 per link per 10 minutes, unknown links answered before counting, and an opt-out is never refused (NN-8: it is skipped only when the person's latest choice is already opted out). The web page's busy state keeps the Unsubscribe button and must ship with it. Already applied; do not apply again. |
+| Other rulebook gaps from the 12 Nov review: industry branches in database functions (BIZ-10) | Open | Plan it as its own PR. The `business_id` columns on six business-owned tables (TEN-1) were added by G-8, applied 14 Nov 2026. |
+| **Call-minute margins:** pack prices are below a 60% margin at an estimated $0.15/min cost, and the 250-minute pack costs more per minute than the 100-minute pack | Open, owner | Measure the real cost per minute from Vapi call logs, then revisit. |
+| PR #42 outside-diff finding: the webhook metadata business-ID fallback | Open | Review and fix. |
+| The last commit of PR #49 (`a5bcb54`, a merge commit) was never reviewed by CodeRabbit | Open | Low risk; re-review if touched. |
+| Audit follow-ups M-3, M-4, L-2, L-4, L-5 | Open | `docs/ZELLA_REMEDIATION_CHECKLIST.md` |
+| "Something is missing in the app" (owner, no details yet) | Waiting on the owner | |
+| **Emails from Zella Voice to businesses:** catalogue and admin preview built; outbox `sql/zella_platform_emails.sql` applied 15 Nov 2026 (empty) | Open | Delivery applied and deployed 15 Nov 2026 (`sql/zella_email_delivery.sql`; `platform-emails` v1, which refuses a call without the Vault secret). Event based: a new email wakes the sender at once; the minute job is only a safety net. Still off, each with approval: set `platform_emails_url` and the sender address (`email_from_address`), add `RESEND_API_KEY` to the function, switch on the two event triggers and the safety net job, then turn on `email_live`. Billing emails per Stripe event in step 4. |
+| **Paid extra lines and the business emails (PR #185, 3 Dec 2026):** built, not applied: `sql/zella_location_number_billing.sql` (paid extra location or number, the plan upgrade pattern), `sql/zella_email_must.sql`, `sql/zella_email_documents.sql` (document links, `/documents`), `sql/zella_email_purge_notice.sql` (M18, AA29) and `sql/zella_billing_email_fixes.sql`. Owner decisions behind them: MA4 (one email layout, documents as links), AA29 (deletion notice), AA30 (footer legal line), the owner's payment notes of 2 Dec 2026 | Open | The owner decided the money problems found in the review on 3 Dec 2026 (R1 to R8, §5); they are built in `sql/zella_extra_line_money_rules.sql` and `sql/zella_extra_number_capacity.sql` (built, not applied). Still open: the band date. `docs/BACKEND_SCHEMA.md` is regenerated only from the applied schema, after the owner applies these. |
+| **Usage limits that act:** `sql/zella_usage_enforcement.sql` applied 15 Nov 2026 (fingerprints match the tested copy); the messages switch is on since 29 Nov 2026 (owner's approval), the calls switch is off; voice-rules v8 deployed 15 Nov 2026 (files match `main`; unsigned requests refused) | Open, owner's approval | 1. Give one demo business a test fallback number the owner controls. 2. Staging call with the calls switch on for it, to prove Vapi transfers on the `destination` reply. 3. Before turning on `usage_enforcement.calls`: every live business has an allowance set up (once `sql/zella_call_limits.sql` is applied, an unknown allowance closes calls instead of answering), and provider spending and concurrency caps are set at Vapi, the LLM provider and ElevenLabs. Note that applying `sql/zella_call_limits.sql` starts the per business limit on calls at the same time (10) even while the switch stays off. Then turn on `usage_enforcement.calls`, with approval (`.messages` is on since 29 Nov 2026). The monthly spending limit for pay as you go needs payments (step 4). |
+| **Messages from a business with no paid plan or trial still go:** fixed in production on 29 Nov 2026 (`sql/zella_message_gate_no_plan.sql`, owner's approval): customer texts and emails from a business with no paid plan or trial are refused with the reason `no_active_plan`, and `usage_enforcement.messages` is on (calls stay off) | Done | Fingerprints of the three functions checked on production before and after applying. Checked after switching on: the gate refuses all four active businesses (`no_active_plan`); all four are test businesses with no plan (owner, 29 Nov 2026). The switch also stops routine customer messages at 100% of a plan's texts or emails (D-43). A real business needs a paid plan or a trial before it can message customers. `sms_live` and `email_live` are still off. Rollback: `sql/rollback/zella_message_gate_no_plan_rollback.sql` removes only the no-plan refusal and leaves the switch on, so the 100% rule still acts; to stop all message blocking, also set `usage_enforcement.messages` to false. |
+| **Usage with no billing period was closed silently:** fixed in production on 29 Nov 2026 (`sql/zella_billing_retry_escalation.sql`, owner's approval): a failed charge listed for retry that finds no billing period stays open, is escalated once with a platform alert after 5 tries and is still retried, and every text named on it is kept | Done | Fingerprints of both functions checked on production before and after applying (bodies are the tested versions, settings unchanged, server only). Rollback: `sql/rollback/zella_billing_retry_escalation_rollback.sql`. |
+| **Fallback number for every business** (owner, 15 Nov 2026: decided at Create Business, REQ-BIL-34). New businesses can't finish setup without one (owner-provision-business, merged; deployed 16 Nov 2026 as v18). | Open | The 4 businesses in production are demo businesses (owner, 15 Nov 2026), so none needs a real fallback number; one gets a test number for the staging call. |
+| **Businesses list (UI-03, UI-04, BIZ-15, BIZ-16, BIZ-23, BIZ-24, BIZ-27, BIZ-29):** the paged list action `businesses_list` and the slimmer `dashboard_data` (no members) in `owner-provision-business` are built on branch `claude/admin-businesses-list`, not deployed. The web app works against the deployed function: it gets 400 "Unknown action", falls back to `dashboard_data` and says so on the page | Open, owner's approval | Deploy in either order. `dashboard_data` keeps every field the Offers page, the setup wizard and an older web app read. Overview's totals (`overview_data`) still stop at 1,000 rows (BIZ-15, Overview part). Owner decision: `businesses_list` shows every `businesses.view` role (read only admins too) each business's saved plan tier, version and billing interval, no prices. That is new for `businesses.view` (`tenants_search` only shows the subscription's plan name); if plan detail should stay with billing roles, gate it on `billing.view`. |
+| **Safe retry on Platform operations (OPS-05):** `sql/zella_retry_event_safe.sql` (built, not applied). `zella_retry_event` gains a reason argument and refuses an event that already acted; `zella_start_execution` refuses a run of an event that isn't claimed (EVENT_NOT_CLAIMED) or that names another business (EVENT_BUSINESS_MISMATCH), and the Event Router stops for that event instead of running its handler | Open, owner's approval | Goes live as one step, in this order: the n8n Event Router (re-import `n8n/workflows/zella-event-router.json`, so a refused start runs nothing), then the SQL, then the web app (it sends the reason; the old app's retry would fail until it is published). Rollback in reverse. Not covered: two workers that both hold a claim (the 10 minute reclaim); claims carry no owner token yet |
+| **Status page honesty (OPS-01, OPS-02):** production's `/status` says "Everything is working" although every check and job is off (read 16 Nov 2026). `sql/zella_status_honest.sql` built, not applied | Open, owner's approval | Apply with the web app (either order). Once applied, `/status` will read "Not every part is checked right now" until the provider checks and the `zella_dispatch` job are switched on (PLT-07). |
+| **Event based n8n dispatch missing in production (26 Nov 2026, read only check):** `zella_kick_dispatch()` and its eight `zella_kick_dispatch` triggers (`sql/zella_dispatcher.sql` section 5) were never applied, so saved work waits for the once a minute `zella_dispatch` job, which is off. Production's dispatcher is `sql/zella_dispatch_response.sql`'s version (md5 `48ebbf41...`); the eight tables exist. `sql/zella_event_dispatch.sql` built and tested on the isolated test database (`tests/event_dispatch/run.sh`), **not applied**; it creates the triggers switched off | Open, owner's approval | Two separate approvals: apply the file, then switch the triggers on (`n8n/GO-LIVE.md`). Switching on calls n8n for real at the next save, because `n8n_dispatch_enabled` is true and the base address and secret are set; with the workflows unpublished each call gets a 404 and a warning alert. A save within 2 seconds of a kick, or work due later, waits for the next kick or the `zella_dispatch` job |
+| **Business moments** (record day, call surge, weekend on call gaps): `sql/zella_business_moments.sql` applied 15 Nov 2026 and added to the hourly group; in app notifications only | Open, owner's approval | They run only once the timed job `zella_jobs_hourly` is switched on (it is off in production, like most timed jobs; only `zella_usage_thresholds` and `zella_billing_reconcile` are active). Later moments need data the app doesn't keep yet (recall due dates, seasonal demand such as tax season). |
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6e5b277f12a94322db00d37eea7cddebd048cecc2fe96e03c66e01e4ad558150 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
+
+**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
+
+**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
+
+**Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
+`docs/GO_LIVE.md` and decide before go-live).** The Plan & pricing step opens only with `businesses.manage`, but
+`zella_admin_plan_save` checks only `billing.manage`, so a billing-only admin could save a plan by calling the server
+directly (signed-in staff only, audited). Already so before PR #158, which only documented both permissions.
+Recommended fix: a new version-guarded SQL file adding the `businesses.manage` check, with an exact rollback.
+
+- **Two step sign in policy missing on 60 tables (found 1 Dec 2026, `docs/admin/MFA_POLICY_GAP.md`):** 60 of the 215
+  public tables with row security lack `zella_mfa_required`; they were made after `zella_mfa_enforcement`. Nine are
+  readable by signed in people (on paths outside the API an `aal1` session of someone with an authenticator could read
+  three of them); 51 are server only. The fix `sql/zella_mfa_policy_gap.sql` is built and tested, **not applied**; it
+  needs the owner's approval.
+**Stripe Checkout and plan versions (CodeRabbit on PR #158, 30 Nov 2026; pending owner decision).** A Checkout for plan P can complete after a local save made plan Q, so Stripe bills P while allowances follow Q; and while a business has no subscription row, a plan save and its first checkout completion aren't serialized (the checkout insert doesn't take the `zella_business_plan:` advisory lock). CodeRabbit's automatic fixer started a payment change for this inside the smaller fixes PR; it was left out (wrong place, and a product decision). Before payments go live, choose the rule (refuse or reconcile a completion whose plan is no longer current, or block saves while a checkout is pending) and build it with the Stripe plan guard, guarded and tested, with the owner's approval.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+## 5. Decisions
+
+The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
+most often needed:
+
+- **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
+  price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
+  add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created
+  businesses (replaces D-06); a downloadable Zella Voice app on the App Store and Google Play, designed with the UXKIN
+  plugin from the owner's Stitch file, published in the United States only (REQ-MOB-16), with the platform admin
+  controlling app and self sign-up businesses (REQ-MOB-15). The same day: every discount needs approval and only an approver gives a
+  trial (who approves: D-79 below) (any plan; 5 days, 20 minutes, 5 texts, 5 emails; card on the setup link;
+  charged when it ends unless cancelled); refunds within 24 hours (the setup fee and unused packs too if no work has
+  started; usage never); rollover for minutes only (P7); Spanish included; "Plus applicable sales tax"; profit only for
+  the two owners; the Custom minimum is 10 users and (4 or more locations or 3,000 or more minutes) on the
+  business's real size, with a written "Why Custom"; upgrades include the setup fee difference and admins can change
+  plans too; add-ons v3 (§17.3); only add-on(s), one-time, 6-digit, 5-day and sign-in keep a hyphen (`BRD-6`). Open:
+  D-58 (look), D-59 (how the app is built), D-60 (sign-in methods), D-61 (store accounts), D-62 (sign-up details),
+  D-63 (failed-payment pause, 5 or 10 days) and D-47 (12-month price hold).
+- **Add-ons (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** only add-ons that work today are offered at
+  launch; each other add-on has its own sellable switch, off by default, turned on by the owner once proven. Launch list:
+  extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced
+  spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call
+  intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if
+  not proven, inbound email assistant. Core call recordings ($19) can be bought but bill only once recording is switched
+  on after counsel approves consent; a purchase never switches recording on. On yearly plans add-ons bill monthly,
+  separately, the same day, at the monthly price. On an upgrade an included add-on is credited at once for the unused
+  part on the same prorated charge. Open: D-64 (downgrade and a lost paid add-on), D-65 (spend cap and fixed add-on
+  fees), D-66 (who buys add-ons in the CRM), D-67 (skipping the add-ons step), D-68 (counsel items).
+- **Add-ons, later the same day (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.3, §23.1f):** extra call lines, synced
+  calendars and CRM contacts are not sold until their limits are really enforced. On Custom the add-ons step shows only
+  extra numbers ($15) and extra locations ($20, once locations are sold); the rest is in the contract. A live business
+  adds add-ons from its CRM, owner role only, pays first, and the add-on starts once payment is confirmed (nothing while
+  payments are off); this answers D-66. Monthly add-ons over $100 on Core suggest Nova, over $200 on Nova suggest Apex.
+  Core call recordings are sellable now, billed only once recording is on. Team decisions under the rules: setup's
+  add-on first month is an estimate prorated from go live, Stripe's preview decides live charges (`NN-11`); one source
+  of truth for extra numbers and locations, AA24's extra lines (`ARC-7`); billing history never deleted by a cascade,
+  only the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase. Still open:
+  D-64 (downgrade and a paid add-on), D-65 (spend cap and add-on fees), D-67 (skipping the step), D-68 (counsel), D-69
+  (Nova single-automation cap), D-70 (industry-to-pack mapping), D-71 (add-on costs for the margin view). **Later the same day
+  (rounds 1 and 2) the owner closed D-64, D-65, D-67, D-69, D-70 and D-71:** extra call lines, synced calendars and CRM
+  contacts get their limits built now, then are sold; a downgrade that loses a paid add-on stops it at the change
+  unless the owner ticks "Keep as a paid add-on"; the spend cap counts only extra usage, not fixed add-on fees; the
+  add-ons step can be skipped ("Continue without add-ons"); Nova has no cap on single automations (Core keeps 2 packs
+  or 4 singles); the same plans and prices for all 28 industries, the business's own industry pack comes with its plan
+  and an extra industry pack is another industry's; the profit view includes add-on costs, for the owner and the
+  partner only; a Zella Voice admin can add an add-on to a live business: a bill on its Billing page valid 48 hours, an
+  email with the invoice and Pay now (only while email is live, `ARC-8`, `NN-3`), and the add-on switches on only after
+  payment; unpaid, the bill expires and nothing switches on. **Open:** D-68 (counsel). D-72 was closed in round 6 (owner
+  and partner only) and `claude/plan-step-ui` implements it (commit 8efb34cd).
+- **Add-ons, round 3 (owner, 4 Dec 2026):** extra numbers picked in setup are added after go live, in Numbers; the first
+  number comes with setup. Call recordings on a plan without them (Core): "Not included in your plan" with an Add
+  button; the owner adds it, pays first, then it switches on with every call's recording and transcript (replaces "bill
+  only once recording is on", above); recording stays off until the legal review (`PRV-4`, `AI-21`), so the add-on stays
+  hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start; nothing is charged.
+  Open: D-74 (an add-on renewal that fails), D-47 (price hold, being re-asked), D-73 (bills: how long one stays open,
+  48 hours or 7 days; can the owner cancel an admin's bill; email, in app or both; amount as quoted if paid later),
+  D-75 (contacts limit refuses only manual adds and imports, never calls; calendar allowance needs a v12 price list
+  draft; the industry-to-pack seed list).
+- **Round 4 (owner, 4 Dec 2026):** no 12-month price hold (for plans, reversed in round 6 below); a new add-on price applies from the next month after 30
+  days' notice, existing businesses told 30 days before (notice email behind its live switch; closes D-47). A failed
+  renewal of an add-on already on pauses only that add-on at once; calls and the plan keep working; it is back on when a
+  payment succeeds (closes D-74). Fair use: over 3 times the plan minutes two months in a row, the owner reviews and talks
+  to the business; nothing is cut off automatically (closes D-45). Margin: lowest 55%, target 60%; below 55% needs the
+  owner's approval; screens aim for 60%.
+- **Round 5 (owner, 4 Dec 2026):** document checks at sign-up are by hand by the Zella Voice team first; an ID service
+  (such as Persona) later, only with the owner's approval as a new sub-processor (`PRV-8`, `VEN-6`). Self sign-up, when
+  that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
+  review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
+  Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
+- **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
+  30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
+  only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
+  `claude/plan-step-ui` (commit 8efb34cd, `zella_can_see_costs`), not merged or applied. The app is built with
+  React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
+  Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
+  only, suspension) and P1; still open (D-63), being clarified.
+- **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
+  answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
+  the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
+  the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
+  Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
+  before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
+  calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
+  plan, as the price list; the add-ons list's "9 Essentials" is the subset naming. The onboarding pack expiry (packs
+  bought with the first payment must last 90 days, P9) is fixed in its own small pull request, approved by the owner.
+- **Erased customers' old notes and the schema doc (owner, 4 Dec 2026):** notes left on customers erased before #215
+  (which clears `customer_requests.resolution_note` on erasure from then on) are cleaned up by a separate,
+  owner-approved change: dry run first (counts per business, no contents), the owner approves, then it clears only the
+  resolution notes of already-erased customers and writes an audit record; applied after #215's migration (`PRV-5`;
+  built by a separate agent; recorded in `docs/SCHEMA_STATUS.md` once built). `docs/BACKEND_SCHEMA.md` shows only what
+  is live: regenerated when a migration is applied to production, never for built but unapplied work; CLAUDE.md's
+  "Keep them true" line is changed to say so in #214 (the owner merges). This settles CodeRabbit's recurring finding.
+- **Rollbacks, legal hold, booking codes, Google profiles (owner, 4 Dec 2026):** rollbacks stay exact (`NN-10`, `DB-4`
+  unchanged); #217, #216, #206 and #208 closed by the owner. A legal hold always wins over provider recording deletion: a
+  hold stops queued deletions at once and a deletion already in progress at the provider raises a team alert for a
+  person; #220 is rebuilt as a new migration, no edits to applied ones. Booking codes in sent text and email history: the
+  stored record stays as sent and the code is masked when shown (••••); no rewriting of history (#222). Google review
+  profiles: the business owner proves ownership by signing in to Google; only a verified profile is linked and used
+  for replies (#212); the Business Profile API scope is approved (read the connected business's profile and reviews,
+  post owner-approved replies, only for businesses that connect; `PRV-8`, `VEN-6`). Emergency reporting can never be
+  turned off by a business, always on for all (#228, `AI-4`, REQ-VOX-04a). #210 calendar fix: rework approved, the
+  calendar link fields protected by a database check compatible with the Locations work; the live calendar workflow
+  change is reviewed separately.
+- **Migration order (owner, 4 Dec 2026):** billing migrations stack as sign-up payment (`zella_stripe_owner_pay`)
+  first, then the rollover cap, the 90-day packs and the onboarding 90-day packs (#230); PR #233 implements it. Billing
+  email chain: the email fixes first, then the sign-up payment file on top; `zella_money_dates` goes last and waits for
+  the messaging-safety work. The two messaging-safety migrations (`zella_contact_window` and `zella_live_switches`) are
+  combined so both rules apply, in a separate careful PR (in progress). Every apply still needs the owner's approval.
+- **Team-created businesses, the invite link, app and web (owner, 4 Dec 2026):** businesses that want a Custom plan, and
+  anyone who can't sign up themselves, are created by the Zella Voice team in the admin panel, which sends an invite
+  link. On a phone the link first asks them to download the Zella Voice app (or opens it when installed); on a computer
+  it finishes setup on the web, same steps, and offers the app too. Steps: set password, verify documents, review the
+  plan, pay (while payments are live), then the dashboard. The app is for every business; smaller businesses don't need
+  the web CRM, whose dashboard is mainly for bigger businesses (Custom and larger). Open: whether smaller plans are
+  blocked from the web CRM or simply not pointed to it (D-77). REQ-LC-03, REQ-MOB-01a.
+- **Web CRM by plan (owner, 4 Dec 2026; closes D-77):** the web CRM dashboard is only for Apex and Custom businesses,
+  which can also use the app; Core and Nova are app only and are blocked from the web CRM by the server and the
+  database, not just hidden (`UX-3`, `NN-6`). On a computer the invite link finishes setup on the web, then Apex and
+  Custom land on the web dashboard and Core and Nova are pointed to the app. Build follow-up: a plan capability (for
+  example `web_crm`) checked on the server. Open: when web access ends on a downgrade from Apex to Nova (D-78); data
+  stays.
+- **D-79, who approves (owner, 4 Dec 2026):** Custom prices, plan-fee discounts and turning on a trial are approved
+  by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; trials also need
+  `billing.manage`), never for their own request. Both owners are approvers (D-80); the built code recognises the partner
+  only once `zella_platform_approvers` is applied, a gap to close. Costs, margins and profit warnings stay visible only to the two owners (D-72); approving never
+  grants cost visibility. Replaces "only the two owners" for these three; matches #227 (`zella_can_approve`,
+  `zella_can_see_costs`). Rulebook header updated. With it: if a Custom request falls below the current minimum price by the time it is
+  approved and has no written reason, the approver may type the reason while approving; it is saved with the approver's
+  name and time and audited; without a reason the approval is refused (`CUSTOM_REASON_REQUIRED`).
+- **D-80, two owners (owner, 4 Dec 2026):** Zella Voice has two owners, the owner and the partner, and both are owners.
+  The docs say "an owner (either of the two owners)" for what either may do, and "the two owners" for D-72 (who sees
+  costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
+  the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet. Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, same day). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, same day).
+- **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
+  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`.
+- **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
+  uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
+  (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
+  patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
+  tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
+  `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
+  is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
+  the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
+  business's first number is bought at once after payment and the ID check, with no separate approval by an owner
+  (REQ-LC-03, REQ-LC-10, rulebook "Who the owner is"); it applies once payments and the ID check are live (`BIZ-9`);
+  extra numbers and number moves keep their approvals. Data is deleted 30 days after cancelling, after an export offer
+  (`PRV-4` stands; the price list's "kept until asked" is replaced).
+- **Standing order (owner, 4 Dec 2026):** every owner decision is recorded in `docs/ARCHITECTURE.md` §23.1f, in this
+  section, and in every section, rule or PRD row it affects, in the same pull request. Rulebook `BIZ-9`, `UX-24`, `BIL-8`,
+  `BIL-10` and `BRD-6` updated to match.
+- **Launch 22 industries with the launch gate (owner decision L7, 2 Dec 2026):** when the industry launch gate
+  (`sql/zella_industry_launch_gate.sql`) is applied, every industry is launched except the six regulated ones (BIZ-8):
+  legal, financial services, insurance and childcare wait for legal review; healthcare and dental stay closed until
+  HIPAA is solved. 22 of the 28 industries are launched, by stable key, once (a rerun launches nothing, so an industry
+  added later waits for a person's decision), each audited `industry.status_changed`, never over a launch state a
+  person set; the rollback undoes exactly those launches. A business in a pilot industry needs the pilot flag, set by
+  a platform admin (`platform.configure`, two step sign in, a reason, audited). Built, not applied (PR #175).
+- **Production's backup tables, decision S1 (owner, 1 Dec 2026):** keep the three `backup_20261104_presets`,
+  `_records` and `_types` tables; turn row security on, revoke every grant to `anon` and `authenticated` and add the
+  two step sign in policy (done by `sql/zella_mfa_policy_gap.sql` when applied). Deleting them needs a separate approval.
+- **Each setup save is one database transaction (owner decision, 3 Dec 2026, PR #167):** the wizard's nine saves are
+  `zella_setup_save_*` functions (`sql/zella_setup_saves.sql`, built, not applied): data, saved-step marker and audit row
+  commit together or not at all; the edge's partial-save path (`step_not_recorded`) is gone. The live sync runs after the
+  commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
+  database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
+  `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
+- **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
+  reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
+  them with `zella_admin_setup_resume`); the Phone save writes its spam settings in the same transaction and only then
+  records the Phone marker; `setup_data.live_sync_pending` keeps a step open until the live sync confirms it, and the
+  wizard header says so; the greeting rollback's undo row records `restored` and `skipped`, and none is written when
+  nothing was restored. The Overview page's "Setups in progress" names the same next step as the Setups page (owner
+  decision, 4 Dec 2026: the same read and words, `nextStepNote`), and both say when that read is checking or failed.
+- **Setup saves are server only (owner decision, 3 Dec 2026, after a security review of PR #167):** no service role
+  elevation inside a save. The saves are granted to the service role only; the edge checks the admin (session,
+  businesses.manage, two step sign in) and passes their id as `p_actor`, which each save re-checks. Inner audit rows
+  (privileged changes, report schedule, knowledge, language changes) name the admin through `zella.actor` (`sql/zella_setup_actor.sql`). Audit rows say what was saved; the IP and user
+  agent are marked as client reported. A used creation key of a business past the draft stage is refused.
+  **Deploy order (dependencies first; each migration refuses with VERSION_MISMATCH if what it expects is missing):**
+  1. the prerequisites, verified against production's definitions: `zella_report_schedules.sql`, the knowledge files
+  (`zella_knowledge_live.sql`, `zella_knowledge_learning.sql`), `zella_setup_enforcement.sql` then
+  `zella_admin_languages.sql`, the privileged audit trigger (`zella_review_sql_fixes.sql`), `zella_business_creation_key.sql`,
+  `zella_replace_business_hours.sql`, `zella_cartesia_voices.sql`, `zella_usage_enforcement.sql` (whether each is in
+  production was not checked here); 2. `sql/zella_setup_actor.sql` (it expects production's exact versions of the five
+  writers it changes); 3. `sql/zella_setup_saves.sql`; 4. `sql/zella_admin_documents.sql` and its prerequisites (the
+  document decisions: without it this edge refuses every Verify and Reject with `NOT_INSTALLED`, so document review is
+  unavailable until it is applied); 5. the web app (it sends the document checklist and the team's client keys); 6. deploy
+  `owner-provision-business`. Rollback: first let `live_sync_pending` drain (or list the businesses that still have it:
+  the rollback removes the function that retries and confirms that work, so a pending routing or language update is
+  then reconciled by hand), deploy the previous `owner-provision-business`, then
+  `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
+- **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
+  (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
+  because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
+  in the close flow reads the list and preview again, the move and team save buttons follow `canManage`, history pages
+  by `next_before` and `next_before_id`, "Not confirmed" titles for lost replies, the slot note from `is_extra`, reads that
+  fail say so without "Nothing was changed" (`readErrorWords`), holds and requests answers without items read as unread,
+  and the `MAIN_RENAME_NOT_ENABLED` words.
+- **PR #175 on the AI and phone area (owner, 4 Dec 2026):** Voice & numbers is gone (AP1), so #175's honest numbers
+  moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
+  routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
+  industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
+- **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
+  ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
+  (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
+- **Calendar link guard (owner, 4 Dec 2026; replaces CodeRabbit PR #210):** a database check, not column by column permissions, so the Locations work's `appointments.location_id` keeps working: members can't set an appointment's calendar event id or change its id or business. The live calendar workflow is not changed in this work. Built in `sql/zella_calendar_link_guard.sql` (built, not applied).
+- **No old emails at switch-on (owner, 4 Dec 2026, option A "Don't send old ones"):** when `email_live` is turned on,
+  an email queued before that moment is never sent; it finishes as a dry run, "Queued before email was switched on".
+  Found in the review of PR #188 (a stopped worker or a row waiting to retry would otherwise send an old backlog).
+  Built on `claude/email-system` as `sql/zella_email_switch_on_cutoff.sql` (the switch-on moment recorded with the
+  audited switch; the claim finishes older queued rows), not applied. The options not chosen: a send-by time per
+  email (B) and a choice at switch-on (C).
+- **Paying from inside the CRM: "auto charge plus Pay now" (owner, 27 Nov 2026):** auto charge stays the default
+  (Stripe charges the saved card on the renewal date); Settings > Billing and subscription > Invoices and payments
+  shows the renewal date and the card, Update card opens Stripe's Customer Portal (card update only), an open invoice
+  can be paid now in Stripe's Payment Element on its own payment, the emailed Pay now link opens `/pay/invoice/<id>`
+  (owner only; the id alone grants nothing), and buying a pack uses the same glass checkout. Every payment from the CRM
+  uses the glass checkout. Same day: the card picture never shows the Zella Voice name (it is the customer's card);
+  it may show the issuing bank only as Stripe's `card.issuer` gives it, as text; the layout is three panels like the
+  reference (card, Payment details, receipt). Built on `claude/glass-embedded-checkout`, switched off, not applied
+  (`sql/zella_stripe_owner_pay.sql`). The Pay step's confirmed title "Payment confirmed" waits for the owner's
+  confirmation (its own commit, easy to revert).
+- **Glass checkout with Stripe's card fields in the page (owner, 27 Nov 2026):** the onboarding Pay step is a glass checkout
+  in Zella Voice's own looks (Zella Voice, Classic, Glass with or without the picture's colours); only the motion of the
+  owner's reference video is borrowed (the panels soften, the card moves to the centre while confirming, it turns the
+  look's success colour, the title changes). Card entry moves from a redirect to Stripe Checkout to **Stripe's
+  card fields in our page** (Elements, each in Stripe's iframe; a Checkout Session with `ui_mode` custom; NN-9
+  unchanged). An earlier draft used Embedded Checkout (`ui_mode` embedded), which can't tell the page the card's
+  brand while typing, so the live fill moved it to `custom`.
+- **Live fill and the photoreal card (owner, 27 Nov 2026):** the card illustration fills in as the customer types,
+  from Stripe only: the brand from the card number field's change event, focus highlights, the card turning over for
+  the security code, then "•••• •••• •••• 4242" and the expiry from `stripe.createPaymentMethod` (no charge) once all
+  fields are complete; never "ending 4242" on the card. `createConfirmationToken` exists on our Stripe.js (8.11,
+  `clover`) but only with the Payment Element, which reports no brand while typing; so the split card fields and
+  `createPaymentMethod` are used, and that PaymentMethod pays. Brand marks are plain text (no licensed artwork).
+- **Billing address (owner, 27 Nov 2026):** Stripe's Address Element in `mode: billing` under the card fields, in
+  every payment (onboarding, Pay now, finishing a pack; the Customer Portal unchanged); prefilled from the business
+  address (`zella_billing_address_prefill`, server only); sent to Stripe as the card's billing details; never stored,
+  logged or written back by us; never on the card.
+- **International cards (owner decision, 27 Nov 2026):** cards from any country; no card country restriction
+  anywhere (no `allowedCountries`, no issuing country checks); the billing address can be in any country, the United
+  States first; prices stay in US dollars and the issuing country plays no part. Stripe's extra fees for
+  international cards and currency conversion apply (to confirm); Radar's rules to be reviewed by the owner
+  (`docs/PAYMENTS_ARCHITECTURE.md` §6.1, §16.6). "Payment
+  received" still needs the server's verified, bound payment. **Brand and last 4** may be shown (the Pay step after a
+  confirmed payment, and billing emails), fetched from Stripe and never stored. The same component is used for
+  **Pay now** on an unpaid invoice and for packs (`docs/PAYMENTS_ARCHITECTURE.md` §6.11). Built on
+  `claude/glass-embedded-checkout` (`web/src/billing/GlassCheckout.jsx`, `billing-api`,
+  `sql/zella_stripe_embedded_checkout.sql`).
+
+- **Call routing conflict, "refuse and alert" (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §23.1e, REQ-VOX-ISO-06,
+  D-52):** a call whose number and Vapi phone ID point to different businesses goes to neither, is treated as a call
+  for an unknown number with a neutral message, loads nothing about either business, and alerts Zella Voice admins.
+- **No card or bank details (owner, 27 Nov 2026; §23.1e, REQ-VOX-14, `AI-25`):** a platform rule businesses can't
+  override: the receptionist never asks for, reads back or records card numbers, security codes or bank details, and
+  stops a caller who starts to give them (secure payment link or a staff follow up).
+- **Business email address (owner, 27 Nov 2026; `docs/ARCHITECTURE.md` §14.4 and §23.1d, REQ-BEM-01 to REQ-BEM-26):**
+  - Who connects the mailbox: "owner, plus admin link". The owner connects Gmail or Outlook from CRM Settings at any
+    time; during Create Business a Zella Voice admin can also email the owner a one time link to that page (single use,
+    7 days, hash only, bound to the business and the owner, the role checked on the server, sent through the platform
+    email path and held while `email_live` is off). The admin never gets mailbox access.
+  - Daily limits: 80% of the provider's limit with pacing (free Gmail 400, Google Workspace 1,600, Outlook.com 240,
+    Microsoft 365 8,000, at most 20 a minute); a type that can't be determined gets the provider's lowest cap; at the
+    cap the emails go from Zella Voice's address with the business's name.
+  - Pending email domains expire after 7 days, with reminders on day 2 and day 5; a Zella Voice admin can remove one at
+    once; until then the business sends from Zella Voice's address with its own name. Every scheduled job is created
+    switched off.
+
+- **Who approves (owner, 2 Dec 2026: "Me and my partner can do everything"):** "the owner" in the rulebook means the
+  owner or the owner's partner. Only they approve live switches, number orders (not a self signed-up business's first
+  number, owner 4 Dec 2026), anything that costs money (discounts, Custom prices and trials
+  are approved by an approver since 4 Dec 2026, D-79), and a number move between businesses; turning a switch on needs both of them (also when another admin
+  asks); turning one off is an owner (either of the two owners), other admins ask. Architecture §23.1e.
+- **Location settings (owner, 2 Dec 2026):** platform → industry → business → location → record; a location uses the
+  business's setting unless changed for it (`ARC-6`, REQ-LOC-09). The phone number is never inherited: each location
+  has its own dedicated Zella Voice number (`COM-11`).
+- **Contact hours clock (owner, 2 Dec 2026: "The automation will act according to that specific business time
+  zone", decisions AA20, AA21, AA25, AA26):** every message window is on the business's (or location's) clock; when
+  the recipient's zone is known, nothing reaches them before 07:00 or after 21:00 there. Replies and messages caused by
+  the customer's own action go at once, at any hour (AA25). Work with no allowed time is skipped as `no_allowed_time`
+  with one staff task (AA26). `COM-3`, `DB-10`, Architecture D-03 and §23.1e.
+- **Late bookings (owner, 2 Dec 2026, decision AA22):** a planned reminder time moves only earlier into 07:00 to
+  21:00; one with no allowed time before the visit is skipped with the reason `no_time_before_visit` and the
+  confirmation stands (`COM-3`, `COM-15`, Architecture §23.1e).
+- **Late reminders (owner, 3 Dec 2026):** a reminder prepared late (the worker ran after its due time) and outside
+  07:00 to 21:00 waits for the next allowed time, as long as that time is still before the visit; otherwise it is
+  skipped with `no_time_before_visit` (AA22). Planned times still move only earlier (`COM-3`, `COM-15`, Architecture
+  §9.3).
+- **Waitlist offers at night (owner, 3 Dec 2026):** the night rule wins. An offer for a slot within 24 h goes at once
+  only between 07:00 and 21:00 in the customer's time zone (the business's when the customer's isn't known);
+  otherwise it goes at 07:00 there (`COM-3`, Architecture §9.3).
+
+- **No paid plan or trial, no messages (owner, 29 Nov 2026: "it should be charged, otherwise the text will not go"):**
+  a business with no paid plan or trial right now sends no texts or emails to customers, reminders included; they are
+  refused with the reason `no_active_plan`. Staff alerts to the business's own team still go. It acts only while the
+  messages switch (`usage_enforcement.messages`) is on. Built in `sql/zella_message_gate_no_plan.sql`, applied 29 Nov 2026.
+
+- **Opening hours and closures (owner, 3 Dec 2026, PR #191; built, not applied):** hours belong to the day they start on.
+  "Closed all day" on a date closes the hours that start on that date; a shift that started the day before keeps running
+  past midnight into it (Friday 6 PM to 2 AM is open at 1:30 AM on a closed Saturday). Several special hours on one date
+  all apply. Built in `sql/zella_overnight_hours.sql` (`zella_open_ranges`).
+
+- **Order lookup report window (owner, 3 Dec 2026, PR #191; built, not applied):** `p_days` in
+  `zella_order_lookup_report` means the last `p_days` calendar days in the business's time zone: today plus the
+  `p_days - 1` days before it, from the first one's local midnight. Built in `sql/zella_owner_dates.sql`.
+
+- **Dates and time zones (owner decisions AA20, AA21, AA23, AA27, 2 Dec 2026; built, not applied):** every day, week,
+  month and opening hour is on the business's own clock (`zella_subject_time_zone`, the one lookup). A new appointment
+  takes the business's zone, follows the business when it changes zone (only appointments still to come), and takes the
+  current zone again whenever it is moved. The receptionist must pass a booking time with its offset; a time without
+  one is refused as unclear, never read in the server's zone (a large party gets the asked day's offset, or a message on
+  a day the clock changes). A person's own time zone (`profiles.display_timezone`) is display only: "your time" beside
+  a business's time and the admin's times; no rule reads it. Staff invitations are limited to 60 per business day,
+  local midnight to local midnight, one count per date even if the zone changes that day. Dates people read are
+  American style ("Feb 1, 2027 at 9:00 AM, Chicago time"). Files: `sql/zella_ai_dates.sql` to
+  `sql/zella_american_dates.sql`, generated by `sql/generators/datetime/`.
+- **Only the two owners approve (owner, 2 Dec 2026, decisions AA1, AA2, AA12 to AA14 in
+  `docs/admin/OWNER_DECISIONS.md`):** the owner's partner is one named platform admin (never seeded); switching on needs
+  both, switching off is either of them, other admins ask to stop. A yes counts only for the role its giver held when
+  giving it and still holds, and a partner later made an owner counts as an owner only. Built in
+  `sql/zella_platform_approvers.sql` (built, not applied; `tests/platform_approvers/run.sh`); architecture §18.5a.
+- **Money rules for paid extra locations and numbers (owner, 3 Dec 2026, decisions R1 to R8 on the review of PR #185):**
+  R1 one key per payment attempt ("<line>:<n>"), sent as the subscription metadata `zella_extra_attempt` and matched on
+  Stripe's invoice; a refresh starts a new key; only an invoice with the line's current key is granted, never matched by
+  Price alone (an earlier attempt's paid invoice is refunded, one with no key is quarantined). R2 cancel stays allowed
+  while the update is on its way; an invoice that arrives for a cancelled line is voided at once (`extra_void`), a paid
+  one refunded. R3 the confirm names the quote the owner saw (`zella_owner_extra_line_confirm(business, line, quote)`,
+  the preview's proration time); another quote is refused `QUOTE_CHANGED`. R4 automatic payment off: refused before the
+  quote with `AUTO_DEBIT_OFF`, owner copy "Turn on automatic payment to add an extra." R5 a void Stripe refuses
+  (`zella_stripe_failed_extra_void`): the line goes to cancelled with reason `VOID_FAILED` and an urgent alert tells an
+  admin to void the invoice by hand in Stripe. R6 Stripe's `status_transitions.paid_at` against `pay_by` in the grant:
+  on time granted, late withdrawn and refunded as the sweep does. R7 releasing an extra while a downgrade is scheduled
+  also takes it out of the schedule's next phase. R8 the plan limit check counts active paid extra numbers on top of the
+  plan's (one place, ARC-7). Built in `sql/zella_extra_line_money_rules.sql` (R1 to R7) and
+  `sql/zella_extra_number_capacity.sql` (R8), built, not applied; `tests/extra_line_money_rules/run.sh` (with the fake
+  Stripe flow `fake_flow_test.ts`); architecture §6.6a of `docs/PAYMENTS_ARCHITECTURE.md`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d43469ed12d2e1488f253f8f26a7e1dd99ce4753b70459b0f45a15d71c279564 -->
+
+- **The business page is where a business is run (owner, 29 Nov 2026, "go ahead" on the admin dashboard review):**
+  the review asked for (1) the business page as the control centre, (2) Settings cut to platform wide rules, (3) a
+  menu of 10 items, (4) the setup wizard split into one file per step, and the daily job switch (owner's approval).
+  Step 1 is built in the business page pull request (frontend only, nothing to apply): Billing and Support tabs, a
+  Manage menu in the header for suspend and cancel, Edit buttons that open the matching setup step
+  (`/businesses/<id>/setup/<step>`), and Overview ordered by what needs attention. Private staff notes are their own pull
+  request (`sql/zella_business_staff_notes.sql`, built, not applied; their audit rows leave `business_id` empty because
+  a business's members can read audit rows with their business, checked read only in production 29 Nov 2026).
+  The same file keeps the notes out of whole business exports (it adds the table to `zella_export_tables()`'s
+  exclusions, checked after the change; its rollback restores the exporter and renames the notes' business_id so the
+  exporter can't pick them up).
+  Steps 2 and 3 are built in the admin menu pull request (frontend only): the ten menu sections with links between a
+  section's pages (every page keeps its address and permission), and 14 Settings pages that repeated a menu page
+  removed, their old addresses forwarding (`web/src/settings/moved.js`). Kept on purpose because they do something no
+  menu page does: Business onboarding, Business provisioning, Platform roles, Plan management, Billing overview,
+  Payments, Phone number management and Security audit.
+  The smaller fixes pull request: Overview numbers open their lists, and the business Phone tab's Connections card
+  reads the shared connection state (the old "Connection records" card only lists other provider records). Already on
+  main, so not rebuilt: a Draft stage filter on Businesses, Messaging's test mode notice, and the scheduled jobs' real
+  state on Platform operations. Page crawl of the whole stack (29 Nov 2026, `glitch-sweep.cjs admin --no-axe`, local,
+  on an isolated database from 5 Nov with test data only): 79 pages, no crash, error screen or Page not found; the
+  failed calls were functions that database doesn't have; Plans and Businesses tables scroll inside their own box at
+  1280 wide (the page doesn't); "Continue setup" on Overview was cut off and is fixed here. The setup wizard is split (its own pull request, no
+  change in behaviour): `CreateBusinessWizard.jsx` keeps the wizard itself (592 lines, was 2,434) and each step is a
+  file in `web/src/wizard/` (shared options in `options.js`, the saved setup in `setupData.js`, form parts in
+  `fields.jsx`, `callOwnerFunction` in `api.js`, still exported from `CreateBusinessWizard.jsx` for the pages that
+  import it there). CodeRabbit's review of the moved code found older wizard bugs, kept out of the move and still to
+  fix in their own pull request: the AI receptionist step's restrictions box and the daily report's period selector
+  have no accessible name; copying hours to other days doesn't keep each day's open or closed state; saving Hours &
+  services turns a day with two opening periods into one. Considered and kept: the Businesses list keeps its filters
+  when an admin leaves and comes back (by design; Clear filters is on the page). Still to do: the same crawl on a
+  current copy of production's schema, with axe. The review itself:
+  https://claude.ai/artifact/Rqex1UpennbbHSyQNbWds5 (private to the owner).
+
+<!-- /coderabbit-ai-generated:v1 -->
+- **Phone navigation (owner, 25 Nov 2026, "Yes to all"; `docs/ARCHITECTURE.md` §23.1d, REQ-MOB-02 to REQ-MOB-11):**
+  all of P1 to P29 approved for both apps. Built in the phone navigation pull request (not merged when written):
+  - Under 768 wide both apps get a bottom bar (five tabs), a side panel from More, bottom sheets, a sticky main
+    action, skeletons, pull to refresh, swipe rows with visible buttons, toasts with Undo and a live strip. The admin
+    gets the full version too, including from 600 to 767 (it had the icon rail there). 768 to 1023 keeps the icon rail.
+  - The header menu button is removed on phones; More replaces it.
+  - Restaurant: Today, Calendar, Tables, Inbox, More. Salon: Today, Calendar, Clients, Inbox, More. The work tab says
+    "Calendar" for every industry. Admin: Overview, Businesses, Support, Operations, More.
+  - Later, not now: owners picking their own tabs (D-56); live call status and unread inbox counts, as their own
+    task (D-57). The live strip shows only callers waiting for a person (CRM) and open incidents (admin).
+  - Undo never needs a reverse call: a quick change (task done or dismissed, ticket assigned or resolved) is sent once
+    its 5 second Undo window has passed (`deferChange` in `web/src/navigation/phoneHelpers.js`). Two exceptions send
+    the waiting changes at once: a real departure (pagehide not kept in the back/forward cache, as fetch keepalive
+    requests, best effort) and signing out (sent first, then signed out). A page kept in the back/forward cache sends
+    nothing early and resumes to the original deadlines when it comes back. The window governs every other send, including leaving the page or switching
+    business.
+  - Lesson: `ticket_update` has no version check, so two writes to one ticket in flight together can land in either
+    order. Support sends a ticket's writes one at a time, in the order chosen (`createKeyedQueue`), so a slow panel save
+    can't overwrite a later quick Resolve. The Undo toast sits above every dialog and is in its Tab order, and it stays
+    shown with the same deadline when the window is widened past the phone width.
+  - **"Needs you now should show in the notification" (owner, 25 Nov 2026, REQ-MOB-12):** every "Needs you now"
+    item is also in the CRM bell and its unread count, phone and desktop, opening the same page. Built in the app
+    (`web/src/crm/needsNowNotes.js`), no migration: `staff_notifications` rows are delivered by email, text and push,
+    and these must stay in the app. One note per call or task; it leaves when the item is dealt with; a server
+    `escalation_unacknowledged` or `task_overdue` row for the same item is hidden, then marked read once it is dealt with.
+- **Admin dashboard polish (owner, 25 Nov 2026):** 21 admin dashboard changes approved ("yes to all"): polish only,
+  Glass and the brand kept, admin only; the CRM does not change. The admin's motion is now calm (no lift, sheen or
+  ripple), which supersedes the 6 Nov lively motion rule for the admin only. Details in `docs/DESIGN_SYSTEM.md`
+  "Admin polish"; architecture §23.1d.
+
+- **Admin pages polish (owner, 25 Nov 2026):** the owner approved the admin items for every page except Overview
+  ("yes to all A and C"). Built in one pull request: A1, A6 to A13, A22 to A24, A33, A35, A37, A39, A44 to A49, A51,
+  A54, A55, A57, A59 (`web/src/styles/admin-polish.css`, loaded last and scoped to `.owner-app`, so the CRM does not
+  change). The admin phone items (A27 to A30, A32, A53) wait for the phone navigation pull request (#122). Details in
+  `docs/DESIGN_SYSTEM.md` "Admin pages polish"; architecture §23.1d.
+
+- **Card fields (owner decision, 27 Nov 2026):** the only card fields Zella Voice may store are the brand and last 4 digits that Stripe returns. On screen during a payment it may also show the expiry from Stripe's preview, the cardholder name the owner typed (in the browser's memory only), and the issuing bank's name when Stripe provides it; it never stores those. Never a full card number, a security code, or card details spoken on a call (`NN-9`).
+- **Card details in billing notices (owner, 27 Nov 2026, R59):** "brand and last 4". Billing emails may show the card
+  brand and last 4 digits, read from Stripe ("your Visa ending 4242"), so Zella Voice keeps those
+  limited details in its billing records and email log; never a full card number or security code (`NN-9`), and Stripe
+  holds the card. Replaces "no card details of any kind" in `docs/PAYMENTS_ARCHITECTURE.md` §9. The held templates (A2,
+  A3, A4, A6, B1, C1, C2, C3, D1, H2) are released once they use these fields; building that is legal launch
+  blocker 22. B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry or remove the template. Recorded in the legal drafts (Terms 9.5, Privacy Policy 3.1 and 10, DPA Annex 3, Trust overview 5).
+
+- **Full review before every merge (owner, 25 Nov 2026):** "make sure coderabbit review everything". The last review
+  before a merge is a full review of the final head ("@coderabbitai full review"), because an incremental review reads
+  only commits it hasn't seen. `NN-5`, architecture §23.1.
+- **Wording pass, admin and CRM (owner, 25 Nov 2026):** the owner approved every item of the admin and CRM page audits,
+  "yes to all A and C" (A1 to A59, C1 to C51). The wording items are built in one pull request (admin A2 to A5, A14 to
+  A21, A34, A36, A38, A42, A43, A50, A52, A56, A58; CRM C1 to C8, C11 to C15, C28, C31, C32, C34, C35, C38, C43, C44,
+  C46 to C48, C50); the visual and phone items follow in later batches. Frontend wording only: no behaviour,
+  permission or data change. Every old and new line is in `docs/ZELLA_COPY_CHANGELOG.md`; architecture §23.1d,
+  `AGT-9`.
+
+- **Owner rules found in chat (audit of 24 Nov 2026, `docs/OWNER_DECISIONS_AUDIT.md`):** every rule the owner gave in
+  chat from 28 Oct to 24 Nov 2026 was checked against these documents. Rules missing or contradicted were written in:
+  - **No notification preferences page (28 Oct 2026):** pop ups, desktop notifications and urgent texts are on by
+    default; the only personal switch is Notification sound (Settings, Appearance); urgent texts are always on for
+    team members and only the business owner changes who receives them (owner, 25 Nov 2026). Fixed the docs that said each person picks channels per type (architecture §28, REQ-CRM-23, §27; product
+    §10, §15).
+  - **Background picture (28 Oct 2026):** a built in default or the person's own picture; the owner's rule is that the
+    look takes the picture's colours, the Zella Voice logo keeps its own; built in the Glass look only so far (product
+    §8.6, design system).
+  - **"You might also need" suggestions (28 Oct 2026):** one of the six extras the owner chose; added to product §10.
+  - **Email senders (30 Oct 2026):** support@ is a real mailbox and replies go from it; automatic emails come from
+    no-reply@ with Reply-To support@ (architecture §14.4).
+  - **Receptionist and services (3 Nov 2026):** asks which service before booking, offers only the business's
+    services, quotes a price only when entered (`AI-3`).
+  - **Tables (6 Nov 2026):** restaurants book real tables; the floor plan also shows on Today (product §8.1).
+  - **Lively motion (6 Nov 2026):** buttons lift and press, popups pop; fixed the design system line that said
+    nothing moves on hover.
+  - **Billing (14 Nov 2026):** Zella Voice emails every invoice itself; auto debit on by default and the owner can
+    switch it off and pay by link or in the app; a renewal notice 3 days before every renewal (yearly also 7 days);
+    urgent billing emails also by text (REQ-BIL-09, REQ-BIL-28).
+  - **Live usage (14 Nov 2026):** the CRM's usage must update within seconds of use (REQ-BIL-05); planned, not built:
+    today it refreshes every minute.
+  - **No dashes or hyphens (14 Nov 2026):** now also in the rulebook (`BRD-6`); since 4 Dec 2026 the billing words
+    add-on, add-ons, one-time, 6-digit, 5-day and sign-in keep their hyphen.
+  - **Website form bot check (18 Nov 2026):** added when the Zella Voice website is built, on before texting or
+    calling form leads goes live (REQ-LEAD-02).
+  - **Retention (18 Nov 2026):** fixed this file, which still said recordings 30 days; it is 90 days (§23.1c).
+  - **Decisions are written down (24 Nov 2026):** `AGT-9`, architecture §23.1d.
+  - **The owner's answers of 25 Nov 2026** (architecture §23.1d): Claude fixes CodeRabbit's findings (§1 above);
+    Zella Voice admins set every plan limit and cap, and the owner may only go lower (REQ-BIL-01, REQ-BIL-23,
+    REQ-BIL-32, D-44); a caller silent for 1 minute gets a polite goodbye and the call ends (REQ-VOX-13, `AI-24`; built in
+    `sql/zella_silence_timeout.sql`); urgent texts are always on for team members, and only the
+    business owner changes who gets them (§28, REQ-CRM-23).
+  - **CRM polish (25 Nov 2026)** (architecture §23.1d, `AGT-9`): the owner approved all 26 changes of the design pass
+    on the CRM Today page, "yes to whole CRM". Polish only: Glass, the dock, the picture palette and the brand stay;
+    no feature, section or order changes. Revised the same day: Today's date and business name sit on two lines, not
+    joined by a middle dot ("A · B" meta lines read as a template tell). The motion changes apply to every CRM page; the admin dashboard is not
+    changed by it (its own pass is separate). Rules in `web/src/styles/crm-polish.css`, scoped to the CRM root.
+
+  - **Audit bug fixes approved (owner, 25 Nov 2026):** fix in one small pull request the crashes and wording bugs the
+    page audits found: A41 (Industry configuration shows "Industries didn't load." with Try again, never a code
+    error), the Reporting configuration and Auto reload crashes on empty or missing data, and C33, C36, C39, C45
+    (branch `claude/audit-bugfixes`; wording in `docs/ZELLA_COPY_CHANGELOG.md`).
+  - **CRM look approved (owner, 25 Nov 2026, "yes to all A and C"):** C9, C10, C16, C17, C18, C27, C29, C37, C40,
+    C41, C42 and C51 on every CRM page except Today (architecture §23.1d). Polish only: Glass, the dock, the picture
+    palette, Classic and the Zella Voice theme stay; no feature, section or order changes; the admin dashboard is not
+    changed. Rules in `web/src/styles/crm-look.css`, scoped to the CRM root (branch `claude/crm-look`). The CRM phone
+    items (C20 to C25, C30, C49) wait for the phone navigation pull request.
+  - **Tables page compacted (owner feedback, 25 Nov 2026, same pull request):** "the table layout is showing way too
+    enlarged". The floor plan now fits its tables (saved positions kept, only cropped and scaled, never below
+    readable sizes) and the four counts are compact cards (`docs/DESIGN_SYSTEM.md` "CRM look").
+
+- **Caller verification (owner, 18 Nov 2026, D-18):** cancelling or moving a booking by phone needs its 6 character
+  confirmation code; hearing details needs the name on the booking and the date from the calling number; 3 failed
+  checks per call; a known caller's new email or phone waits for staff. Built in `sql/zella_caller_verification.sql`
+  (branch `claude/security-fixes`), not applied.
+- **Privacy decisions (owner, 18 Nov 2026, security audit):** recordings and transcripts 90 days, deleted automatically;
+  AI disclosure always in the greeting, recording line only while recording is on (off); account deletion: owner asks,
+  admin confirms, frozen, purged after 30 days. Built on `claude/security-fixes-g` (on lane G), not applied.
+- **Wording (owner, 27 Nov 2026 plain and calm, changed 28 Nov 2026: playful notifications back, money and service
+  serious):**
+  1. Tone: on 27 Nov the owner asked for plain and calm everywhere. On 28 Nov they changed their mind for the CRM:
+     playful notifications and success toasts are back (the random variants, `warm()` and its toast rewrites, jokes
+     and exclamation marks in `web/src/zellaVoice.js`). Money and billing, service problems and outages, errors,
+     urgent and safety alerts (which show the server's own title) and security and sign in stay plain and serious:
+     one line each, no jokes, no exclamation marks (`SERIOUS`), and `warm()` never rewrites a message about them
+     (`SERIOUS_MESSAGE`). The rest of the app, the emails and the errors stay plain. No surveillance phrasing ("was
+     listening", "taught us").
+  2. One name: **"AI receptionist"** everywhere, never assistant, voice assistant, phone assistant, voice agent,
+     "AI Agents", "the AI" or "she". The business's own name for it (for example "Ava") stays. The admin menu item
+     "AI Agents" is "AI receptionists" (its page key too).
+  Also: US spelling and one term per concept (canceled, inquiry, on call schedule), sentence case for headings and
+  buttons, no hyphens (the dash checker now also catches "6-digit" and JSX text on lines of its own), commas
+  instead of middle dots in lines joining facts, one plain line for "not available yet" notices, and no raw server
+  errors on screen. The rules are the Writing guide in `docs/DESIGN_SYSTEM.md`. Built in the
+  `claude/app-wording-cleanup` pull request, frontend and email catalogue wording only; not deployed.
+- **Writing and notifications (owner, 14 Nov 2026):** no dashes or hyphens anywhere people read text (screens,
+  emails, texts, notifications, the AI receptionist); notifications were creative but professional (plain on 27 Nov 2026, playful again from 28 Nov 2026, above) and use each
+  business's own words. Rules in `docs/DESIGN_SYSTEM.md` (Writing; Notifications); checked by `npm run lint`.
+  Part 2 (15 Nov 2026): the database (`sql/zella_writing_cleanup.sql`, applied 15 Nov 2026) and the edge function
+  labels (`staff-invite` deployed 15 Nov 2026; `owner-provision-business` deployed 16 Nov 2026). Left on purpose: n8n
+  workflow and node names and internal reason codes (only admins see them in n8n; renaming means a re-import).
+  The industry "E-commerce" is shown as "Ecommerce".
+
+- **One list of audit actions, alert kinds and permissions (PLT-08, 16 Nov 2026):** they live in
+  `web/supabase/functions/_shared/catalog.json`. `tests/catalog/drift_test.mjs` runs in `npm run lint` and fails when SQL,
+  an edge function module, n8n or the web app uses a name that isn't listed, or a listed name is no longer used. No CI
+  yet: adding GitHub Actions is the owner's choice. The Audit logs page already reads its labels from the list first
+  (`catalog.audit_actions`, falling back to `actionLabel`); pages that still call `web/src/ownerFormat.js`'s
+  `ACTION_LABELS` directly move to the list next (PLT-08 part 2).
+
+- **Incident updates never notify businesses by default (OPS-12, 16 Nov 2026, recommended default taken):** an update
+  is internal unless the admin ticks Tell all active businesses (`p_notify`, false by default, in
+  `zella_incident_post_update`). Incidents don't record which businesses they affect, so a notice goes to every active
+  business. Editing an open incident notifies nobody. Showing updates on the public status page is not built yet
+  (`zella_public_status` is unchanged).
+
+- **Fresh code for admin access changes (ACC-19, 16 Nov 2026, recommended default taken):** adding an admin and changing
+  an admin's role or access need an authenticator code entered in the last 5 minutes (`FRESH_CODE_MAX_AGE_SECONDS` in
+  `owner-provision-business/mfa_gate.ts`, read from the token's amr). No second owner approval while there are only
+  two owners. `roles_save` gets the check after the open admin polish changes to Settings > Platform roles merge.
+  It only means something once two step sign in for admins (ACC-01) is live.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a03990a652ffac15bb47e61e70abd2b18c959205e91fbbde8d165ad197e06d6f -->
+
+- **Admins' own security changes go through the server (ACC-30, 16 Nov 2026):** `me_mfa_added`, `me_mfa_remove` and
+  `me_password_change` in `owner-provision-business/access.ts`, audited. The password change uses the server key, which
+  skips Supabase Auth's "reauthenticate first" step; a code entered in the last 5 minutes (ACC-19) is the
+  reauthentication instead. Removing the last authenticator is refused on the server too (ACC-01). The first
+  authenticator set up at sign in is recorded from `web/src/mfa.js`, best effort (the factor is already on).
+
+- **Additional admin authenticators require a fresh code from an existing one (ACC-19, ACC-30):** Rollout is pending.
+  Apply `sql/zella_admin_sessions.sql` if needed, then `sql/zella_admin_mfa_enrollment.sql`, deploy the Edge Function,
+  and release the updated web app. Confirm the deployed Auth database role and verify the guarded flows in staging
+  first. The migration does not identify factors that were already verified; review those factors and revoke
+  suspicious sessions before relying on the new control.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+- **Refused admin calls are security events (ACC-15, 16 Nov 2026, defaults taken):** `security.admin_refused` with ip
+  and user agent at the three refusal points (not an admin, two step sign in, permission), capped by
+  `REFUSAL_LIMIT` (5 per person and reason in 10 minutes, `owner-provision-business/access.ts`). Not recorded: calls with
+  no signed in person (401; Supabase Auth logs those) and FRESH_CODE_REQUIRED (an ordinary step, not a refusal).
+  Shown on Users & access; the Settings Security overview card gets the count after the open admin polish merges
+  (`security_overview` already returns `refusals24h`).
+
+- **Audit log export (ACC-12, 16 Nov 2026, recommended default taken):** `audit.view` and the Zella Voice owner or super
+  admin role (`AUDIT_EXPORT_ROLES` in `owner-provision-business/access.ts`), because the file holds addresses and browsers;
+  at most 10,000 entries per file (`AUDIT_EXPORT_MAX_ROWS`); every export is audited as `audit.exported` with its filters
+  and row count. The audit page's filter uses the key `auditAction`, since `action` names the function's own action.
+
+- **Support business hours (OPS-25, 16 Nov 2026, recommended default taken):** Monday to Friday 9:00 to 17:00
+  America/New_York, first reply goal 4 business hours, stored as `platform_settings.support_business_hours`
+  (`SUPPORT_HOURS_DEFAULT` in `owner-provision-business/access.ts` until it is set). It has no editor yet: the
+  platform settings allowlist belongs to another lane. Replies notify the business in the app only (never email or
+  text, `delivery_status` skipped).
+
+- **Owner onboarding defaults (16 Nov 2026, taken at the recommended answers until the owner decides; one server
+  constant, `zella_onboarding_rules()` in `sql/zella_owner_onboarding.sql`):** identity by manual upload, checked by
+  Zella Voice in Verification, with a provider neutral receiver ready for Persona and off (`identity_provider` = `none`);
+  the owner accepts the plan Zella Voice set, no switching (`accept_only`); a confirmed payment before going live
+  (`pay_before_live`); after a failed check the owner tries again, and after 2 failed checks Zella Voice reviews it by
+  hand (`retry_then_review`, `identity_attempts` = 2). Only Zella Voice admins with `businesses.view` and the
+  business's owner can read the progress; other team members can't. The owner's calls are database functions (the
+  rules live in the database, NN-6); only the document upload is an edge function, because it needs the server key.
+
+- **Reference fixture (UI-35, owner, 16 Nov 2026):** local test databases may hold production CONFIGURATION, never
+  customer data: `tests/fixtures/reference_config.sql` (industries, modules, configurations, automation defaults,
+  platform templates, platform settings), copied read only by `tests/fixtures/export_reference.mjs`, which refuses
+  anything off its allowlist. Left out: business rows, template authors (`created_by`), settings ending in `_url`,
+  sender address and number, `vapi_` settings and model settings. Every `_live` switch and `n8n_dispatch_enabled` is
+  off in it. Loaded only by `tests/fixtures/load_reference.sh` (isolated server only); checked by `tests/fixtures/run.sh`.
+
+- **Unsubscribe link limits (G-7, 14 Nov 2026):** limits are per link only, never platform-wide or per address (a burst
+  of genuine opt-outs after a big email must never be refused), and the limit never stops an opt-out.
+
+- **Billing policy decided on 12 Nov 2026** (D-34 payment provider, now Stripe since 13 Nov 2026 because Zella Voice is a Wyoming LLC; D-41 policy, D-25 no pause): full text in
+  `docs/ARCHITECTURE.md` §17. ~~Every plan is customised per business, with no preset prices or values (Base or Pro
+  labels); standard published plans come later~~ **replaced on 4 Dec 2026:** ready plans Core, Nova and Apex from the
+  price list v11, Custom by approval (§17.0); 5-day trial (20 min, 5 texts, 5 emails, card at start); fixed pack
+  prices. Allowances refresh each billing month: on monthly plans once that month's charge succeeds, on yearly plans (charged once a year, D-46) every month of the paid year with no monthly charge; unused minutes roll over for one month, capped at 20% of the plan's minutes; ~~and 20% of each minutes pack's size (D-42, 13 Nov 2026)~~ replaced by P9 (2 Dec 2026): every pack lasts 90 days from purchase and never rolls over. At 100% of texts or emails only appointment confirmations and reminders continue, within an unbilled 5% buffer (D-43). At 100% of minutes the owner picks stop, auto-reload or pay as you go at the business's own per-minute rate (D-44). Open billing decisions: D-45 to D-51. Plans, balances, usage counting and the billing pages are built and tested on the isolated database but **not applied or deployed** (PR #59); payment collection (Stripe) is **not built**, and nothing is charged; real charges need the owner's
+  approval. Never invent a price that isn't in §17.
+- United States only at launch (D-14). Lower-risk industries first; regulated industries after legal review (D-20).
+- Businesses are created by the Zella Voice team or sign themselves up in the app or on the website (D-06 replaced on
+  4 Dec 2026, `BIZ-9`, REQ-LC-03). No demo data in production.
+- Call recording is off until legal review. Retention: recordings and transcripts 90 days (owner, 18 Nov 2026,
+  architecture §23.1c; the earlier proposal was recordings 30 days), message bodies 2 years, audit logs 7 years
+  (D-13, D-27).
+- Lead and missed-call AI calls: 2 attempts, 2–3 hours apart, one message after each (D-01, D-02, D-12).
+- Call transcripts: managers and above; staff only if the owner allows; never in sensitive industries (M-4).
+- **AI testing (AI-TESTING, recommended default taken 16 Nov 2026, owner can change):** a failing evaluation is a warning
+  only and never blocks going live. A business passes with at least 3 test questions (`ZELLA_EVAL_MIN_CASES`), all
+  passing. Showing the warning on the go live checklist belongs to the Business detail job (BIZ-12).
+- **Sensitive industries (CFG-05, recommended default taken 16 Nov 2026, owner can change):** stored as
+  `industries.sensitive`. Only a Zella Voice owner may change it (`SENSITIVE_ROLE` in config.ts), with a reason, audited;
+  turning it off needs a typed confirmation because staff may then read transcripts. A new industry starts sensitive.
+  The seed equals today's list (7 slugs); check it against the reference configuration once UI-35 is decided.
+- **Plans page permissions (CFG-19, default taken 16 Nov 2026, owner can change):** each kind of plan keeps the one
+  permission its server path already checks: the shared fallback plans need `plans.manage` (plan_save and
+  plan_entitlements_save), each business's own plan needs `billing.manage` (zella_admin_plan_save, REQ-BIL-10), and
+  reading needs `billing.view`. The page hides each editor without its permission.
+- **Connected, answering and live (COM-01, defaults taken 16 Nov 2026, owner can change):** one definition in SQL
+  (`sql/zella_connection_state.sql`, `docs/PRODUCT.md` §9.1). Answering is a served call in the last 7 days and is shown
+  on its own, never folded into live; live needs an active business, the receptionist switched on and an active number
+  linked to Vapi. Email is "not tracked". Real values still need an owner approved read only count in production.
+- **Industry modules (CFG-01, recommended default taken 16 Nov 2026, owner can change):** switching an industry's module
+  off stays a kill switch: it removes the module at once from every business in that industry that has it on
+  (`zella_module_on` needs the module offered). The admin sees "N businesses lose X" and gives a reason first; the server
+  refuses an unconfirmed switch off (`industry_save` `confirmOff`). While `LEGACY_SWITCH_OFF_ALLOWED` (config.ts) is true
+  an older web app that sends no confirmation still works and the audit row says so; set it false once the new web app
+  is live. Deactivating an industry (CFG-08) only stops it being offered for new businesses.
+
+- **Scheduled job intent (PLT-07, 16 Nov 2026, default the owner can change):** every go live job (zella_dispatch,
+  the every 5, every 15, hourly, daily and weekly jobs, zella_cron_cleanup, zella_platform_emails, zella_spam_hourly)
+  is recorded as "Deliberately off until go live" by `sql/zella_job_intent.sql`. Intents live in their own table;
+  recording one needs `platform.configure` and a reason and is audited. An intent is a record, never a switch: no
+  lane or page switches a job, which stays the owner's live switch. zella_usage_thresholds and zella_billing_reconcile
+  (on in production) have no intent recorded, so the page shows them as plain On.
+
+- **n8n answers (OPS-17, 16 Nov 2026, default the owner can change):** a 401 or 403 from n8n (wrong secret) is one
+  urgent `n8n_dispatch_refused` alert for every workflow; a 404 (workflow not published) is a warning per workflow; a
+  later 2xx resolves them. The dispatcher reads pg_net's answer on its next run and never waits for it.
+
+- **Go live checklist (UI-23, 16 Nov 2026):** one list on Platform operations. The server secret list lives in
+  `owner-provision-business/ops.ts` (`SERVER_SECRETS`), shared by Operations' Services and the checklist; add a new
+  secret there. The jobs and email triggers are read by the signed in admin (database functions), the secrets by the
+  function; a part that doesn't load reads "Not checked", never "Ready".
+
+- **n8n's own status (AUTO-N8N-STATUS, 16 Nov 2026):** read on the server (`owner-provision-business` `n8n_status`,
+  `n8n.ts`) with `N8N_API_KEY` and `N8N_API_URL` (https only) as Supabase secrets; read only, the key never leaves the
+  server. Built and tested against a stub; it shows "Not connected yet" until the owner creates the key in n8n and
+  sets both secrets.
+
+- **Voice alerts (UI-14, COM-09, 16 Nov 2026, defaults the owner can change):** missed call alert at 5 or more
+  inbound calls in 24 hours with 25% or more missed, warning (named constants in `zella_admin_voice_alerts`); a
+  refused Vapi request in the last hour is a warning. voice-rules counts refusals (type, reason, header names only)
+  without waiting; its deploy is the live call path and needs its own approval, after the "Fix Vapi call auth" work.
+
+- **Alert rules (SET-ALERT-RULES, 16 Nov 2026, the owner decision's safety default):** urgent alerts can't be switched
+  off or lowered, only rerouted, and a quiet window or repeat interval never holds them back. Protected kinds:
+  service_incident, scheduler_failed, provider_down, integration_disconnected, tenant_leak, plus anything raised as
+  urgent. `sql/zella_run_all.sql` re-creates the old `zella_platform_alert` (line 1519): never re-run it after
+  `sql/zella_alert_rules.sql`, or apply that file again.
+- **Owner decisions of 16 Nov 2026** (architecture §23.1a, and where each requirement lives):
+  1. **Growth page (REQ-ADM-18, ACC-36): later**, not before launch. `growth.manage` doesn't exist yet and is not
+     listed as an existing permission (`docs/PRODUCT.md`).
+  2. **One platform wide default receptionist script (AI-GLOBAL-PROMPT): later.** Each business keeps its own script.
+  3. **Weekly platform summary report for admins: yes**, being built in `claude/weekly-admin-report`.
+  4. **Billing emails: build now**, held (nothing queued or sent) until Stripe and email are both live (architecture
+     §14.4, `docs/BILLING_EMAILS.md`).
+  5. **Audit history is never deleted with a business (ACC-10):** `audit_logs` keeps its rows with `business_id` set to
+     null, and the row recording the deletion keeps the business id and name (architecture §7, §20, §29). Needs a
+     migration (today the foreign key cascades); not built yet.
+  6. **Production configuration, never customer data, may be copied read only into test fixtures**, through an
+     allowlist of tables and columns (UI-35, architecture §21).
+  7. **Pay before go live applies only once Stripe is live**; until then the go live gate doesn't wait for payment
+     (REQ-LC-14, REQ-BIL-29).
+  8. **No public API, API keys or outgoing webhooks:** already recorded in PR #91 (the bullet below, architecture §36).
+
+- **No public API or outgoing webhooks (owner, 16 Nov 2026):** businesses get the Zella Voice CRM and the connections
+  Zella Voice builds, nothing more. Don't build API keys, `/api/v1` endpoints or outgoing webhooks (architecture §36,
+  REQ-API-01 to 04, Settings API management and Webhooks). A read only log of incoming provider events for admins is
+  still fine.
+
+- **Weekly platform report (owner, 16 Nov 2026):** one weekly summary of the whole platform for Zella Voice admins,
+  readable with `reports.view` (owner and super admins by default). The bell alert and the email digest only say it is
+  ready, never the figures, because every admin sees the bell and gets the digest. Built, not applied
+  (`sql/zella_weekly_platform_report.sql`); runs once `zella_jobs_weekly` is on. Found while building it:
+  `zella_check_business_moments` is in the hourly list but not in `zella_run_scheduled_job`'s allowed list, so the
+  hourly job would return not_allowed for it. Fixed by `sql/zella_business_moments_job.sql` (built, not applied;
+  apply it after the weekly report file).
+- **Member support from the Business page (lane E review, 19 Nov 2026, defaults the owner can change):** a two step
+  reset is refused for someone who also belongs to another business, because an authenticator protects the person's
+  sign in everywhere, not one membership. Deactivate, Reactivate and Cancel invitation run in one database step each
+  (`sql/zella_business_member_admin.sql`, built, not applied) and only from what the page showed; until that file is
+  applied they answer that the database update is needed. Pack grants by RPC rely on `sql/zella_admin_mfa.sql` (lane A)
+  for two step sign in in the database: apply it before the pack grant page is used.
+- **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
+  action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by
+  default with the `zella_admin_mask` rule (`mask.ts`), the Spam page keeps its older rule for now (BIZ-22). The
+  permission set comes from `adminPermissions` in `owner-provision-business/detail.ts`, the same answer `me_admin` gives.
+
+- **Business size goes through the admin function (BIZ-08, 16 Nov 2026):** `business_size_save` (businesses.manage).
+  Until EXECUTE on `zella_set_business_size` is revoked from signed in users (deferred: after
+  `sql/zella_admin_permissions.sql` is applied or dropped, whose version guard covers that function), an owner or
+  super admin can still call the old RPC by hand from a browser, skipping the two step check.
+
+- **Admin audit rows record before and after (BIZ-17, lane E default, 16 Nov 2026):** a failed audit write alerts
+  (`audit_write_failed`, urgent) and warns the admin; it does not fail the action. Failing closed for suspend and
+  cancel would need the audit row written first inside the handler (the dispatcher writes it after the action has
+  committed); not built, the database trigger already records those changes. COM-04 confirmed from the function
+  definitions: a receptionist edit reaches the next call (`zella_assistant_for_call` reads the live configuration);
+  the audit row records `config_hash` before and after.
+
+- **Automations' live rule is behind a switch (BIZ-07, 16 Nov 2026):** `ZELLA_AUTOMATIONS_START_ON_SAVE=on` (an
+  edge function secret) makes an automation turned on for a live business start at once (real messages), because
+  every deploy is cut from main and production's four businesses are all `onboarding_status` active. Off by default:
+  saves behave as before. No backfill of automations already left paused on live businesses (owner decision).
+- **Deleting a draft business (Lane B, BIZ-13a, 16 Nov 2026):** only a Zella Voice owner or super admin, with the
+  name typed and a reason, and only a business that never finished setup and has no calls, numbers, billing or
+  accepted owner. Audit history is never deleted with a business (ACC-10, owner decision, 16 Nov 2026):
+  audit_logs.business_id is SET NULL, and the deletion entry keeps the business id and name.
+
+- **Abandoned drafts (Lane B, BIZ-13b, D-30 recommended default, 16 Nov 2026):** a draft with no change for 30 days
+  (`draft_abandon_days`, 7 to 365) is marked Abandoned and alerted once ever; nothing is deleted automatically. The
+  alert is raised when Business onboarding is opened (no scheduled job for it yet).
+
+- **Missing documents (Lane B, UI-11, 16 Nov 2026):** live businesses without documents are listed too (Live without
+  documents); Request documents is allowed once per business per 24 hours, read from the last audit entry. Defaults,
+  owner can change.
+
+- **Provisioning steps (Lane B, SET-ONB-RETRY part 1, 16 Nov 2026):** every setup save is recorded through
+  zella_track_provisioning. A deliberate refusal (bad input, or setup can't finish yet) is not a failed step and
+  raises no alert; only an unexpected error or a failed invitation email is.
+
+- **Setup step retry (Lane B, SET-ONB-RETRY part 2, 16 Nov 2026):** only modules, the receptionist and automations
+  are retried, by Retry step or by the timed job zella_provisioning_retry (off until the owner switches it on, at most 3
+  tries each). The invitation email and provider steps are never retried on their own. Default, owner can change.
+
+- **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
+  requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
+  Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
+  owner can change.
+
+- **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
+  that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
+  so a large business takes as many runs as it needs; only failures and runs that stop answering count toward the 3.
+  Each export also has its own file list, taken once, so files removed or added later never shift it.
+
+- **Spanish template versions aren't sent yet (Lane B review, 19 Nov 2026):** every sender asks zella_resolve_template
+  for en-US, so a Spanish version made on Messaging, Templates is kept but not used. How a send picks its language (the
+  business's language setting, or Spanish creation held back until then) is waiting on the owner; the page says so.
+
+- **Held emails to businesses (Lane B, 16 Nov 2026):** an email held after 5 tries is released (back to queued, tries
+  reset) or discarded by an admin with comms.manage and a reason. A discard ends as `failed`, which only a discard
+  writes, shown as Discarded; the sender never marks an email failed (it holds it). Default, owner can change.
+
+- **Template versions (Lane B, UI-20, 16 Nov 2026):** Create only makes an industry or Spanish version of a key that
+  already has a platform version (no sender uses a brand new key); Retire only archives such overrides. Default,
+  owner can change.
+
+- **Contact lookup privacy (Lane B, COM-29, 16 Nov 2026):** comms.manage only, one business, at least 4 digits or a
+  full email, a reason, masked results (last 4 digits), every lookup audited. Default, owner can change.
+
+- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+  pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
+  request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
+  from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
+  `@coderabbitai review` to start the first review.
+- **Number orders (VOICE-PROVIDERS, built 16 Nov 2026, not deployed):** every Telnyx or Vapi purchase or release is an
+  order an admin with `telephony.manage` asks for and a Zella Voice owner **who didn't ask** approves (an owner's own
+  request needs another owner); the approver's click places it once (claim), and a lost answer is "Check at Telnyx",
+  never retried. Bought numbers are added to Vapi but not assigned to a business: that stays the audited Assign step.
+  Off until the owner adds `TELNYX_API_KEY`, `VAPI_API_KEY` (and optionally `VAPI_TELNYX_CREDENTIAL_ID`,
+  `TELNYX_CONNECTION_ID`, `TELNYX_MESSAGING_PROFILE_ID`) and sets `number_orders_enabled` to true. The Telnyx and Vapi
+  request shapes follow their public API docs and are proven only against local fakes; confirm them with a sandbox key.
+
+- **Recording policy (SET-RECORDING-POLICY, built 16 Nov 2026, not deployed):** off for every business. A business can
+  be switched on only after a Zella Voice owner records `recording_legal_approved` with the caller disclosure line
+  (`recording_disclosure_text`, empty until legal provides it); those two settings can't be changed any other way.
+  Not connected to the live call path: today Zella Voice's assistant config doesn't set Vapi's recording option at
+  all, so Vapi's own default and dashboard settings decide whether calls are recorded. Making voice-rules send
+  recording off (or the policy) is a call path change that needs its own approval.
+
+- **Retention (SET-RETENTION, BIZ-18b, built 16 Nov 2026, not deployed):** each kind of data has its own period, set to
+  the architecture's proposal and marked pending legal review (recordings 30 days, transcripts 90, message words 2
+  years, audit logs 7 years, replaced verification copies 30 days, owner identity files 90 days after verification,
+  a cancelled business's documents and the business itself 30 days after cancellation, never before its
+  `retention_until`, which still uses `retention_days`, 90 today). The dry run lists what is past its period and
+  deletes nothing. Legal holds keep a business out of every list and make it undeletable. Defaults taken: placing a
+  hold needs security.manage, releasing one needs a Zella Voice owner; message bodies are redacted, not deleted.
+
+- **Purge runs (built 16 Nov 2026, not deployed):** a run removes only the rows listed when it was asked for, after
+  two different people approve (one a Zella Voice owner) and one of them types "PURGE <rows>", with
+  `retention_purge_enabled` on and the period legally approved. Lesson: emptying a call's transcript makes
+  `zella_call_integrity` re-mark a short old call as missed and start a missed call callback, so a purged transcript
+  is replaced by "Removed under the retention policy." instead. Defaults taken: at most 1000 rows per run; the second
+  person needs security.manage (or is another owner). Recordings at Vapi are not deleted (provider copy, needs Vapi).
+
+- **Business purge (BIZ-13d, built 16 Nov 2026, not deployed):** a cancelled business is deleted only by an approved
+  purge run (two people, one a Zella Voice owner), after a recorded final export offer at least 14 days old (default
+  taken), with its name typed and purges switched on. It waits for: legal approval of the cancelled business period,
+  lane B's `zella_draft_delete.sql` and the owner's ACC-10 decision (`audit_logs.business_id` to ON DELETE SET NULL, so
+  its audit history survives; lane B keeps it CASCADE until then), and the whole business export (B8, B9)
+  for the offer. Refused while it has payment or billing records: how long those are kept after deletion is an owner
+  and legal decision not taken. Provider copies: numbers must be released first; deleting Vapi assistants or call
+  recordings at Vapi isn't built.
+- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+  pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
+  request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
+  `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
+  `docs/generators/backend_schema.py` from an isolated copy when a migration is applied to production (owner, 4 Dec 2026). Reason: the review allowance per hour is shared by every PR
+  from the one account. Draft PRs get no review when they open (`drafts: false`): when a draft is marked ready for review, comment
+  `@coderabbitai review` to start the first review.
+- **Time zones and reminder times (owner, 1 Dec 2026, decisions T1 to T5):** Zella Voice works across time zones.
+  Each business chooses its reminder times (T1: at most 3, each from 15 minutes to 7 days before; T2: 15 and 30
+  minutes stay), else its industry's default, else the platform default (REQ-MSG-30). A reminder goes only between
+  07:00 and 21:00 in the customer's own time zone when the business has recorded it (`customers.timezone`), otherwise
+  the business's; one that falls outside moves earlier to 20:00 (T3), and is dropped if that is before the booking.
+  Reminders already waiting are recalculated when the change is applied (T4). Without a subscription, a business's
+  usage month is its own calendar month in its own time zone (T5). Built in `sql/zella_customer_timezone.sql`,
+  `sql/zella_reminder_times.sql` and `sql/zella_usage_month.sql`, not applied yet (owner's approval needed); the
+  `COM-15` wording is proposed in `docs/admin/RULE_PROPOSALS.md` (P-2026-12-01-1), the rulebook edit is the owner's.
+  Architecture REQ-MSG-30 and REQ-BIL-16a.
+- **AI and phone area (owner decisions AP1 and MA1, 2 Dec 2026; built, not applied):** one admin area with seven
+  views replaces AI agents, Voice & numbers and the AI and switch panels in Settings (`web/src/admin/aiphone/`). The web
+  build deploys after its backend files and edge function (`docs/admin/DEPLOY_ORDER.md`). Known gaps, shown as "Not built
+  yet" rather than numbers: daily charts, the call explainer, texting registration status, abuse signals. Rollout and
+  number move lists have no `can_cancel`, and number orders no `can_resolve`, from the server yet; the screens use the
+  server's answer once it is sent and the rule it states until then (the database refuses either way).
+
+- **Platform AI change rollout, states only (owner decisions AA4 and AP11, 2 Dec 2026, as recorded in
+  `docs/ARCHITECTURE.md` §18.5b and `sql/zella_ai_rollouts.sql`):** a platform AI change passes the evaluation set and
+  the owner's (or the partner's) approval, goes to one pilot business, then to 5% of live non-regulated businesses for
+  48 hours with an automatic hold on a reported regression, then needs the owner's approval again before every
+  business. Built on `claude/aiphone-backend` (PR #180) as states only: no step changes a setting or a receptionist.
+  There is no evaluation runner (`ai_model_eval_runs` is written only by a future runner), so approval stays blocked
+  with `NEEDS_PASSING_EVAL`, and no regression monitor calls `zella_ai_rollout_report` yet. A regression reported
+  after the 48 hours (while waiting for the owner) still holds it. Not applied to the database, not deployed; the
+  hourly job `zella_ai_rollouts_tick` is created switched off.
+- **One pop-up for the whole admin (owner decision MA3, 2 Dec 2026, the approved pop-up mock-up):** every admin
+  pop-up is `Popup` (`web/src/ui/Popup.jsx`), and every confirm is `ConfirmPopup` with presets that keep each old
+  dialog's rules; only the look changed (NN-6). The business CRM keeps its own pop-ups. Built on `claude/popup-system`
+  (PR #182); architecture REQ-ADM-22, design system "Pop-ups". Recorded here 3 Dec 2026.
+
+Waiting on the owner:
+
+- whether suspended businesses keep read-only access (L-5);
+- the identity check written for a member's two step reset (REQ-LC-19) and whether a fresh admin code is required
+  once ACC-19 exists (UI-06);
+- the owner invitation defaults (BIZ-21): resend cooldown 5 minutes, a reason to cancel, `businesses.manage`, and a
+  never used account kept after a cancel;
+- the support access defaults on the Business page (BIZ-22): every open audited with a 30 minute dedupe, a reason
+  to reveal contacts, `businesses.manage` to reveal, member and invitee emails masked;
+- when to turn on `ZELLA_AUTOMATIONS_START_ON_SAVE`, and whether to start automations already left paused on live
+  businesses (BIZ-07);
+- whether to remove the never-used super-admin account that looks like a typo;
+- the trademark check for "Zella Voice";
+- an Anthropic key for knowledge drafting, when the budget allows;
+- for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
+  trial setup (REQ-BIL-12) instead of a first payment.
+
+## 6. Lessons learnt (don't repeat these)
+
+- **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
+  a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
+  apply until its guards are rebuilt from the merged version; run every suite in the chain after a merge of a base branch.
+- **The isolated copy may be missing; say which one a test ran on (27 Nov 2026):** the call routing and card details suites ran on `zbase` (the 4 Nov schema baseline) because `zprod3` was not on this test server. Each suite first checks its function on the copy is production's (by the recorded md5) and stops if not, so a stale copy can't pass by accident. A guard md5 taken from the baseline still needs a read only check against production before apply.
+- **Read what a trigger function actually does on every table it is on (26 Nov 2026):** `zella_dispatcher.sql` section 5
+  tested `tg_table_name = 'followup_tasks' and new.due_at > ...` in one expression. PL/pgSQL resolves `new.due_at` on
+  every table, so on the six tables without `due_at` every kick failed with 42703, and the `exception when others` that
+  keeps saves safe hid it. Nest a column test inside the table test, and test a trigger on each table it is on, checking
+  the effect, not only that the save succeeded.
+
+- **An incremental review is not a review of the whole pull request (25 Nov 2026):** #120 and #123 merged after
+  incremental reviews whose last rounds read 2 of 12 and 12 of 93 files. A review only pull request (#126) gave both a
+  full review afterwards and found five real issues (a blank count, an empty later page read as an empty list, an
+  extension merged into a phone number, a shown phone number that search couldn't find, a load failure shown while
+  still loading), fixed in one follow up pull request. Merge only after a full review of the final head.
+
+- **Write the owner's rule into the source of truth, or the build follows the old one (24 Nov 2026):** `docs/ARCHITECTURE.md` REQ-CRM-17 listed languages as editable by the owner, so the build followed it and Settings >
+  Languages let owners change them, against the owner's rule that only Zella Voice admins do, within the plan. The rule
+  is now explicit in REQ-VOX-12, REQ-CRM-17, REQ-LC-09, the §17.1 plan features table and `AI-22`. When a rule is only
+  in a conversation, add it to the documents in the same pull request.
+- **Check a migration against production, not only the test copy (15 Nov 2026):** before each apply, compare the
+  fingerprint (md5 of `pg_get_functiondef`) of every function the file changes, in production and in the test copy.
+  On 15 Nov four differed because `sql/zella_review_sql_fixes.sql` is live but missing from the test template, and
+  production's `vault.create_secret` has an extra optional argument the test stub lacked; the version guard refused
+  `zella_email_delivery.sql` and nothing changed. Copy the production definitions into the test copy, prove all
+  fingerprints match, then test. Production also refuses direct edits of `cron.job` (the test copy allows them):
+  switch a job off with `cron.alter_job`, and check the permissions a migration needs (read only) before applying.
+
+- **Payments rules (13 Nov 2026, Stripe design):** a webhook payload is only a notice, so fetch the invoice or
+  PaymentIntent from Stripe before granting; every Stripe POST has a deterministic Idempotency-Key stored with the
+  exact body before the first send, and a key is reused only for that identical request (Stripe keeps keys about
+  24 hours, then search by `metadata` first); grants are keyed on the Stripe object, money on ledger operation keys;
+  every refund, even for a duplicate charge, waits for the owner's approval (`REQ-BIL-45`). Full map:
+  `docs/PAYMENTS_ARCHITECTURE.md` §8.1.
+- **Check the provider's documentation before designing on it (13 Nov 2026).** The payments draft assumed our own renewal
+  retries and charging a saved card later in USD; Razorpay's docs show it retries renewals itself, deprecated
+  subscription add-ons, and takes INR only for card-token charges. Read the provider's current pages (the session
+  needs the host allowed) and record what was read and when. The same day the provider changed to Stripe (Wyoming
+  LLC), which removed those limits; the design was rewritten from Stripe's docs.
+- **Billing review, 13 Nov 2026 (CodeRabbit, 21 findings on PR #59, all fixed in `aa873f8`).** Rules to keep:
+  - *Usage belongs to the period it happened in.* Find the period from the event's time, including past periods, and
+    when late usage lands in a closed month, lower the next month's rollover with it. Open periods hourly so a quiet
+    month still rolls over; lock periods earlier-to-later so they never deadlock.
+  - *Lock the row you charge.* Lock the call before reading what it was already charged, or two updates charge twice.
+  - *Our failures are never billable:* a failed call counts nothing, and is given back if it is marked failed later.
+  - *Count like the provider:* texts by GSM-7 / UCS-2 parts, not characters.
+  - *A plan change applies from the period it starts in;* limits come from the plan in effect, not the latest version.
+  - *A retry is done only when its result says so;* re-evaluate alerts after it.
+  - *Rollbacks keep history:* archive rows (never delete), keep append-only triggers on archives, rename archived
+    indexes so a re-apply gets its own keys, and test re-apply without dropping the archive.
+  - *Pages say only what is true:* no "paused", "card taken" or "next charge" before those exist; show loading, error
+    and Retry; never save values from a check of earlier input; keep dialog focus stable.
+  - *Permission tests must assert the denial message,* not pass on an empty page.
+
+- **A null check passes silently in PL/pgSQL.** `jsonb_typeof(x) <> 'string'` is null (not true) when the key is missing, so an `if` skips it. The billing tests caught a missing warning reason being accepted that way. Wrap these checks in `coalesce`.
+
+- **Check what production has before writing a guarded migration.** The review fixes stopped at `VERSION_MISMATCH`
+  because production already had the unmerged brand-name change. The fix was to add production's hash to the guard
+  and keep the "Zella Voice" wording, never to bypass the guard.
+- **Order matters.** `zella_seating_handoff.sql` must run after `zella_review_sql_fixes.sql`. A combined file can be
+  run only once: on the second run the guard rightly rejects the newer function.
+- **A pixel contrast probe can't see what covers the text (27 Nov 2026):** the glass checkout's card thickness layer
+  sat in front of the success face after the flip and washed it out, yet the contrast test passed, because it compares
+  the text's own colour with what is behind it. Look at the screenshots too; a layer in front needs its own check.
+- **The emails and the catalog are checked by `npm run lint` (27 Nov 2026):** a new audit action or platform alert kind
+  must be added to `web/supabase/functions/_shared/catalog.json` with a label (`tests/catalog/drift_test.mjs`), and the
+  email catalogue has one copy (`_shared/businessEmails.js`, re-exported by the web app).
+- **Stripe's docs site can be out of reach from a cloud session (27 Nov 2026).** `docs.stripe.com` was outside the
+  session's network allowlist. Stripe's own SDK packages from npm carry the API reference text: `stripe@<the release
+  pinned to our API version>` (`types/**/*.d.ts`, `CHANGELOG.md`) and `@stripe/stripe-js` (types and README). Read
+  those, record what was read and from where (`docs/PAYMENTS_ARCHITECTURE.md` §16.10), and list what still has to be
+  confirmed on the live pages. **Stripe renames things between API versions:** Checkout's `ui_mode: embedded` is
+  `embedded_page` from `2026-03-25.dahlia`, so read the SDK release that matches the pinned version, not the latest.
+- **axe can't judge text over glass or a picture (27 Nov 2026):** it reports translucent or image backgrounds as
+  "incomplete", not as checked. `tests/browser/stripe-pay-screen.cjs` measures contrast from the rendered pixels behind
+  each text (a screenshot with all text made transparent, transitions off first, or fading text is measured as its
+  own background).
+- **The lane F SQL suites need the `zprod3` template (27 Nov 2026):** on a server that only has `zfull` and `zbase`,
+  `zella_writing_cleanup.sql` refuses (VERSION_MISMATCH) and no lane F suite can build. A function level stand in
+  (`tests/stripe_embedded_checkout/stub_run.sh`) proves a migration's guards and body; say which one ran.
+- **Vault secrets are made with `vault.create_secret`, never `insert into vault.secrets`.** On production the migration
+  role can read and delete Vault rows but not insert them (permission denied for Vault's encryption function); the
+  isolated test database's stub allows the insert, so only production shows it (`zella_stripe_pipeline.sql`, 24 Nov 2026).
+- **Production can be newer than the isolated copy (zprod3).** On 24 Nov 2026 `zella_caller_verification.sql` stopped
+  with VERSION_MISMATCH: production's `zella_claim_reminders` had `zella_review_sql_fixes.sql`'s cannot_contact check,
+  which zprod3 lacks. Before a deploy, compare the md5 of every function a file guards with production (read only).
+- **The MCP `apply_migration` tool can hang** waiting for a confirmation on statements it thinks are destructive, and
+  can't take files of about 200 KB. For large files, give the owner a single SQL file to run in the SQL editor.
+- **GitHub GraphQL is blocked here.** Use the REST API through `gh api` (create PRs with `gh api repos/.../pulls`,
+  merge with `gh api -X PUT .../pulls/N/merge`).
+- **CodeRabbit is limited to roughly 4–8 reviews an hour.** Batch changes rather than pushing many small commits.
+- **The isolated test database stops when the worker restarts.** Start it again before running tests.
+- **CodeRabbit's "Fix comments" can push commits to the PR branch.** In PR #57 it applied changes that had been held
+  for the owner (a new migration and a live call-handling change). Read every bot commit and run the tests before
+  merging.
+- **Production's text sort order differs from the test database.** Use `collate "C"` when comparing ordered lists or
+  hashes between them.
+
+- **A business could not be deleted at all before zella_draft_delete.sql.** The privileged audit trigger wrote a row
+  pointing at the business being deleted, which failed the audit foreign key. Test any delete path on a business
+  made the real way (with its receptionist), not a bare row.
+
+- **Rules the owner gave in chat were never written down (24 Nov 2026).** The owner said only Zella Voice admins
+  change a business's languages, the docs said owners could, and the app was built that way, against the owner's rule. An audit of
+  the whole chat found more rules missing (`docs/OWNER_DECISIONS_AUDIT.md`). Write every decision into the docs when it
+  is made (`AGT-9`).
+
+## 7. Where to look
+
+| Need | Document |
+|---|---|
+| What the product does | `docs/PRODUCT.md` |
+| Every rule the owner gave in chat, and where it is written | `docs/OWNER_DECISIONS_AUDIT.md` |
+| Rules for every change | `ZELLA_VOICE_RULES.md` |
+| How it is designed | `docs/ARCHITECTURE.md` |
+| Payments, idempotency and scale (draft for the owner's review) | `docs/PAYMENTS_ARCHITECTURE.md`, `docs/ARCHITECTURE.md` §17 and §21.1 |
+| Billing emails (every invoice, receipt, renewal notice; auto-debit on/off; SMS for urgent ones) | `docs/BILLING_EMAILS.md`, `docs/PAYMENTS_ARCHITECTURE.md` §6.11 |
+| Look and feel | `docs/DESIGN_SYSTEM.md`, `docs/ZELLA_PRODUCT_VOICE.md`, `docs/ZELLA_STATUS_LANGUAGE_GUIDE.md` |
+| Database reference | `docs/BACKEND_SCHEMA.md` (generated) and `docs/SCHEMA_STATUS.md` (what is applied) |
+| Going live | `docs/GO_LIVE.md`, `n8n/GO-LIVE.md` |
+| Undoing a migration | `sql/rollback/README.md` |
+| Running tests | each `tests/*/README.md` |
+| Audit action, alert kind and permission names | `web/supabase/functions/_shared/catalog.json`, `tests/catalog/README.md` |
