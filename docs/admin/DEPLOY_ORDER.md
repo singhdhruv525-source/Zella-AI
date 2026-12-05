@@ -535,10 +535,19 @@ turns the stop on.
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
+5c. `sql/zella_prepaid_changes.sql` (G-23, D-143, D-144), after step 5b (it refuses with `VERSION_MISMATCH` otherwise).
+   It changes 18 functions by md5 guard (archived first): the two confirms (`zella_owner_plan_change_confirm`
+   `c48b353e…` to `e292f652…`, `zella_owner_extra_line_confirm` `9bd772d2…` to `5d23ed8d…`) through the gate,
+   `zella_stripe_after_extra_update`, `zella_stripe_after_schedule`, `zella_stripe_grant_subscription_update`,
+   `zella_owner_invoice_pay_status`, `zella_owner_invoices`, and eleven of step 5b's prepaid functions; it adds the
+   G-23 columns to `prepaid_bills`, the status `replacing`, the gate, the top-up chain, `zella_stripe_after_upgrade` and
+   `zella_stripe_after_extra_end`. It takes `zella_schema_change` and then `zella_billing_chain`. Before payments go
+   live. Verify: `select count(*) from public.prepaid_bills where status = 'replacing';` gives 0 while payments are off.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first (`sql/rollback/zella_prepaid_bills_rollback.sql` before step 5a's: it refuses while any early
+Rollback, newest part first (`sql/rollback/zella_prepaid_changes_rollback.sql` first: it refuses while a bill holds G-23
+data (a reissued version, a replacement, a held change, a top-up); then `sql/rollback/zella_prepaid_bills_rollback.sql` before step 5a's: it refuses while any early
 bill exists; then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). It refuses while the switch is on or

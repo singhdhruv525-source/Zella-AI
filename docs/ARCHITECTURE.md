@@ -2438,6 +2438,22 @@ unknown price or an open plan change raises an alert and no bill is guessed. Own
 upgrade or extra line while a credit waits is allowed and prorated; keeping the credit out of that change and
 correcting the bill is G-23, which must be applied before payments are switched on.
 
+**A change while the early bill's credit waits (D-143, D-144, G-23; `sql/zella_prepaid_changes.sql`, built, not
+applied).** An upgrade or an extra line is invoiced at once, and that invoice would sweep our pending credit. Both
+confirms queue through `zella_prepaid_change_gate` (the subscription, then the bill row, locked): with the credit placed
+and more than 1 hour before the renewal, the bill goes `replacing`, the credit is deleted (`prepay_credit_delete:<item>`)
+and the change is held unchanged in `waiting_changes`; once Stripe deleted it, the change is sent under its original key,
+and once Stripe answered the change the credit is re-created for the bill's total (`...:v<n>:credit_r<k>`). A delete
+Stripe refuses because the renewal used the credit releases the change at once. Inside the last hour nothing is swapped:
+the change waits for the renewal (the confirm answers `deferred_until`) and the renewal grant releases it (the sweep is
+the fallback). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
+line ends (R2), the bill is corrected: unpaid, v<n> is voided and its credit deleted, and only then v<n+1> is issued on
+the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
+paid, the credit is swapped for the new total (delete first, never two credits) and a top-up bill is issued for the
+difference (`...:topup_invoice | topup_item | topup_finalize`; the period opens only when both are paid) or, for a lower
+total, an urgent refund alert (G-08). Inside the last hour the renewal invoice carries the difference, and one that
+comes back below 0 raises "renewal over-credited". The owner's invoice list adds `prepaid`, `covers_from`, `replaces`.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |
