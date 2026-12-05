@@ -1,12 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DRAFT_DELETE_ROLES, nextRedrawMs, requestWaitHours, since } from "../src/businessLifecycle.js";
+import { nextRedrawMs, requestWaitHours, since } from "../src/businessLifecycle.js";
+import { mayDeleteDraft } from "../src/lib/platformOwner.js";
 import { setViewerZone } from "../src/lib/time.js";
 
 const NOW = Date.parse("2026-11-16T12:00:00Z");
 
 test("only a Zella Voice owner and a super admin may delete a draft", () => {
-  assert.deepEqual(DRAFT_DELETE_ROLES, ["zella_owner", "super_admin"]);
+  // either owner, by the server's flag (D-80: the owner role or the partner), or a super admin
+  assert.equal(mayDeleteDraft({ role: "zella_owner", platform_owner: true }), true);
+  assert.equal(mayDeleteDraft({ role: "security_admin", platform_owner: true }), true);
+  assert.equal(mayDeleteDraft({ role: "super_admin", platform_owner: false }), true);
+  for (const role of ["platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin"]) assert.equal(mayDeleteDraft({ role, platform_owner: false }), false, role);
+  assert.equal(mayDeleteDraft({ role: "zella_owner" }), false);   // no flag from the server: fails closed
 });
 
 test("since says how long ago a draft last changed, in words", () => {

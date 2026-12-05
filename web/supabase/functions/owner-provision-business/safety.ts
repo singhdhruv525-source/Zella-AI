@@ -20,6 +20,7 @@ type Json = Record<string, unknown>;
 export const SAFETY_PERMISSIONS: Record<string, string> = {
   access_requests_list: "security.view",
   admin_owner_request: "admins.manage",
+  admin_owner_change_request: "admins.manage",
   roles_request: "roles.manage",
   access_request_decide: "security.view",
   access_request_cancel: "security.view",
@@ -61,18 +62,18 @@ export const AI_MODEL_KEYS = ["voice_llm_provider", "voice_llm_model", "call_int
 export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
   OWNER_REQUIRED: ["Only a Zella Voice owner can do this.", 403],
-  APPROVER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can do this. You can ask them.", 403],
+  APPROVER_REQUIRED: ["Only a Zella Voice owner can do this. You can ask the owners.", 403],
   ALREADY_APPROVED: ["You've already approved this. It waits for the other person.", 409],
-  PARTNER_NOT_SET: ["Switching on needs the owner and the partner, and no partner is named yet. Nothing was changed.", 409],
-  PARTNER_IS_OWNER: ["The partner has to be a different person from the owner's accounts, and can't be made an owner. Clear or change the partner first. Nothing was changed.", 400],
-  PARTNER_FUNCTION_REQUIRED: ["Approving admins are replaced by the owner's partner. Name the partner instead.", 409],
+  PARTNER_NOT_SET: ["Switching on needs the two Zella Voice owners, and the second owner isn't named yet. Nothing was changed.", 409],
+  PARTNER_IS_OWNER: ["The second Zella Voice owner has to be a different person from the first, and can't also hold the owner role. Nothing was changed.", 400],
+  PARTNER_FUNCTION_REQUIRED: ["Approving admins are replaced by the second Zella Voice owner. Name the second owner instead.", 409],
   OWN_ACCESS: ["You can't do this for your own account.", 403],
   ALREADY_OFF: ["This is already off.", 409],
   OWN_REQUEST: ["Someone else has to decide this. Nobody approves their own request, or one about themselves.", 403],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   DECISION_REQUIRED: ["Choose approve or reject.", 400],
   CONFIRM_MISMATCH: ["What you typed doesn't match the word the dialog asks for.", 400],
-  SECOND_PERSON_REQUIRED: ["This needs a second person. Ask for it, and the owner or the partner approves it.", 409],
+  SECOND_PERSON_REQUIRED: ["This needs a second person. Ask for it, and the other Zella Voice owner approves it.", 409],
   REQUEST_OPEN: ["There is already a request waiting for this. Decide or cancel that one first.", 409],
   NOT_REQUESTED: ["This request was already decided, cancelled or expired.", 409],
   ALREADY_OWNER: ["This person is already a Zella Voice owner.", 409],
@@ -91,7 +92,15 @@ export const SAFETY_REFUSALS: Record<string, [string, number]> = {
   NEEDS_PASSING_EVAL: ["Needs a passing evaluation. There is no recorded passing evaluation run for this value, so nothing was changed.", 409],
   NOT_INSTALLED: ["This isn't installed on the database right now, so nothing was changed.", 503],
   NOT_FOUND: ["Not found.", 404],
+  // D-80: removing or demoting either Zella Voice owner needs both owners (sql/zella_partner_equal_owner.sql)
+  OWNER_CHANGE_NEEDS_REQUEST: ["Removing or changing a Zella Voice owner needs both owners. Ask, and the other owner confirms it. Nothing was changed.", 409],
+  NOT_AN_OWNER: ["That person isn't a Zella Voice owner, so there is nothing to ask the other owner. Nothing was changed.", 409],
+  INVALID_OWNER_CHANGE: ["That change can't be asked for this owner. Nothing was changed.", 400],
+  LAST_OWNER: ["Zella Voice must keep at least one active owner. Nothing was changed.", 409],
 };
+
+// What an owner change may ask for: deactivate, clear the partner, or another role for the owner role account
+export const OWNER_CHANGES = ["deactivate", "clear_partner", "super_admin", "platform_operations", "billing_admin", "support_admin", "security_admin", "read_only_admin"];
 
 // A database call. The refusal's code is the first word of the error, so BUSINESS_NOT_FOUND never reads as NOT_FOUND.
 function rpcWith(admin: SupabaseClient, kit: PlatformKit) {
@@ -145,6 +154,14 @@ export function safetyHandlers(admin: SupabaseClient, fields: Json, kit: Platfor
       id: await rpc("zella_access_request", { p_actor: userId, p_kind: "owner_role", p_target: requireId(fields.userId, "admin"), p_role: null, p_permissions: null, p_reason: reason() }),
       status: "requested",
     }),
+    // D-80: one owner asks to deactivate or demote an owner, or to clear the partner; the other owner confirms it
+    // (access_request_decide). The database checks who may ask and about whom.
+    admin_owner_change_request: async () => {
+      const change = text(fields.change, 40);
+      if (!OWNER_CHANGES.includes(change)) throw new InputError(SAFETY_REFUSALS.INVALID_OWNER_CHANGE[0]);
+      const target = requireId(fields.userId, "admin");
+      return { id: await rpc("zella_access_request", { p_actor: userId, p_kind: "owner_change", p_target: target, p_role: change, p_permissions: null, p_reason: reason() }), status: "requested", change };
+    },
     roles_request: async () => {
       const role = text(fields.role, 40);
       if (!RESTRICTED_ROLES.includes(role)) throw new InputError("Only the restricted roles can be changed");
@@ -153,11 +170,19 @@ export function safetyHandlers(admin: SupabaseClient, fields: Json, kit: Platfor
       const r = reason();
       return { id: await rpc("zella_access_request", { p_actor: userId, p_kind: "role_permissions", p_target: null, p_role: role, p_permissions: permissions, p_reason: r }), role, status: "requested" };
     },
-    access_request_decide: () => {
+    access_request_decide: async () => {
       const id = requireId(fields.id, "request");
       const approve = decision();
       const r = reason(!approve);
-      return rpc("zella_access_decide", { p_actor: userId, p_id: id, p_approve: approve, p_reason: r });
+      const out = await rpc("zella_access_decide", { p_actor: userId, p_id: id, p_approve: approve, p_reason: r }) as Json | null;
+      // ACC-18: an owner deactivated or given another role is signed out everywhere, as admin_update does; clearing only
+      // the partner place changes no role. The change itself stands either way, and the answer says if signing out failed.
+      if (out?.kind === "owner_change" && out.status === "applied" && out.role !== "clear_partner" && typeof out.target_user === "string") {
+        const { data, error } = await admin.rpc("zella_end_user_sessions", { p_user_id: out.target_user });
+        if (error || typeof data !== "number") return { ...out, sessionsWarning: "The change is saved, but their devices could not be signed out. Use Sign out everywhere on Users and access." };
+        return { ...out, sessionsEnded: data };
+      }
+      return out;
     },
     access_request_cancel: async () => ({ status: await rpc("zella_access_cancel", { p_actor: userId, p_id: requireId(fields.id, "request") }) }),
 

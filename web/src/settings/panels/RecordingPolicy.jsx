@@ -2,6 +2,7 @@ import { useState } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, Facts, Field, LoadState, Pill, Table, useAsync, when } from "../SettingsKit";
 import BusinessPicker from "./BusinessPicker";
+import { isPlatformOwner } from "../../lib/platformOwner.js";
 
 // Settings > Legal > Policy configuration: recording on or off per business
 // (owner-provision-business retention.ts, sql/zella_recording_policy.sql). Off for every business until a Zella Voice
@@ -12,7 +13,7 @@ const call = (action, payload) => callOwnerFunction(action, payload);
 export default function RecordingPolicy({ me }) {
   const state = useAsync(() => call("recording_policy_get"), []);
   const [dialog, setDialog] = useState(null);
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   const manage = Boolean(me?.permissions?.includes("businesses.manage"));
   return (
     <LoadState state={state}>{(p) => (

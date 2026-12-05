@@ -108,7 +108,7 @@ test("owner: no zone means no made up clock; payments off says nothing is charge
 
 test("admin: a location request reads in words, with what happens next", () => {
   const r = { id: "r1", name: "Bayside", price_cents: 3900, status: "requested", can_decide: true };
-  assert.deepEqual(requestView(r, { paymentsLive: true }).label, "Waiting for the owner or partner");
+  assert.deepEqual(requestView(r, { paymentsLive: true }).label, "Waiting for either Zella Voice owner");
   assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: true }).label, "Waiting for the business owner");
   assert.match(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: true }).next, /confirm the exact charge/);
   assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: false }).label, "Not added: payments are off");
@@ -119,7 +119,7 @@ test("admin: a location request reads in words, with what happens next", () => {
   assert.equal(requestView({ ...r, status: "approved", location_id: null }, { paymentsLive: null }).label, "Approved, not added yet");
   assert.equal(requestView(r).what, "Extra location: Bayside");
   assert.equal(requestView(r).price, "$39.00 a month");
-  assert.equal(numberRequestView({ what: "Extra number for Main", price_cents: 1500 }).label, "Waiting for the owner or partner");
+  assert.equal(numberRequestView({ what: "Extra number for Main", price_cents: 1500 }).label, "Waiting for either Zella Voice owner");
 });
 
 test("who may decide comes from the server's own answer (AA1): never the person who asked", () => {
@@ -130,7 +130,7 @@ test("who may decide comes from the server's own answer (AA1): never the person 
   assert.equal(canDecide({}), false, "unknown: no buttons (SEC-9)");
   assert.equal(whoMayAct({ can_decide: true }), "");
   assert.equal(whoMayAct({ own_request: true }), "You asked for this, so the other approver decides.");
-  assert.equal(whoMayAct({ can_decide: false, status: "requested" }), "Only the owner or the partner decides this.");
+  assert.equal(whoMayAct({ can_decide: false, status: "requested" }), "Only a Zella Voice owner decides this.");
   assert.equal(whoMayAct({ can_decide: false, status: "approved" }), "");
 });
 
@@ -162,7 +162,7 @@ test("a refused action says why in words and that nothing changed (UX-10)", asyn
 test("an approver's refused decision says why in words (AA1)", async () => {
   const { decisionRefusal } = await import("../src/lib/extraLines.js");
   assert.equal(decisionRefusal("OWN_REQUEST"), "You asked for this, so the other approver decides. Nothing changed.");
-  assert.equal(decisionRefusal("APPROVER_REQUIRED"), "Only the owner or the partner decides this, with two step sign in. Nothing changed.");
+  assert.equal(decisionRefusal("APPROVER_REQUIRED"), "Only a Zella Voice owner decides this, with two step sign in. Nothing changed.");
   for (const c of ["NOT_REQUESTED", "REQUEST_EXPIRED", "LOCATION_LIMIT_REACHED", "LOCATIONS_NOT_ENABLED", "REASON_REQUIRED", "NOT_FOUND"]) {
     assert.match(decisionRefusal(c), /Nothing changed\.$/, c);
     assert.doesNotMatch(decisionRefusal(c), /[A-Z]{3,}_/, c);
@@ -174,7 +174,7 @@ test("admin: every state of zella_admin_business_billing reads in words, with wh
   const { adminRequestView } = await import("../src/lib/extraLines.js");
   const z = "America/Chicago";
   const r = (o) => adminRequestView({ kind: "extra_location", what: "Extra location: Bayside", price_minor: 3900, pay_by: "2026-12-09T20:40:00Z", ...o }, z);
-  assert.equal(r({ state: "requested" }).label, "Waiting for the owner or partner");
+  assert.equal(r({ state: "requested" }).label, "Waiting for either Zella Voice owner");
   assert.equal(r({ state: "waiting_for_confirm" }).label, "Waiting for the business owner to confirm");
   assert.equal(r({ state: "waiting_for_payment" }).label, "Waiting for payment");
   assert.match(r({ state: "waiting_for_payment" }).next, /Not paid by Dec 9, 2026, nothing is added\./);
