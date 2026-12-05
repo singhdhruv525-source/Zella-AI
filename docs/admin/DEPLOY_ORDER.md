@@ -229,3 +229,18 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+## Check-ins: at most 1 per visit (owner decision PL7, 5 Dec 2026, D-104)
+
+`sql/zella_checkins_one_per_visit.sql` is built, not applied. It changes three functions only and rewrites no row
+(`DB-5`). It depends only on production (md5 checked), so it can go at any time. Each step needs the owner's approval
+(`NN-4`):
+
+1. Read only, before applying: how many businesses saved "a check-in after every visit". It returns one count and
+   nothing else:
+   `select count(*) from public.businesses where setup_data -> 'message_policy' ->> 'after_visit' = 'all';`
+   Their saved value is kept as it is and has no effect after step 2: those businesses get one check-in per visit, like
+   every other business. Proposed: tell each of them (the owner or support, not an automatic message) before step 2.
+2. Apply `sql/zella_checkins_one_per_visit.sql`. Verify: the md5s in the file's VERIFY line, and
+   `select public.zella_message_policy_for(id) ->> 'after_visit' from public.businesses limit 5;` reads `one`.
+3. Rollback if needed: `sql/rollback/zella_checkins_one_per_visit_rollback.sql` (refuses if any of the three functions
+   changed since, `ROLLBACK_DRIFT`).

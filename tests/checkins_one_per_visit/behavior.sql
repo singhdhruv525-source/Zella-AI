@@ -1,0 +1,91 @@
+-- At most one after-visit check-in per visit (owner decision PL7, 5 Dec 2026; COM-4). Fake values only (SEC-4).
+-- Run inside one transaction on an isolated database; rolled back at the end, so it leaves nothing behind.
+\set ON_ERROR_STOP on
+begin;
+insert into auth.users (id, email, email_confirmed_at) values
+  ('c1000000-0000-0000-0000-000000000001', 'owner@checkins.test', now()),
+  ('c1000000-0000-0000-0000-000000000002', 'owner-b@checkins.test', now());
+insert into public.profiles (id) select id from auth.users where email like '%@checkins.test' on conflict do nothing;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('c1000000-0000-0000-0000-000000000010', 'Check-ins A', 'UTC', true, 'active'),
+  ('c1000000-0000-0000-0000-000000000020', 'Check-ins B', 'UTC', true, 'active');
+insert into public.business_members (business_id, user_id, role, status) values
+  ('c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000001', 'owner', 'active'),
+  ('c1000000-0000-0000-0000-000000000020', 'c1000000-0000-0000-0000-000000000002', 'owner', 'active');
+insert into public.customers (id, business_id, first_name, phone) values
+  ('c1000000-0000-0000-0000-000000000011', 'c1000000-0000-0000-0000-000000000010', 'Ana', '+15555550101');
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000012', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011', 'Visit',
+   now() - interval '4 days', now() - interval '4 days' + interval '1 hour', 'completed');
+
+create function pg_temp.refused(p_sql text, p_code text) returns boolean language plpgsql as $$
+begin
+  execute p_sql;
+  return false;
+exception when others then
+  return sqlerrm like p_code || '%';
+end $$;
+
+-- 1. the choice that allows more is gone: an owner can't save "after every visit" (all)
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+do $$ begin
+  assert pg_temp.refused($q$select public.zella_set_message_policy('c1000000-0000-0000-0000-000000000010', '{"after_visit":"all"}')$q$, 'BAD_POLICY'),
+    'an owner can no longer choose a check-in after every visit (all)';
+  assert (public.zella_set_message_policy('c1000000-0000-0000-0000-000000000010', '{"after_visit":"one"}') ->> 'after_visit') = 'one',
+    'one check-in per visit is still accepted';
+  assert pg_temp.refused($q$select public.zella_set_message_policy('c1000000-0000-0000-0000-000000000020', '{"after_visit":"one"}')$q$, 'NOT_ALLOWED'),
+    'another business''s owner still can''t change this business''s policy (TEN-3)';
+end $$;
+select 'PASS an owner can no longer choose more than one check-in per visit; one is still accepted; other businesses refused';
+reset role;
+
+-- 2. a business that saved "all" before this change: the saved value is kept as it was (DB-5) and the ceiling wins
+update public.businesses set setup_data = jsonb_set(coalesce(setup_data, '{}'::jsonb), '{message_policy}', '{"after_visit":"all","check_in_hours":12}')
+ where id = 'c1000000-0000-0000-0000-000000000010';
+do $$ begin
+  assert public.zella_message_policy_for('c1000000-0000-0000-0000-000000000010') ->> 'after_visit' = 'one',
+    'the business''s policy reads one check-in per visit even with "all" saved';
+  assert (select setup_data -> 'message_policy' ->> 'after_visit' from public.businesses where id = 'c1000000-0000-0000-0000-000000000010') = 'all',
+    'the saved value itself is not rewritten';
+end $$;
+select 'PASS a saved "all" is kept as it was and the policy reads one check-in per visit';
+
+-- 3. one visit, two check-ins: the second is held back with its reason, even with "all" saved and outside the window
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at, created_at)
+values ('c1000000-0000-0000-0000-000000000031', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000012', 'feedback_request', 'sms', now() - interval '3 days', now() - interval '3 days');
+update public.followup_tasks set status = 'done' where id = 'c1000000-0000-0000-0000-000000000031';
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000032', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000012', 'post_appointment_follow_up', 'sms', now());
+do $$ begin
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000031') = 'done', 'the first check-in went';
+  assert (select status || '/' || outcome || '/' || outcome_notes from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000032')
+         = 'skipped/policy/They already had a check in after their visit.',
+    'a second check-in for the same visit is skipped with its reason (AUT-4), even 3 days later and with "all" saved';
+end $$;
+select 'PASS a second check-in for the same visit is skipped with its reason, outside the window and with "all" saved';
+
+-- 4. a check-in for a different visit later on still goes (one per visit, not one ever)
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000013', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011', 'Visit',
+   now() - interval '2 hours', now() - interval '1 hour', 'completed');
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000033', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000013', 'feedback_request', 'sms', now());
+do $$ begin
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000033') = 'pending',
+    'the next visit''s check-in still goes';
+end $$;
+select 'PASS a later visit gets its own check-in';
+
+-- 5. a message that is not a check-in for the visit is never held back by this (a reminder, a confirmation)
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000034', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000011',
+        'c1000000-0000-0000-0000-000000000012', 'reschedule_confirmation', 'sms', now());
+do $$ begin
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000034') = 'pending', 'other messages are untouched';
+end $$;
+select 'PASS messages that are not check-ins are untouched';
+rollback;

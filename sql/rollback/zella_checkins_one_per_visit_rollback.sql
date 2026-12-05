@@ -1,0 +1,36 @@
+-- Exact rollback of sql/zella_checkins_one_per_visit.sql (D-104): zella_set_message_policy, zella_message_policy_for and
+-- zella_message_policy_trg come back from zella_function_archive exactly as production had them (after_visit 'all'
+-- accepted again, and the per customer window only). Each must be exactly the migration's version first, otherwise
+-- ROLLBACK_DRIFT and nothing changes. No row is touched (none was rewritten); grants are kept (same signatures).
+-- Safe to run twice: once rolled back, it finds nothing to do. Run it with sql/rollback/run.sh.
+begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare a record;
+  mine constant jsonb := jsonb_build_object(
+    'public.zella_set_message_policy(uuid,jsonb)', '40f96c7d75ab54dfadfbe4fa12adad40',
+    'public.zella_message_policy_for(uuid)', '7d18a3a1bf6afe61bb55a30cf6adcffa',
+    'public.zella_message_policy_trg()', '603c936f467af7243a6e520d6640c37b');
+begin
+  if to_regclass('public.zella_function_archive') is null
+     or not exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit') then
+    raise notice 'zella_checkins_one_per_visit: already rolled back, nothing to do';
+    return;
+  end if;
+  for a in select signature from public.zella_function_archive where migration = 'zella_checkins_one_per_visit' loop
+    if md5(pg_get_functiondef(a.signature::regprocedure)) is distinct from mine ->> a.signature then
+      raise exception 'ROLLBACK_DRIFT: % has changed since zella_checkins_one_per_visit', a.signature;
+    end if;
+  end loop;
+  for a in select definition from public.zella_function_archive where migration = 'zella_checkins_one_per_visit' loop
+    execute a.definition;
+  end loop;
+  delete from public.zella_function_archive where migration = 'zella_checkins_one_per_visit';
+end $$;
+commit;
