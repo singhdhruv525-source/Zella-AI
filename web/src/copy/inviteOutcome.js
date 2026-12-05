@@ -88,3 +88,8 @@ export function emailsOffPopup(who, expires) {
     ...(who === "owner" ? { open: "Open Switches" } : {}),
   };
 }
+
+// What the admin page does with the server's answer to Send again: a held answer (emails off, which the page may not
+// have known: an unknown or stale switch read) opens the "Invitation emails are off" pop-up (D-187, CodeAnt on #704);
+// anything else is a notice
+export const ownerResendNext = (r) => (r?.emailsOff === true ? { popup: true } : { notice: ownerResendOutcome(r) });

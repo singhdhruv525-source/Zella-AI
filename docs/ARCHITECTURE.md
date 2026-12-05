@@ -2843,8 +2843,9 @@ open question for the owner in `docs/SCHEMA_STATUS.md`.
 **Invitation emails switch** (#169 rebuild R6; owner decisions D-113, D-145, D-146 of 5 Dec 2026; `NN-3`, `ARC-8`):
 `auth_invite_emails_live` is a normal live switch in the list above (two owners on, one off), added switched off by
 `sql/zella_invite_email_gate.sql` (built, not applied). Every business invitation email asks
-`zella_invite_email_gate(invitation, actor)` (server only) right before it would call Supabase Auth: `staff-invite` (the
-business app's team invitations) and `owner-provision-business` (the owner's invitation at Finish setup and Send
+`zella_invite_email_gate(invitation, actor)` (server only) before it would call Supabase Auth: `staff-invite` (the
+business app's team invitations; asked after its refusals and before its email-send limits, so a press while off
+counts nothing against them, CodeAnt on #704) and `owner-provision-business` (the owner's invitation at Finish setup and Send
 again). While the switch is off the gate records `invitation.email_dry_run` on the invitation's business (who, the
 role, never the address, `PRV-7`) and the sender sends nothing: the invitation stays saved as it was, never marked sent,
 Finish setup still finishes and turns the business on, and the screens say so with one label, "Saved, not emailed"
@@ -2853,12 +2854,15 @@ saved, not emailed." while the switch is off (read from `live_switches`), its ro
 invitation still pending, and its Send again (D-168) opens a pop-up while the switch is off (D-187): "Invitation emails
 are off", nothing was sent or changed, the invitation's current expiry, and, for a Zella Voice owner, Open Switches (AI
 and phone, Switches; never turned on from there, `NN-3`), for any other admin who can turn it on; while on, the Send
-again pop-up says what will happen and its chip reads "Invitation emails on"; the Create business done screen says the owner hasn't been emailed and where the switch
+again pop-up says what will happen and its chip reads "Invitation emails on"; when the page's switch read was unknown
+or stale and the server answers that the resend was held, the same off pop-up opens; a finish with emails off is
+recorded as finished (never failed), whatever an earlier attempt left on the invitation; the Create business done screen says the owner hasn't been emailed and where the switch
 is (AI and phone > Switches); Settings, Business onboarding shows "Saved, not emailed" instead of Missing; the business
 app's Team page adds "not emailed yet" to a pending row and, after Invite or Send again, says "Zella Voice hasn't turned
 invitation emails on yet" (a business can't turn it on, so the switch is never named there). On the Team page Send
 again goes through `zella_resend_invitation`, which since D-187 (owner, 5 Dec 2026) checks the switch right after its
-authorization checks and before anything else: while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
+authorization checks and before anything else, under the switch's own lock taken shared (a switch change waits for
+it, so the two can't race): while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
 days, no invitation limit counted, no email) and the page shows a pop-up that never names the switch ("Zella Voice turns
 invitation emails on; your business can't"); while on it re-dates the invitation (status pending, 14 more days,
 reminders reset) and then asks `staff-invite`. `sql/zella_invite_email_gate.sql` changes it in place at one fixed line,

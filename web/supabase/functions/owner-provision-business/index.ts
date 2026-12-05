@@ -1093,7 +1093,10 @@ export const AUDITED: Record<string, (fields: Json, result: any) => AuditEntry> 
       ...(r.invitationError ? { error: maskText(r.invitationError) } : {}) },
   }),
   setup_finish: (_fields, r) => ({
-    action: r.invitationStatus === "sent"
+    // emails off: nothing was sent this time, whatever an earlier attempt left (CodeAnt on #704)
+    action: r.emailsOff
+      ? "setup.finished"
+      : r.invitationStatus === "sent"
       ? "invitation.sent"
       : r.invitationStatus === "failed"
       ? "invitation.failed"

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   INVITATIONS_OFF_NOTE, OWNER_EMAILS_OFF, WIZARD_HELD, invitationStatusWord, inviteEmailsLive, inviteOutcome, notEmailedYet, ownerResendBody,
-  ownerResendOutcome, emailsOffPopup, INVITE_EMAILS_OFF_TEXT, isEmailsOff,
+  ownerResendOutcome, emailsOffPopup, INVITE_EMAILS_OFF_TEXT, isEmailsOff, ownerResendNext,
 } from "../src/copy/inviteOutcome.js";
 import { actionLabel } from "../src/copy/auditActions.js";
 
@@ -147,6 +147,14 @@ test("D-187: the server's refusal, anywhere else it shows", () => {
   assert.equal(isEmailsOff({ message: "INVITE_EMAILS_OFF" }), true);
   assert.equal(isEmailsOff({ message: "NOT_ALLOWED" }), false);
   assert.equal(isEmailsOff(null), false);
+});
+
+// CodeAnt on #704 (P2): when the page's switch read was unknown or stale and the server answers that the resend was held
+// (emailsOff), the admin page shows the same "Invitation emails are off" pop-up (D-187), not a notice
+test("D-187: a held answer from the server opens the off pop-up; any other answer is a notice", () => {
+  assert.deepEqual(ownerResendNext({ emailsOff: true, invitationStatus: "pending" }), { popup: true });
+  assert.deepEqual(ownerResendNext({ invitationStatus: "sent", email: "o@example.com" }), { notice: "Invitation emailed to o@example.com again." });
+  assert.deepEqual(ownerResendNext({ invitationStatus: "failed", invitationError: "Refused." }), { notice: "The invitation wasn't emailed. Refused." });
 });
 
 test("a second open invitation refused by the database's unique index reads as already invited, never as SQL (#705, SEC-14)", async () => {
