@@ -18,3 +18,11 @@ test("a ready export is labelled Ready, never Ready to download (nobody here can
   const { exportState } = await import("../src/businessLifecycle.js");
   assert.deepEqual(exportState({ status: "ready" }), ["Ready", "success"]);
 });
+
+// What an export leaves out is said exactly as the worker does it today (sql/zella_business_export.sql drops
+// transcript and summary in sensitive industries), and not as a permanent rule: the owner decided a business gets
+// its own transcripts and summaries when its plan includes them, which is not built yet (CodeAnt, PR #258).
+test("the card names both transcripts and summaries as left out for now, never as a permanent rule", () => {
+  assert.match(panel, /in sensitive industries, call transcripts and call summaries are left out for now/);
+  assert.doesNotMatch(panel, /call transcripts are never included/);
+});

@@ -35,6 +35,16 @@ export const LIFECYCLE_PERMISSIONS: Record<string, string> = {
 // own: no admin action reads, lists or signs a link to its files (owner decision, 4 Dec 2026, PRV-3).
 export const EXPORT_DAYS = 7;
 
+// The worker's failure text can name a stored file ("file read failed (500): <path>", business-export/index.ts and
+// logic.ts). The status list keeps what went wrong, never the file's path (PRV-7, BE-5).
+export function exportFailureText(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  const read = /^file read failed(?: \((\d{3})\))?:/.exec(raw);
+  if (read) return read[1] ? `A stored file couldn't be read (${read[1]}).` : "A stored file couldn't be read.";
+  if (/^file upload failed:/.test(raw)) return "A stored file couldn't be copied.";
+  return raw;
+}
+
 // SET-ONB-RETRY default (owner can change): only these internal database steps are retried, by a person here or by
 // the timed job (switched off until the owner turns it on). The owner invitation email gets Send owner invite; steps
 // that reach a provider or need the admin's answers are finished through Continue setup.
@@ -516,7 +526,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
       // named fields only: how far an export got and until when, never where its files are (BE-5)
       const keep = ["id", "business_id", "business_name", "status", "requested_by", "request_reason", "decided_by", "decided_at", "decision_reason",
         "attempts", "started_at", "finished_at", "expires_at", "last_error", "created_at"];
-      return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])),
+      return { ...Object.fromEntries(keep.map((k) => [k, j[k] ?? null])), last_error: exportFailureText(j.last_error),
         progress: { tables: Array.isArray(p.tables_done) ? p.tables_done.length : 0, tablesTotal: Number(p.tables_total) || null,
         files: Number(p.files_done) || 0, filesTotal: Number(p.files_total) || null }, mine: j.requested_by === userId };
     });
