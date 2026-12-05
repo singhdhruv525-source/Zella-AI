@@ -309,7 +309,7 @@
 .zs-move-steps li + li { margin-top: var(--zella-space-2); }
 .zs-move-steps strong { display: block; font-size: 13.5px; }
 .zs-move-steps span { display: block; margin-top: var(--zella-space-1); color: var(--zs-muted); font-size: 13px; overflow-wrap: anywhere; }
-.zs-move-action { min-height: 44px; }
+.zs-btn.zs-move-action { min-height: 44px; }   /* two classes: wins over every shared .zs-btn height */
 @media (max-width: 600px) {
-  .zs-move-action { align-self: stretch; width: 100%; }
+  .zs-btn.zs-move-action { align-self: stretch; width: 100%; }
 }
