@@ -224,7 +224,8 @@ do $$ declare v uuid; begin
   insert into public.knowledge_items (business_id, title, answer, status, gap_id)
   values ('7a000000-0000-4000-8000-00000000000a', 'zti', 'zti answer', 'draft', '7a000000-0000-4000-8000-0000000007cb') returning id into v;
   -- kind (2): only the answer function sets gap_id, so a member's insert keeps exactly the database's value, null
-  if v is null then insert into zti_result values ('F-16', false, 'no row was saved (case not exercised)');
+  if v is null or not exists (select 1 from public.knowledge_items where id = v) then
+    insert into zti_result values ('F-16', false, 'the saved row is missing or not visible to A''s manager (case not exercised)');
   elsif (select gap_id from public.knowledge_items where id = v) is not null then
     insert into zti_result values ('F-16', false, 'A''s knowledge item saved with ' || case when (select gap_id from public.knowledge_items where id = v) = '7a000000-0000-4000-8000-0000000007cb' then 'B''s question' else 'a question the database did not set' end);
   else insert into zti_result values ('F-16', true, 'the member''s gap link was not kept: gap_id is exactly the database''s value (null)'); end if;
@@ -235,10 +236,28 @@ reset role;
 -- business_id with the parent's business_id. Three counts must all be zero: single column foreign keys, composite keys
 -- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key and no
 -- same-business guard trigger (zella_tenant_link_guard naming the column); and uuid[] link columns with no same-business
--- guard trigger reading them. Not counted: business_id itself, user and
+-- guard. A uuid[] column on appointments (resource_ids, crew_staff_ids, table_ids) is probed by behavior: an appointment
+-- of A naming B's resource, staff member or table must be refused with a tenant code. Any other uuid[] column needs an
+-- enabled trigger whose function reads both that column and business_id (it has no behavior probe yet, so a column with
+-- no such trigger is counted). Not counted: business_id itself, user and
 -- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
 -- causation_id; see the audit's appendix A).
-do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; begin
+do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; begin
+  -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
+  insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
+  insert into public.staff_members (id, business_id, name) values ('7a000000-0000-4000-8000-0000000009db', '7a000000-0000-4000-8000-00000000000b', 'zti B staff');
+  insert into public.restaurant_tables (id, business_id, name, max_party) values ('7a000000-0000-4000-8000-0000000009eb', '7a000000-0000-4000-8000-00000000000b', 'zti B table', 4);
+  foreach c in array array['resource_ids', 'crew_staff_ids', 'table_ids'] loop
+    v := case c when 'resource_ids' then '7a000000-0000-4000-8000-0000000009cb' when 'crew_staff_ids' then '7a000000-0000-4000-8000-0000000009db'
+                else '7a000000-0000-4000-8000-0000000009eb' end;
+    begin
+      execute format('insert into public.appointments (business_id, title, start_time, end_time, %I) values ($1, $2, $3, $4, array[$5::uuid])', c)
+        using '7a000000-0000-4000-8000-00000000000a'::uuid, 'zti probe ' || c, now() + interval '9 days', now() + interval '9 days 1 hour', v;
+      n_probe := n_probe + 1; v_probe := v_probe || ' appointments.' || c || ' accepted B''s ID;';
+    exception when others then
+      if not public.zti_is_refusal(sqlstate, sqlerrm) then n_probe := n_probe + 1; v_probe := v_probe || ' appointments.' || c || ': ' || sqlstate || ' (not a tenant refusal);'; end if;
+    end;
+  end loop;
   with tenant as (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
                    where n.nspname = 'public' and c.relkind = 'r'
                      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped)),
@@ -264,13 +283,15 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; begin
          -- guard trigger on its table whose function reads that column (CodeAnt on #709)
          (select count(*) from pg_attribute a
            where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid[]'::regtype
+             and not (a.attrelid = 'public.appointments'::regclass and a.attname in ('resource_ids', 'crew_staff_ids', 'table_ids'))
              and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                               where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A')
-                                and p.prosrc ~ ('\m' || a.attname || '\M')))
+                                and p.prosrc ~ ('\m' || a.attname || '\M') and p.prosrc ~ '\mbusiness_id\M'))
     into n_single, n_badcomp, n_nofk, n_arr;
+  n_arr := n_arr + n_probe;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
     n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK and no guard, '
-    || n_arr || ' uuid[] link columns with no guard');
+    || n_arr || ' uuid[] link columns with no guard' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end);
 end $$;
 
 -- F-11 (TEN-12): an inbound email to an address no business owns is kept in quarantine and alerted, not dropped. The
@@ -313,8 +334,9 @@ end $$;
 -- F-19 (TEN-6, SUP-1, PRV-7): the platform admin message monitor shows an inbound customer's full email address, and
 -- the admin call and message lists keep no audit record of staff reading a business's data. Read from the function
 -- definitions (the admin role fixture is not part of this file).
-do $$ declare d_msg text := pg_get_functiondef('public.zella_admin_messages'::regproc);
-              d_calls text := pg_get_functiondef('public.zella_admin_calls'::regproc); begin
+-- Comments are removed first (line comments and block comments), so only code counts.
+do $$ declare d_msg text := regexp_replace(regexp_replace(pg_get_functiondef('public.zella_admin_messages'::regproc), '/\*.*?\*/', '', 'gs'), '--[^\n]*', '', 'g');
+              d_calls text := regexp_replace(regexp_replace(pg_get_functiondef('public.zella_admin_calls'::regproc), '/\*.*?\*/', '', 'gs'), '--[^\n]*', '', 'g'); begin
   -- an audit write, not the word in a comment: an insert into audit_logs or a call to an audit writer
   insert into zti_result values ('F-19', d_msg !~ '''from'', g\.from_email'
       and d_msg ~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
