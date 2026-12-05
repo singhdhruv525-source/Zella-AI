@@ -41,6 +41,10 @@ q "insert into public.business_invitations (business_id, email, owner_name, invi
      ('$C', 'DUP@staffinvite.test', 'Dup Two', '$O', 'sent', 'viewer', now() + interval '14 days')" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"OPEN_DUPLICATES: 1 "* ]] && [ "$(fns)/$(idx)" = "0/0" ] && ok "stops on open duplicate staff invitations, changing nothing" || bad "duplicates: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 q "update public.business_invitations set status = 'revoked' where business_id = '$C' and owner_name = 'Dup Two'" > /dev/null
+# an index of that name that isn't this file's (not unique, or another rule) is never taken for it (CodeAnt on #705)
+q "create index business_invitations_one_open_staff on public.business_invitations (business_id)" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"INDEX_MISMATCH"* ]] && [ "$(fns)" = 0 ] && ok "stops when an index of that name isn't this file's unique index, changing nothing" || bad "index mismatch: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "drop index public.business_invitations_one_open_staff" > /dev/null
 
 TRG() { q "select md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure))"; }
 TRG0=$(TRG)   # production's seat check
@@ -110,6 +114,13 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'payme
   && ok "while the stop is a dry run the invitation is saved and the check recorded (ARC-8, D-125)" || bad "dry run: $(q "select count(*) from public.zr_test_payment_stop_notes")"
 q "update public.business_invitations set status = 'revoked' where business_id = '$C' and email = 'stop2@staffinvite.test';
    delete from public.subscriptions where business_id = '$C'; delete from public.rate_limits where key like 'invite:business:$C:%'; delete from public.staff_notifications where business_id = '$C'" > /dev/null
+# a payment stop answer that can't be read refuses (fails closed), nothing saved (CodeAnt on #705, D-150)
+for bad_answer in "null::jsonb" "'{}'::jsonb" "'{\"enforced\": \"no\"}'::jsonb"; do
+  q "create or replace function public.zella_payment_stop_note(p_business uuid, p_area text) returns jsonb language sql as \$\$ select $bad_answer \$\$" > /dev/null
+  [ "$(invite "${U}3" "$C" unknown.stop@staffinvite.test staff)/$(invs unknown.stop@staffinvite.test "$C")" = "PAYMENT_STOP_UNKNOWN/0" ] || bad "unreadable stop $bad_answer: $(invite "${U}3" "$C" unknown.stop@staffinvite.test staff)"
+done
+[ "$(invs unknown.stop@staffinvite.test "$C")" = 0 ] && ok "a payment stop answer that can't be read refuses the invitation; nothing saved" || bad "unreadable stop saved"
+"${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null; q "delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
 
 # the invitation
 ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)

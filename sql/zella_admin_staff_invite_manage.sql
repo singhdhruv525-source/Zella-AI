@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "50275206fb8eb90b37e1c481665844dc",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "e37530f309fac2a61ba82a2480abebca",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -69,7 +69,7 @@ end $$;
 
 create or replace function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations;
+declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations; v_stop jsonb;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
@@ -84,7 +84,10 @@ begin
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status not in ('pending', 'sent', 'failed', 'expired') then raise exception 'CLOSED'; end if;
   -- D-150: refused while the business is paused for payment (a dry run is recorded and goes ahead, D-125)
-  if coalesce((public.zella_payment_stop_note(i.business_id, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAUSED_FOR_PAYMENT'; end if;
+  -- an answer that can't be read refuses (fails closed, CodeAnt on #705)
+  v_stop := public.zella_payment_stop_note(i.business_id, 'writes');
+  if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
+  if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   -- D-187: while invitation emails are off, Send again changes nothing (no row change, no audit row, no limit counted).
   -- The switch's own lock, shared, as zella_resend_invitation takes it (sql/zella_invite_email_gate.sql)
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
@@ -157,7 +160,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '50275206fb8eb90b37e1c481665844dc'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'e37530f309fac2a61ba82a2480abebca'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

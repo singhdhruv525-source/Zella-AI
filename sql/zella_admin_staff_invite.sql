@@ -55,7 +55,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "479f15d61ba89fe45c547916376dd0a7",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "c8c5e2d3cb1b3881beb2a6ccd483591d",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
   }';
 begin
@@ -76,6 +76,12 @@ begin
   if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'a282dbdebfd1fdbc1132f8c909d3e609') then
     raise exception 'VERSION_MISMATCH: zella_team_capacity_trg is not the version this file was written against';
   end if;
+  -- an index of that name must be exactly this file's unique index; anything else stops the file (CodeAnt on #705)
+  if to_regclass('public.business_invitations_one_open_staff') is not null
+     and pg_get_indexdef(to_regclass('public.business_invitations_one_open_staff')) is distinct from
+         'CREATE UNIQUE INDEX business_invitations_one_open_staff ON public.business_invitations USING btree (business_id, lower(email)) WHERE ((status = ANY (ARRAY[''pending''::text, ''sent''::text])) AND (role <> ''owner''::text))' then
+    raise exception 'INDEX_MISMATCH: an index named business_invitations_one_open_staff exists but is not this file''s unique index';
+  end if;
   -- the index below needs no two open staff invitations for one business and email; never resolved by guessing
   if to_regclass('public.business_invitations_one_open_staff') is null then
     select count(*) into n from (select 1 from public.business_invitations where status in ('pending', 'sent') and role <> 'owner'
@@ -89,6 +95,7 @@ end $$;
 create or replace function public.zella_admin_staff_invite(p_actor uuid, p_business uuid, p_email text, p_name text, p_role text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_reason text := btrim(coalesce(p_reason, '')); v_email text := lower(btrim(coalesce(p_email, ''))); b record; i public.business_invitations;
+  v_stop jsonb;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   -- D-115: an owner is invited only by the owner invitation
@@ -104,7 +111,10 @@ begin
   if b.cancelled_at is not null then raise exception 'BUSINESS_CLOSED'; end if;
   -- D-150: refused while the business is paused for payment, the same rule for everyone (D-132); while the stop is a dry
   -- run (payment_stop_live off) the check is recorded and the invitation goes ahead (D-125, ARC-8)
-  if coalesce((public.zella_payment_stop_note(p_business, 'writes') ->> 'enforced')::boolean, false) then raise exception 'PAUSED_FOR_PAYMENT'; end if;
+  -- an answer that can't be read refuses (fails closed, CodeAnt on #705)
+  v_stop := public.zella_payment_stop_note(p_business, 'writes');
+  if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
+  if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   if exists (select 1 from public.business_members m join auth.users u on u.id = m.user_id
               where m.business_id = p_business and lower(u.email) = v_email and m.status = 'active') then
     raise exception 'ALREADY_A_MEMBER';
@@ -208,7 +218,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '479f15d61ba89fe45c547916376dd0a7'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'c8c5e2d3cb1b3881beb2a6ccd483591d'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';

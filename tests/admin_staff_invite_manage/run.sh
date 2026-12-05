@@ -88,6 +88,11 @@ BEF=$(ROW "$PB"); BAU=$(q "select count(*) from public.audit_logs where entity_i
   && ok "Send again on a business paused for payment is refused and changes nothing (D-150)" || bad "paused resend: $(resend "${U}3" "$B" "$PB")"
 [ "$(cancel "${U}3" "$B" "$PB2")" = revoked ] && ok "a paused business's invitation can still be cancelled" || bad "paused cancel"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$B'" > /dev/null
+# a payment stop answer that can't be read refuses Send again (fails closed); nothing changes (CodeAnt on #705)
+PU=$(mk "$A" unknown.stop@staffmanage.test failed staff); PUB=$(ROW "$PU")
+q "create or replace function public.zella_payment_stop_note(p_business uuid, p_area text) returns jsonb language sql as \$\$ select '{\"enforced\": null}'::jsonb \$\$" > /dev/null
+[ "$(resend "${U}3" "$A" "$PU")/$(ROW "$PU")" = "PAYMENT_STOP_UNKNOWN/$PUB" ] && ok "a payment stop answer that can't be read refuses Send again; nothing changes" || bad "unreadable stop resend: $(resend "${U}3" "$A" "$PU")"
+"${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null
 
 # Send again
 JUST=$(mk "$A" just@staffmanage.test sent viewer "now() - interval '2 minutes'")

@@ -122,3 +122,8 @@ Deno.test("D-150: a business paused for payment has its own words (the R8 words,
   assertEquals(STAFF_INVITE_ERRORS.PAUSED_FOR_PAYMENT,
     ["This business is paused for payment, so no one can be invited until its plan bill is paid. Nothing was saved.", 409]);
 });
+
+Deno.test("a payment status that can't be checked has its own words (D-150, fails closed)", () => {
+  assertEquals(STAFF_INVITE_ERRORS.PAYMENT_STOP_UNKNOWN,
+    ["Zella Voice couldn't check this business's payment status. Nothing was saved. Try again in a few minutes.", 503]);
+});
