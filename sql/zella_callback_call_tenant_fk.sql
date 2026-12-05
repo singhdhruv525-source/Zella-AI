@@ -22,7 +22,7 @@
 -- If any exist, this file stops with REVIEW_NEEDED and changes nothing; it never rewrites customer data. The same query,
 -- read only, is in docs/admin/DEPLOY_ORDER.md ("Callback call links").
 -- LOCKS: callbacks is locked against writes (share row exclusive) and calls against writes while its unique index is
--- built, for the length of this transaction. Callback and call writes wait; nothing is refused.
+-- built (longer with more calls; apply outside busy calling hours). Callback and call writes wait; nothing is refused.
 -- VERSION GUARD (DB-3): zella_create_callback must be a version main's files produce (production's, or after
 -- sql/zella_contact_window.sql, or after sql/zella_tool_policy_shared.sql): all insert the callback with business_id =
 -- p_business_id and call_id = p_call_id. The objects this file adds must be absent or exactly this file's.
