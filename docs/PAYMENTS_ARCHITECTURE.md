@@ -91,6 +91,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-160 (5 Dec 2026)** | downgrades start only from the business's own app, effective at the next period | A11.2 | not built (G-35) |
 | **D-161 (5 Dec 2026)** | an admin-started upgrade only when the business asked; the prorated bill is paid at once by the business owner on the confirm screen (D-159); the plan changes only when paid; unpaid, the pending upgrade ends within the preview window | A11.1 | not built (G-33) |
 | **D-162 (5 Dec 2026)** | a downgrade over the new plan's limits shows the lost benefits and the price to keep the extras; accepted extras are added to the bill | A11.2 | not built (G-34) |
+| **D-197 (5 Dec 2026)** | keep the D4 final notice: sent the day before Stripe's last automatic card retry, only when automatic payment is on, with its SMS; only D5 (the old day 5 pause) is retired | `docs/BILLING_EMAILS.md` | in review (#699) |
 | **D-153 (5 Dec 2026)** | turning automatic payment back on while stopped charges the open plan bill at once (idempotent); service resumes when it is paid | A9 | not built (G-28) |
 | **D-154 (5 Dec 2026)** | grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | A8 | not built (G-29) |
 | **D-155 (5 Dec 2026)** | paid extras added from the admin dashboard: requested by the team, approved by a Zella Voice owner, and the business owner is told before being charged | §6.6a | partly built (G-30) |

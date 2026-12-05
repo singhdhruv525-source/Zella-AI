@@ -31,7 +31,8 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
   notice, pause on day 5, restored as soon as it is paid. **Replaced (D-63, D-137, D-138; 5 Dec 2026, not built):**
   service stops at the first failed charge (auto-debit on) or on the renewal date while the plan bill is unpaid
   (auto-debit off), and is restored as soon as it is paid. The day 5 pause (D5) of section D is
-  retired; the final notice (D4) stays, now about Stripe's last automatic try, and the day 4/day 5 path in the tests list
+  retired; the final notice (D4) stays (D-197), sent only with automatic payment on, the day before Stripe's last automatic
+  try, and the day 4/day 5 path in the tests list
   below changes with it (#699) (`docs/PAYMENTS_ARCHITECTURE.md` A7, A8, G-05,
   G-07).
 
@@ -80,7 +81,7 @@ can turn it off in Settings › Billing › Emails).
 | D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
 | D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
 | D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
-| D4 | Final notice (changed with D-63 and D-136, #699) | the day before Stripe's last automatic try on the card | with auto pay on: "we try your card one last time tomorrow"; without it: "please pay today"; pay link; never "service pauses tomorrow" | M |
+| D4 | Final notice (owner decision D-197, 5 Dec 2026) | the day before Stripe's last automatic retry on the card, **only when automatic payment is on**; never sent with it off or unknown | "we try your card one last time tomorrow", pay link; never "service pauses tomorrow" | M |
 | D5 | Service paused (built today; retired with the 5-day pause, D-63: D1 says service stopped) | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
@@ -219,6 +220,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
+- D4 is sent only with automatic payment on (D-197): none with it off or unknown.
 - SMS copies: D1, D4, A5 and E8 send one SMS each to the owner's mobile, none when no mobile is set, none from tests; D5
   (retired, D-63) sends none.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
