@@ -315,11 +315,11 @@ function RolesPermissions() {
     <>
       <Card title="What each role can do" sub="Zella Voice checks this on every change, not just by hiding buttons. These are business roles; Zella Voice's own admin roles are separate.">
         <div className="zs-table-wrap" tabIndex={0}><table className="zs-matrix">
-          <thead><tr><th>Permission</th>{roles.map((r) => <th key={r}>{words(r === "viewer" ? "view only" : r)}</th>)}</tr></thead>
+          <thead><tr><th>Permission</th>{roles.map((r) => <th key={r}>{words(r)}</th>)}</tr></thead>
           <tbody>{ROLE_ROWS.map(([label, who]) => <tr key={label}><td>{label}</td>{roles.map((r) => <td key={r}>{who.includes(r) ? "✓" : "No"}</td>)}</tr>)}</tbody>
         </table></div>
       </Card>
-      <Needs title="Custom roles (receptionist, sales, technician) aren't available yet." have="Use Staff for front desk, sales and field teams, Manager for leads, View only for read only access." />
+      <Needs title="Custom roles (receptionist, sales, technician) aren't available yet." have="Use Staff for front desk, sales and field teams, Manager for leads, Viewer for read only access." />
     </>
   );
 }
@@ -861,7 +861,7 @@ function SupportTickets({ w, kind = "support" }) {
   return (
     <>
       <Card title={kind === "feedback" ? "Send feedback" : "New support request"}>
-        {roleIn(w, ["viewer"]) ? <p className="zs-muted">View only members can't send requests.</p> : <>
+        {roleIn(w, ["viewer"]) ? <p className="zs-muted">Viewers can't send requests.</p> : <>
           <div className="zs-grid">
             <Field label="Type"><select value={v.kind} onChange={form.set("kind")}>
               {[["support", "Question or help"], ["issue", "Something isn't working"], ["feature", "Feature request"], ["feedback", "Feedback"]].map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
