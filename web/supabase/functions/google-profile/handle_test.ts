@@ -192,6 +192,15 @@ Deno.test("finish: signed in but Google's list failed: says the sign-in was save
     assertEquals([r.status, body.error, body.saved], [502, "google_list_unavailable", true]);
     assert(!calls.some((c) => c.url.endsWith("candidates_save")));
   }));
+// CodeAnt on #271: the connection is saved before the list; when only the list's save fails, the answer says the
+// sign in was saved, so the page never says "nothing was changed"
+Deno.test("finish: signed in but the list couldn't be saved: says the sign-in was saved", mock(
+  (c) => c.url.endsWith("candidates_save") ? j({ message: "boom" }, 500) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    const body = await r.json();
+    assertEquals([body.ok, body.saved], [false, true]);
+    assert(calls.some((c) => c.url.endsWith("connection_save")));
+  }));
 Deno.test("finish: no profiles on that Google account is an empty list, not an error", mock(
   (c) => c.url.includes("mybusinessaccountmanagement") ? j({}) : c.url.endsWith("candidates_save") ? j([]) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
