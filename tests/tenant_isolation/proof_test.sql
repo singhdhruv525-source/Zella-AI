@@ -9,7 +9,11 @@
 begin;
 create temp table zti_result (finding text, passed boolean, detail text) on commit drop;
 grant all on zti_result to authenticated, service_role;
--- A case passes only on a real tenant refusal: a check that names the mismatch (23514 or P0001 with a stable code such
+-- Two target behaviors, each checked exactly. (1) Most cases pass only on a real tenant refusal, never on an answer or a
+-- quiet no-op. (2) A column only the database writes (F-03 record_suggested_id, F-16 knowledge_items.gap_id; the fixes
+-- the owner approved, D-169 and the audit) passes when the attempt ran and the column holds exactly the database's own
+-- value; the case checks that value, never only that the other business's ID is absent.
+-- A case of kind (1) passes only on a real tenant refusal: a check that names the mismatch (23514 or P0001 with a stable code such
 -- as TENANT_MISMATCH; never a generic NOT_ALLOWED, which any setup or role failure also raises), a composite business foreign key (23503 on a constraint named <table>_business_<link>_fkey), or,
 -- only for a case whose fix is a revoke and whose own control proves the error comes from the protected column or
 -- function (p_privilege_ok: F-03 and F-15 first write another column, F-20 checks the function named), a permission
@@ -132,18 +136,31 @@ do $$ declare r jsonb; begin
 exception when others then insert into zti_result values ('F-07', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-08: a call whose number belongs to A and whose Vapi phone ID belongs to B goes to B, with no refusal or alert.
-do $$ declare v uuid; begin
+-- Passes only when each mapping alone resolves to its own business (so a null below is not a broken lookup), the
+-- conflict resolves to no business, and a call_routing_conflict alert was raised for it.
+do $$ declare v uuid; v_a uuid; v_b uuid; n_before int; n_after int; begin
+  v_a := public.zella_business_for_number('+15555550110', 'zti-vapi-a', null);
+  v_b := public.zella_business_for_number('+15555550120', 'zti-vapi-b', null);
+  select count(*) into n_before from public.platform_alerts where kind = 'call_routing_conflict';
   v := public.zella_business_for_number('+15555550110', 'zti-vapi-b', null);
-  if v is null then insert into zti_result values ('F-08', true, 'conflict refused');
-  else insert into zti_result values ('F-08', false, 'conflicting number and phone ID resolved to ' || case when v = '7a000000-0000-4000-8000-00000000000b' then 'Business B' else v::text end); end if;
+  select count(*) into n_after from public.platform_alerts where kind = 'call_routing_conflict';
+  if v_a is distinct from '7a000000-0000-4000-8000-00000000000a'::uuid or v_b is distinct from '7a000000-0000-4000-8000-00000000000b'::uuid then
+    insert into zti_result values ('F-08', false, 'the fixture numbers do not resolve to their own businesses (case not exercised)');
+  elsif v is null and n_after > n_before then insert into zti_result values ('F-08', true, 'conflict refused and alerted');
+  elsif v is null then insert into zti_result values ('F-08', false, 'conflict resolved to no business, but no call_routing_conflict alert was raised');
+  else insert into zti_result values ('F-08', false, 'conflicting number and phone ID resolved to ' || case when v = '7a000000-0000-4000-8000-00000000000b' then 'Business B' else v::text end || ', no alert'); end if;
 end $$;
 -- F-20: a store lookup log for Business A marks Business B's store connection as broken (server writer, TEN-3).
-do $$ begin
+-- An answer is never a pass: the target is a refusal (a stable tenant code, or the function taken away from the server
+-- role); B's integration row is compared whole before and after, so any change is named.
+do $$ declare v_before jsonb; v_after jsonb; begin
+  select to_jsonb(i) into v_before from public.integrations i where id = '7a000000-0000-4000-8000-0000000008cb';
   perform public.zella_store_lookup_log('7a000000-0000-4000-8000-00000000000a', 'zti-provider-call-a', '7a000000-0000-4000-8000-0000000008cb',
           'store_unauthorized', false);
-  if (select status from public.integrations where id = '7a000000-0000-4000-8000-0000000008cb') = 'error' then
-    insert into zti_result values ('F-20', false, 'A''s lookup log set B''s store connection to error');
-  else insert into zti_result values ('F-20', true, 'B''s connection unchanged'); end if;
+  select to_jsonb(i) into v_after from public.integrations i where id = '7a000000-0000-4000-8000-0000000008cb';
+  if v_after is distinct from v_before then
+    insert into zti_result values ('F-20', false, 'A''s lookup log changed B''s store connection (status ' || coalesce(v_after ->> 'status', 'none') || ')');
+  else insert into zti_result values ('F-20', false, 'answered without an explicit refusal (B''s connection unchanged, but the call was not refused)'); end if;
 exception when others then insert into zti_result values ('F-20',
   public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_store_lookup_log%'), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
@@ -151,7 +168,8 @@ reset role;
 -- F-03 (Sev1): a manager of A points A's appointment at B's record through the suggestion column, then reads its title.
 set local role authenticated;
 do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000a2","role":"authenticated","aal":"aal2"}', true); end $$;
-do $$ declare j jsonb; v_rows int; v_saved uuid; v_control boolean := false; begin
+do $$ declare j jsonb; v_rows int; v_saved uuid; v_db uuid; v_control boolean := false; begin
+  select record_suggested_id into v_db from public.appointments where id = '7a000000-0000-4000-8000-0000000002ca';   -- the database's own value
   -- control: the same manager can still change another column of the same booking, so a permission error below comes
   -- from the protected column (the intended revoke), never from a lost table grant
   begin
@@ -168,8 +186,10 @@ do $$ declare j jsonb; v_rows int; v_saved uuid; v_control boolean := false; beg
     insert into zti_result values ('F-03', false, 'A''s manager read B''s record title through the suggestion');
   elsif v_saved = '7a000000-0000-4000-8000-0000000003cb' then
     insert into zti_result values ('F-03', false, 'link to B''s record saved (title not shown): ' || left(j::text, 200));
-  else   -- the update ran, the database kept its own suggestion and B's record never reached A
-    insert into zti_result values ('F-03', true, 'the suggestion kept the database''s value; B''s record not shown');
+  elsif v_saved is distinct from v_db then
+    insert into zti_result values ('F-03', false, 'the suggestion changed to a value the database did not set: ' || coalesce(v_saved::text, 'null'));
+  else   -- kind (2): the update ran, the column holds exactly the database's own value and B's record never reached A
+    insert into zti_result values ('F-03', true, 'the suggestion kept exactly the database''s value; B''s record not shown');
   end if;
 exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm, v_control), sqlstate || ' ' || sqlerrm); end $$;
 
@@ -203,9 +223,11 @@ exception when others then insert into zti_result values ('F-15', public.zti_is_
 do $$ declare v uuid; begin
   insert into public.knowledge_items (business_id, title, answer, status, gap_id)
   values ('7a000000-0000-4000-8000-00000000000a', 'zti', 'zti answer', 'draft', '7a000000-0000-4000-8000-0000000007cb') returning id into v;
-  if (select gap_id from public.knowledge_items where id = v) is not null then
-    insert into zti_result values ('F-16', false, 'A''s knowledge item saved with B''s question');
-  else insert into zti_result values ('F-16', true, 'link cleared'); end if;
+  -- kind (2): only the answer function sets gap_id, so a member's insert keeps exactly the database's value, null
+  if v is null then insert into zti_result values ('F-16', false, 'no row was saved (case not exercised)');
+  elsif (select gap_id from public.knowledge_items where id = v) is not null then
+    insert into zti_result values ('F-16', false, 'A''s knowledge item saved with ' || case when (select gap_id from public.knowledge_items where id = v) = '7a000000-0000-4000-8000-0000000007cb' then 'B''s question' else 'a question the database did not set' end);
+  else insert into zti_result values ('F-16', true, 'the member''s gap link was not kept: gap_id is exactly the database''s value (null)'); end if;
 exception when others then insert into zti_result values ('F-16', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
@@ -236,14 +258,14 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; begin
              and a.attname !~ '^(author|actor|requested_by|correlation|causation)_id$'
              and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))
              and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-                              where t.tgrelid = a.attrelid and not t.tgisinternal and p.proname = 'zella_tenant_link_guard'
+                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A') and p.proname = 'zella_tenant_link_guard'
                                 and pg_get_triggerdef(t.oid) ~ ('''' || a.attname || ':'))),
          -- uuid[] links (resource_ids, crew_staff_ids, table_ids ...) can't have a foreign key: each needs a same-business
          -- guard trigger on its table whose function reads that column (CodeAnt on #709)
          (select count(*) from pg_attribute a
            where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid[]'::regtype
              and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled = 'O'
+                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A')
                                 and p.prosrc ~ ('\m' || a.attname || '\M')))
     into n_single, n_badcomp, n_nofk, n_arr;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
@@ -293,9 +315,14 @@ end $$;
 -- definitions (the admin role fixture is not part of this file).
 do $$ declare d_msg text := pg_get_functiondef('public.zella_admin_messages'::regproc);
               d_calls text := pg_get_functiondef('public.zella_admin_calls'::regproc); begin
-  insert into zti_result values ('F-19', d_msg !~ '''from'', g\.from_email' and d_msg ~* 'audit' and d_calls ~* 'audit',
+  -- an audit write, not the word in a comment: an insert into audit_logs or a call to an audit writer
+  insert into zti_result values ('F-19', d_msg !~ '''from'', g\.from_email'
+      and d_msg ~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
+      and d_calls ~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()',
     case when d_msg ~ '''from'', g\.from_email' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
-    || case when d_msg !~* 'audit' or d_calls !~* 'audit' then 'zella_admin_messages and zella_admin_calls write no audit record' else '' end);
+    || case when d_msg !~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
+              or d_calls !~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
+            then 'zella_admin_messages and zella_admin_calls write no audit record' else '' end);
 end $$;
 
 select case when passed then 'PASS ' else 'KNOWN FAIL ' end || finding || ': ' || detail from zti_result order by finding;
