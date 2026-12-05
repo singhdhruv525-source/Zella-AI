@@ -12,6 +12,12 @@ production or deployed. Changes to this contract are listed here, newest first, 
 | 2 | 16 Nov 2026 | Additive clarifications, no call or field removed or renamed. (a) `MFA_REQUIRED` can also come from the request check that runs before every database call: HTTP 403 with `code` `42501` and `message` `MFA_REQUIRED`. Always read the code from `message` (section 4). It applies to every owner call, reads included, whenever the owner has a verified authenticator and the session wasn't verified with a code. (b) Owner calls answer `NOT_ALLOWED` for a business that doesn't exist too, so nobody can probe for ids; `NOT_FOUND` comes only from the admin calls. (c) The state also carries `started` (false until the first write) and `resumed_at`. (d) Who can read the progress tables directly: the business's owner and Zella Voice admins with `businesses.view`; no other team member. (e) When the last allowed identity attempt fails, Zella Voice gets an admin alert to review it by hand. |
 | 1 | 16 Nov 2026 | First version. |
 
+Where the invite link opens (owner, 4 Dec 2026; no change to the calls below): on a phone it first asks the owner to
+download the Zella Voice app, or opens it when installed, and the app runs the same steps against this contract; on a
+computer the steps run on the web and the app is offered too; after setup an Apex or Custom business lands on the web
+dashboard and a Core or Nova business is pointed to the app, as only Apex and Custom have the web CRM
+(`docs/ARCHITECTURE.md` REQ-LC-03, REQ-MOB-01a).
+
 The screens (branch `claude/owner-onboarding-screens`) call only what is listed here. Every rule is decided by the
 database (`NN-6`); the screens never decide whether a step is done, they ask and show the answer.
 
@@ -77,7 +83,7 @@ The state carries them in `rules`, so the screens can show the right words. Each
 | Key | Value now | Meaning |
 |---|---|---|
 | `identity_provider` | `"none"` | manual upload: the owner's documents are checked by Zella Voice in Verification. Later `"persona"`. |
-| `plan_choice` | `"accept_only"` | the owner sees the plan Zella Voice set and accepts it; no switching |
+| `plan_choice` | `"accept_only"` | the owner sees the plan Zella Voice set and accepts it; no switching during onboarding. **Owner, 4 Dec 2026:** this stays for a business the team created (the plan was picked at Create Business). Changing plan afterwards happens in the CRM (`docs/ARCHITECTURE.md` REQ-BIL-01), and a self signed-up owner chooses the plan during sign-up (REQ-LC-03); that choice is not built yet |
 | `first_payment` | `"pay_before_live"` | a confirmed payment is needed before the receptionist goes live. With the payment gate (lane F), it is `"not_until_payments_live"` while payments aren't live: no payment is needed then (the owner's decision of 16 Nov 2026). The other value, `"trial_with_card"`, is not built |
 | `failed_check` | `"retry_then_review"` | after a failed check the owner can try again; after `identity_attempts` failures it goes to manual review |
 | `identity_attempts` | `2` | failed checks allowed before manual review |
@@ -212,6 +218,9 @@ Read only. The whole journey for one business, with what every screen needs. Err
 ```
 
 Notes:
+- The `plan.current` example shows the built per-business plan (tier `base`). After `sql/zella_pricing_v11.sql` the tier
+  is `core`, `nova`, `apex` or `custom` with the price list's values (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §17.0),
+  and `trial_enabled` is on only when an approver turned a trial on (D-79).
 - `details.sections[].data` is the server's snapshot of what Zella Voice entered. `null` values mean "not set".
   Team phone and email are shown to the owner of the business only.
 - `identity.status`: `needed` (a required document is missing: upload it), `checking` (waiting for Zella Voice or
