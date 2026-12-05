@@ -431,7 +431,11 @@ customer erasure, and every erasure request, fails with a not-null violation and
      where kind = 'erase' and status = 'open'`. A failed erasure rolls back, so it stays `open`; the owner retries
      them once the file is applied.
 
-Rollback: `sql/rollback/zella_erase_customer_qualification_rollback.sql` first, before any rollback of #223, #215 or
+4. `sql/zella_erase_customer_lost_reason.sql` (owner decision D-135), right after step 2, at read committed: erasure
+   also clears `customers.lost_reason`. It accepts only step 2's versions and refuses (`VERSION_MISMATCH`) before it.
+
+Rollback: `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` first (it restores step 2's version), then
+`sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
 between stay erased.
 
