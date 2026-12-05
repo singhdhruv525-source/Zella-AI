@@ -605,7 +605,7 @@ its own, with a backup before and proof after (`NN-4`, `DEC-1`):
    'spam_list_entries_business_incident_fkey', 'spam_incident_events_business_incident_fkey',
    'blocked_times_business_connection_fkey', 'callbacks_business_appointment_fkey');` returns `8`, and
    `select md5(pg_get_functiondef('public.zella_tenant_link_guard()'::regprocedure));` (with
-   `set search_path = public, pg_catalog`) returns `d9986374cebc9bdb57cc5801653a9c15` (production's today:
+   `set search_path = public, pg_catalog`) returns `cfa36997455dacb14dd7381b0a36bee5` (production's today:
    `e192ecafa46d8ce2f96e9a77571e92ba`).
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_writer_links_rollback.sql ...` (refuses if
    anything it added changed since, or while a later file's trigger uses one of the new link kinds; restores

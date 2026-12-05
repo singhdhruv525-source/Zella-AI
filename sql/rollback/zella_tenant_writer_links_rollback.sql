@@ -42,7 +42,7 @@ do $$
 declare r record; h text;
 begin
   h := md5(pg_get_functiondef(to_regprocedure('public.zella_tenant_link_guard()')));
-  if h is null or h not in ('d9986374cebc9bdb57cc5801653a9c15', 'e192ecafa46d8ce2f96e9a77571e92ba') then
+  if h is null or h not in ('cfa36997455dacb14dd7381b0a36bee5', 'e192ecafa46d8ce2f96e9a77571e92ba') then
     raise exception 'ROLLBACK_DRIFT: zella_tenant_link_guard has changed since sql/zella_tenant_writer_links.sql was applied (%)', h;
   end if;
   for r in select * from zt_writer_triggers loop

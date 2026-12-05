@@ -68,7 +68,7 @@ out=$("${P[@]}" -f "$F" 2>&1); code=$?
 "${P[@]}" -f "$F" > /dev/null 2>&1 && after=$(fp) && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && [ "$after" != "$before" ] \
   && [ "$("${P[@]}" -c "select count(*) from pg_constraint where convalidated and conname in ('knowledge_gaps_business_call_fkey', 'knowledge_gaps_business_customer_fkey', 'knowledge_gaps_business_item_fkey', 'knowledge_items_business_gap_fkey', 'spam_list_entries_business_incident_fkey', 'spam_incident_events_business_incident_fkey', 'blocked_times_business_connection_fkey', 'callbacks_business_appointment_fkey')")" = 8 ] \
   && ok "applies (8 composite keys, validated), and a second run changes nothing" || bad "apply twice"
-[ "$(guard_md5)" = d9986374cebc9bdb57cc5801653a9c15 ] && ok "the guard is the version the file and DEPLOY_ORDER name" || bad "guard md5 after apply $(guard_md5)"
+[ "$(guard_md5)" = cfa36997455dacb14dd7381b0a36bee5 ] && ok "the guard is the version the file and DEPLOY_ORDER name" || bad "guard md5 after apply $(guard_md5)"
 out=$(suite); echo "$out" | grep -o '^PASS .*' && passes=$((passes + 1)) || bad "the cross-business test with the migration: $(echo "$out" | grep -m1 -E 'ERROR|Assert')"
 rollback > /dev/null 2>&1 && rollback > /dev/null 2>&1 && [ "$(fp)" = "$before" ] && [ "$(guard_md5)" = e192ecafa46d8ce2f96e9a77571e92ba ] \
   && ok "rollback twice restores production's structure, constraints and guard exactly" || bad "rollback did not restore production's structure"

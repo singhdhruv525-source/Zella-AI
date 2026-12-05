@@ -103,7 +103,7 @@ begin
   end if;
   h := md5(pg_get_functiondef(to_regprocedure('public.zella_tenant_link_guard()')));
   -- production's (sql/zella_tenant_links.sql); this file's
-  if h not in ('e192ecafa46d8ce2f96e9a77571e92ba', 'd9986374cebc9bdb57cc5801653a9c15') then
+  if h not in ('e192ecafa46d8ce2f96e9a77571e92ba', 'cfa36997455dacb14dd7381b0a36bee5') then
     raise exception 'VERSION_MISMATCH: zella_tenant_link_guard is not a version this file was written for (%)', h;
   end if;
   -- the two triggers re-created: production's or this file's
@@ -176,20 +176,21 @@ begin
     continue when v is null;
     -- Unchanged links on an update are not re-checked (a member who later leaves keeps their old assignments).
     continue when o is not null and (o ->> col) is not distinct from (n ->> col) and (o ->> 'business_id') is not distinct from (n ->> 'business_id');
-    v_ok := case kind
-      when 'customer' then exists (select 1 from public.customers x where x.id = v and x.business_id = v_business)
-      when 'staff' then exists (select 1 from public.staff_members x where x.id = v and x.business_id = v_business)
-      when 'member' then exists (select 1 from public.business_members x where x.user_id = v and x.business_id = v_business)
-      when 'call' then exists (select 1 from public.calls x where x.id = v and x.business_id = v_business)
-      when 'appointment' then exists (select 1 from public.appointments x where x.id = v and x.business_id = v_business)
-      when 'conversation' then exists (select 1 from public.conversations x where x.id = v and x.business_id = v_business)
-      when 'record' then exists (select 1 from public.crm_records x where x.id = v and x.business_id = v_business)
-      when 'restaurant_table' then exists (select 1 from public.restaurant_tables x where x.id = v and x.business_id = v_business)
-      when 'spam_incident' then exists (select 1 from public.spam_incidents x where x.id = v and x.business_id = v_business)
-      when 'calendar_connection' then exists (select 1 from public.calendar_connections x where x.id = v and x.business_id = v_business)
-      when 'knowledge_gap' then exists (select 1 from public.knowledge_gaps x where x.id = v and x.business_id = v_business)
-      when 'knowledge_item' then exists (select 1 from public.knowledge_items x where x.id = v and x.business_id = v_business)
-    end;
+    -- one branch per kind: each query is prepared only when its kind is used
+    if kind = 'customer' then v_ok := exists (select 1 from public.customers x where x.id = v and x.business_id = v_business);
+    elsif kind = 'staff' then v_ok := exists (select 1 from public.staff_members x where x.id = v and x.business_id = v_business);
+    elsif kind = 'member' then v_ok := exists (select 1 from public.business_members x where x.user_id = v and x.business_id = v_business);
+    elsif kind = 'call' then v_ok := exists (select 1 from public.calls x where x.id = v and x.business_id = v_business);
+    elsif kind = 'appointment' then v_ok := exists (select 1 from public.appointments x where x.id = v and x.business_id = v_business);
+    elsif kind = 'conversation' then v_ok := exists (select 1 from public.conversations x where x.id = v and x.business_id = v_business);
+    elsif kind = 'record' then v_ok := exists (select 1 from public.crm_records x where x.id = v and x.business_id = v_business);
+    elsif kind = 'restaurant_table' then v_ok := exists (select 1 from public.restaurant_tables x where x.id = v and x.business_id = v_business);
+    elsif kind = 'spam_incident' then v_ok := exists (select 1 from public.spam_incidents x where x.id = v and x.business_id = v_business);
+    elsif kind = 'calendar_connection' then v_ok := exists (select 1 from public.calendar_connections x where x.id = v and x.business_id = v_business);
+    elsif kind = 'knowledge_gap' then v_ok := exists (select 1 from public.knowledge_gaps x where x.id = v and x.business_id = v_business);
+    elsif kind = 'knowledge_item' then v_ok := exists (select 1 from public.knowledge_items x where x.id = v and x.business_id = v_business);
+    else v_ok := null;
+    end if;
     if v_ok is null then
       raise exception 'UNKNOWN_LINK_KIND: % for %', kind, col;   -- a trigger set up wrong fails closed (SEC-9)
     elsif not v_ok then
