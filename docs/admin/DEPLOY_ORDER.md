@@ -547,7 +547,7 @@ turns the stop on.
    owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
-   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `253aa720…`), `zella_payment_stop_notify_due` (`490bb602…` to
+   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `669c5013…`), `zella_payment_stop_notify_due` (`490bb602…` to
    `b5b60ebe…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
