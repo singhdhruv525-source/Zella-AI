@@ -25,16 +25,18 @@ declare s text; d text;
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
     "public.zella_prepaid_bill_advance(uuid)": ["8b42aa1536525b4555eb2b382e8c8200", "aa4673078ae6eb399c5002341a5d7b73"],
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "af2d1a003b0012d80a24aba02bdca9fc"],
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "7597487056525bd3df05840f33e26953"],
     "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8dfda04ec43272776492f455ae1c5a94", "b11546f489443d9d430f41752bf664c9"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
-    "public.zella_prepaid_failed(billing_outbox)": ["27e6de5f0597b9f83173d24a54e9f759", "10580ce6e59dde8a5e073d1de328223d"],
+    "public.zella_prepaid_failed(billing_outbox)": ["27e6de5f0597b9f83173d24a54e9f759", "ed80c9763ef0064dbf7f379d9bc0c230"],
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
-    "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "d0490061a830f97559f4d3662a5f8b1e"],
+    "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
     "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "bd91e74d54e274f5037aa13b32dc45ec"],
-    "public.zella_prepaid_bill_withdraw(uuid,text)": ["4a7ad53a3a448cf6e25762ff66e6898a", "f041dcf23687f155bdfe53f79ef151e4"]
+    "public.zella_prepaid_bill_withdraw(uuid,text)": ["4a7ad53a3a448cf6e25762ff66e6898a", "f041dcf23687f155bdfe53f79ef151e4"],
+    "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
+    "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
   }';
 begin
   if to_regclass('public.prepaid_bills') is not null and exists (select 1 from information_schema.columns where table_schema = 'public'
@@ -69,6 +71,10 @@ drop function if exists public.zella_prepaid_invoice_facts(uuid, text);
 drop function if exists public.zella_prepaid_is_replaced(uuid, text);
 drop function if exists public.zella_prepaid_bill_of_invoice(uuid, text);
 drop function if exists public.zella_stripe_after_prepay_topup_finalize(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_prepay_topup_finalize(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_prepay_topup_item(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_prepay_topup_invoice(public.billing_outbox);
+drop function if exists public.zella_prepaid_topup_owed(uuid);
 drop function if exists public.zella_stripe_after_prepay_topup_item(public.billing_outbox);
 drop function if exists public.zella_stripe_after_prepay_topup_invoice(public.billing_outbox);
 drop function if exists public.zella_stripe_after_extra_end(public.billing_outbox);
@@ -86,6 +92,7 @@ drop function if exists public.zella_prepaid_live_bill(uuid);
 do $$ begin   -- argument type prepaid_bills: only while the table is there
   if to_regclass('public.prepaid_bills') is not null then
     drop function if exists public.zella_prepaid_fully_paid(public.prepaid_bills);
+    drop function if exists public.zella_prepaid_topup_unneeded(public.prepaid_bills);
     drop function if exists public.zella_prepaid_total(public.prepaid_bills);
   end if;
 end $$;

@@ -618,7 +618,12 @@ most often needed:
   bill's total. Inside the last hour the confirm is refused `CHANGE_AFTER_RENEWAL` (lead review of b19171a9: a held
   change would carry a stale quote); the owner changes after the renewal.
   Once the change is paid: unpaid bill = void then v<n+1> on the same row (C1 `replaces`); paid = credit swapped (delete
-  first, never two) and a top-up bill, both needed for the period; lower = refund alert until G-08. R2 runs the same from
+  first, never two) and a top-up bill, both needed for the period; lower = refund alert until G-08. A later change
+  that lowers the total to what was paid withdraws an unpaid top-up (void, or draft then item deleted). A top-up Stripe
+  refuses for good (owner, 5 Dec 2026: the difference is always paid, never given away; the service stays on when the
+  failure is ours, BIL-4): withdrawn, `topup_state` `owed` with the exact amount, urgent alert "Bill this difference",
+  the credit stays at the new total. Billing it again and keeping the new plan's allowances until it is paid is G-38
+  (its own PR, a go-live blocker); until then the renewal grant raises "Owed top-up at renewal: G-38 not built". R2 runs the same from
   a downgrade's schedule and an extra line ending. R4 (owner, 3 Dec) still refuses an extra line with auto pay off, so
   the extra line case reaches the gate only after auto pay was turned on with a paid early bill (consistent with D-144).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought

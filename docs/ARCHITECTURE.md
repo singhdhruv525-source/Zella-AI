@@ -2520,7 +2520,11 @@ line ends (R2), the bill is corrected: unpaid, v<n> is voided and its credit del
 the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
 paid, the credit is swapped for the new total (delete first, never two credits) and a top-up bill is issued for the
 difference (`...:topup_invoice | topup_item | topup_finalize`; the period opens only when both are paid) or, for a lower
-total, an urgent refund alert (G-08). Inside the last hour the renewal invoice carries the difference, and one that
+total, an urgent refund alert (G-08). A later change that lowers the total to what was paid withdraws an unpaid top-up
+(voided, or its draft and then its item deleted). A top-up Stripe refuses for good is withdrawn and recorded `owed` with
+its exact amount, with an urgent alert to bill it; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
+and keeping the new plan's allowances until it is paid is G-38, a go-live blocker; until then each renewal with an
+owed top-up raises "Owed top-up at renewal: G-38 not built". Inside the last hour the renewal invoice carries the difference, and one that
 comes back below 0 raises "renewal over-credited". The owner's invoice list adds `prepaid`, `covers_from`, `replaces`.
 
 ### 17.9 Refunds and cancellation

@@ -21,14 +21,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 loc_build ${ZT_DB:-zpe_changes}
 M=zella_prepaid_changes
 loc_people
-for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes \
-         zella_stripe_embedded_checkout zella_stripe_owner_pay zella_extra_line_money_rules zella_ai_model_gate zella_payment_stop \
-         zella_payment_stop_automations zella_payment_stop_notice zella_payment_stop_renewal zella_prepaid_bills; do
-  apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }
-done
+# defined before the first apply: every exit after loc_build drops the database (CodeAnt on #708)
 fin() { [ -n "${ZT_KEEP:-}" ] && { loc_done; return; }
         "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$DB' and pid <> pg_backend_pid()" > /dev/null
         "${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1; loc_done; }
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes \
+         zella_stripe_embedded_checkout zella_stripe_owner_pay zella_extra_line_money_rules zella_ai_model_gate zella_payment_stop \
+         zella_payment_stop_automations zella_payment_stop_notice zella_payment_stop_renewal zella_prepaid_bills; do
+  apply $f || { bad "needs $f: $(apply_err $f)"; fin; exit 1; }
+done
 q "update public.platform_settings set value = 'true' where key = 'payments_live'" > /dev/null
 stripe_setup() { # business n collection_method period_end_from_now
   local plan_id; plan_id=$(q "select id from public.business_plans where business_id = '$1' order by version desc limit 1")
@@ -299,6 +300,62 @@ OR=$(inv in_OR paid subscription_cycle cus_O sub_O -1500 0 "$EO" price_O:109900 
 [ "$(evt invoice.paid "$OR")" = applied ] \
   && [ "$(nalert "$BO" prepaid_renewal_over_credited)/$(nalert "$BO" prepaid_refund_needed)" = "1/1" ] && [ -n "$(bill "$BO" granted_at)" ] \
   && ok "the renewal comes back below 0: urgent \"renewal over-credited\" and the refund alert; the paid period opens" || bad "O over $(nalert "$BO" prepaid_renewal_over_credited)"
+
+# ---- a paid bill with an unpaid top-up (CodeAnt on #708): the upgrade's $200 top-up, then three endings
+topup_to() { # business letter stage(draft|item|open): the paid $1,099 bill, an upgrade to $1,299 paid, the top-up up to that stage
+  srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$1" "$2" 109900; pay1 "$1" "$2" "in_${2}1" 109900 > /dev/null
+  local c; c=$(upgrade "$1" "$2" "now() - interval '1 day'"); confirm "$1" "$c" > /dev/null
+  sent "$1" prepay_credit_delete "ii_${2}C" '{"deleted":true}' > /dev/null; sent "$1" upgrade "sub_$2" "{\"latest_invoice\":\"in_${2}X\"}" > /dev/null
+  sent "$1" prepay_credit_r "ii_${2}R1" '{"invoice":null}' > /dev/null; paid_change "$1" "$c" "$2" > /dev/null
+  sent "$1" prepay_credit_delete "ii_${2}R1" '{"deleted":true}' > /dev/null; sent "$1" prepay_credit_r "ii_${2}R2" '{"invoice":null}' > /dev/null
+  sent "$1" prepay_topup_invoice "in_${2}T" "{\"status\":\"draft\",\"customer\":\"cus_$2\"}" > /dev/null
+  [ "$3" = draft ] && return; sent "$1" prepay_topup_item "ii_${2}T" "{\"invoice\":\"in_${2}T\"}" > /dev/null
+  [ "$3" = item ] && return; sent "$1" prepay_topup_finalize "in_${2}T" '{"status":"open","total":20000,"amount_due":20000}' > /dev/null; }
+# T: a downgrade back to $1,099 after the top-up is open: the top-up is no longer owed, so it is voided
+BT=$(newbiz Teak T '5 days'); topup_to "$BT" T open
+[ "$(bill "$BT" "topup_state || '|' || topup_amount_minor")" = "open|20000" ] || bad "T setup $(bill "$BT" "topup_state")"
+TP=$(q "insert into public.business_plans select (jsonb_populate_record(null::public.business_plans, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(),
+     'version', p.version + 1, 'idempotency_key', 'g23t-' || p.id, 'price_cents', 109900))).* from public.business_plans p where p.business_id = '$BT' order by version desc limit 1 returning id")
+q "select public.zella_stripe_link_add('price_T0', 'price', '$BT', false, 'plan_price', '$TP', 109900)" > /dev/null
+TD=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, created_by, reason)
+        select '$BT', s.id, (select id from public.business_plans where business_id = '$BT' and id <> '$TP' order by version desc limit 1), '$TP', 'down', 'preparing', '${U}07', 'Test downgrade'
+          from public.subscriptions s where s.business_id = '$BT' returning id")
+q "select public.zella_billing_outbox_add('$BT', 'schedule', 'downgrade:$TD:phases', 'POST', '/v1/subscription_schedules/sub_sched_T', '{}', 'plan_change', '$TD')" > /dev/null
+sent "$BT" schedule sub_sched_T '{}' > /dev/null
+sent "$BT" prepay_credit_delete ii_TR2 '{"deleted":true}' > /dev/null; sent "$BT" prepay_credit_r ii_TR3 '{"invoice":null}' > /dev/null
+[ "$(bill "$BT" "status || '|' || total_minor || '|' || credit_status")" = "paid|109900|placed" ] \
+  && [ "$(cmd "$BT" prepay_void "method || ' ' || path || ' ' || idempotency_key")" = "POST /v1/invoices/in_TT/void prepay_void:in_TT" ] \
+  && ok "a downgrade after the top-up opened: the period now costs what was paid, so the top-up is voided, never left payable" \
+  || bad "T $(bill "$BT" "status || '|' || coalesce(total_minor::text,'-') || '|' || credit_status || '|' || topup_state") $(ncmd "$BT" prepay_void)"
+sent "$BT" prepay_void in_TT '{"status":"void"}' > /dev/null
+[ "$(q "select topup_state || '|' || invoice_state || '|' || public.zella_prepaid_fully_paid(p) from public.prepaid_bills p where business_id = '$BT'")" = "void|open|true" ] \
+  && ok "then the top-up is void, the paid bill untouched, and the bill counts as fully paid" || bad "T after $(q "select topup_state || '|' || invoice_state from public.prepaid_bills where business_id = '$BT'")"
+# W: the business cancels while the top-up is a draft with its item: only the top-up's draft is deleted, then its item
+BW=$(newbiz Willow W '5 days'); topup_to "$BW" W item
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BW'" > /dev/null
+[ "$(cmd "$BW" prepay_draft_delete "method || ' ' || path")" = "DELETE /v1/invoices/in_WT" ] || bad "W draft delete $(ncmd "$BW" prepay_draft_delete)"
+sent "$BW" prepay_draft_delete in_WT '{"deleted":true}' > /dev/null
+[ "$(bill "$BW" "topup_state || '|' || invoice_state || '|' || stripe_invoice_id")" = "void|open|in_W1" ] \
+  && [ "$(cmd "$BW" prepay_item_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_WT prepay_item_delete:ii_WT" ] \
+  && ok "the top-up's draft deleted: the top-up is void, the paid bill's own invoice untouched, and the top-up's item deleted too" \
+  || bad "W $(bill "$BW" "topup_state || '|' || invoice_state") $(ncmd "$BW" prepay_item_delete)"
+# K: Stripe refuses the top-up's finalize for good (owner, 5 Dec 2026: the difference is always paid, the service stays on
+# for our failure; billing it again is G-38): the top-up withdrawn and recorded as owed, an urgent alert with the amount
+BK=$(newbiz Kauri K '5 days'); topup_to "$BK" K item
+refused "$BK" prepay_topup_finalize > /dev/null
+[ "$(bill "$BK" "topup_state || '|' || topup_amount_minor || '|' || credit_status")" = "owed|20000|placed" ] && [ "$(nalert "$BK" prepaid_topup_owed)" = 1 ] \
+  && [[ "$(q "select title || ' ' || coalesce(detail, '') from public.platform_alerts where kind = 'prepaid_topup_owed' and business_id = '$BK'")" == *'$200.00'* ]] \
+  && [ "$(cmd "$BK" prepay_draft_delete "method || ' ' || path")" = "DELETE /v1/invoices/in_KT" ] \
+  && ok "the top-up's finalize refused: withdrawn, recorded as owed (\$200), an urgent alert with the amount; the credit stays" \
+  || bad "K $(bill "$BK" "topup_state || '|' || credit_status") $(nalert "$BK" prepaid_topup_owed) $(ncmd "$BK" prepay_draft_delete)"
+sent "$BK" prepay_draft_delete in_KT '{"deleted":true}' > /dev/null
+[ "$(bill "$BK" "topup_state || '|' || invoice_state")/$(cmd "$BK" prepay_item_delete path)" = "owed|open//v1/invoiceitems/ii_KT" ] \
+  && ok "its draft deleted, then its item; still owed" || bad "K after $(bill "$BK" "topup_state || '|' || invoice_state")"
+move "$BK" '-10 minutes'; EK=$(bill "$BK" "extract(epoch from period_start)::bigint")
+[ "$(stop "$BK" stopped)" = false ] && ok "our failure never stops the service: not stopped at the renewal moment (BIL-4)" || bad "K stop"
+[ "$(evt invoice.paid "$(inv in_KR paid subscription_cycle cus_K sub_K 0 0 "$EK" price_K2:129900 item:ii_KR2:-129900)")" = applied ] \
+  && [ "$(nalert "$BK" prepaid_topup_owed_renewal)" = 1 ] \
+  && ok "the \$0 renewal with an owed top-up raises the urgent alert \"owed top-up at renewal: G-38 not built\"" || bad "K renewal $(nalert "$BK" prepaid_topup_owed_renewal)"
 
 # ---- server only, and the rollback guard
 while read -r f; do
