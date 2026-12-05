@@ -554,3 +554,62 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Server writer links, part 1 (tenant isolation group G3: F-02, F-04, F-09, F-15, F-16; owner ordered, 5 Dec 2026)
+
+`sql/zella_tenant_writer_links.sql` is built, not applied. Knowledge questions, knowledge answers, spam block list
+entries and timeline rows, blocked times and callbacks can link only to a call, customer, appointment, knowledge item or
+question, spam incident or calendar connection of their own business (`TEN-5`): one composite foreign key per link and
+the shared guard `zella_tenant_link_guard` (trigger `zz_tenant_links`), which learns the new link kinds and refuses
+any other business's record with `TENANT_MISMATCH`. It does not depend on `sql/zella_callback_call_tenant_fk.sql`: both
+add `calls_business_id_id_key` with the same definition when it is missing, either may go first, and each rollback
+drops it only when no other foreign key uses it (roll back in reverse order). Each step needs the owner's approval on
+its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: run the check below. It lists each link that has a row naming a record of another
+   business or a record that does not exist, with both counts. It must list nothing. Any line: stop and show the
+   owner the rows (the second query, with that link's table, column and parent); they are reviewed by a person and
+   never rewritten by the migration (`DB-5`). The migration runs the same check itself and stops with
+   `REVIEW_NEEDED`, changing nothing.
+
+   <!-- writer-links-1-check -->
+   ```sql
+   select l.link, count(*) filter (where l.parent_business is not null and l.parent_business is distinct from l.business_id) as other_business,
+          count(*) filter (where l.parent_business is null) as missing
+     from (select 'knowledge_gaps.call_id' link, g.business_id, p.business_id parent_business from public.knowledge_gaps g left join public.calls p on p.id = g.call_id where g.call_id is not null
+           union all select 'knowledge_gaps.customer_id', g.business_id, p.business_id from public.knowledge_gaps g left join public.customers p on p.id = g.customer_id where g.customer_id is not null
+           union all select 'knowledge_gaps.knowledge_item_id', g.business_id, p.business_id from public.knowledge_gaps g left join public.knowledge_items p on p.id = g.knowledge_item_id where g.knowledge_item_id is not null
+           union all select 'knowledge_items.gap_id', k.business_id, p.business_id from public.knowledge_items k left join public.knowledge_gaps p on p.id = k.gap_id where k.gap_id is not null
+           union all select 'spam_list_entries.incident_id', e.business_id, p.business_id from public.spam_list_entries e left join public.spam_incidents p on p.id = e.incident_id where e.incident_id is not null
+           union all select 'spam_incident_events.incident_id', e.business_id, p.business_id from public.spam_incident_events e left join public.spam_incidents p on p.id = e.incident_id
+           union all select 'blocked_times.connection_id', b.business_id, p.business_id from public.blocked_times b left join public.calendar_connections p on p.id = b.connection_id where b.connection_id is not null
+           union all select 'callbacks.appointment_id', c.business_id, p.business_id from public.callbacks c left join public.appointments p on p.id = c.appointment_id where c.appointment_id is not null) l
+    where l.parent_business is null or l.parent_business is distinct from l.business_id
+    group by l.link order by l.link;
+   ```
+
+   ```sql
+   -- one link at a time, for example knowledge_gaps.call_id -> calls
+   select c.id, c.business_id, c.call_id, p.business_id as parent_business_id
+     from public.knowledge_gaps c left join public.calls p on p.id = c.call_id
+    where c.call_id is not null and (p.id is null or p.business_id <> c.business_id)
+    limit 100;
+   ```
+2. Apply `sql/zella_tenant_writer_links.sql` (read committed; it takes the schema change lock), outside busy hours.
+   Writes to the six tables wait for its whole transaction. Each new unique key `(business_id, id)` builds an index
+   while its table is locked against writes: `calls`, `customers` and `appointments` are live tables (the call path and
+   booking wait), which takes longer the more rows there are; check `select count(*) from public.calls;` (and
+   customers, appointments) read only first. Nothing is refused; writes only wait. Verify: `select count(*) from
+   pg_constraint where convalidated and conname in ('knowledge_gaps_business_call_fkey',
+   'knowledge_gaps_business_customer_fkey', 'knowledge_gaps_business_item_fkey', 'knowledge_items_business_gap_fkey',
+   'spam_list_entries_business_incident_fkey', 'spam_incident_events_business_incident_fkey',
+   'blocked_times_business_connection_fkey', 'callbacks_business_appointment_fkey');` returns `8`, and
+   `select md5(pg_get_functiondef('public.zella_tenant_link_guard()'::regprocedure));` (with
+   `set search_path = public, pg_catalog`) returns `d9986374cebc9bdb57cc5801653a9c15` (production's today:
+   `e192ecafa46d8ce2f96e9a77571e92ba`).
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_tenant_writer_links_rollback.sql ...` (refuses if
+   anything it added changed since, or while a later file's trigger uses one of the new link kinds; restores
+   production's guard and triggers, drops the keys and indexes).
+
+Tests: `tests/tenant_writer_links/run.sh`, `tests/tenant_isolation/suite/writer_links_test.sql` (in
+`tests/tenant_isolation/suite.sh`).
