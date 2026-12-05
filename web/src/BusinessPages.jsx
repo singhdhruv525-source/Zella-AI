@@ -17,6 +17,7 @@ import { BookingPanel } from "./BookingPanel";
 import { todayConfig } from "./todayConfig";
 import { humanize } from "./copy/labels";
 import { formatPhone, formatTimeZone, phoneMatches } from "./lib/format";
+import { PAYMENT_STOP_READ_ONLY } from "./paymentStop";
 
 // The rest of the business app: Leads, People (Patients / Customers / Clients…),
 // Calendar, Calls, Messages, AI Receptionist, Automations, Team and Settings.
@@ -252,7 +253,7 @@ export function BlockTimeModal({ workspace, staff = [], defaultStaffId = "", def
   );
 }
 
-function BlockDetail({ block, who, tz, onClose, onChanged, onNotice }) {
+function BlockDetail({ block, who, tz, canEdit = true, onClose, onChanged, onNotice }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
@@ -270,7 +271,7 @@ function BlockDetail({ block, who, tz, onClose, onChanged, onNotice }) {
       description={block.all_day ? `${formatDay(block.start_time, tz)} to ${formatDay(new Date(new Date(block.end_time).getTime() - 60000), tz)}, all day` : `${formatLongDate(block.start_time, tz)}, ${formatTime(block.start_time, tz)} to ${formatTimeYours(block.end_time, tz)}`}
       onClose={onClose}
       busy={busy}
-      footer={<button type="button" className="ba-btn danger-outline" disabled={busy} onClick={remove}>Remove block</button>}
+      footer={canEdit ? <button type="button" className="ba-btn danger-outline" disabled={busy} onClick={remove}>Remove block</button> : null}
     >
       <div className="ba-detail">
         {error && <div className="ba-banner error">{error}</div>}
@@ -347,8 +348,11 @@ function AgendaList({ days, appts, people, staffName, tz, term, cfg, onOpen }) {
   );
 }
 
-export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpenPerson }) {
+// stopped: the failed payment stop is enforced (R12e), so the database refuses members' writes (R12b): booking, blocking
+// and moving are hidden here, as the shell's add and book actions are, and the banner says why (UX-3, UX-1).
+export function CalendarPage({ workspace, industry, stopped = false, refreshKey, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
+  const canEdit = !stopped;
   const term = makeTerm(workspace);
   const [view, setView] = useState("week");
   const [anchor, setAnchor] = useState(0); // whole days from today
@@ -552,8 +556,8 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
           <Icon name="filter_list" size="sm" />Filter{(statusFilter !== "all" ? 1 : 0) + (who !== "all" ? 1 : 0) ? ` (${(statusFilter !== "all" ? 1 : 0) + (who !== "all" ? 1 : 0)})` : ""}
         </button>
         <span className="cal-grow" />
-        <button type="button" className="ba-btn" onClick={() => setBlocking(true)}><Icon name="block" size="sm" /><span>Block time</span></button>
-        <button type="button" className="ba-btn primary" onClick={() => setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who })}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>
+        {canEdit && <button type="button" className="ba-btn" onClick={() => setBlocking(true)}><Icon name="block" size="sm" /><span>Block time</span></button>}
+        {canEdit && <button type="button" className="ba-btn primary" onClick={() => setBooking({ date: a.dateStr, time: "09:00", staffId: who === "all" ? "" : who })}><Icon name="add" size="sm" /><span>New {term("appointment").toLowerCase()}</span></button>}
       </div>
       {filtersOpen && (
         <div className="cal-filters" role="group" aria-label="Filters">
@@ -609,17 +613,17 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
       ) : (
         <TimeGrid
           columns={columns} tz={tz} startMin={startMin} endMin={endMin} people={people} staffName={staffName}
-          now={now} term={term("appointment")} showStaff={view !== "staff"} guestWord={cfg.guests ? term("customers").toLowerCase() : null}
-          onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={bookAt} onMove={dropAppt}
+          now={now} term={canEdit ? term("appointment") : null} showStaff={view !== "staff"} guestWord={cfg.guests ? term("customers").toLowerCase() : null}
+          onOpen={setOpen} onOpenBlock={setOpenBlock} onBook={canEdit ? bookAt : undefined} onMove={canEdit ? dropAppt : undefined}
         />
       )}
       {!loading && data && total === 0 && !blocks.length && view !== "agenda" && (
-        <Empty title={`No ${term("appointments").toLowerCase()} here`}>Click an empty time to book one, or let your AI receptionist fill the calendar.</Empty>
+        <Empty title={`No ${term("appointments").toLowerCase()} here`}>{canEdit ? "Click an empty time to book one, or let your AI receptionist fill the calendar." : PAYMENT_STOP_READ_ONLY}</Empty>
       )}
 
       {open && (
         <BookingPanel
-          workspace={workspace} industry={industry} appt={open} person={people[open.customer_id]} staff={staff} blocks={data?.blocks ?? []} tz={tz} term={term}
+          workspace={workspace} industry={industry} stopped={stopped} appt={open} person={people[open.customer_id]} staff={staff} blocks={data?.blocks ?? []} tz={tz} term={term}
           onClose={() => setOpen(null)}
           onChanged={() => { setOpen(null); reload(); }}
           onNotice={onNotice}
@@ -627,7 +631,7 @@ export function CalendarPage({ workspace, industry, refreshKey, onNotice, onOpen
         />
       )}
       {openBlock && (
-        <BlockDetail block={openBlock} who={openBlock.staff_id ? staffName[openBlock.staff_id] : openBlock.resource_id ? "A room, chair or bay" : "Whole business"} tz={tz} onClose={() => setOpenBlock(null)} onChanged={() => { setOpenBlock(null); reload(); }} onNotice={onNotice} />
+        <BlockDetail block={openBlock} canEdit={canEdit} who={openBlock.staff_id ? staffName[openBlock.staff_id] : openBlock.resource_id ? "A room, chair or bay" : "Whole business"} tz={tz} onClose={() => setOpenBlock(null)} onChanged={() => { setOpenBlock(null); reload(); }} onNotice={onNotice} />
       )}
       {blocking && (
         <BlockTimeModal
