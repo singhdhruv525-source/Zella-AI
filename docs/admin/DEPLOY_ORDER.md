@@ -609,8 +609,9 @@ turns the stop on.
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
-later part still asks the check). It refuses while the switch is on or
-a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
+later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
+request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
+first. R12a's keeps `payment_stop_events` when it has rows.
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 
