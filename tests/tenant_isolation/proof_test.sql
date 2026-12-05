@@ -253,27 +253,33 @@ reset role;
 -- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key (the target,
 -- REQ-DB-ISO-03, is a composite foreign key; a link that only a trigger checks, such as appointments.record_id through
 -- zella_appointment_record_trg, is still counted, and the message says how many of them have such a trigger); and uuid[]
--- link columns with no same-business guard. A uuid[] column on appointments (resource_ids, crew_staff_ids, table_ids) is probed by behavior: an appointment
--- of A naming B's resource, staff member or table must be refused with a tenant code. Any other uuid[] column needs an
--- enabled trigger whose function reads both that column and business_id (it has no behavior probe yet, so a column with
--- no such trigger is counted). Not counted: business_id itself, user and
+-- link columns that don't refuse another business's IDs. Every uuid[] link column is probed by behavior
+-- (appointments.resource_ids, crew_staff_ids and table_ids, table_combinations.table_ids, recurring_plans.resource_ids):
+-- a row of A naming B's resource, staff member or table must be refused with a tenant code. A uuid[] column this file
+-- has no probe for is counted as not verified. Not counted: business_id itself, user and
 -- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
 -- causation_id; see the audit's appendix A).
-do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; begin
+do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_probe int := 0; v_probe text := ''; c text; v text; v_probed text[] := '{}'; begin
   -- behavior probes for appointments' uuid[] links: B's resource, staff member and table, each on a new appointment of A
   insert into public.resources (id, business_id, name, kind) values ('7a000000-0000-4000-8000-0000000009cb', '7a000000-0000-4000-8000-00000000000b', 'zti B room', 'room');
   insert into public.staff_members (id, business_id, name) values ('7a000000-0000-4000-8000-0000000009db', '7a000000-0000-4000-8000-00000000000b', 'zti B staff');
   insert into public.restaurant_tables (id, business_id, name, max_party) values ('7a000000-0000-4000-8000-0000000009eb', '7a000000-0000-4000-8000-00000000000b', 'zti B table', 4);
-  foreach c in array array['resource_ids', 'crew_staff_ids', 'table_ids'] loop
-    v := case c when 'resource_ids' then '7a000000-0000-4000-8000-0000000009cb' when 'crew_staff_ids' then '7a000000-0000-4000-8000-0000000009db'
-                else '7a000000-0000-4000-8000-0000000009eb' end;
+  insert into public.restaurant_tables (id, business_id, name, max_party) values ('7a000000-0000-4000-8000-0000000009ea', '7a000000-0000-4000-8000-00000000000a', 'zti A table', 4);
+  -- one behavior probe per uuid[] link column: a row of A naming B's resource, staff member or table must be refused
+  for c, v in select * from (values
+      ('appointments.resource_ids', format('insert into public.appointments (business_id, title, start_time, end_time, resource_ids) values (%L, %L, now() + interval ''9 days'', now() + interval ''9 days 1 hour'', array[%L::uuid])', '7a000000-0000-4000-8000-00000000000a', 'zti probe', '7a000000-0000-4000-8000-0000000009cb')),
+      ('appointments.crew_staff_ids', format('insert into public.appointments (business_id, title, start_time, end_time, crew_staff_ids) values (%L, %L, now() + interval ''9 days'', now() + interval ''9 days 1 hour'', array[%L::uuid])', '7a000000-0000-4000-8000-00000000000a', 'zti probe', '7a000000-0000-4000-8000-0000000009db')),
+      ('appointments.table_ids', format('insert into public.appointments (business_id, title, start_time, end_time, table_ids) values (%L, %L, now() + interval ''9 days'', now() + interval ''9 days 1 hour'', array[%L::uuid])', '7a000000-0000-4000-8000-00000000000a', 'zti probe', '7a000000-0000-4000-8000-0000000009eb')),
+      ('table_combinations.table_ids', format('insert into public.table_combinations (business_id, table_ids, min_party, max_party) values (%L, array[%L::uuid, %L::uuid], 2, 4)', '7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000009ea', '7a000000-0000-4000-8000-0000000009eb')),
+      ('recurring_plans.resource_ids', format('insert into public.recurring_plans (business_id, title, frequency, weekday, start_at, starts_on, resource_ids) values (%L, %L, %L, 1, %L, current_date, array[%L::uuid])', '7a000000-0000-4000-8000-00000000000a', 'zti probe', 'weekly', '09:00', '7a000000-0000-4000-8000-0000000009cb'))
+    ) x(col, stmt) loop
     begin
-      execute format('insert into public.appointments (business_id, title, start_time, end_time, %I) values ($1, $2, $3, $4, array[$5::uuid])', c)
-        using '7a000000-0000-4000-8000-00000000000a'::uuid, 'zti probe ' || c, now() + interval '9 days', now() + interval '9 days 1 hour', v;
-      n_probe := n_probe + 1; v_probe := v_probe || ' appointments.' || c || ' accepted B''s ID;';
+      execute v;
+      n_probe := n_probe + 1; v_probe := v_probe || ' ' || c || ' accepted B''s ID;';
     exception when others then
-      if not public.zti_is_refusal(sqlstate, sqlerrm) then n_probe := n_probe + 1; v_probe := v_probe || ' appointments.' || c || ': ' || sqlstate || ' (not a tenant refusal);'; end if;
+      if not public.zti_is_refusal(sqlstate, sqlerrm) then n_probe := n_probe + 1; v_probe := v_probe || ' ' || c || ': ' || sqlstate || ' (not a tenant refusal);'; end if;
     end;
+    v_probed := v_probed || c;
   end loop;
   with tenant as (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
                    where n.nspname = 'public' and c.relkind = 'r'
@@ -304,17 +310,16 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; n_trig int; n_arr int; n_
                           where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A') and p.prosrc ~ ('\m' || a.attname || '\M'))),
          -- uuid[] links (resource_ids, crew_staff_ids, table_ids ...) can't have a foreign key: each needs a same-business
          -- guard trigger on its table whose function reads that column (CodeAnt on #709)
-         (select count(*) from pg_attribute a
+         -- a uuid[] link column with no behavior probe in this file is counted as not verified: a trigger's source text
+         -- is never taken as proof (CodeAnt on #709)
+         (select count(*) from pg_attribute a join pg_class t on t.oid = a.attrelid
            where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid[]'::regtype
-             and not (a.attrelid = 'public.appointments'::regclass and a.attname in ('resource_ids', 'crew_staff_ids', 'table_ids'))
-             and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled in ('O', 'A')
-                                and p.prosrc ~ ('\m' || a.attname || '\M') and p.prosrc ~ '\mbusiness_id\M'))
+             and not ((t.relname || '.' || a.attname) = any (v_probed)))
     into n_single, n_badcomp, n_nofk, n_trig, n_arr;
   n_arr := n_arr + n_probe;
   insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
     n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK (' || n_trig || ' of them have a trigger that reads the column; the target is a composite FK), '
-    || n_arr || ' uuid[] link columns with no guard' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end);
+    || n_arr || ' uuid[] link columns not refusing another business''s IDs or not probed' || case when v_probe <> '' then ' (probes:' || v_probe || ')' else '' end);
 end $$;
 
 -- F-11 (TEN-12): an inbound email to an address no business owns is kept in quarantine and alerted, not dropped. The
