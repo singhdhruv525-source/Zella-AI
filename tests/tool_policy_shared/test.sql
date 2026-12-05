@@ -211,6 +211,39 @@ begin
   assert (select count(*) from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550132'), public.zella_digits('+15555550133')) and reason = 'needs_human') = 2,
     'the follow up was not queued';
 
+  -- review 6200608422: a refused transfer never overwrites an open emergency callback's summary or call. A's caller
+  -- reported an emergency on zt-call-a3 (callback "EMERGENCY - Smoke in the hall", urgent); the same caller then asks
+  -- for a person, on that call and on a new one: the emergency callback keeps its words, call and priority, and the
+  -- request is added as a note
+  r := public.zella_ai_voice('zt-call-a3', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "customer_requests_human", "phone": "+15555550105"}');
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f2000000-0000-0000-0000-00000000000a', 'inbound', 'answered', 'zt-call-a5', '+15555550105');
+  r := public.zella_ai_voice('zt-call-a5', 'f2000000-0000-0000-0000-00000000000a', 'transfer', '{"reason": "customer_requests_human", "phone": "+15555550105"}');
+  assert r ->> 'status' = 'no_one_available', 'a5: ' || r::text;
+  assert (select count(*) from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550105')
+            and reason = 'needs_human' and status not in ('completed', 'cancelled')) = 1, 'more than one open hand over callback for the emergency caller';
+  assert exists (select 1 from public.callbacks b join public.calls c on c.id = b.call_id
+                  where b.business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(b.contact_number) = public.zella_digits('+15555550105')
+                    and c.external_call_id = 'zt-call-a3' and b.summary like 'EMERGENCY - Smoke in the hall%' and b.priority = 'urgent'),
+    'the emergency callback lost its summary, call or priority: ' || (select coalesce(summary, 'null') || ' / ' || priority from public.callbacks
+       where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550105') limit 1);
+  assert exists (select 1 from public.callbacks where business_id = 'f2000000-0000-0000-0000-00000000000a' and public.zella_digits(contact_number) = public.zella_digits('+15555550105')
+                   and note like '%asked for a person%'), 'the hand over request was not added as a note';
+
+  -- review 6200608422: a late emergency action never replaces an outcome the provider already reported (F passes
+  -- calls to a person; its emergency would set the call up for a transfer)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status) values
+    ('f2000000-0000-0000-0000-00000000000f', 'inbound', 'answered', 'zt-call-f3', '+15555550136', 'connected'),
+    ('f2000000-0000-0000-0000-00000000000f', 'inbound', 'answered', 'zt-call-f4', '+15555550137', 'failed');
+  r := public.zella_ai_voice('zt-call-f3', 'f2000000-0000-0000-0000-00000000000f', 'emergency', '{"phone": "+15555550136", "caller_number": "+15555550136", "summary": "Gas smell"}');
+  r := public.zella_ai_voice('zt-call-f4', 'f2000000-0000-0000-0000-00000000000f', 'emergency', '{"phone": "+15555550137", "caller_number": "+15555550137", "summary": "Gas smell"}');
+  assert (select string_agg(external_call_id || '=' || transfer_status, ',' order by external_call_id) from public.calls where external_call_id in ('zt-call-f3', 'zt-call-f4'))
+         = 'zt-call-f3=connected,zt-call-f4=failed', 'a late emergency replaced a reported outcome: '
+         || (select string_agg(external_call_id || '=' || coalesce(transfer_status, 'null'), ',') from public.calls where external_call_id in ('zt-call-f3', 'zt-call-f4'));
+  -- control: a call with no outcome yet is still set up for the transfer
+  r := public.zella_ai_voice('zt-call-f5', 'f2000000-0000-0000-0000-00000000000f', 'emergency', '{"phone": "+15555550138", "caller_number": "+15555550138", "summary": "Gas smell"}');
+  assert exists (select 1 from public.calls where external_call_id = 'zt-call-f5' and transfer_status = 'attempted'), 'an emergency with no outcome yet was not set up for the transfer';
+
   -- B's message goes through
   r := public.zella_ai_voice(null, 'f2000000-0000-0000-0000-00000000000b', 'message', '{"phone": "+15555550101", "message": "Call me"}');
   assert coalesce(r ->> 'status', '') <> 'not_available', 'B refused: ' || r::text;

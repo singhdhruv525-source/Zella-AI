@@ -231,12 +231,15 @@ step 2 (AI-15).
    switched off "pass calls to a person" (owner decision D-81, 4 Dec 2026): it is recorded and alerted, and nobody is
    connected, also at the provider's destination check. With passing calls on and the business closed, an emergency
    still tries the on call person (owner decision D-83); if nobody answers, the email, the pop-up and the callback
-   remain. If `sql/zella_transfer_numbers_us.sql` is to be applied too, apply it first: it refuses after this file.
+   remain. If `sql/zella_transfer_numbers_us.sql` or `sql/zella_contact_window.sql` is to be applied too, apply it
+   first: each refuses after this file.
    A draft saved in the minutes around this step can still carry an edited emergency flag; it is dormant while
    emergencies are always on, so check a draft staged then before publishing it ahead of a rollback.
    Verify: `select public.zella_emergencies_always_on();` returns true, and
    `select public.zella_tool_refusal(id, 'report_emergency') from public.businesses limit 5;` returns only nulls.
-3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. It drops `zella_emergencies_always_on`,
+3. Rollback, if needed: `sql/rollback/zella_tool_policy_shared_rollback.sql`. While an emergency call is still in
+   progress for a business whose old emergency setting is off, it stops with ROLLBACK_BLOCKED and changes nothing (the
+   old destination check would honor that call's emergency marker); run it again once those calls have ended. It drops `zella_emergencies_always_on`,
    so the screens show the switch again and the business's stored setting decides again, matching what the server then
    does (open screens after a reload or when their window comes back into view). The web app can stay; no data needs
    changing either way.
