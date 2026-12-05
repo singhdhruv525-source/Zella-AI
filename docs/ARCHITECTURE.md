@@ -3550,7 +3550,10 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 ### 23.3 Rulebook alignment
 
 `ZELLA_VOICE_RULES.md` is aligned with this document on the owner's instruction. The two must always agree; a change
-to one updates the other in the same pull request.
+to one updates the other in the same pull request. Only the owner changes the rulebook, so an owner decision recorded
+here that the rulebook does not reflect yet (several in §23.1g) comes with proposed rule wording in `docs/DECISIONS.md`
+("Proposed rulebook updates"). Those proposals are not rules until the owner approves them and puts them in the
+rulebook; until then the decision itself is recorded here and in `docs/DECISIONS.md`, and the rulebook text is unchanged.
 
 ---
 
