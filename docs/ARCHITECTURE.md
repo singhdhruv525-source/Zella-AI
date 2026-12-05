@@ -3462,6 +3462,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-180 | A failed call report is never dropped: with a known number, the urgent callback task is created for that business and the unknown call ID recorded for investigation; with no number, a platform alert. | §11, `TEN-12` |
 | D-181 | A Zella Voice admin may not move an existing business Admin down; only the business owner changes an Admin's role. Adds to D-173. | REQ-LC-06 |
 | D-182 | An upgrade's prorated difference is always paid. If Stripe permanently refuses the top-up bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once paid (D-161, `BIL-4`). | §17 |
+| D-183 | Only the business owner may deactivate a business Admin; Zella Voice admins can't (extends D-173, D-181). Its own small pull request, not built yet. | REQ-LC-06, §27 |
+| D-184 | A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions by Zella Voice staff; the full identity stays in Zella Voice's own audit. Not built yet. | §18, `TEN-6` |
 
 ### 23.3 Rulebook alignment
 

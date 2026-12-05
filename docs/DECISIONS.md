@@ -201,6 +201,8 @@ Not found (no record anywhere).
 | [D-180](#d-180) | 5 Dec 2026 | Decided | A failed call report is never dropped (F-17) | not built yet |
 | [D-181](#d-181) | 5 Dec 2026 | Decided | Zella Voice admins can't move a business Admin down | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
+| [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
+| [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
 
 ## Each decision
 
@@ -931,6 +933,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-182
 
 **A failed top-up bill for an upgrade.** The customer always pays the prorated difference for an upgrade. If Stripe permanently refuses the top-up bill, the upgrade is not granted for free: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Goes with D-161 and BIL-4. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4, BIL-8, OBS-2; not built; payments PR)_ Owner's words: "pro rata will calculate that on the basis of that he needs too pay rest of the amount" (5 Dec 2026).
+
+### D-183
+
+**Only the business owner deactivates a business Admin.** Only the business owner may deactivate a business Admin; Zella Voice admins can't. Extends D-173 and D-181. To be built as its own small pull request after the current pull requests are closed. _(5 Dec 2026; Decided; rules: TEN-9, SEC-18; its own small PR, not built yet)_
+
+### D-184
+
+**Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
 
 ## Needs a number or conflicts
 
