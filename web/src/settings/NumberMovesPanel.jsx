@@ -26,7 +26,8 @@ export default function NumberMovesPanel({ w }) {
   const [done, setDone] = useState("");
   if (!may) return null;
   const moves = state.data ?? [];
-  if (state.error) return <Banner tone="error">{state.error} <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner>;
+  // a confirmed stop stays said even when the refresh after it fails (UX-2)
+  if (state.error) return <>{done && <Banner tone="success">{done}</Banner>}<Banner tone="error">{state.error} <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner></>;
   if (state.loading && !state.data) return <Loading />;
   if (!moves.length) return done ? <Banner tone="success">{done}</Banner> : null;
   return (

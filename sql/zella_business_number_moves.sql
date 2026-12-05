@@ -4,8 +4,9 @@
 --   cancel a move; the business whose number it is had no way to see or stop it, although M8 tells it to. Now:
 --   1. number_moves gets stopped_at and stopped_by (both empty unless the business stopped the move; a stopped move is
 --      always cancelled: check number_moves_stopped).
---   2. zella_business_number_moves(p_business): the open moves (prepared or approved) of this business's own numbers,
---      for its active owners and admins (two step sign in once set up): the number, the state, when the hold ends,
+--   2. zella_business_number_moves(p_business): every open move (prepared or approved) of this business's own numbers
+--      (one per number at most, so none is cut off), for its active owners and admins (two step sign in once set up):
+--      the number, the state, when the hold ends and whether it is still on by the server's clock (on_hold),
 --      when consent was recorded and the consent note. Never the receiving business: not its name, not its id (TEN-8);
 --      a consent note that names it is left out (null), with the same rule as the M8 email.
 --   3. zella_business_number_move_stop(p_move, p_reason): the business is the one the move takes the number FROM (read
@@ -48,7 +49,7 @@ begin
   end if;
   for f in select * from (values
       ('public.zella_number_move_note_names_receiver(text,uuid)', '2d9c5164e33fec673a1d655a1de9110b'),
-      ('public.zella_business_number_moves(uuid)', '2e9792b7a7f5548969a4dc56c057dec0'),
+      ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
       ('public.zella_business_number_move_stop(uuid,text)', '0d1807fed362c1fcbb38e43195327d81')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
@@ -88,12 +89,13 @@ begin
     raise exception 'NOT_ALLOWED';
   end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
+  -- every open move: one per number at most (MOVE_OPEN), so the list is bounded by the business's numbers; on_hold is
+  -- the server's clock, never the device's
   return coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'number', m.e164, 'status', m.status, 'hold_until', m.hold_until,
-      'consent_at', m.consent_at,
+      'on_hold', m.status = 'approved' and m.hold_until is not null and m.hold_until > now(), 'consent_at', m.consent_at,
       'consent_note', case when public.zella_number_move_note_names_receiver(m.consent_note, m.to_business) then null else m.consent_note end,
       'created_at', m.created_at) order by m.created_at desc)
-    from (select * from public.number_moves where from_business = p_business and status in ('prepared', 'approved')
-           order by created_at desc limit 20) m), '[]'::jsonb);
+    from public.number_moves m where m.from_business = p_business and m.status in ('prepared', 'approved')), '[]'::jsonb);
 end $$;
 
 create or replace function public.zella_business_number_move_stop(p_move uuid, p_reason text default null) returns jsonb
