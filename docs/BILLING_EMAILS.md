@@ -80,7 +80,7 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
 | D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
-| D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
+| D3 | Retry failed | each failed retry (days 2, 3, 4), with automatic payment on | attempt number, how many automatic tries are left and when the next one is, that service is stopped until the bill is paid only while the stop is enforced (as D1, D-63), pay link; never a countdown to a pause | M |
 | D4 | Final notice (owner decision D-197, 5 Dec 2026) | the day before Stripe's last automatic retry on the card, **only when automatic payment is on**; never sent with it off or unknown | "we try your card one last time tomorrow", pay link; never "service pauses tomorrow" | M |
 | D5 | Service paused (built today; retired with the 5-day pause, D-63: D1 says service stopped) | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |

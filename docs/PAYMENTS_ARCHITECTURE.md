@@ -399,8 +399,8 @@ sequenceDiagram
     WK->>ST: create and finalize v2 (the new plan's price, due on the renewal date)
     ST-->>DB: invoice.finalized → email "Your new plan bill, it replaces the earlier one"
   else Stripe refused: v1 was paid a moment before
-    ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided, v1's credit is kept (never deleted)
-    DB->>DB: the difference: a new bill for the extra (key prepay:{sub}:{period}:diff) or the excess raised to a Zella Voice owner to refund (urgent alert)
+    ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided, v1's credit stays in place for now
+    DB->>DB: the D-144 paid path: higher total → top-up bill for the difference, then the credit swapped to the NEW total · lower total → credit swapped to the new total, excess raised to a Zella Voice owner (urgent alert)
   end
   Note over DB,ST: a payment that still lands on a voided bill → urgent alert, a Zella Voice owner refunds it from the dashboard
 ```
@@ -413,7 +413,14 @@ sequenceDiagram
 - **Void first, credit after.** The old bill's credit is deleted only after Stripe confirms the void. So if the owner's
   payment wins the race, Stripe refuses the void, the paid bill keeps its credit, and the renewal stays covered: the
   renewal can never charge the full price on top of a paid early bill.
-- **Paid at the same moment.** Stripe refuses to void a paid invoice; the paid bill wins and only the difference moves.
+- **Paid at the same moment.** Stripe refuses to void a paid invoice; the paid bill wins and the change follows the
+  D-144 paid path (A7.3 above): a higher new total gets a top-up bill for the difference, and the renewal credit is
+  swapped to the new total, so the renewal nets to $0 and the difference is billed once (on the top-up), never again at
+  renewal; the period opens only when v1 and the top-up are both paid. A lower new total swaps the credit down to the
+  new total, so no excess Stripe credit is left, and the excess paid is raised to a Zella Voice owner (A12). The swap
+  happens only more than an hour before renewal; inside that hour the change itself is refused (`CHANGE_AFTER_RENEWAL`).
+  Test-mode proofs to run with the owner's approval (A18): an upgrade and a downgrade where the paid old bill wins the
+  void race.
   A payment Stripe reports on a bill our record holds as void raises an urgent alert with the amount; a Zella Voice
   owner refunds it from the admin dashboard (A12). Nothing is refunded automatically (owner, 5 Dec 2026).
 - **Emails.** The new bill's email says it replaces the earlier one and gives the same renewal date; the reminders
