@@ -130,3 +130,29 @@ test("a cancel of an approved order is reported only from an answer that names t
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
 });
+
+// #602 screen team must-fix (owner M1, design 1, UX M1 to M4): never two buttons called Cancel; one name for the row
+// action; the body says who approved what and what canceling means; the field itself holds the 10 to 300 rule
+// (UX-6, UX-10, BRD-4).
+test("cancel pop-ups: Keep the order to go back, Cancel order on every row, the reason rule in the field (UX-6, BRD-4)", () => {
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  const pops = page.split("<ReasonConfirm title={`Cancel ").slice(1);
+  assert.equal(pops.length, 2);
+  for (const p of pops) {
+    const open = p.slice(0, p.indexOf("onConfirm"));
+    assert.match(open, /cancelLabel="Keep the order"/);
+    assert.match(open, /confirmLabel="Cancel the order"/);
+  }
+  // the approved order's rule is the database's (10 to 300, sql/zella_number_order_cancel_approved.sql); a requested
+  // order's cancel keeps its own (3 or more, sql/zella_number_orders.sql), so the page never adds a rule of its own
+  assert.match(pops.find((p) => p.startsWith("the approved order")), /reason=\{CANCEL_REASON\}/);
+  assert.doesNotMatch(pops.find((p) => p.startsWith("the order")).slice(0, 400), /reason=/);
+  assert.match(page, /const CANCEL_REASON = \{ min: 10, max: 300, hint: "10 to 300 characters\. Kept in the audit log\.", tooShort: "Give a reason of at least 10 characters\." \};/);
+  assert.doesNotMatch(page, />Cancel<\/button>/);
+  assert.equal((page.match(/>Cancel order<\/button>/g) ?? []).length, 2);
+  assert.match(page, /approved buying this number\. It hasn't been placed yet\. If you cancel it, nothing is sent to Telnyx or Vapi\. You can ask for the number again later\./);
+  assert.match(page, /approved releasing this number\. It hasn't been released yet\. If you cancel it, nothing is sent to Telnyx or Vapi and the number stays\./);
+  assert.doesNotMatch(page, /The reason needs 10 to 300 characters/);
+  const popup = readFileSync(new URL("../src/ui/ConfirmPopup.jsx", import.meta.url), "utf8");
+  assert.match(popup, /export function ReasonConfirm\(\{ onConfirm, reason = null, \.\.\.rest \}\)/);
+});

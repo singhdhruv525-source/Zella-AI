@@ -117,10 +117,11 @@ export function GuardConfirm({ tone = "", reasonLabel = "Reason", reasonRequired
 }
 
 // A change that needs a reason (the server requires it and keeps it in the audit log); the action says what is missing.
-export function ReasonConfirm({ onConfirm, ...rest }) {
+// reason (optional): the server's own length rule and words for it, laid over the defaults (min, max, hint, tooShort).
+export function ReasonConfirm({ onConfirm, reason = null, ...rest }) {
   return (
     <ConfirmPopup {...rest} check="message" errorText={friendlyError}
-      reason={{ label: "Reason", min: 3, max: 300, rows: 1, placeholder: "Why you're doing this", tooShort: "Give a short reason (it goes in the audit log)." }}
+      reason={{ label: "Reason", min: 3, max: 300, rows: 1, placeholder: "Why you're doing this", tooShort: "Give a short reason (it goes in the audit log).", ...reason }}
       onConfirm={({ reason }) => onConfirm(reason)} />
   );
 }
