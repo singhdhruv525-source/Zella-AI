@@ -38,8 +38,11 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
   the card brand and last 4 digits.
 - **Our database decides every amount** (`NN-6`, `ARC-2`). The browser says *what* the owner wants (pay this bill,
   buy this pack), never *how much*. Prices come from the owner's plan and the pack catalog.
-- **Only our billing worker talks to Stripe**, from a queue of commands (the outbox). Each command is stored with its
-  exact body and an idempotency key before it is sent, so a retry can never charge twice.
+- **Every command that can move money goes to Stripe from a queue (the outbox).** Each is stored with its exact body
+  and an idempotency key before it is sent, so a retry can never charge twice. The billing worker sends the queue; when
+  the owner is waiting on a page, billing-api sends the row the database just queued through the same shared code
+  (`sendOutboxNow`, same body, same key). billing-api also reads from Stripe and makes three direct calls that move no
+  money: a card-update page (Customer Portal), expiring an open checkout, and the next-bill preview (§8.1 rule 1).
 - **Only Stripe's verified word grants anything.** Stripe's signed webhook is stored once (the inbox). The worker then
   fetches the real object from Stripe and the database checks it is ours, for this business, at our amount, before it
   marks anything paid. A page saying "payment done" never grants anything (`NN-11`).
@@ -137,9 +140,11 @@ flowchart LR
   cs & sub & inv & pi & rf & dp & portal -->|signed events| wh --> db
 ```
 
-Three rules on every path: **the browser never sends an amount**; **only the worker sends money commands to Stripe**
-(billing-api only sends the outbox row the database just queued, through the same code); **only a verified, fetched
-and bound Stripe object grants anything** (§6.0a, §6.0b).
+Three rules on every path: **the browser never sends an amount**; **every money command goes through the outbox**
+(the worker sends it, or billing-api sends the row the database just queued through the same shared `sendOutboxNow`,
+with the same stored body and key; billing-api's own direct calls are reads and three calls that move no money: the
+Customer Portal, expiring a checkout, the next-bill preview); **only a verified, fetched and bound Stripe object grants
+anything** (§6.0a, §6.0b).
 
 ---
 
@@ -607,8 +612,10 @@ sequenceDiagram
   Note over ST,DB: a refund made in Stripe's Dashboard is recorded, audited and raises an urgent alert
 ```
 
-**Every refund is processed by a Zella Voice owner from the admin dashboard, after a retention call (owner, 5 Dec
-2026). Nothing in the code refunds automatically.** Reserved amounts (requested, approved, sending, uncertain) count
+**Target design (owner, 5 Dec 2026): every refund is processed by a Zella Voice owner from the admin dashboard, after
+a retention call, and nothing refunds automatically.** Built today (switched off): the owner-run approval path above,
+but two extra-line functions still refund automatically until G-39 replaces them
+(`zella_extra_line_refund_payment`, `zella_extra_line_refund_late`). Reserved amounts (requested, approved, sending, uncertain) count
 against the payment, so two requests can never refund more than was paid. **Gap G-08:** the code still has the 30 day guarantee, a 48 hour setup fee window and a 14 day
 pack window (`sql/zella_stripe_refunds.sql:92-110`); the owner's 4 Dec 2026 policy is 24 hours. Not built: the owner's
 Refund button and the admin approval screen.
@@ -1097,8 +1104,9 @@ flowchart LR
   sub -->|renewal invoice| inv
 ```
 
-Three rules hold on every path: **the browser never sends an amount** (the database computes it), **only the worker
-calls Stripe** (from the outbox, with a stored body and key, §8.1), and **only a verified, fetched and bound Stripe
+Three rules hold on every path: **the browser never sends an amount** (the database computes it), **every money command
+goes through the outbox** (stored body and key, sent by the worker or by billing-api through the same `sendOutboxNow`,
+§8.1; billing-api's direct calls are reads and three no-money calls, §8.1 rule 1), and **only a verified, fetched and bound Stripe
 object grants anything** (§6.0a, §6.0b).
 
 ### 6.0b One Stripe event, from delivery to grant
@@ -2325,7 +2333,9 @@ stateDiagram-v2
    transaction as the business change. A retry resends that stored body with that key, never a rebuilt one.
    **Exception:** the Customer Portal pages (`portal:<business>:<attempt key>`) are made directly by billing-api, not
    from the outbox: they move no money and are short lived, and a new one per attempt is harmless. Expiring an open
-   Checkout Session for the hosted fallback (`expire:<session>`) is also direct: expiring twice is harmless.
+   Checkout Session for the hosted fallback (`expire:<session>`) is also direct: expiring twice is harmless. The next-bill preview (`POST /v1/invoices/create_preview`, key
+   `next_bill:<subscription>:<minute>`) is direct too: it is a read in Stripe's terms and moves no money. Money commands
+   sent by billing-api while the owner waits go through the outbox row and the shared `sendOutboxNow`, never directly.
 2. Keys are **deterministic** from the local operation (below), so a crashed worker, a second worker or a manual retry
    all produce the same key.
 3. Stripe keeps a key for **at least 24 hours**. Within that time, a lost reply is retried with the same key. After
