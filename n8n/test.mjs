@@ -379,6 +379,28 @@ test('unknown email task kind is skipped with a reason', () => assert.match(tepl
 const tePlanned = { task_id: T.task_id, business_id: BIZ, customer_id: 'cust-1' };
 const tedecide = (statusCode, body) => runCode('email-task-decide.js', { json: { statusCode, body }, nodes: { Plan: tePlanned } }).json;
 test('email task dry run is logged as dry_run with a task key', () => { const d = tedecide(200, okEmail); assert.equal(d.log.p_status, 'dry_run'); assert.equal(d.log.p_dedupe_key, 'task:' + T.task_id); assert.equal(d.log.p_subject, 'Reminder'); assert.equal(d.live, false); });
+// ---------------- the text and email Decide steps: one copy of the result each (ARC-7, CodeAnt #332 #336)
+// fixtures/decide-results.json holds what every Decide node gave on main (5 Dec 2026) for the same database answers;
+// the shared parts must give exactly that, keys in the same order.
+const pinned = JSON.parse(readFileSync(new URL('./fixtures/decide-results.json', import.meta.url), 'utf8'));
+for (const [f, cases] of Object.entries(pinned.files)) {
+  test(f + ': the same result as before for every pinned answer', () => {
+    const planNode = f.includes('task') ? pinned.plans.task : pinned.plans.reminder;
+    for (const c of cases) {
+      const got = runCode(f, { json: { statusCode: c.statusCode, body: c.body }, nodes: { Plan: planNode } }).json;
+      assert.equal(JSON.stringify(got), JSON.stringify(c.result), JSON.stringify(c.body).slice(0, 60));
+    }
+  });
+}
+test('the text and email Decide results come from one part each', () => {
+  for (const [part, files] of [['sms-decide-result.js', ['sms-decide.js', 'sms-task-decide.js']], ['email-decide-result.js', ['email-decide.js', 'email-task-decide.js']]]) {
+    const text = readFileSync(new URL('./src/' + part, import.meta.url), 'utf8');
+    for (const f of files) {
+      assert.ok(readFileSync(new URL('./src/' + f, import.meta.url), 'utf8').includes('__' + part.replace('.js', '').replace(/-/g, '_').toUpperCase() + '__'), f + ' uses ' + part);
+      assert.ok(loadCode(f).includes(text), f + ' ships ' + part);
+    }
+  }
+});
 test('email task live without a sender address fails and retries later', () => { const d = tedecide(200, { ...okEmail, live: true }); assert.equal(d.finish.body.p_outcome, 'failed'); assert.equal(d.finish.body.p_notes, 'sender_address_not_set'); assert.equal(d.finish.body.p_retry_in_minutes, 15); });
 test('email task without consent or marketing readiness is skipped, not retried', () => { for (const reason of ['no_consent', 'no_valid_email', 'marketing_email_not_ready']) { const d = tedecide(200, { allowed: false, reason, live: true }); assert.equal(d.finish.rpc, 'zella_skip_followup_task'); assert.equal(d.finish.body.p_reason, reason); } });
 test('email task prepare failure fails for retry without leaking the response', () => { const d = tedecide(500, { message: 'SECRETDETAIL' }); assert.equal(d.finish.body.p_outcome, 'failed'); assert.equal(JSON.stringify(d).includes('SECRETDETAIL'), false); });
@@ -2447,6 +2469,20 @@ test('waitlist offer text: the offered time names the business\'s zone for a cus
 test('outbound call: the appointment time the assistant reads names the business\'s zone for a customer elsewhere', () => {
   assert.match(cplan({ ...CT, customer: { ...CT.customer, timezone: 'America/Denver' } }).call.assistantOverrides.variableValues.appointment_time, / E[SD]T$/);
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
+});
+
+// a Windows checkout ends each line in \r\n: the Decide result's placeholder is still replaced (CodeAnt, PR #673)
+const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join, relative } = await import('node:path');
+test('a Decide worker checked out with Windows line endings still gets the shared result', () => {
+  const src = new URL('./src/', import.meta.url).pathname;
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['sms-decide.js', 'sms-task-decide.js', 'email-decide.js', 'email-task-decide.js']) {
+    writeFileSync(join(dir, f), readFileSync(join(src, f), 'utf8').replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__SMS_DECIDE_RESULT__') && !code.includes('__EMAIL_DECIDE_RESULT__'), f + ' has no placeholder left');
+  }
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);
