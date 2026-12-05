@@ -23,7 +23,7 @@ export const AIPHONE_FRESH_CODE = ["number_move_decide", "number_move_complete",
 
 export const AIPHONE_REFUSALS: Record<string, [string, number]> = {
   NOT_ALLOWED: ["Your admin role doesn't allow this.", 403],
-  APPROVER_REQUIRED: ["Only the Zella Voice owner or the owner's partner can do this.", 403],
+  APPROVER_REQUIRED: ["Only a Zella Voice owner can do this.", 403],
   OWN_REQUEST: ["Someone else has to decide this. Nobody approves their own request.", 403],
   REASON_REQUIRED: ["Give a short reason (it goes in the audit log).", 400],
   DECISION_REQUIRED: ["Choose approve or reject.", 400],
