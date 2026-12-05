@@ -103,3 +103,16 @@ test("a cancel of an approved order is reported only from an answer that names t
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
 });
+
+// #169 rebuild R3 (D-114): a release request that expired while ordering was off
+test("a release request that expired says so, with no person as decider", async () => {
+  const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering was off.");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "Expired after 7 days");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: "owner@example.com", decision_reason: "Wrong number" }), "owner@example.com");
+  assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
+  const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes(`'${EXPIRED_REASON}'`), "the page and the database use the same words");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /\{decidedBy\(r\)\}, \{when\(r\.decided_at\)\}/);
+});

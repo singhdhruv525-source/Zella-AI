@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, decidedBy, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -39,7 +39,7 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
               ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
-              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
+              ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{decidedBy(r)}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
               ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); const stop = canCancelApproved(r, { owner });
                 return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions">
