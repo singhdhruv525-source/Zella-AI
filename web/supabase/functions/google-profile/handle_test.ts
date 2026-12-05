@@ -32,6 +32,7 @@ function mock(route: (c: Call) => Response | null, fn: (calls: Call[]) => Promis
 function base(c: Call): Response {
   if (c.url.endsWith("/auth/v1/user")) return j({ id: U });
   if (c.url.endsWith("/rpc/zella_google_profile_can_connect")) return j(true);
+  if (c.url.endsWith("/rpc/zella_mfa_satisfied")) return j(true);
   if (c.url.endsWith("/rpc/zella_oauth_state_issue") || c.url.endsWith("/rpc/zella_oauth_state_consume")) return j(true);
   if (c.url.endsWith("/rpc/zella_google_profile_connection_save")) return j({ connection_id: "e0000000-0000-4000-8000-000000000001" });
   if (c.url.endsWith("/rpc/zella_google_profile_candidates_save") || c.url.endsWith("/rpc/zella_google_profile_candidates")) return j(LIST);
@@ -232,8 +233,10 @@ Deno.test("disconnect: the person from the sign-in, the token revoked at Google,
   const r = await post({ action: "disconnect", business_id: B, user_id: OTHER });
   const body = await r.json();
   assertEquals([r.status, body], [200, { ok: true, revoked: true }]);
-  assertEquals(rpcName(calls[1]), "zella_google_profile_disconnect");
-  assertEquals([calls[1].headers.Authorization, JSON.parse(calls[1].body)], ["Bearer server-key", { p_user_id: U, p_business_id: B }]);
+  const mfa = calls.find((c) => rpcName(c) === "zella_mfa_satisfied")!, off = calls.find((c) => rpcName(c) === "zella_google_profile_disconnect")!;
+  assertEquals(mfa.headers.Authorization, "Bearer user-jwt");   // the two-step sign-in is asked as the person (D-90.1)
+  assert(calls.indexOf(mfa) < calls.indexOf(off));
+  assertEquals([off.headers.Authorization, JSON.parse(off.body)], ["Bearer server-key", { p_user_id: U, p_business_id: B }]);
   const rev = calls.find((c) => c.url === "https://oauth2.googleapis.com/revoke")!;
   assertEquals([rev.method, Object.fromEntries(new URLSearchParams(rev.body))], ["POST", { token: "test-refresh-token" }]);
   assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("revoke_result"))!.body), { p_business_id: B, p_ok: true });
@@ -255,6 +258,18 @@ Deno.test("disconnect: someone who isn't the owner", mock(
     const r = await post({ action: "disconnect", business_id: B });
     assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
     assert(!calls.some((c) => c.url.includes("googleapis")));
+  }));
+Deno.test("disconnect: an owner without the two-step sign-in they set up is refused before anything changes (D-90.1)", mock(
+  (c) => c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+    const r = await post({ action: "disconnect", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
+    assert(!calls.some((c) => c.url.endsWith("_disconnect") || c.url.includes("googleapis")));
+  }));
+Deno.test("disconnect: the two-step check unanswered stops it too", mock(
+  (c) => c.url.endsWith("/rpc/zella_mfa_satisfied") ? j({ message: "boom" }, 500) : null, async (calls) => {
+    const r = await post({ action: "disconnect", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [502, "try_again"]);
+    assert(!calls.some((c) => c.url.endsWith("_disconnect") || c.url.includes("googleapis")));
   }));
 Deno.test("an unknown action", mock(() => null, async () => {
   const r = await post({ action: "post_reply", business_id: B });

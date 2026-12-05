@@ -217,3 +217,26 @@ Deno.test("business purge: each refusal keeps its meaning, and nothing is remove
     assertEquals(d.removed, []);
   }
 });
+
+Deno.test("purge approval (owner decision, 4 Dec 2026): the asker and admins who aren't owners are told who approves", async () => {
+  for (const [code, status, words] of [["OWN_REQUEST", 403, /owner who didn't ask/], ["OWNER_REQUIRED", 403, /Zella Voice owner/], ["ALREADY_APPROVED", 409, /already approved/]] as const) {
+    const d = db(() => ({ error: `${code}` }));
+    const err = await assertRejects(() => run(d, "retention_run_approve", { id: "c3000000-0000-0000-0000-000000000003", reason: "Looked at it" }, "zella_owner"), InputError) as InputError;
+    assertEquals(err.status, status, code);
+    assertEquals(words.test(err.message), true, `${code}: ${err.message}`);
+    assertEquals(/second person/.test(err.message), false, code);   // the two-approver rule is gone
+  }
+});
+
+Deno.test("running a purge (review 6194759454): the refusals describe the one approval rule, never two people", async () => {
+  for (const [code, status, words] of [["APPROVER_REQUIRED", 403, /Only a person who approved this run can run it/], ["NOT_APPROVED", 409, /one Zella Voice owner who didn't ask for it/]] as const) {
+    for (const action of ["retention_run_execute", "business_purge_execute"] as const) {
+      const d = db(() => ({ error: `${code}` }));
+      const fields = action === "retention_run_execute" ? { id: "c3000000-0000-0000-0000-000000000003", confirm: "PURGE 1" } : { id: "c3000000-0000-0000-0000-000000000009", confirmName: "Closed Test Salon" };
+      const err = await assertRejects(() => run(d, action, fields, "zella_owner"), InputError) as InputError;
+      assertEquals(err.status, status, `${action} ${code}`);
+      assertEquals(words.test(err.message), true, `${action} ${code}: ${err.message}`);
+      assertEquals(/two (different )?people/.test(err.message), false, `${action} ${code}`);
+    }
+  }
+});

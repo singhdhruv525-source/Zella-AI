@@ -3,7 +3,7 @@ import "./spaces/spaces.css";
 import { callOwnerFunction } from "../CreateBusinessWizard";
 import { Banner, Card, LoadState, useAsync } from "../settings/SettingsKit";
 import { describeAccessRequest } from "../copy/adminRoles";
-import { failureNote, listOrNull } from "../copy/secondPerson";
+import { accessDecideNotice, failureNote, listOrNull } from "../copy/secondPerson";
 import RequestList from "./RequestList";
 import { GuardConfirm } from "../ui/ConfirmPopup";
 
@@ -24,7 +24,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
     finally { setCancelling(false); state.reload(); }
   };
   return (
-    <Card title="Waiting for a second person" sub="Making someone a Zella Voice owner and changing what a role may do need an owner's request and a yes from an owner or an approving admin who didn't ask.">
+    <Card title="Waiting for a second person" sub="Making someone a Zella Voice owner and changing what a role may do need one Zella Voice owner to ask and the other owner to say yes. Removing or changing an owner works the same way.">
       <Banner tone={notice.tone}>{notice.text}</Banner>
       <LoadState state={state}>{(d) => {
         const rows = listOrNull(d, "requests");
@@ -38,7 +38,7 @@ export default function AccessRequests({ kind, catalog, refreshKey = 0, onChange
           confirmLabel={dialog.approve ? "Approve and apply" : "Reject"} onClose={() => setDialog(null)}
           onConfirm={async ({ reason }) => {
             const r = await callOwnerFunction("access_request_decide", { id: dialog.r.id, approve: dialog.approve, reason });
-            setNotice({ text: r?.status === "applied" ? "Approved and applied." : r?.status === "expired" ? "That request had expired. Nothing was changed." : "Rejected. Nothing was changed.", tone: "success" });
+            setNotice(accessDecideNotice(r));
             state.reload(); onChanged?.();
           }}>
           <p>{describeAccessRequest(dialog.r, catalog)}.</p>

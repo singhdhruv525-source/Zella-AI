@@ -26,7 +26,7 @@ t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$g
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 fresh() {
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
-  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_contact_window zella_business_clock; do
+  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
     run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
   done
 }
