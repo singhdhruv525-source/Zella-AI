@@ -20,6 +20,13 @@
 --   * Approved replies wait while Google is disconnected and post if the same profile is linked again; linking a
 --     different profile marks them "other_profile" at once; after google_reply_wait_days (7, owner decision) they are
 --     marked "google_disconnected" by the daily job; the approved words stay (D-90.3, AUT-4).
+--   * Old Google reviews keep an unknown origin: the old typed-in link can have changed since they came in, so the file
+--     never guesses their location. An approved reply on one never posts; after the wait it is marked
+--     "google_disconnected" (D-90.3, owner, 5 Dec 2026).
+--   * The worker's final check just before it calls Google (zella_review_post_begin, server only, the dispatch
+--     boundary, ARC-4): go only while its claim is current and the review's own location is the verified, connected
+--     link. Disconnect voids every claim that has not passed that check (back to approved, attempt given back); one
+--     already past it may be at Google, keeps its claim and its result is recorded as it is.
 --   * Old typed-in links stay, marked unverified and inert, with one audit row and one owner alert each; nothing is
 --     deleted. zella_review_source_save no longer takes typed numbers (USE_GOOGLE_SIGN_IN) and signed-in people lose it.
 --   * Audit rows never hold a token or a full email (DB-13); disconnect hands the token back once so the edge function
@@ -181,6 +188,9 @@ alter table public.review_sources
   add column if not exists location_title text,
   add column if not exists waiting_since timestamptz;
 alter table public.reviews add column if not exists google_location_id text;
+-- when the worker passed the final check for its current claim (zella_review_post_begin): a claim with
+-- post_sending_at >= post_claimed_at may already be at Google, so disconnect never voids it (ARC-4)
+alter table public.reviews add column if not exists post_sending_at timestamptz;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'review_sources_verification_check' and conrelid = 'public.review_sources'::regclass) then
     alter table public.review_sources add constraint review_sources_verification_check check (verification in ('unverified', 'google_sign_in'));
@@ -202,9 +212,10 @@ end $$;
 create unique index if not exists review_sources_google_location_uq on public.review_sources (provider, location_id) where verification = 'google_sign_in';
 create index if not exists review_sources_connection_idx on public.review_sources (connection_id) where connection_id is not null;
 
--- the location each Google review came from (existing ones: their business's link)
-update public.reviews r set google_location_id = s.location_id from public.review_sources s
- where s.business_id = r.business_id and r.provider = 'google' and r.google_location_id is null;
+-- the location each Google review came from: set by zella_review_ingest from now on. Existing reviews are never filled
+-- from their business's old typed-in link: it can have been changed since they came in, and a review keeps only
+-- Google's review id, so their origin is unknown. An approved reply on one is never posted; after the wait it ends
+-- "google_disconnected" (D-90.3, owner, 5 Dec 2026).
 
 insert into public.platform_settings (key, value) values ('google_reply_wait_days', '7'::jsonb) on conflict (key) do nothing;
 
@@ -362,7 +373,8 @@ begin
   end;
   -- replies approved for another profile never go to this one (D-90.3)
   update public.reviews set status = 'failed', post_error = 'other_profile', updated_at = now()
-   where business_id = c.business_id and provider = 'google' and status = 'approved' and google_location_id is distinct from c.location_id;
+   where business_id = c.business_id and provider = 'google' and status = 'approved' and google_location_id is not null
+     and google_location_id <> c.location_id;
   get diagnostics v_n = row_count;
   delete from public.google_profile_candidates where business_id = c.business_id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
@@ -390,6 +402,12 @@ begin
   update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
          waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
   delete from public.google_profile_candidates where business_id = p_business_id;
+  -- a post a worker claimed but has not yet sent (no final check for this claim) goes back to wait, its attempt given
+  -- back; the worker's final check then refuses it (zella_review_post_begin). One already past that check may be at
+  -- Google: it keeps its claim and its result is recorded as it is (ARC-4, D-90.3)
+  update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where business_id = p_business_id and provider = 'google' and status = 'posting'
+     and (post_sending_at is null or post_claimed_at is null or post_sending_at < post_claimed_at);
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
   values (p_business_id, p_user_id, 'google_profile.disconnected', 'google_profile_connection', v_conn.id,
           jsonb_build_object('google_email', public.zella_google_profile_mask_email(v_conn.google_email)));
@@ -426,6 +444,36 @@ begin
   if v_name is not null then select d.decrypted_secret into v_token from vault.decrypted_secrets d where d.name = v_name limit 1; end if;
   if v_token is null then raise exception 'NOT_ALLOWED'; end if;
   return jsonb_build_object('refresh_token', v_token);
+end $fn$;
+
+-- server only (n8n Review Replies): the final check just before the worker calls Google, the dispatch boundary
+-- (ARC-4). It takes the connection row first, the row disconnect locks, then the review, so the two never deadlock and
+-- a disconnect either comes first (the claim is void: no go) or waits for this answer (the request may then be sent;
+-- its result is recorded as it is). Go only while the claim is current and the review's own location is the verified,
+-- connected link (D-90.3, TEN-13). A claim that can no longer go goes back to approved, its attempt given back.
+create or replace function public.zella_review_post_begin(p_review_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $fn$
+declare v_biz uuid; v_conn public.google_profile_connections; v_rev public.reviews;
+begin
+  if p_review_id is null then raise exception 'BAD_REQUEST'; end if;
+  select x.business_id into v_biz from public.reviews x where x.id = p_review_id;
+  if v_biz is null then return jsonb_build_object('go', false, 'reason', 'not_claimed'); end if;
+  select * into v_conn from public.google_profile_connections where business_id = v_biz for share;
+  select * into v_rev from public.reviews r where r.id = p_review_id for update;
+  if v_rev.provider is distinct from 'google' or v_rev.status is distinct from 'posting' or v_rev.post_claimed_at is null
+     or v_rev.post_claimed_at <= now() - interval '15 minutes' then
+    return jsonb_build_object('go', false, 'reason', 'not_claimed');
+  end if;
+  if not (coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false)
+          and v_conn.id is not null and v_conn.status = 'connected'
+          and exists (select 1 from public.review_sources s where s.business_id = v_biz and s.status = 'active' and s.verification = 'google_sign_in'
+                        and s.connection_id = v_conn.id and s.location_id = v_rev.google_location_id)) then
+    update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+     where id = v_rev.id;
+    return jsonb_build_object('go', false, 'reason', 'not_linked');
+  end if;
+  update public.reviews set post_sending_at = now(), updated_at = now() where id = v_rev.id;
+  return jsonb_build_object('go', true);
 end $fn$;
 
 -- server only: Google refused the token, or the profile is gone or no longer verified
@@ -480,16 +528,19 @@ begin
     update public.reviews r set status = 'failed', post_error = 'other_profile', updated_at = now()
       from public.review_sources s join public.google_profile_connections c on c.business_id = s.business_id and c.id = s.connection_id and c.status = 'connected'
      where s.business_id = r.business_id and s.verification = 'google_sign_in' and r.provider = 'google' and r.status = 'approved'
-       and r.google_location_id is distinct from s.location_id
+       and r.google_location_id is not null and r.google_location_id <> s.location_id
     returning r.business_id)
   insert into zella_gp_marked select business_id, 'other_profile' from m;
   get diagnostics v_other = row_count;
-  -- nothing usable for longer than the wait
+  -- nothing usable for longer than the wait; or a reply of unknown origin (a review from before the sign-in, D-90.3),
+  -- which never posts, approved longer ago than the wait
   with m as (
     update public.reviews r set status = 'failed', post_error = 'google_disconnected', updated_at = now()
-     where r.provider = 'google' and r.status = 'approved' and public.zella_google_profile_usable(r.business_id) is null
-       and coalesce((select s.waiting_since from public.review_sources s where s.business_id = r.business_id), r.decided_at, r.updated_at)
-           <= now() - make_interval(days => v_days)
+     where r.provider = 'google' and r.status = 'approved'
+       and ((public.zella_google_profile_usable(r.business_id) is null
+             and coalesce((select s.waiting_since from public.review_sources s where s.business_id = r.business_id), r.decided_at, r.updated_at)
+                 <= now() - make_interval(days => v_days))
+         or (r.google_location_id is null and coalesce(r.decided_at, r.updated_at) <= now() - make_interval(days => v_days)))
     returning r.business_id)
   insert into zella_gp_marked select business_id, 'google_disconnected' from m;
   get diagnostics v_old = row_count;
@@ -554,13 +605,13 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
   public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
-  public.zella_admin_google_profile_unlink(uuid, text) from public, anon, authenticated;
+  public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
-  public.zella_google_profile_refused(uuid, text), public.zella_google_profile_expire_waiting() to service_role;
+  public.zella_google_profile_refused(uuid, text), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
