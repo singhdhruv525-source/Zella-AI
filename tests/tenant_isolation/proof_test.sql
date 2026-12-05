@@ -108,12 +108,21 @@ do $$ declare r text; begin
 exception when others then insert into zti_result values ('F-06', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-07: an inbound text is bound to the business named by the caller of the function, not to the number it reached.
-do $$ begin
-  if exists (select 1 from pg_proc where proname = 'zella_handle_inbound_sms_keyword'
-               and pg_get_function_identity_arguments(oid) !~ '(p_to|p_receiving|p_number)') then
-    insert into zti_result values ('F-07', false, 'zella_handle_inbound_sms_keyword(p_business_id, p_from, p_body): business from the event payload, no receiving number to verify');
-  else insert into zti_result values ('F-07', true, 'bound to the receiving number'); end if;
-end $$;
+-- Behavior, not a signature: a STOP from A's customer, handed to the keyword handler as Business B's, with no receiving
+-- number. Today B records the opt-out (KNOWN FAIL). The fix binds the text to the number it reached; a fix that takes
+-- the handler away from the server role passes only when the refusal names this handler. A missing or changed handler
+-- is a failure until this case is updated to its new form (never a pass by name alone).
+do $$ declare r jsonb; begin
+  if to_regprocedure('public.zella_handle_inbound_sms_keyword(uuid,text,text)') is null then
+    insert into zti_result values ('F-07', false, 'zella_handle_inbound_sms_keyword(uuid,text,text) is missing or changed: update this case to its new form (case not exercised)');
+  else
+    r := public.zella_handle_inbound_sms_keyword('7a000000-0000-4000-8000-00000000000b', '+15555550101', 'STOP');
+    if exists (select 1 from public.contact_consents where business_id = '7a000000-0000-4000-8000-00000000000b' and channel = 'sms' and status = 'opted_out') then
+      insert into zti_result values ('F-07', false, 'a STOP handed over as Business B''s was recorded for B, with no receiving number to verify: ' || r::text);
+    else insert into zti_result values ('F-07', true, 'nothing recorded for B: ' || r::text); end if;
+  end if;
+exception when others then insert into zti_result values ('F-07',
+  public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'), sqlstate || ' ' || sqlerrm); end $$;
 do $$ declare r jsonb; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
          jsonb_build_object('channel', 'sms', 'from', '+15555550102', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
@@ -195,10 +204,11 @@ reset role;
 -- F-10 (schema, TEN-5, REQ-DB-ISO-03): every link between two tenant tables is a composite foreign key that pairs
 -- business_id with the parent's business_id. Three counts must all be zero: single column foreign keys, composite keys
 -- that don't pair business_id with business_id, and uuid link columns (name ending _id) with no foreign key and no
--- same-business guard trigger (zella_tenant_link_guard naming the column). Not counted: business_id itself, user and
+-- same-business guard trigger (zella_tenant_link_guard naming the column); and uuid[] link columns with no same-business
+-- guard trigger reading them. Not counted: business_id itself, user and
 -- actor columns (they point at sign in accounts, not at a business's record) and trace columns (correlation_id,
 -- causation_id; see the audit's appendix A).
-do $$ declare n_single int; n_badcomp int; n_nofk int; begin
+do $$ declare n_single int; n_badcomp int; n_nofk int; n_arr int; begin
   with tenant as (select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
                    where n.nspname = 'public' and c.relkind = 'r'
                      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'business_id' and not a.attisdropped)),
@@ -219,10 +229,18 @@ do $$ declare n_single int; n_badcomp int; n_nofk int; begin
              and not exists (select 1 from pg_constraint c where c.contype = 'f' and c.conrelid = a.attrelid and a.attnum = any (c.conkey))
              and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
                               where t.tgrelid = a.attrelid and not t.tgisinternal and p.proname = 'zella_tenant_link_guard'
-                                and pg_get_triggerdef(t.oid) ~ ('''' || a.attname || ':')))
-    into n_single, n_badcomp, n_nofk;
-  insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0,
-    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK and no guard');
+                                and pg_get_triggerdef(t.oid) ~ ('''' || a.attname || ':'))),
+         -- uuid[] links (resource_ids, crew_staff_ids, table_ids ...) can't have a foreign key: each needs a same-business
+         -- guard trigger on its table whose function reads that column (CodeAnt on #709)
+         (select count(*) from pg_attribute a
+           where a.attrelid in (select oid from tenant) and a.attnum > 0 and not a.attisdropped and a.atttypid = 'uuid[]'::regtype
+             and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                              where t.tgrelid = a.attrelid and not t.tgisinternal and t.tgenabled = 'O'
+                                and p.prosrc ~ ('\m' || a.attname || '\M')))
+    into n_single, n_badcomp, n_nofk, n_arr;
+  insert into zti_result values ('F-10', n_single = 0 and n_badcomp = 0 and n_nofk = 0 and n_arr = 0,
+    n_single || ' single column FKs, ' || n_badcomp || ' composite FKs not paired on business_id, ' || n_nofk || ' link columns with no FK and no guard, '
+    || n_arr || ' uuid[] link columns with no guard');
 end $$;
 
 -- F-11 (TEN-12): an inbound email to an address no business owns is kept in quarantine and alerted, not dropped. The
