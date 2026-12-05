@@ -657,6 +657,14 @@ most often needed:
   and the in-app pop-up, never by text. All other urgent alerts keep today's texts to team members who turned text
   alerts on, from the Zella Voice platform number. While texting is off, each such alert is recorded as a dry run with
   its reason, never left to expire (`sql/zella_staff_sms_dry_run.sql`, built, not applied).
+- **Emergencies and passing calls to a person (owner decisions D-81 and D-83, 4 Dec 2026):** while passing calls to
+  a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
+  the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
+  pop-up and the callback remain (D-83). Built in `sql/zella_tool_policy_shared.sql` (#235, built, not applied).
+- **Emergency alert email (owner, 4 Dec 2026):** an emergency is emailed to the business's owners and admins from
+  Zella Voice, always: nobody can turn it off (other optional emails keep their preferences). The time is on the
+  business's clock, the button opens the call, and no caller details are in it. The CRM call view shows the real outbox
+  state. Built on #235 (`sql/zella_emergency_alert_email.sql`, built, not applied; #235 merges first).
 - **Booking codes in message history (owner, 4 Dec 2026; replaces CodeRabbit PR #222):** never rewrite stored history; mask the code when it is read, in the database. Built in `sql/zella_message_code_mask.sql` (built, not applied): views `sms_message_log` and `email_message_log`, and the timeline, export and admin detail mask it; the Inbox and Spam page read the views. **Planned next (owner, 4 Dec 2026), not built:** a separate migration that removes members' direct table reads of `sms_messages` and `email_messages` once the app reads only the views; until then a member using the raw API can still read the stored text.
 - **Setup resume, Phone and live updates (owner decisions, 4 Dec 2026, PR #167):** the Businesses list and the wizard
   reopen a draft at the same step (`savedResume` on the saved markers, plan and pending live updates; the list reads
@@ -683,6 +691,7 @@ most often needed:
   the rollback removes the function that retries and confirms that work, so a pending routing or language update is
   then reconciled by hand), deploy the previous `owner-provision-business`, then
   `sql/rollback/zella_setup_saves_rollback.sql`, then `sql/rollback/zella_setup_actor_rollback.sql`. Each step needs the owner's approval (NN-4).
+- **One tool policy, emergencies always on (owner, 4 Dec 2026; replaces CodeRabbit PR #228):** the legacy voice actions use the Brain's tool check (`zella_tool_refusal`, one implementation); emergency reporting can never be disabled by a business (AI-4): `report_emergency` is always allowed, and the CRM shows the "Treat emergencies as urgent" switch only while the server still uses it (the screens ask `zella_emergencies_always_on`, which exists only while the migration is applied, so they stay honest before, after and on rollback); the editor writes that flag only while the switch is shown. Built in `sql/zella_tool_policy_shared.sql` (built, not applied); it changes the live receptionist, so the evaluation set runs before it is applied (AI-15).
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply
@@ -1348,6 +1357,10 @@ Waiting on the owner:
   trial setup (REQ-BIL-12) instead of a first payment.
 
 ## 6. Lessons learnt (don't repeat these)
+
+- Callback scheduling follows the viewer read-only rule (TEN-9). A policy on the callback table cannot enforce it
+  for a privileged RPC. Both staff scheduling entry points must check editing permission for the callback's business
+  before calling the shared writer. The repair is in `sql/zella_callback_scheduling_edit.sql` and is pending production apply.
 
 - **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
   a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to
