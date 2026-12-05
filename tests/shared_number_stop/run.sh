@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The every-business STOP on the shared texting number (sql/zella_shared_number_stop.sql; owner decision D-178; NN-8,
 # TEN-3, ARC-7, AUT-3) on an ISOLATED copy of production's database (tests/lib/build_live.sh). Never production. Test
-# data and fake numbers only; nothing is sent anywhere. Checks:
+# data and fake numbers only; nothing is sent anywhere. It builds its own database (DB, default zt6b_sns_<pid>) and
+# drops it by exact name when it ends, pass or fail. Checks:
 #   before: production has no router function, and a STOP routed for one business opts out of that business only (the gap);
 #   the file applies, and applies again;
 #   shared STOP: every business that texted the sender in the last 90 days is opted out of TEXTS (service and marketing),
@@ -18,7 +19,9 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
-DB=${DB:-zella_sns}
+DB=${DB:-zt6b_sns_$$}   # one database per run, dropped by exact name at the end
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB")
 F="$REPO/sql/zella_shared_number_stop.sql"; R="$REPO/sql/rollback/zella_shared_number_stop_rollback.sql"
 "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
