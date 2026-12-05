@@ -69,6 +69,15 @@ accept "$p"
 clear
 p=$(invite "${U}3" viewer); accept "$p"
 [ "$(told)" = "ADMIN:1" ] && ok "the same person's own business app invitation (no admin page audit row) tells them, as before" || bad "member own invite: $(told)"
+clear
+# only an audit row of the invitation's own business decides (tenant isolation review): one written under another
+# business, even for this invitation's id, changes nothing
+p=$(invite "${U}3" viewer)
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   select '$B', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"viewer\", \"by\": \"platform_admin\"}'::jsonb
+     from public.business_invitations where auth_user_id = '$p'" > /dev/null
+accept "$p"
+[ "$(told)" = "ADMIN:1" ] && ok "an admin page audit row under another business doesn't decide who is told (TEN-1)" || bad "other business audit row: $(told)"
 q "delete from public.business_members where business_id = '$A' and user_id = '${U}3'" > /dev/null; clear
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"

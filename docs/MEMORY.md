@@ -1215,7 +1215,7 @@ most often needed:
   `staff_invited` audit row, by `platform_admin`) or the inviter isn't on the team (`sql/zella_staff_joined_owners.sql`;
   before, it went to the Zella Voice admin). The CRM's Team page reads the unique index's refusal as "already has an
   invitation waiting", never as SQL (`SEC-14`). One name for the action:
-  "Send again" (docs/DESIGN_SYSTEM.md). D-150 (refused while stopped for non-payment) is built after R12b merges. The seat line in the invite
+  "Send again" (docs/DESIGN_SYSTEM.md). D-150 (refused while stopped for non-payment) is built after R12b merges, and nothing of R8 is applied or deployed before it (docs/admin/DEPLOY_ORDER.md hold). The seat line in the invite
   pop-up waits for #688 (R5). Built, not applied.
 - **Admin Business page reads (lane E defaults, 16 Nov 2026, owner can change):** the Activity list and who did each
   action go only to admins with `audit.view` (BIZ-04); caller numbers and connection account details are masked by

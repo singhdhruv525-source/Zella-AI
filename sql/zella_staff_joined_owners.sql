@@ -26,7 +26,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'd0b55eb2d7b242ab4b60267d9c42eadd') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', '9c3375bdb40e5099968913c4897601e8') then
     raise exception 'VERSION_MISMATCH: zella_accept_staff_invitations_v2 is not the version this file was written against (%)', v;
   end if;
 end $$;
@@ -72,7 +72,7 @@ begin
       -- from the admin business page (its staff_invited audit row says by platform_admin, never guessed from who is a
       -- member) or from someone who has left tells each active owner instead (#169 rebuild R8, D-151)
       if i.invited_by is not null
-         and not exists (select 1 from public.audit_logs a where a.entity_type = 'business_invitation' and a.entity_id = i.id
+         and not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation' and a.entity_id = i.id
                            and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin')
          and exists (select 1 from public.business_members m where m.business_id = i.business_id
                        and m.user_id = i.invited_by and m.status = 'active') then
@@ -96,7 +96,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'd0b55eb2d7b242ab4b60267d9c42eadd' then
+  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> '9c3375bdb40e5099968913c4897601e8' then
     raise exception 'VERSION_MISMATCH: the function after the change is not this file''s version';
   end if;
 end $$;

@@ -556,6 +556,14 @@ already changed stay as they are).
 
 ## Staff invitations from the admin business page (#169 rebuild R8; D-113, D-115, D-150, D-151)
 
+**Hold (D-150, owner-reviewer, 5 Dec 2026): nothing in this section is applied or deployed until the D-150 refusal
+exists.** These files don't yet refuse an admin invitation or Send again while the business is stopped for
+non-payment, and the payment stop write guard (#676, `sql/zella_payment_stop_writes.sql`) lets Zella Voice admins and
+the server key through on purpose. Follow-up, after R12a and R12b (#671, #676) merge: "R8 D-150: refuse staff
+invitations while stopped for non-payment", a new version-guarded migration for `zella_admin_staff_invite` and
+`zella_admin_staff_invite_resend`. Its test: on a stopped business both are refused, nothing is saved and no notice is
+sent. Only then do the steps below run, together with it.
+
 1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_admin_staff_invite.sql`, then
    `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told
    "joined your team"). Approval needed for each (`NN-4`). The first file stops with
