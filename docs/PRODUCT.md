@@ -960,3 +960,31 @@ A feature is done only when all of these hold (rulebook Part 21):
    applied to production, never for built but unapplied work (owner, 4 Dec 2026).
 8. CodeRabbit has reviewed it, and the owner merged it or told Claude to merge it once the review was clean and the
    tests passed (`NN-5`).
+
+## 19. Decided by the owner, not yet described above (4 and 5 Dec 2026)
+
+These owner decisions change what a business, its customers or Zella Voice staff see or can do. Each is decided; most
+are recorded on open pull requests and none of them is live yet. Details and status are in `docs/DECISIONS.md`.
+
+| Area | What changes | Decision | Status |
+|---|---|---|---|
+| Costs | Plan prices and Zella Voice costs on the admin side are visible only to the two Zella Voice owners. No member of a business, owners included, ever sees Zella Voice's costs or profit; owners see their own plan and price in Billing. | D-85, D-94 | Decided, not built |
+| Roles | Billing audit records (refunds, disputes, plan changes) are hidden from staff and viewers. Only managers, admins and owners assign work; staff never assign or claim records. Role changes from the admin business page cover admin, manager, staff and viewer only. | D-86, D-91, D-115 | Decided, not built |
+| Google reviews | Only the business owner connects Google; one profile per business; unposted approved replies wait while Google is disconnected and show "Not posted: Google was disconnected" after 7 days. | D-90 | Built on open PRs, off |
+| Email actions | Owners and admins can end Zella Voice support access, stop a number move until it completes, and ask for a texting registration to be resubmitted. Ending support access applies to every read that starts after it. | D-93, D-133 | Partly built on open PRs |
+| Numbers | A released number goes to another business only with a Zella Voice owner's approval and the 24 hour hold; returning one is still refused at the plan's number limit. | D-89, D-127 | Built on an open PR, not applied |
+| Port-out | A business asks for a port-out in its CRM; Zella Voice verifies it by a call to a number on record or a one-time email link, answers within 4 business hours, never blocks it for an unpaid bill; porting the last number cancels the plan at the end of the paid period. The PIN is shown once to the business owner. | D-97 to D-101 | Decided, not built |
+| Cancellation | When a cancellation takes effect (end of the paid period) the business's numbers are released at once, after a plain warning to port out first; a port-out in progress holds its number. Replaces the 30-day release. | D-102 | Decided, not built |
+| Contact limits | At most 2 call attempts per sequence and 1 after-visit check-in per visit, for every business; the "3 tries" and "after every visit" choices go away. | D-103, D-104 | Built on open PRs, not applied |
+| Plan limits | Calls at the same time come from the plan (Core 2, Nova 5, Apex 10, Custom set per business, 20 until set); the auto-reload spending cap comes from the plan ($100, $300, $600), raised only by a Zella Voice owner. | D-105, D-106 | Built on open PRs, not applied |
+| Receptionist problems | A business sees a plain apology when its receptionist can't be synced; the technical reason stays with Zella Voice admins. The AI model name is shown only to Zella Voice admins. | D-96, D-107 | D-107 built on an open PR, not applied; D-96 recorded on an open PR |
+| Failed transfers | A refused or failed transfer makes exactly one urgent callback for the call; an emergency keeps its words even when the failure is reported late. | D-95, D-108 | Built on open PRs, not applied |
+| Background work | Every automation, workflow, job and webhook takes the business from the stored record and refuses, records and alerts on mismatched data. Calendar sync checks an event belongs to the business before changing it. | D-109, D-120 | D-109 recorded with an isolation audit on an open PR; D-120 built on an open PR |
+| Emergency emails | An emergency email queued while email was off, whose call was acknowledged later, is withdrawn when email is switched on. | D-110 | Built on an open PR, not applied |
+| Unpaid plan | The business can sign in, see its data and pay, but can't add or change anything; opt-outs, consent, billing, data requests, exports and cancellation stay allowed; team invitations are refused. Every business must have a fallback number, which callers are forwarded to. | D-112, D-124, D-126, D-131, D-132 | Planned on an open PR |
+| Invitations | Every invitation email sits behind its own live switch, off until the owner turns it on. | D-113 | Planned on an open PR |
+| Admin page | Plan changes from the admin business page pick Core, Nova or Apex; a hand-set price only through a Custom request. Overlapping closed days are refused in the admin and the business app. | D-116, D-117 | Planned on an open PR |
+| Rollbacks | Undoing a security rule needs a Zella Voice owner's approval for that rollback. | D-119 | Built on open PRs, not applied |
+| Reminders | A reminder refused for a rate limit waits 30 minutes before trying again. | D-129 | Built on an open PR, not applied |
+| Customer erasure | Erasing a business's customer removes everything about them within 30 days, the "why they left" note included; only the opt-out list, a record of the deletion and tax amounts without names stay. | D-135, D-139 | Decided, not built |
+| Automatic payment | Zella Voice is prepaid. Automatic payment is on by default (turning it off asks for a reason, and turns auto top-up off). On: Stripe charges at renewal and service runs during the charge window, stopping only if the charge fails. Off: the plan bill is issued 7 days before renewal (a plan change in those days issues a new one); unpaid on the renewal date stops service until paid. | D-136 to D-138, D-140 to D-143 | Decided, not built |

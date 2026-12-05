@@ -15,6 +15,9 @@ It is the blueprint every change to the web app, database, workflows and voice s
 **Decisions applied:** the owner's product decisions of 9 Nov 2026 are written into every section below and listed in
 §23 (decided vs. still open). **Launch market: United States only**; the design stays multi-country ready.
 
+**Owner decisions log:** `docs/DECISIONS.md` is the single source for every owner decision (D-1 onward); §23 and
+the sections below apply them.
+
 ---
 
 ## Contents
