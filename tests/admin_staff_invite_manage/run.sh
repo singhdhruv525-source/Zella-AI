@@ -28,8 +28,9 @@ cancel() { srv "select public.zella_admin_staff_invite_cancel('$1', '$2', '$3', 
 st() { q "select status from public.business_invitations where id = '$1'"; }
 
 [ "$(fns)" = 0 ] && ok "before: an admin can't send a staff invitation again or cancel it" || bad "before"
-[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *PAYMENT_STOP_MISSING* ]] && [ "$(fns)" = 0 ] && ok "refuses until the failed payment stop check (#671) exists, changing nothing (D-150)" || bad "payment stop gate"
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_invite_email_gate.sql first (the switch Send again checks, D-187)" || bad "gate dependency"
 "${P[@]}" -f "$REPO/sql/zella_invite_email_gate.sql" > /dev/null 2>&1 || { bad "gate file"; finish; exit 1; }
