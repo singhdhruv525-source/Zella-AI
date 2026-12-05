@@ -137,4 +137,33 @@ Deno.test("automatic payment turned on with the bill unpaid: voided and the cred
   assertEquals(fake.finalizeAndPay(r.id).total, 109900);   // Stripe charges at renewal (D-136); no credit left behind
 });
 
+Deno.test("withdrawn with its item on the draft: the draft and then its item are deleted at the fake; the renewal is the plan price only", async () => {
+  const C = await business("Test Fake Prepaid Florist");
+  await sql("select public.zella_prepaid_bill_sweep(50)");
+  // the invoice and its item only (the credit not sent yet)
+  for (const kind of ["prepay_invoice", "prepay_item"]) {
+    const id = await sql(`select id from public.billing_outbox where business_id = '${C.biz}' and kind = '${kind}' and status = 'pending'`);
+    const rows = JSON.parse(await sql(`select coalesce(jsonb_agg(to_jsonb(t)), '[]') from public.zella_billing_outbox_claim(1, '${id}') t`)) as Json[];
+    await sendOutboxRow(rpc, stripe, rows[0] as any);
+  }
+  const item = await bill(C.biz, "stripe_item_id");
+  assert(fake.objects.get(item)!.invoice);
+  await sql(`update public.subscriptions set metadata = metadata || '{"cancel_at_period_end":false,"collection_method":"charge_automatically"}' where business_id = '${C.biz}'`);
+  await work(C.biz);
+  assertEquals(fake.objects.has(item), false);   // not left pending, where the renewal would charge it
+  assertEquals(await bill(C.biz, "status || invoice_state || (item_deleted_at is not null)"), "voiddeletedtrue");
+  const r = fake.renew(C.sub);
+  assertEquals(fake.finalizeAndPay(r.id).total, 109900);   // the plan price, never plus the early bill's item
+});
+
+Deno.test("the fake refuses an owner-paid invoice with no due date and leaves no invoice behind", async () => {
+  const count = () => [...fake.objects.values()].filter((o) => o.object === "invoice" && o.customer === A.customer).length;
+  const before = count();
+  const res = await fetch(`${fake.url}/v1/invoices`, { method: "POST", headers: { authorization: "Bearer sk_test_prepaid_bills", "content-type": "application/x-www-form-urlencoded", "idempotency-key": "fake-400-no-due-date" },
+    body: new URLSearchParams({ customer: A.customer, collection_method: "send_invoice" }) });
+  await res.body?.cancel();
+  assertEquals(res.status, 400);
+  assertEquals(count(), before);
+});
+
 Deno.test({ name: "cleanup", sanitizeOps: false, sanitizeResources: false, fn: async () => { await fake.stop(); } });

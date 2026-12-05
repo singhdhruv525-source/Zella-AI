@@ -346,14 +346,15 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
         return ok({ id: `upcoming_${seq++}`, object: "invoice", total: Math.max(diff, 0), amount_due: Math.max(diff, 0), currency: "usd", livemode, lines: { data: [], has_more: false } });
       }
       if (method === "POST" && !r1) {
-        const inv = newInvoice(b.customer, null, "manual", [], { start: clock, end: clock });
-        inv.metadata = metadata; inv.auto_advance = b.auto_advance === "true";
-        // owner-paid (send_invoice) needs a due date or days_until_due, as at Stripe
+        // owner-paid (send_invoice) needs a due date or days_until_due, as at Stripe; checked before anything is made,
+        // so a refused request leaves no invoice behind
         if (b.collection_method) {
           if (!["charge_automatically", "send_invoice"].includes(b.collection_method)) return err(400, "invalid_request_error", "Invalid collection_method", "parameter_invalid_string");
           if (b.collection_method === "send_invoice" && b.due_date === undefined && b.days_until_due === undefined) return err(400, "invalid_request_error", "due_date or days_until_due is required with send_invoice", "parameter_missing");
-          inv.collection_method = b.collection_method;
         }
+        const inv = newInvoice(b.customer, null, "manual", [], { start: clock, end: clock });
+        inv.metadata = metadata; inv.auto_advance = b.auto_advance === "true";
+        if (b.collection_method) inv.collection_method = b.collection_method;
         inv.due_date = b.due_date !== undefined ? Number(b.due_date) : null;
         if (b.pending_invoice_items_behavior === "include") {
           for (const ii of objects.values()) if (ii.object === "invoiceitem" && ii.customer === b.customer && !ii.invoice) {
