@@ -570,8 +570,8 @@ account that has never signed in; printed as SEED every run), because the copy h
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 
-**Result on `claude/pending-migration-conflicts` with #284 and main bcc1d044 (5 Dec 2026, `--keep-going`): FAILED, 117 of
-122 files apply** (473 checks passed, 5 failed), run twice, roll back exactly (with the 11 declared keeps; the
+**Result on `claude/pending-migration-conflicts` with #284 and main 9156f3f7 (5 Dec 2026, `--keep-going`): FAILED, 118 of
+123 files apply** (477 checks passed, 5 failed), run twice, roll back exactly (with the 11 declared keeps; the
 rehearsal adds its fake owner admin before the rollbacks, as on main above) and apply again to the same state; the
 schema after every rollback equals the start; no security test that passes on production fails after the pending files
 (the same 10 fail on production's own state). 5 files still fail at apply (table below). Fixed there, each with its own

@@ -20,7 +20,7 @@ apply in deploy order (8 causes) and 3 security tests fail after `zella_industry
 roll back exactly (the rehearsal adds one fake owner admin to its own copy first); the list is in
 `docs/admin/DEPLOY_ORDER.md`, "Release rehearsal". The per-file "built, not applied" notes below remain each file's own
 status; where they say a file needs another, the rehearsal is what checks it in real order. On
-`claude/pending-migration-conflicts` with #284 and main bcc1d044 (5 Dec 2026) 117 of 122 apply, every rollback is exact
+`claude/pending-migration-conflicts` with #284 and main 9156f3f7 (5 Dec 2026) 118 of 123 apply, every rollback is exact
 and no security test regresses; the 5 still failing wait for `zella_money_dates`' rebuild, pull request #277 and two
 branches not on main; the new md5s are in the rows below.
 
