@@ -83,3 +83,11 @@ html[data-zella-theme="glass"]:has(.ba-root) .zpay-card {
 .zpay-lead, .zpay-next, .zpay-note, .zpay-alert, .zpay .zob-muted { font-size: var(--zella-text-md); line-height: var(--zella-leading-loose); }
 .zpay .zob-hint { font-size: var(--zella-text-sm); line-height: var(--zella-leading); }
 .zpay-route-crumbs, .zpay-row-main strong { font-size: var(--zella-text-base); }
+
+/* ---- 44 px taps on the Payments panel (UX-19; main's decision, 5 Dec 2026): CRM functional fix, no new look ----
+   ".zpay" raises these above the shared button rules (36 px, and 30 px for .sm) without changing them elsewhere */
+.zpay .ba-btn, .zpay .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
+.zpay .ba-btn.sm { min-width: var(--zella-tap-min); justify-content: center; }
+.zpay .ba-link { display: inline-flex; align-items: center; min-height: var(--zella-tap-min); }
+/* the Auto pay switch keeps its 44 by 26 track; a clear layer around it takes taps 44 px tall, inside the row's padding */
+.zpay .ba-switch::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--zella-tap-min); transform: translateY(-50%); }

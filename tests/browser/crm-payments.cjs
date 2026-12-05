@@ -34,6 +34,22 @@ let fails = 0, passes = 0;
 // every button and link of the checkout is at least 44 px tall (UX-19)
 const smallTargets = (page) => page.evaluate(() => [...document.querySelectorAll(".zgc button, .zgc a")].filter((e) => e.offsetParent && !e.closest(".zgc-bank-preview, .zgc-mock"))
   .map((e) => [e.textContent.trim().slice(0, 24), Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 44));
+// the Payments panel: every button and link takes a tap 44 px tall and 44 px wide (UX-19, main's decision 5 Dec 2026).
+// Checked where a finger lands: the edges of a 44 px square around the control's center must hit the control, so the
+// Auto pay switch (a 44 by 26 track) passes only when its tap area really is 44 px tall.
+const smallPanelTargets = (page) => page.evaluate(() => {
+  const out = [];
+  for (const e of document.querySelectorAll(".zpay button, .zpay a")) {
+    if (!e.offsetParent) continue;
+    e.scrollIntoView({ block: "center", inline: "center" });
+    const r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const hits = (x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
+    const tall = hits(cx, cy - 21.5) && hits(cx, cy + 21.5), wide = hits(cx - 21.5, cy) && hits(cx + 21.5, cy);
+    if (!tall || !wide) out.push([e.textContent.trim().slice(0, 24) || e.getAttribute("role") || e.tagName, Math.round(r.width), Math.round(r.height)]);
+  }
+  window.scrollTo(0, 0);
+  return out;
+});
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (ok) passes++; else fails++; };
 const BIZ = "00000000-0000-4000-8000-0000000000b1", OPEN = "00000000-0000-4000-8000-0000000000e2";
 const WIDTHS = [{ name: "1440", viewport: { width: 1440, height: 900 } }, { name: "390", viewport: { width: 390, height: 844 } }, { name: "320", viewport: { width: 320, height: 700 } }];
@@ -135,6 +151,8 @@ async function shot(page, look, width, state, axeSource) {
         && (await a.page.locator("text=On Stripe").count()) === 0);
       check(`${tag}: the list shows the period, amount and status, never an invoice number`, !/ZV-\d/.test(await a.page.locator(".ba-content").innerText())
         && (await a.page.locator(".zpay-row[data-invoice='ZV-0042'] strong").innerText()) === "Nov 20, 2026 to Nov 30, 2026");
+      const smallPanel = await smallPanelTargets(a.page);
+      check(`${tag}: list: the Auto pay switch, Update card, Pay now, View and Buy each take a 44 px tap`, smallPanel.length === 0, JSON.stringify(smallPanel));
       await shot(a.page, look, width, "list", axeSource);
       await a.page.click(".zpay-row[data-invoice='ZV-0042'] button:has-text('Pay now')");
       await a.page.waitForSelector(".zgc", { timeout: 10000 }).catch(() => {});
