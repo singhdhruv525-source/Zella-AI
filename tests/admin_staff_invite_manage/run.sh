@@ -168,6 +168,19 @@ CR=$(resend "${U}3" "$B" "$CXL"); wait "$HOLDER"
 [ "$CR/$(st "$CXL")" = "BUSINESS_CLOSED/failed" ] && ok "a business cancelled while Send again waits is refused under the lock; nothing reopened" || bad "cancel race: $CR/$(st "$CXL")"
 q "update public.businesses set cancelled_at = null where id = '$B'" > /dev/null
 
+# lock order with the business app's Send again (zella_staff_invite_resend: the invitation, then the counters; CodeAnt on
+# #705): while another request holds the invitation, the admin Send again waits for it before taking any counter, so a
+# third request can still count
+INV2=$(mk "$A" lockorder2@staffmanage.test failed staff)
+"${P[@]}" -c "begin" -c "select 1 from public.business_invitations where id = '$INV2' for update" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+H1=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$INV2', '$REASON')" > /dev/null 2>&1 &
+H2=$!; sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+  && ok "Send again takes the invitation before any counter, the business app's order, so the two can't deadlock" || bad "resend lock order: it holds a counter while waiting for the invitation"
+wait "$H1" "$H2"
+[ "$(st "$INV2")" = pending ] && ok "Send again then finishes once the invitation is free" || bad "resend after wait: $(st "$INV2")"
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'

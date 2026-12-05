@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "475190faede28f1f838bfc6733954972",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "f641b8696badcc9849e0e8ca92b9b7cb",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -102,15 +102,17 @@ begin
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
     raise exception 'TEAM_LIMIT_REACHED';
   end if;
-  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
-     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
-    raise exception 'TOO_MANY_INVITES';
-  end if;
-  -- the business row, then the invitation: reopenings and new invitations for one business take its seats one at a time.
-  -- The invitation is read again under the lock; a change meanwhile is answered, never overwritten
-  perform 1 from public.businesses b where b.id = i.business_id for update of b;
+  -- the business app's Send again order (zella_staff_invite_resend): the invitation, then the day and hour counters;
+  -- then the business row, as the seat check holds it for every writer. The same order as that step, so the two Send
+  -- again paths can't deadlock (CodeAnt on #705). The invitation is read again under its lock; a change meanwhile is answered, never
+  -- overwritten
   select * into x from public.business_invitations where id = i.id for update;
   if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at or x.business_id is distinct from p_business then raise exception 'CLOSED'; end if;
+  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400)
+     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600) then
+    raise exception 'TOO_MANY_INVITES';
+  end if;
+  perform 1 from public.businesses b where b.id = i.business_id for update of b;
   -- a cancellation meanwhile is honored, as the admin invite does
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
@@ -155,7 +157,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '475190faede28f1f838bfc6733954972'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'f641b8696badcc9849e0e8ca92b9b7cb'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
