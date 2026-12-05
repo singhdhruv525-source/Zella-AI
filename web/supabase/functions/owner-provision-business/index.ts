@@ -3018,7 +3018,8 @@ async function failedEventsList(admin: SupabaseClient, fields: Json) {
   return { events: (data ?? []).map((e) => ({ ...e, business_name: nameOf[e.business_id] ?? null })) };
 }
 
-Deno.serve(withCors(async (req: Request) => {
+// only when run as the function: a test that imports this file for AUTOMATIONS starts no server
+if (import.meta.main) Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

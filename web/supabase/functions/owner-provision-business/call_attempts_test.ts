@@ -10,3 +10,11 @@ Deno.test("call automations keep at most 2 tries", () => {
     assertEquals(AUTOMATIONS[type].settings({ max_attempts: 2 }).max_attempts, 2, type);
   }
 });
+
+// Importing index.ts for AUTOMATIONS must not start the server (CodeAnt, PR #286): it listened on port 8000 for the
+// whole test run. The server starts only when the file is run as the function.
+Deno.test("index.ts starts its server only when run, not when imported", async () => {
+  const src = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assertEquals(/^if \(import\.meta\.main\) Deno\.serve\(/m.test(src), true);
+  assertEquals(/^Deno\.serve\(/m.test(src), false);
+});

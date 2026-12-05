@@ -1,6 +1,7 @@
 -- Exact rollback of sql/zella_call_attempts_cap.sql (D-103): zella_clean_automation_config comes back from
 -- zella_function_archive exactly as production had it (it must be exactly the migration's version first, else
--- ROLLBACK_DRIFT and nothing changes); the trigger zella_callback_attempts_cap, its function and
+-- ROLLBACK_DRIFT and nothing changes); the triggers zella_callback_attempts_cap and zella_automation_attempts_cap, their
+-- functions and
 -- zella_call_attempts_ceiling are dropped; callbacks.max_attempts defaults to 3 again. The saved values the migration
 -- lowered come back from zella_call_attempts_cap_backup, each only while it still holds the 2 the migration wrote (a
 -- value a person changed since is kept and counted in a notice, never overwritten), and so do the industries' starting
@@ -24,8 +25,9 @@ begin
     return;
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) is distinct from '069f28987fc1c55314e94fbe4bd11b17'
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from 'fc47c2a2836272c0d2d655eae0d16171' then
-    raise exception 'ROLLBACK_DRIFT: zella_call_attempts_ceiling or zella_callback_attempts_cap_trg has changed since zella_call_attempts_cap';
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) is distinct from '86d8179183c40b2ca86381ee5f7a9f26'
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) is distinct from '6b25a2f97f545074b425312c29b84c72' then
+    raise exception 'ROLLBACK_DRIFT: zella_call_attempts_ceiling or a trigger function of zella_call_attempts_cap has changed since';
   end if;
   for f in select signature, definition from public.zella_function_archive where migration = 'zella_call_attempts_cap' loop
     if md5(pg_get_functiondef(f.signature::regprocedure)) <> '2a33ae7080b0fef9244917116273e819' then
@@ -36,6 +38,8 @@ begin
   delete from public.zella_function_archive where migration = 'zella_call_attempts_cap';
   drop trigger if exists zella_callback_attempts_cap on public.callbacks;
   drop function if exists public.zella_callback_attempts_cap_trg();
+  drop trigger if exists zella_automation_attempts_cap on public.automations;
+  drop function if exists public.zella_automation_attempts_cap_trg();
   drop function if exists public.zella_call_attempts_ceiling();
   alter table public.callbacks alter column max_attempts set default 3;
   if to_regclass('public.zella_call_attempts_cap_backup') is not null then

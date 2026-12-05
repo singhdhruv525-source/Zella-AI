@@ -9,6 +9,10 @@ do $$ begin
   assert (select count(*) from public.audit_logs where action = 'automation.call_attempts_capped') = 1, 'one audit row, for the one business changed';
   assert (select old_data from public.audit_logs where action = 'automation.call_attempts_capped' and business_id = 'cb500000-0000-0000-0000-000000000010')
          = '{"automations": 1, "open_callbacks": 1, "max_call_attempts_above": 2}', 'the audit row counts what changed';
+  assert (select status || '/' || max_attempts from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015') = 'contacted/3', 'a contacted callback keeps its history';
+  -- scheduled again by staff: it tries at most 2 times (CodeAnt nitpick, PR #286)
+  update public.callbacks set status = 'scheduled' where id = 'cb500000-0000-0000-0000-000000000015';
+  assert (select max_attempts from public.callbacks where id = 'cb500000-0000-0000-0000-000000000015') = 2, 'a contacted callback scheduled again tries at most 2 times';
   assert not exists (select 1 from public.industry_configurations c, unnest(array['missed_call_follow_up', 'new_lead_callback']) t
                      where (c.automation_defaults #>> array[t, 'settings', 'max_attempts'])::numeric > 2), 'no industry starts call automations above 2';
   assert (select count(*) from public.zella_call_attempts_cap_industry_backup where source = 'configuration') > 0, 'the industries'' earlier values are kept';

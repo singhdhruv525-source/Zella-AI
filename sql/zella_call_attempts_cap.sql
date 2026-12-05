@@ -13,8 +13,14 @@
 --                                      texts or emails, not calls, and keeps 1 to 3. Exact text replacement, md5 guarded
 --                                      and archived in zella_function_archive.
 --   callbacks.max_attempts             default 2 (was 3); trigger zella_callback_attempts_cap (before insert, or update
---                                      of max_attempts) keeps any write at the ceiling, whichever function writes it
---                                      (zella_create_callback included, in production's version or a later one).
+--                                      of max_attempts or status) keeps any write at the ceiling, whichever function
+--                                      writes it (zella_create_callback included, in production's version or a later
+--                                      one), and a closed callback opened again too; one that stays closed keeps its
+--                                      history.
+--   automations                        trigger zella_automation_attempts_cap (before insert, or update of
+--                                      trigger_config or trigger_type) keeps a call automation's max_attempts at the
+--                                      ceiling, whoever writes it (a save checked by the old cleaner and written after
+--                                      this file included).
 -- DATA (owner decision PL2 "cap at 2 now, for every business"; DB-5, DB-13): two bounded changes, both backed up in
 --   zella_call_attempts_cap_backup (row security on, no grants) so the rollback restores them exactly, and one audit
 --   row per business for each apply that lowers something ('automation.call_attempts_capped', before and after counts;
@@ -22,16 +28,18 @@
 --   - call automations (missed_call_follow_up, new_lead_callback) saved with max_attempts above 2: set to 2, so every
 --     screen shows what will happen (UX-1);
 --   - callbacks still open (not completed, cancelled, contacted or needs_review) with max_attempts above 2: set to 2.
+--   An open callback that already had its 2 attempts and waits for a third (its claim doesn't read max_attempts) would
+--     still get it, so the file refuses while one exists (WAITING_FOR_A_THIRD_TRY, nothing changes): staff close those
+--     first (DEPLOY_ORDER step 2). A call already in progress ends as zella_record_callback_attempt decides (its
+--     attempts reach max_attempts: needs_review).
 --   - the industries' starting choices for those two automations (industry_configurations.automation_defaults, seeded
 --     by sql/zella_industry_data.sql, and industry_automation_defaults) above 2: set to 2, kept in
 --     zella_call_attempts_cap_industry_backup (platform configuration, no business; row security on, no grants), so
 --     setup offers what the app offers (web/src/industryAutomations.js, CFG-05, BIZ-10).
 --   Nothing else is rewritten; closed callbacks keep their history. Read only counts: docs/admin/DEPLOY_ORDER.md.
---   Not covered: an open callback that already had 2 attempts and is waiting for a third (its claim doesn't read
---   max_attempts); the read only check counts them before applying.
 -- WHO CAN DO WHAT AFTER: unchanged. Owners and admins choose 1 or 2 tries; nobody gets a third.
 -- VERSION GUARD (DB-3): zella_clean_automation_config must be production's version (md5 2891d840b4fb6e53359fe8f9156094c1)
---   or this file's (md5 in VERIFY); the new function and trigger function must be absent or exactly this file's.
+--   or this file's (md5 in VERIFY); the new function and the two trigger functions must be absent or exactly this file's.
 --   Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2): a second run changes nothing.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_clean_automation_config(text,jsonb)'::regprocedure));
 --   expected 2a33ae7080b0fef9244917116273e819; select column_default from information_schema.columns where table_name = 'callbacks'
@@ -67,8 +75,11 @@ begin
   if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) <> '069f28987fc1c55314e94fbe4bd11b17' then
     raise exception 'VERSION_MISMATCH: a different zella_call_attempts_ceiling already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> 'fc47c2a2836272c0d2d655eae0d16171' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> '86d8179183c40b2ca86381ee5f7a9f26' then
     raise exception 'VERSION_MISMATCH: a different zella_callback_attempts_cap_trg already exists';
+  end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_automation_attempts_cap_trg()'))) <> '6b25a2f97f545074b425312c29b84c72' then
+    raise exception 'VERSION_MISMATCH: a different zella_automation_attempts_cap_trg already exists';
   end if;
   d := pg_get_functiondef(sig::regprocedure);
   if md5(d) <> '2a33ae7080b0fef9244917116273e819' then
@@ -82,6 +93,21 @@ begin
   end if;
 end $$;
 
+-- an open callback that already had 2 attempts and waits for a third would still get it (its claim doesn't read
+-- max_attempts), so the file refuses while one exists and changes nothing: staff close those first (CodeAnt, PR #286;
+-- DEPLOY_ORDER step 2). The callbacks are locked against new writes until this file commits, so none appears after
+-- the check.
+lock table public.callbacks in share row exclusive mode;
+do $$
+declare n integer;
+begin
+  select count(*) into n from public.callbacks
+   where max_attempts > 2 and attempts >= 2 and auto_call and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
+  if n > 0 then
+    raise exception 'WAITING_FOR_A_THIRD_TRY: % open callbacks already had 2 attempts and wait for a third; staff close them first (nothing changed)', n;
+  end if;
+end $$;
+
 -- the ceiling, one place (ARC-7)
 create or replace function public.zella_call_attempts_ceiling() returns integer
 language sql immutable set search_path = public as $$ select 2 $$;
@@ -90,17 +116,38 @@ comment on function public.zella_call_attempts_ceiling() is
 revoke execute on function public.zella_call_attempts_ceiling() from public, anon;
 grant execute on function public.zella_call_attempts_ceiling() to authenticated, service_role;
 
--- every callback write keeps at most the ceiling
+-- every callback write keeps at most the ceiling: a new callback, a change of max_attempts, and a closed callback that
+-- is opened again (a contacted callback staff schedule again kept the 3 it was saved with; CodeAnt, PR #286). A
+-- callback that stays closed keeps its history.
 create or replace function public.zella_callback_attempts_cap_trg() returns trigger
 language plpgsql set search_path = public as $$
 begin
-  new.max_attempts := least(new.max_attempts, public.zella_call_attempts_ceiling());   -- COM-4, D-103
+  if tg_op = 'INSERT' or new.max_attempts is distinct from old.max_attempts
+     or new.status not in ('completed', 'cancelled', 'contacted', 'needs_review') then
+    new.max_attempts := least(new.max_attempts, public.zella_call_attempts_ceiling());   -- COM-4, D-103
+  end if;
   return new;
 end $$;
 revoke execute on function public.zella_callback_attempts_cap_trg() from public, anon, authenticated;
 drop trigger if exists zella_callback_attempts_cap on public.callbacks;
-create trigger zella_callback_attempts_cap before insert or update of max_attempts on public.callbacks
+create trigger zella_callback_attempts_cap before insert or update of max_attempts, status on public.callbacks
   for each row execute function public.zella_callback_attempts_cap_trg();
+
+-- every write of a call automation keeps at most the ceiling, whoever writes it: a save that checked its settings with
+-- the cleaner before this file and writes after it is kept at the ceiling too (CodeAnt nitpick, PR #286; DB-8)
+create or replace function public.zella_automation_attempts_cap_trg() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(new.trigger_config -> 'max_attempts') = 'number'
+     and (new.trigger_config ->> 'max_attempts')::numeric > public.zella_call_attempts_ceiling() then
+    new.trigger_config := jsonb_set(new.trigger_config, '{max_attempts}', to_jsonb(public.zella_call_attempts_ceiling()));   -- COM-4, D-103
+  end if;
+  return new;
+end $$;
+revoke execute on function public.zella_automation_attempts_cap_trg() from public, anon, authenticated;
+drop trigger if exists zella_automation_attempts_cap on public.automations;
+create trigger zella_automation_attempts_cap before insert or update of trigger_config, trigger_type on public.automations
+  for each row execute function public.zella_automation_attempts_cap_trg();
 alter table public.callbacks alter column max_attempts set default 2;
 
 -- the saved values above the ceiling, kept for the rollback (exact restore, DB-4)
@@ -166,9 +213,11 @@ begin
     on conflict (kind, id) do nothing
     returning kind, business_id)
   insert into pg_temp.zella_call_attempts_cap_run select kind, business_id from saved;
+  -- only a value still above 2: a second run never raises one a person lowered since (CodeAnt, PR #286)
   update public.automations a set trigger_config = jsonb_set(a.trigger_config, '{max_attempts}', '2'::jsonb), updated_at = now()
     from public.zella_call_attempts_cap_backup k
-   where k.kind = 'automation' and k.id = a.id and (a.trigger_config ->> 'max_attempts') is distinct from '2';
+   where k.kind = 'automation' and k.id = a.id and jsonb_typeof(a.trigger_config -> 'max_attempts') = 'number'
+     and (a.trigger_config ->> 'max_attempts')::numeric > 2;
   -- open callbacks
   with saved as (
     insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)

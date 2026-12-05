@@ -28,3 +28,19 @@ test("wizard chips and inline checkboxes are 44 px tall on a phone", () => {
   const phone = css.slice(css.indexOf("@media (max-width: 699px) {", css.indexOf("/* phones: the preview waits")));
   assert.match(phone.slice(0, 1200), /\.wiz :is\(\.wiz-chip, \.wiz-inline-check\) \{ min-height: 44px; \}/);
 });
+
+// The business's Automations page (BusinessControls) names every select with its field's label: the label is shown in
+// a plain span, which names nothing for assistive technology (CodeAnt, PR #286; UX-18).
+test("every automation option select on the Automations page names itself", () => {
+  const controls = readFileSync(new URL("../src/BusinessControls.jsx", import.meta.url), "utf8");
+  const selects = controls.slice(controls.indexOf("fields.map((f) =>")).match(/<select\b[^>]*>/g) ?? [];
+  assert.ok(selects.length >= 1, "found the option select");
+  assert.match(selects[0], /aria-label=\{f\.label\}/);
+});
+
+// Setup offers every waitlist choice the database saves (1, 2, 3 or 5 people, zella_crm_controls.sql), as the
+// Automations page does, so a business saved with 2 reloads as 2 (CodeAnt nitpick, PR #286).
+test("setup's waitlist offer choices match the saved values", () => {
+  const use = step.match(/<AutoSelect label="Waitlist offers: people to offer to".*?\/>/)?.[0] ?? "";
+  assert.match(use, /options=\{\[\[1, "1"\], \[2, "2"\], \[3, "3"\], \[5, "5"\]\]\}/);
+});

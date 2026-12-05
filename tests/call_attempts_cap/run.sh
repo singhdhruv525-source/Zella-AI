@@ -7,6 +7,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZPG_DB:-zpr_attempts_$$}
+# this test builds, then drops, its own database: never the shared template build_live.sh keeps (CodeAnt, PR #286)
+[ "$DB" != "${ZPG_TEMPLATE:-zlive}" ] && [ "$DB" != zlive ] || { echo "FAIL ZPG_DB=$DB is the shared template; choose another name"; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 "$REPO/tests/lib/build_live.sh" "$DB" --until zella_call_attempts_cap
@@ -15,7 +17,7 @@ F="$REPO/sql/zella_call_attempts_cap.sql"; RB="$REPO/sql/rollback/zella_call_att
 T="$HERE/behavior.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
-fns() { "${P[@]}" -c "select string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by oid::regprocedure::text) from pg_proc where proname in ('zella_clean_automation_config', 'zella_call_attempts_ceiling', 'zella_callback_attempts_cap_trg')"; }
+fns() { "${P[@]}" -c "select string_agg(md5(pg_get_functiondef(oid)) || ':' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by oid::regprocedure::text) from pg_proc where proname in ('zella_clean_automation_config', 'zella_call_attempts_ceiling', 'zella_callback_attempts_cap_trg', 'zella_automation_attempts_cap_trg')"; }
 TRG="'public.zella_clean_automation_config(text,jsonb)'::regprocedure"
 drift() { "${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef($TRG), 'begin', 'begin perform 1;'); end \$\$" > /dev/null; }
 saved() { "${P[@]}" -c "select pg_get_functiondef($TRG)"; }
@@ -26,11 +28,27 @@ echo "PASS the behavior checks fail without the migration (a callback tries 3 ti
 before=$(fp); before_fns=$(fns)
 if out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$F" 2>&1); then echo "FAIL the file ran outside read committed"; exit 1; fi
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = "$before_fns" ] || { echo "FAIL expected ISOLATION_REQUIRED and no change, got: $out"; exit 1; }
+# an open callback that already had 2 attempts and waits for a third would still get it: the file refuses and changes
+# nothing until staff close it (CodeAnt, PR #286)
+"${P[@]}" -c "insert into public.callbacks (id, business_id, contact_number, reason, status, attempts, max_attempts, auto_call)
+  values ('cb500000-0000-0000-0000-000000000016', 'cb500000-0000-0000-0000-000000000010', '+15555550125', 'missed_call', 'retry_scheduled', 2, 3, true)" > /dev/null
+if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the file applied while a callback waited for a third try"; exit 1; fi
+[[ "$out" == *WAITING_FOR_A_THIRD_TRY* ]] && [ "$(fns)" = "$before_fns" ] && [ "$(fp)" = "$before" ] || { echo "FAIL expected WAITING_FOR_A_THIRD_TRY and no change, got: $out"; exit 1; }
+"${P[@]}" -c "update public.callbacks set status = 'needs_review', auto_call = false where id = 'cb500000-0000-0000-0000-000000000016'" > /dev/null   # staff closed it
+echo "PASS refuses while an open callback waits for a third try, changing nothing; applies once staff closed it"
+before=$(fp)
 "${P[@]}" -f "$F" > /dev/null; after_fns=$(fns); "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] && [ "$after_fns" != "$before_fns" ] || { echo "FAIL the first apply changed nothing or a second apply changed the functions"; exit 1; }
 echo "PASS refuses outside read committed; applies, and a second run changes nothing"
 "${P[@]}" -f "$T" | grep -o 'PASS .*'
 "${P[@]}" -f "$HERE/data_after.sql" | grep -o 'PASS .*'
+# a second run never raises what a person lowered since: the owner chose 1 after the first apply (CodeAnt, PR #286)
+"${P[@]}" -c "update public.automations set trigger_config = jsonb_set(trigger_config, '{max_attempts}', '1') where id = 'cb500000-0000-0000-0000-000000000011'"
+"${P[@]}" -f "$F" > /dev/null
+[ "$("${P[@]}" -c "select trigger_config ->> 'max_attempts' from public.automations where id = 'cb500000-0000-0000-0000-000000000011'")" = 1 ] \
+  || { echo "FAIL a second run raised the owner's 1 back to 2"; exit 1; }
+"${P[@]}" -c "update public.automations set trigger_config = jsonb_set(trigger_config, '{max_attempts}', '2') where id = 'cb500000-0000-0000-0000-000000000011'"
+echo "PASS a second run keeps a lower value a person chose since"
 rollback > /dev/null; rollback > /dev/null
 "${P[@]}" -f "$HERE/data_rolled_back.sql" | grep -o 'PASS .*'
 [ "$(fns)" = "$before_fns" ] || { echo "FAIL the rollback did not restore the three functions and their grants exactly"; exit 1; }

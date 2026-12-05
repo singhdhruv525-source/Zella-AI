@@ -39,6 +39,20 @@ do $$ declare v uuid; begin
 end $$;
 select 'PASS every new callback tries at most 2 times (default, insert and update)';
 
+-- 2b. a write that skips the cleaner (an older setter still running while the file applies) is kept at 2 too; quote
+-- follow-ups keep theirs (CodeAnt nitpick, PR #286)
+do $$ declare v uuid; begin
+  insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions)
+  values ('ca000000-0000-0000-0000-000000000010', 'Missed', 'missed_call_follow_up', 'active', '{"max_attempts":3,"minutes_after":0}', '[]') returning id into v;
+  assert (select trigger_config from public.automations where id = v) = '{"max_attempts":2,"minutes_after":0}', 'an automation written with 3 is kept at 2';
+  update public.automations set trigger_config = '{"max_attempts":3}' where id = v;
+  assert (select trigger_config ->> 'max_attempts' from public.automations where id = v) = '2', 'an update to 3 is kept at 2';
+  insert into public.automations (business_id, name, trigger_type, status, trigger_config, actions)
+  values ('ca000000-0000-0000-0000-000000000010', 'Quote', 'quote_follow_up', 'active', '{"max_attempts":3}', '[]') returning id into v;
+  assert (select trigger_config ->> 'max_attempts' from public.automations where id = v) = '3', 'a quote follow-up keeps 3';
+end $$;
+select 'PASS an automation written without the cleaner keeps at most 2 call tries';
+
 -- 3. the sequence: after the second unanswered attempt the callback goes to a person, no third call
 do $$ declare v uuid; begin
   v := public.zella_create_callback('ca000000-0000-0000-0000-000000000010', '+15555550113', 'missed_call');

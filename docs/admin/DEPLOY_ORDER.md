@@ -355,12 +355,13 @@ This approves that data change as part of applying the file. Applying the file i
    select count(*) as open_callbacks_above_2 from public.callbacks
     where max_attempts > 2 and status not in ('completed', 'cancelled', 'contacted', 'needs_review');
    select count(*) as waiting_for_a_third_try from public.callbacks
-    where max_attempts > 2 and attempts >= 2 and auto_call and status in ('scheduled', 'retry_scheduled', 'due');
+    where max_attempts > 2 and attempts >= 2 and auto_call
+      and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
    ```
-   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The third is
-   what step 3 can't stop: those callbacks were already promised a third try, and the claim doesn't read
-   `max_attempts`. Proposed: apply when it is zero (AI callback calls aren't switched on today, so it is expected to
-   be zero), or have staff close those first.
+   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The third
+   must be zero: those callbacks were already promised a third try, and the claim doesn't read `max_attempts`, so the
+   file refuses while any exist (`WAITING_FOR_A_THIRD_TRY`, nothing changes). AI callback calls aren't switched on
+   today, so it is expected to be zero; otherwise staff close those first.
 3. Apply `sql/zella_call_attempts_cap.sql`. Verify: the file's VERIFY lines, and the first two counts above read 0.
 4. Rollback if needed: `sql/rollback/zella_call_attempts_cap_rollback.sql` (refuses on drift, `ROLLBACK_DRIFT`; puts
    back every lowered value that still reads 2; the audit rows stay).
