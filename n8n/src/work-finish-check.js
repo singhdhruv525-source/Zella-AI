@@ -10,7 +10,9 @@ for (const item of items) {
   const status = Number(item.json.statusCode);
   const b = item.json.body;
   if (status >= 200 && status < 300) {
-    const k = b === 'CLAIM_LOST' ? 'claim_lost' : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b : 'unknown');
+    const k = b === 'CLAIM_LOST' ? 'claim_lost'
+      : (typeof b === 'string' && /^[a-z_]{1,30}$/.test(b) ? b
+      : (b && typeof b === 'object' && 'requeued' in b ? (b.ok === true ? 'paced' : 'not_paced') : 'unknown'));   // zella_business_email_paced
     counts[k] = (counts[k] || 0) + 1;
     continue;
   }
