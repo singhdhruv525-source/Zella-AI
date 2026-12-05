@@ -1,0 +1,95 @@
+// The designer's must-fix on #683 and main's scope (owner, "Fix everything"; UX-1, UX-3): while the failed payment stop
+// is enforced the database refuses members' writes (R12b), so every CRM page under the shell hides the writes it would
+// refuse, as Calendar and Tables do, and says why in the banner's sentence (PAYMENT_STOP_READ_ONLY) where a gap is left.
+// Writes the database still allows during the stop stay (opt-outs, NN-8). The shell shares the state through one context.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, a); return s.slice(i, b ? s.indexOf(b, i + a.length) : undefined); };
+
+test("the shell shares the stop with every page", () => {
+  assert.match(src("paymentStopContext.js"), /export const useStopped = \(\) => useContext\(PaymentStopped\);/);
+  assert.match(src("BusinessApp.jsx"), /<PaymentStopped\.Provider value=\{stopped\}>/);
+});
+
+test("Callbacks: no Add callback, no Called or round check, no change in the details; Call stays a phone link", () => {
+  const f = src("BusinessCallbacks.jsx");
+  const page = between(f, "export function CallbacksPage");
+  assert.match(page, /const stopped = useStopped\(\);/);
+  assert.match(page, /\{!stopped && <button[^\n]*Add callback/);
+  assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
+  assert.match(page, /const writable = !closed && !stopped;/);
+  assert.match(page, /\{writable && <button type="button" className="pn-check"/);
+  assert.match(page, /writable && \{ key: "called"/);
+  assert.match(page, /if \(stopped\) return;/, "Call doesn't try to record a try the database refuses");
+  assert.match(page, /\{!stopped && <button type="button" className="ba-btn sm" onClick=\{\(\) => setOpen\(\{ cb: c, finishing: true \}\)\}>Mark contacted/);
+  const detail = between(f, "function CallbackDetail", "const TABS");
+  assert.match(detail, /const stopped = useStopped\(\);/);
+  assert.match(detail, /\{!closed && stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
+  assert.match(detail, /\{!closed && !stopped && \(/);
+});
+
+test("Tasks: no Add task, Done, Dismiss, round check or duplicate choices", () => {
+  const page = between(src("BusinessWork.jsx"), "export function TasksPage", "function JoinWaitlistModal");
+  assert.match(page, /const stopped = useStopped\(\);/);
+  assert.match(page, /\{!stopped && <button type="button" className="ba-btn primary" onClick=\{\(\) => setAdding\(true\)\}><Icon name="add_task"/);
+  assert.match(page, /!stopped && \{ key: "done", label: "Done"/, "the swipe keeps Call back, a phone link");
+  assert.match(page, /\{isOpen && !stopped && <button type="button" className="pn-check"/);
+  assert.match(page, /stopped \? <p className="pn-hint">\{PAYMENT_STOP_READ_ONLY\}<\/p>/);
+  assert.equal((page.match(/isOpen && !stopped && <button type="button" className="pn-row-link"/g) ?? []).length, 2, "the row menu's Mark done and Dismiss");
+  assert.match(page, /\{t\.status === "open" && !stopped && \(\s*<div className="ba-form-actions">/);
+  assert.match(page, /\{!stopped && <div className="ba-form-actions wrap">/, "duplicate choices");
+});
+
+test("Waitlist: no Add to waitlist and no Remove", () => {
+  const page = between(src("BusinessWork.jsx"), "export function WaitlistPage", "function NoteToasts");
+  assert.match(page, /const stopped = useStopped\(\);/);
+  assert.match(page, /\{!stopped && <button type="button" className="ba-btn primary" onClick=\{\(\) => setAdding\(true\)\}>/);
+  assert.match(page, /\{!stopped && <div className="ba-empty-actions"><button type="button" className="ba-btn sm" onClick=\{\(\) => setAdding\(true\)\}>/);
+  assert.match(page, /\{!stopped && \(w\.status === "waiting" \|\| w\.status === "offered"\) && \(/, "Remove");
+});
+
+test("Check ins: no Add walk in and no step buttons; Call and Text stay", () => {
+  const f = src("BusinessCheckIns.jsx");
+  assert.match(f, /\{!stopped && <button type="button" className="ba-btn primary" onClick=\{\(\) => setWalkIn\(true\)\}>/);
+  const card = between(f, "const Card = ", "export function CheckInsPage");
+  assert.match(card, /const stopped = useStopped\(\);/);
+  assert.match(card, /\{!stopped && column === "expected" && \(/);
+  assert.match(card, /\{!stopped && column === "done" && <button/);
+  assert.match(card, /column !== "done" && person\?\.phone && <a className="ba-btn sm" href=\{`tel:/);
+});
+
+test("Leads: the lead panel offers no stage, follow up, callback or note changes, and says why", () => {
+  const panel = between(src("BusinessLeads.jsx"), "function LeadPanel");
+  assert.match(panel, /const stopped = useStopped\(\);/);
+  assert.match(panel, /\{stopped && <p className="ba-muted">\{PAYMENT_STOP_READ_ONLY\}<\/p>\}/);
+  assert.match(panel, /\{!stopped && \(\s*<div className="ba-form-actions wrap" role="group" aria-label="Move lead">/);
+  assert.match(panel, /\{!stopped && \(!cb\.open \? \(/, "Schedule a callback");
+  assert.match(panel, /\{!stopped && <form className="ba-form-grid" onSubmit=\{savePlan\}>/);
+  assert.match(panel, /\{!stopped && <form className="ba-inline-form" onSubmit=\{addNote\}>/);
+});
+
+test("Customers and Leads lists: no Add button", () => {
+  const people = between(src("BusinessPages.jsx"), "function PeoplePage", "export const CustomersPage");
+  assert.match(people, /const stopped = useStopped\(\);/);
+  assert.match(people, /\{!isLeads && workspace\.role !== "viewer" && !stopped && \(/);
+});
+
+test("Inbox: no reply, take over, assignment, status, unread or note while stopped; the composer says why", () => {
+  const pane = between(src("BusinessInbox.jsx"), "function ConversationPane", "/**");
+  assert.match(pane, /const stopped = useStopped\(\);/);
+  assert.match(pane, /const blockedWhy = stopped \? \{ text: PAYMENT_STOP_READ_ONLY \} : /);
+  assert.match(pane, /\{!stopped && <button type="button" className="ba-btn sm" disabled=\{Boolean\(busy\) \|\| !conversationReady\}\s*onClick=\{\(\) => run\("handover"/);
+  assert.equal((pane.match(/disabled=\{Boolean\(busy\) \|\| !conversationReady \|\| stopped\}/g) ?? []).length, 3, "assigned, priority, status");
+  assert.match(pane, /\{!stopped && <button type="button" className="ba-btn sm" disabled=\{Boolean\(busy\) \|\| !conversationReady\}\s*onClick=\{\(\) => run\("unread"/);
+  assert.match(pane, /\{!stopped && <form className="ba-inline-form ba-note-form"/);
+});
+
+test("Recurring visits and Resources: managing is off while stopped, with the reason", () => {
+  const f = src("BusinessScheduling.jsx");
+  assert.equal((f.match(/const canManage = MANAGERS\.includes\(workspace\.role\) && !stopped;/g) ?? []).length, 2);
+  assert.match(f, /\{!canManage && <p className="ba-muted">\{stopped \? PAYMENT_STOP_READ_ONLY : "You can view plans\./);
+  assert.match(f, /\{!canManage && <p className="ba-muted">\{stopped \? PAYMENT_STOP_READ_ONLY : "You can view resources\./);
+});

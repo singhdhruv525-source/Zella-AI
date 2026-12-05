@@ -681,7 +681,7 @@ most often needed:
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
   a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
-  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped.
+  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped, and Calendar and Tables hide their own write controls (`stopped` prop; the booking panel says why in the banner's words, PAYMENT_STOP_READ_ONLY). Callbacks, Tasks, Waitlist, Check ins, Leads, Customers, the Inbox, Recurring visits and Resources read the same state from `useStopped()` (`paymentStopContext.js`) and hide their writes too; opt-outs stay (NN-8).
 - **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
