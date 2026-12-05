@@ -123,6 +123,21 @@ q "insert into auth.users (id, email, invited_at) values ('${U}a', 'c@aiphone.te
 [ "$(mem "$MA" "update public.business_members set role = 'admin' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "a role change is refused" || bad "role"
 [ "$(mem "$MA" "update public.business_members set status = 'suspended' where user_id = '${U}a'")" = "" ] && ok "taking a member off the team is allowed (D-132, security)" || bad "deactivate: $(q "select status from public.business_members where user_id = '${U}a'")"
 [ "$(mem "$MA" "update public.business_members set status = 'active' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "putting them back is refused" || bad "reactivate"
+# CodeAnt on #676 (P1): the app's own offboarding (zella_offboard_member: suspend, accepts_work off, open work released)
+# completes while stopped (D-124, D-132), and nothing else rides on that exemption
+q "insert into auth.users (id, email, invited_at) values ('${U}b', 'd@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status, accepts_work) values ('$A', '${U}b', 'staff', 'active', true);
+   update public.customers set assigned_to = '${U}b' where id = '$CU'" > /dev/null || bad "offboard seed"
+R=$(mem "$MA" "select public.zella_offboard_member('$A', '${U}b', null)")
+[[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select status || '|' || accepts_work::text from public.business_members where business_id = '$A' and user_id = '${U}b'")" = "suspended|false" ] \
+  && [ "$(q "select coalesce(assigned_to::text, 'none') from public.customers where id = '$CU'")" = none ] \
+  && ok "offboarding a member completes while stopped (D-124): suspended, no new work, open work released" || bad "offboard: $R"
+[ "$(mem "$MA" "update public.customers set notes = 'after offboarding' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "other writes are still refused after offboarding" || bad "after offboard"
+# D-132: a paused business can still open and answer a support request
+q "insert into public.profiles (id) values ('$MA') on conflict do nothing" > /dev/null || bad "profile seed"   # tickets name their author's profile
+R=$(mem "$MA" "select public.zella_business_request('$A', 'support', 'Help please', 'We are paused and need help')")
+[[ "$R" =~ ^[0-9a-f-]{36}$ ]] && [ "$(mem "$MA" "select public.zella_business_ticket_reply('$R', 'More detail', null) ->> 'message_id' is not null")" = t ] \
+  && ok "a paused business opens a support request and replies to it (D-132)" || bad "support: $R"
 [ "$(mem "$MA" "insert into public.business_invitations (business_id, email, role) values ('$A', 'new@aiphone.test', 'staff')")" = PAYMENT_REQUIRED ] && ok "an invitation is refused (D-132)" || bad "invite"
 
 # paying ends it at once

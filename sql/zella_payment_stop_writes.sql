@@ -50,7 +50,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '9b44da76341bb427d81df1a9080fb8b2' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '04fef3c3a55434f1380fed0e8f80ca76' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
 end $$;
@@ -297,9 +297,11 @@ begin
       if v_old ->> 'user_id' = auth.uid()::text and v_new - v_own = v_old - v_own then return new; end if;
     end if;
   end if;
-  -- writes inside the consent and data request functions stay allowed (NN-8, PRV-5)
+  -- writes inside the consent and data request functions stay allowed (NN-8, PRV-5), and the app's own offboarding,
+  -- which checks its caller (an owner or admin of that business) and suspends the member, stops their new work and
+  -- releases their open work (D-124, D-132; CodeAnt on #676)
   get diagnostics v_ctx = pg_context;
-  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer)\(' then
+  if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer|zella_offboard_member)\(' then
     return coalesce(new, old);
   end if;
   -- counted for a dry run; a refused write rolls back with its count, so while enforced writes are refused, not counted

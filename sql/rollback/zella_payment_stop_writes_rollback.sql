@@ -30,7 +30,7 @@ do $$
 declare r record;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '9b44da76341bb427d81df1a9080fb8b2' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '04fef3c3a55434f1380fed0e8f80ca76' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_guard() is not the version sql/zella_payment_stop_writes.sql installed';
   end if;
   -- every table that has the trigger, listed or not (never one left calling a dropped function)
