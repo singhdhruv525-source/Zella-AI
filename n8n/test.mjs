@@ -2479,31 +2479,54 @@ for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], [
   test(file + ': the finish answers are checked last', () => {
     assert.deepEqual(w.connections['Finish reminder'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
     const c = w.nodes.find((x) => x.name === 'Check finish'); assert.equal(c.parameters.mode, 'runOnceForAllItems');
-    assert.equal(Object.keys(w.connections).includes('Check finish'), false);
   });
 }
 test('follow-up emails keep their own finish (they move in their own step)', () => {
   const f = wfJson('zella-followup-emails.json').nodes.find((x) => /^Finish/.test(x.name));
   assert.equal(f.parameters.jsonBody, '={{ JSON.stringify($json.finish.body) }}');
 });
-const fcheck = (answers) => runCodeAll('work-finish-check.js', { items: answers.map(([statusCode, body]) => ({ json: { statusCode, body } })) });
-test('finish check counts each outcome, CLAIM_LOST included, in one run outcome', () => {
-  const out = fcheck([[200, 'sent'], [200, 'CLAIM_LOST'], [200, 'retry'], [200, 'skipped'], [200, 'failed'], [200, 'CLAIM_LOST']]);
-  assert.equal(out.length, 1);
-  assert.deepEqual(out[0].json, { outcome: 'ok', finished: 6, counts: { sent: 1, claim_lost: 2, retry: 1, skipped: 1, failed: 1 } });
-});
-test('CLAIM_LOST stops the item quietly: no retry, no alert', () => {
-  const out = fcheck([[200, 'CLAIM_LOST']]);
-  assert.equal(out[0].json.outcome, 'ok'); assert.equal(out[0].json.counts.claim_lost, 1);
-});
-test('TENANT_MISMATCH fails the run, so the error workflow raises a platform alert', () => {
-  assert.throws(() => fcheck([[200, 'sent'], [400, { code: '23514', message: 'TENANT_MISMATCH: the reminder does not belong to the business in the envelope' }]]), /TENANT_MISMATCH/);
-});
-test('any other refused finish fails the run too, naming only the code (no details)', () => {
-  assert.throws(() => fcheck([[400, { code: 'P0001', message: 'CLAIM_TOKEN_REQUIRED: x', details: 'PRIVATE' }]]), (e) => /CLAIM_TOKEN_REQUIRED/.test(e.message) && !/PRIVATE/.test(e.message));
-  assert.throws(() => fcheck([[500, { message: 'relation "x" does not exist' }]]), (e) => !/relation/.test(e.message));
-});
-test('an empty run is ok with nothing finished', () => assert.deepEqual(fcheck([])[0].json, { outcome: 'ok', finished: 0, counts: {} }));
+// The Check finish code is run as it is embedded in each generated workflow (not the source file), so a stale
+// generated node fails these tests (CodeAnt nitpick on 2748273e).
+const checkNode = (file) => wfJson(file).nodes.find((x) => x.name === 'Check finish');
+const fcheckIn = (file, answers) => new Function('$input', '$', checkNode(file).parameters.jsCode)(
+  { all: () => answers.map(([statusCode, body]) => ({ json: { statusCode, body } })) }, () => { throw new Error('Check finish reads no other node'); });
+const fcheck = (answers) => fcheckIn('zella-sms-sender.json', answers);
+const REFUSED_ALERT = (wf, codes, n, total) => ({ p_kind: 'workflow_failed', p_title: 'Automation finish refused: ' + wf, p_severity: 'urgent',
+  p_detail: 'The database refused ' + n + ' of ' + total + ' finishes (' + codes + '). Nothing changed for those items. Check the work envelope.',
+  p_dedupe_key: wf + '|finish refused', p_meta: { workflow: wf, refused: codes.split(', ') } });
+for (const [file, wf] of [['zella-sms-sender.json', 'Zella Voice - SMS Sender'], ['zella-email-sender.json', 'Zella Voice - Email Sender'], ['zella-followup-texts.json', 'Zella Voice - Follow-up Texts']]) {
+  test(file + ': the generated Check finish is the current source', () => assert.equal(checkNode(file).parameters.jsCode, loadCode('work-finish-check.js', { WORKFLOW: wf })));
+  test(file + ': finish check counts each outcome, CLAIM_LOST included, in one run outcome', () => {
+    const out = fcheckIn(file, [[200, 'sent'], [200, 'CLAIM_LOST'], [200, 'retry'], [200, 'skipped'], [200, 'failed'], [200, 'CLAIM_LOST']]);
+    assert.equal(out.length, 1);
+    assert.deepEqual(out[0].json, { outcome: 'ok', finished: 6, counts: { sent: 1, claim_lost: 2, retry: 1, skipped: 1, failed: 1 }, refused: [], alert: null });
+  });
+  test(file + ': CLAIM_LOST stops the item quietly: no retry, no alert', () => {
+    const out = fcheckIn(file, [[200, 'CLAIM_LOST']]);
+    assert.equal(out[0].json.outcome, 'ok'); assert.equal(out[0].json.counts.claim_lost, 1); assert.equal(out[0].json.alert, null);
+  });
+  test(file + ': a refused finish never stops the run (other branches still finish their reminders); it raises one urgent alert', () => {
+    let out;
+    assert.doesNotThrow(() => { out = fcheckIn(file, [[200, 'sent'], [400, { code: '23514', message: 'TENANT_MISMATCH: the reminder does not belong to the business in the envelope' }]]); });
+    assert.equal(out[0].json.outcome, 'refused'); assert.deepEqual(out[0].json.refused, ['TENANT_MISMATCH']);
+    assert.deepEqual(out[0].json.alert, REFUSED_ALERT(wf, 'TENANT_MISMATCH', 1, 2));
+  });
+  test(file + ': a refusal names only error codes, never details', () => {
+    const out = fcheckIn(file, [[400, { code: 'P0001', message: 'CLAIM_TOKEN_REQUIRED: x', details: 'PRIVATE' }], [500, { message: 'relation "x" does not exist' }]]);
+    assert.deepEqual(out[0].json.refused, ['CLAIM_TOKEN_REQUIRED', 'database error 500']);
+    assert.equal(JSON.stringify(out).includes('PRIVATE') || JSON.stringify(out).includes('relation'), false);
+  });
+  test(file + ': an empty run is ok with nothing finished', () => assert.deepEqual(fcheckIn(file, [])[0].json, { outcome: 'ok', finished: 0, counts: {}, refused: [], alert: null }));
+  test(file + ': the refusal alert is raised by its own step, and nothing after Finish can stop the run', () => {
+    const w = wfJson(file);
+    assert.deepEqual(w.connections['Check finish'].main, [[{ node: 'Finish refused', type: 'main', index: 0 }]]);
+    assert.deepEqual(w.connections['Finish refused'].main, [[{ node: 'Raise refusal alert', type: 'main', index: 0 }], []]);
+    const r = w.nodes.find((x) => x.name === 'Raise refusal alert');
+    assert.ok(r.parameters.url.endsWith('/rpc/zella_platform_alert')); assert.equal(r.parameters.jsonBody, '={{ JSON.stringify($json.alert) }}');
+    assert.equal(r.retryOnFail, true); assert.equal(r.onError, 'continueRegularOutput');
+    assert.equal(w.nodes.some((x) => x.type === 'n8n-nodes-base.stopAndError'), false);
+  });
+}
 
 // ---------------- work envelope, follow-up texts (F-06 queue 2, sql/zella_envelope_followup_texts.sql)
 const TENV = { business_id: BIZ, work_item_id: T.task_id, kind: 'followup_text', subject_id: 'cust-1', idempotency_key: 'task:' + T.task_id,
@@ -2530,9 +2553,9 @@ test('a follow-up row without an envelope gets an empty one, so the database ref
     assert.equal(w.nodes.find((x) => x.name === 'Check finish').parameters.mode, 'runOnceForAllItems');
   });
 }
-test('finish check names the refusal without naming a queue', () => {
-  assert.throws(() => fcheck([[400, { message: 'TENANT_MISMATCH: x' }]]), (e) => e.message.startsWith('Finish refused: TENANT_MISMATCH'));
-  assert.deepEqual(fcheck([[200, 'retry_scheduled'], [200, 'done'], [200, 'CLAIM_LOST']])[0].json.counts, { retry_scheduled: 1, done: 1, claim_lost: 1 });
+test('finish check, follow-up texts: counts their own answers and alerts under their own workflow', () => {
+  assert.deepEqual(fcheckIn('zella-followup-texts.json', [[200, 'retry_scheduled'], [200, 'done'], [200, 'CLAIM_LOST']])[0].json.counts, { retry_scheduled: 1, done: 1, claim_lost: 1 });
+  assert.equal(fcheckIn('zella-followup-texts.json', [[400, { message: 'TENANT_MISMATCH: x' }]])[0].json.alert.p_title, 'Automation finish refused: Zella Voice - Follow-up Texts');
 });
 // ---------------- work envelope review fixes (#713, CodeAnt on 2748273e)
 // Runs the Finish reminder body expression the way n8n does, with the finish item and the Plan item it pairs with.

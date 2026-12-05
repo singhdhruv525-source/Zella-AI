@@ -17,7 +17,7 @@
 --        zella_skip_reminder(p_reminder_id, p_business_id, p_claim_token, p_reason)
 --      Checks, in this order, on the locked row:
 --        - the reminder's business is not p_business_id: raises 'TENANT_MISMATCH: ...' (errcode 23514), nothing
---          changes, and the worker's error handler raises a platform alert;
+--          changes, and the worker raises one urgent platform alert;
 --        - the reminder is not 'sending', or the presented token does not hash to the stored hash (a stale, replayed
 --          or replaced claim): returns 'CLAIM_LOST', nothing changes, the current claim keeps the item;
 --        - otherwise today's outcome (sent; retry in 10 minutes; failed with the business told; skipped), and the

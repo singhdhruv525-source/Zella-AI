@@ -531,7 +531,7 @@ a time, expand then contract (`DB-6`). For each queue: the item gets `claim_toke
 token), `claimed_at` and `claim_expires_at` (15 minutes); an enveloped claim hands each item an envelope
 (`business_id`, `work_item_id`, `kind`, `subject_id`, `idempotency_key`, `claim_token`, `claim_expires_at`); a new
 completion signature takes the business and the token. The database refuses with `TENANT_MISMATCH` (errcode 23514,
-raised, so the worker's error handler alerts) when the item is another business's, and answers `CLAIM_LOST` (nothing
+raised; the worker's last step raises one urgent platform alert and never stops the other items) when the item is another business's, and answers `CLAIM_LOST` (nothing
 changes) when the item is not in its claim or the token does not match the stored hash. A completion with the current
 token is accepted after `claim_expires_at` while no newer claim replaced it, so a real send is never lost (`BIZ-5`);
 the expiry only marks when a later claim may take the item over. Once a queue has moved, its old token-less
