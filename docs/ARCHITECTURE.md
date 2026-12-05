@@ -2551,7 +2551,8 @@ paid, the credit is swapped for the new total (delete first, never two credits) 
 difference (`...:topup_invoice | topup_item | topup_finalize`; the period opens only when both are paid) or, for a lower
 total, an urgent refund alert (no automatic refunds: a Zella Voice owner refunds from the admin dashboard, G-08). A later change that lowers the total to what was paid withdraws an unpaid top-up
 (voided, or its draft and then its item deleted). A top-up Stripe refuses for good is withdrawn and recorded `owed` with
-its exact amount, with an urgent alert to bill it; the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
+its exact amount, with an urgent alert to bill it (unless a later change already brought the total back to what was
+paid while that step was on its way: then it is withdrawn as not needed, never owed); the service stays on (owner, 5 Dec 2026; BIL-4). Billing it again
 and keeping the new plan's allowances until it is paid is G-38, a go-live blocker; until then each renewal with an
 owed top-up raises "Owed top-up at renewal: G-38 not built". A later change that brings the total back to what the bill
 paid clears an owed top-up (`void`, the amount, audit row and alert kept as history, the alert resolved). Inside the last hour the renewal invoice carries the difference, and one that

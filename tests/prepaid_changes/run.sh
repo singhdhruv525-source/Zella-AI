@@ -13,7 +13,7 @@
 # confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
 # refund alert); in the last hour no swap and the renewal "over-credited" alert; held changes released one at a time
 # (CodeAnt I); CodeAnt round 5: an unknown credit refuses a confirm, held changes after a withdrawal (auto pay on:
-# released; cancel, subscription ended: dropped; a confirm that would be held then is refused), void first with a payment landing before the void's answer; server only; the rollback refuses while
+# released; cancel, subscription ended: dropped; a confirm that would be held then is refused), void first with a payment landing before the void's answer; CodeAnt round 8: a refused top-up step no longer needed; server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -519,6 +519,32 @@ move "$BVF" '-10 minutes'; EVF=$(bill "$BVF" "extract(epoch from period_start)::
 evt invoice.paid "$(inv in_VFR paid subscription_cycle cus_VF sub_VF 0 0 "$EVF" price_VF2:129900 item:ii_VFR2:-129900)" > /dev/null
 [ "$(bill "$BVF" "credit_status || '|' || coalesce(renewal_invoice_id, '-')")" = "applied|in_VFR" ] && ok "the renewal is \$0 with that credit (the paid bill was never charged twice)" \
   || bad "VF renewal $(bill "$BVF" "credit_status || '|' || coalesce(renewal_invoice_id, '-')")"
+
+# ---- CodeAnt round 8 on #708 (TU): the top-up's finalize is on its way when a downgrade brings the total back to what
+# the bill paid; Stripe then refuses the finalize. Nothing is owed any more: the top-up is withdrawn as not needed (void,
+# audit row), never recorded as owed with its alert, and the bill moves on (the swap's credit comes back).
+BTU=$(newbiz Tupelo TU '5 days'); topup_to "$BTU" TU item
+claim "$BTU" prepay_topup_finalize > /dev/null
+TUP=$(q "insert into public.business_plans select (jsonb_populate_record(null::public.business_plans, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(),
+     'version', p.version + 1, 'idempotency_key', 'g23tu-' || p.id, 'price_cents', 109900))).* from public.business_plans p where p.business_id = '$BTU' order by version desc limit 1 returning id")
+q "select public.zella_stripe_link_add('price_TU0', 'price', '$BTU', false, 'plan_price', '$TUP', 109900)" > /dev/null
+TUD=$(q "insert into public.billing_plan_changes (business_id, subscription_id, from_plan_id, to_plan_id, direction, status, created_by, reason)
+        select '$BTU', s.id, (select id from public.business_plans where business_id = '$BTU' and id <> '$TUP' order by version desc limit 1), '$TUP', 'down', 'preparing', '${U}07', 'Test downgrade'
+          from public.subscriptions s where s.business_id = '$BTU' returning id")
+q "select public.zella_billing_outbox_add('$BTU', 'schedule', 'downgrade:$TUD:phases', 'POST', '/v1/subscription_schedules/sub_sched_TU', '{}', 'plan_change', '$TUD')" > /dev/null
+sent "$BTU" schedule sub_sched_TU '{}' > /dev/null
+sent "$BTU" prepay_credit_delete ii_TUR2 '{"deleted":true}' > /dev/null
+[ "$(bill "$BTU" "total_minor || '|' || topup_state || '|' || credit_status")/$(ncmdk "prepay:sub_TU:$(bill "$BTU" "extract(epoch from period_start)::bigint"):v1:credit_r3")" = "109900|draft|deleted/0" ] || bad "TU setup $(bill "$BTU" "status || '|' || total_minor || '|' || topup_state || '|' || credit_status")"
+refuse_sending "$BTU" prepay_topup_finalize > /dev/null
+[ "$(bill "$BTU" topup_state)/$(nalert "$BTU" prepaid_topup_owed)/$(q "select count(*) || '|' || string_agg(new_data ->> 'reason', ',') from public.audit_logs where business_id = '$BTU' and action = 'billing.prepaid_topup_withdrawn'")/$(q "select count(*) from public.audit_logs where business_id = '$BTU' and action = 'billing.prepaid_topup_owed'")" = "draft/0/1|not_needed/0" ] \
+  && [ "$(cmd "$BTU" prepay_draft_delete "method || ' ' || path")" = "DELETE /v1/invoices/in_TUT" ] \
+  && ok "a top-up refused after a downgrade made it unneeded: withdrawn as not needed (audit row, its draft delete queued), never recorded as owed (CodeAnt round 8)" \
+  || bad "TU $(bill "$BTU" topup_state) $(nalert "$BTU" prepaid_topup_owed) $(q "select string_agg(action, ',') from public.audit_logs where business_id = '$BTU' and action like 'billing.prepaid_topup%'") $(ncmd "$BTU" prepay_draft_delete)"
+sent "$BTU" prepay_draft_delete in_TUT '{"deleted":true}' > /dev/null; sent "$BTU" prepay_item_delete ii_TUT '{"deleted":true}' > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BTU" topup_state)/$(cmd "$BTU" prepay_credit_r "body ->> 'amount'")/$(nalert "$BTU" prepaid_topup_owed)" = "void/-109900/0" ] \
+  && ok "its draft and then its item deleted: the top-up is void and the bill moves on, one command at a time (the swap's credit comes back for the new total)" \
+  || bad "TU moves on $(cmd "$BTU" prepay_credit_r "body ->> 'amount'") $(bill "$BTU" "status || '|' || credit_status || '|' || coalesce(replace_stage, '-')")"
 
 # ---- server only, and the rollback guard
 while read -r f; do

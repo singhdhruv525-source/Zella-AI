@@ -656,6 +656,8 @@ most often needed:
   a confirm that would be held for a cancelling or ended subscription is refused `CHANGE_BLOCKED_BILLING` `cancelling`
   (lead's pick (b), NN-11; no live bill: unchanged);
   an unpaid reissue voids first and deletes the credit only after Stripe confirmed the void (#689 A7.3).
+  CodeAnt round 8: a top-up step Stripe refuses after a later change made the top-up unneeded is withdrawn as not
+  needed (audit `billing.prepaid_topup_withdrawn`), never recorded as owed, and the bill moves on.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
