@@ -159,6 +159,15 @@ ADM=$!; sleep 1
 wait "$CNT" "$ADM"
 [ "$(st "$LOI")" = pending ] && ok "Send again then finishes once the counter is free" || bad "lock order resend: $(st "$LOI")"
 
+# a business cancelled while Send again waits for its lock: checked again under the lock, so nothing is reopened
+# (tenant isolation review on #705; the same recheck as the admin invite)
+CXL=$(mk "$B" cancel.race@staffmanage.test failed staff)
+"${P[@]}" -c "begin" -c "update public.businesses set cancelled_at = now() where id = '$B'" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+CR=$(resend "${U}3" "$B" "$CXL"); wait "$HOLDER"
+[ "$CR/$(st "$CXL")" = "BUSINESS_CLOSED/failed" ] && ok "a business cancelled while Send again waits is refused under the lock; nothing reopened" || bad "cancel race: $CR/$(st "$CXL")"
+q "update public.businesses set cancelled_at = null where id = '$B'" > /dev/null
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'

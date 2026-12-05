@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "cfdd6244dff7d18193622ae797db6508",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "475190faede28f1f838bfc6733954972",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -110,7 +110,9 @@ begin
   -- The invitation is read again under the lock; a change meanwhile is answered, never overwritten
   perform 1 from public.businesses b where b.id = i.business_id for update of b;
   select * into x from public.business_invitations where id = i.id for update;
-  if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at then raise exception 'CLOSED'; end if;
+  if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at or x.business_id is distinct from p_business then raise exception 'CLOSED'; end if;
+  -- a cancellation meanwhile is honored, as the admin invite does
+  if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
     raise exception 'TEAM_LIMIT_REACHED';
   end if;
@@ -153,7 +155,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'cfdd6244dff7d18193622ae797db6508'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '475190faede28f1f838bfc6733954972'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
