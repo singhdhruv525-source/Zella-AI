@@ -326,7 +326,7 @@ not a check and has no button.
 cancelling (section 6.1). A number with a port-out in progress is not released until that port finishes or is
 withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 
-- **When "at once" is.** Proposed reading, for the owner to confirm: at the moment the cancellation **takes effect**,
+- **When "at once" is (confirmed by the owner, 5 Dec 2026):** at the moment the cancellation **takes effect**,
   which is the end of the paid period (REQ-BIL-44; `zella_cancel_due_batch` runs it), not the moment the owner presses
   Cancel. Releasing on the press would cut the receptionist off during a period the business already paid for, and
   a withdrawal (E4) could no longer give the number back.
@@ -349,9 +349,9 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
   `authorized`, `auto_approved`, `rejected_pending` or `unknown` when the cancellation takes effect is **not
   released**. It stays reachable on the business's number until the port ends:
   - `completed`: nothing to release (the number is no longer ours); the record says "ported out";
-  - `withdrawn`, `rejected`, `refused` or `carrier_cancelled`: released at once.
-  Proposed, for the owner to confirm: a `rejected` port gives the business 7 days to fix it before the release, since a
-  rejection (for example a PIN typo) is not the business giving up. D-102 as worded releases at once.
+  - `withdrawn`, `refused` or `carrier_cancelled`: released at once;
+  - `rejected`: the number is kept **7 days** so the business can fix the details (for example a PIN typo), then it is
+    released (confirmed by the owner, 5 Dec 2026). A new carrier request in those 7 days holds it again.
 - **Reactivation.** A business that comes back (E7) after its numbers were released does not get them back
   automatically: a released number may already be gone at Telnyx. It gets a new number, or asks Zella Voice to buy
   the old one back if it is still free.
@@ -578,7 +578,7 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   `authorized`.
 - **Idempotency:** the same Telnyx event twice changes nothing; a retried authorize is never sent twice.
 - **D-102:** a cancellation taking effect releases every number without an open port in the same transaction; a
-  number with an open port is held and released at once when the port is withdrawn or ends without moving; a ported
+  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a new carrier request arrives; a ported
   number is not released; a cancellation without the "I understand" tick is refused; with `number_release_live` off,
   a dry run is recorded and Telnyx is never called; the admin button queues a Telnyx release; records survive the
   purge.
@@ -619,7 +619,7 @@ switch is a separate approval by the owner (`NN-4`, `DEC-1`). Suggested switch o
 | D-99 | PO4 | A genuine request is approved within 4 business hours. Zella Voice never waits for Telnyx to approve on silence |
 | D-100 | PO5 | Unpaid bills never block a port-out. The balance stays owed and is collected separately; the approver sees it as information only |
 | D-101 | PO6 | Porting out a business's last Zella Voice number cancels its Zella Voice plan, through the existing cancellation path, with the owner notified (section 6.1) |
-| D-102 | PO7 | When a business cancels, its numbers are released from our side at once; only the records are kept, visible in our records. Before the cancellation goes through, the business is warned plainly, at the point of cancelling, that it must port its number out first or lose it. A number with a port-out in progress is not released until that port finishes or is withdrawn. Replaces the 30-day release in REQ-BIL-50 (section 6.2) |
+| D-102 | PO7 | When a business cancels, its numbers are released from our side at once; only the records are kept, visible in our records. Before the cancellation goes through, the business is warned plainly, at the point of cancelling, that it must port its number out first or lose it. A number with a port-out in progress is not released until that port finishes or is withdrawn. Replaces the 30-day release in REQ-BIL-50. Confirmed 5 Dec 2026: "at once" means when the cancellation takes effect, at the end of the paid period, not when Cancel is pressed; a rejected port-out keeps its number 7 days so the business can fix the details, then it is released (section 6.2) |
 
 ### 13.2 Still open
 
@@ -641,8 +641,10 @@ business's own. Recommended: ask Telnyx first; it decides what the owner screen 
   to have the new company send it again once accepted.
 - A D-101 cancellation takes effect at the end of the paid period, with no refund for the rest (REQ-BIL-42), like
   every cancellation.
-- D-102's "at once" means when the cancellation takes effect (the end of the paid period), not when Cancel is pressed.
-- A `rejected` port-out gets 7 days to be fixed before its number is released.
+
+**Confirmed by the owner (5 Dec 2026), part of D-102:**
+- D-102's "at once" means when the cancellation takes effect, at the end of the paid period, not when Cancel is pressed.
+- A rejected port-out keeps its number for 7 days so the business can fix the details, then it is released.
 
 ### 13.3 Documents updated for D-102 in this pull request
 
