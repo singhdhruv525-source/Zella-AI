@@ -47,7 +47,7 @@ begin
   if md5(d) = '176ea134ef1067b01619d89c5ff4decd' then
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_payment_stop_automations', 'public.zella_message_only(uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
-  elsif md5(d) <> '80d96e6cccf497fc5fe06819009b5a7e' then
+  elsif md5(d) <> '77e1311e44c7ddda984c0480a48880f7' then
     raise exception 'VERSION_MISMATCH: public.zella_message_only(uuid) is not sql/zella_live_switches.sql''s version or this file''s';
   end if;
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
@@ -58,11 +58,13 @@ end $$;
 
 create or replace function public.zella_message_only(p_business uuid)
 returns boolean language plpgsql volatile security definer set search_path = public as $$
+declare v_stop boolean;
 begin
-  if exists (select 1 from public.business_message_only where business_id = p_business) then return true; end if;
   /* zella_payment_stop_automations: stopped for a failed payment pauses the same automations (D-123); counted, a dry
-     run while payment_stop_live is off (D-125) */
-  return coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+     run while payment_stop_live is off (D-125); every check is counted, also for a business already in message only
+     (CodeAnt on #682) */
+  v_stop := coalesce((public.zella_payment_stop_note(p_business, 'automations') ->> 'enforced')::boolean, false);
+  return exists (select 1 from public.business_message_only where business_id = p_business) or v_stop;
 end $$;
 
 create or replace function public.zella_payment_stop_state(p_business uuid) returns jsonb

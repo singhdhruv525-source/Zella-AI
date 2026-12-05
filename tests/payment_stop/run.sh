@@ -91,6 +91,17 @@ q "create function public.zella_test_uses_stop(b uuid) returns jsonb language sq
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_IN_USE*zella_test_uses_stop* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while another function still asks the check (later R12 parts first)" || bad "in use"
 q "drop function public.zella_test_uses_stop(uuid)" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses repeatable read" || bad "rb isolation"
+# CodeAnt on #671: a request to turn the switch on, still open in another session while the rollback runs, can't outlive
+# the switch: the rollback takes the switch's own lock, waits for that request, then refuses
+"${P[@]}" -c "begin" -c "set role service_role" -c "select public.zella_live_switch_request_on('${U}1', 'payment_stop_live', null, 'Race with the rollback') is not null" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+RACE=$!; sleep 1
+RBOUT=$("${P[@]}" -f "$RB" 2>&1); wait $RACE
+OPEN=$(q "select count(*) from public.live_switch_requests where switch_key = 'payment_stop_live' and status = 'requested' and expires_at > now()")
+CAT=$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")
+[[ "$RBOUT" == *ROLLBACK_REQUEST_WAITING* ]] && [ "$CAT/$(fns)" = "1/2" ] \
+  && ok "a request made while the rollback runs: the rollback waits for it and refuses, the switch kept (no request outlives its switch)" || bad "race: catalog $CAT open $OPEN fns $(fns): $(echo "$RBOUT" | grep -m1 ERROR)"
+srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OFF', 'Race over')" > /dev/null
+[ "$(q "select count(*) from public.live_switch_requests where switch_key = 'payment_stop_live' and status = 'requested'")" = 0 ] || bad "race request still open"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] && ok "rollback removes the switch and functions, keeps the records it has" || bad "rollback $(fns) $(setting)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback twice" || bad "rollback twice"
