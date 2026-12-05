@@ -17,7 +17,8 @@
 --                                      (zella_create_callback included, in production's version or a later one).
 -- DATA (owner decision PL2 "cap at 2 now, for every business"; DB-5, DB-13): two bounded changes, both backed up in
 --   zella_call_attempts_cap_backup (row security on, no grants) so the rollback restores them exactly, and one audit
---   row per business ('automation.call_attempts_capped', before and after counts):
+--   row per business for each apply that lowers something ('automation.call_attempts_capped', before and after counts;
+--   a second run lowers nothing and writes none):
 --   - call automations (missed_call_follow_up, new_lead_callback) saved with max_attempts above 2: set to 2, so every
 --     screen shows what will happen (UX-1);
 --   - callbacks still open (not completed, cancelled, contacted or needs_review) with max_attempts above 2: set to 2.
@@ -150,30 +151,39 @@ begin
    where k.source = 'defaults' and k.industry_id = d.industry_id and k.trigger_type = d.trigger_type and (d.config ->> 'max_attempts')::numeric > 2;
 end $$;
 
+-- the rows this run backs up (and so lowers), for its audit rows below; dropped at commit
+create temporary table zella_call_attempts_cap_run (kind text not null, business_id uuid not null) on commit drop;
+
 do $$
 declare r record;
 begin
   -- automations
-  insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
-  select 'automation', a.id, a.business_id, (a.trigger_config ->> 'max_attempts')::int from public.automations a
-   where a.trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(a.trigger_config -> 'max_attempts') = 'number'
-     and (a.trigger_config ->> 'max_attempts')::numeric > 2
-  on conflict (kind, id) do nothing;
+  with saved as (
+    insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
+    select 'automation', a.id, a.business_id, (a.trigger_config ->> 'max_attempts')::int from public.automations a
+     where a.trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(a.trigger_config -> 'max_attempts') = 'number'
+       and (a.trigger_config ->> 'max_attempts')::numeric > 2
+    on conflict (kind, id) do nothing
+    returning kind, business_id)
+  insert into pg_temp.zella_call_attempts_cap_run select kind, business_id from saved;
   update public.automations a set trigger_config = jsonb_set(a.trigger_config, '{max_attempts}', '2'::jsonb), updated_at = now()
     from public.zella_call_attempts_cap_backup k
    where k.kind = 'automation' and k.id = a.id and (a.trigger_config ->> 'max_attempts') is distinct from '2';
   -- open callbacks
-  insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
-  select 'callback', c.id, c.business_id, c.max_attempts from public.callbacks c
-   where c.max_attempts > 2 and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review')
-  on conflict (kind, id) do nothing;
+  with saved as (
+    insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
+    select 'callback', c.id, c.business_id, c.max_attempts from public.callbacks c
+     where c.max_attempts > 2 and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review')
+    on conflict (kind, id) do nothing
+    returning kind, business_id)
+  insert into pg_temp.zella_call_attempts_cap_run select kind, business_id from saved;
   update public.callbacks c set max_attempts = 2, updated_at = now()
     from public.zella_call_attempts_cap_backup k
    where k.kind = 'callback' and k.id = c.id and c.max_attempts > 2;
-  -- one audit row per business, written once (DB-13)
+  -- one audit row per business for what this run lowered (DB-13): a second run lowers nothing and writes none; an
+  -- apply after a rollback lowers the values again and records it again
   for r in select k.business_id, count(*) filter (where k.kind = 'automation') as autos, count(*) filter (where k.kind = 'callback') as cbs
-             from public.zella_call_attempts_cap_backup k
-            where not exists (select 1 from public.audit_logs l where l.business_id = k.business_id and l.action = 'automation.call_attempts_capped')
+             from pg_temp.zella_call_attempts_cap_run k
             group by k.business_id loop
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (r.business_id, null, 'automation.call_attempts_capped', 'business', r.business_id,

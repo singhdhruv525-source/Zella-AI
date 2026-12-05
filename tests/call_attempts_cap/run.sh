@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # sql/zella_call_attempts_cap.sql (D-103) on an isolated copy of production's schema before it (never production):
 # the behavior checks fail without the file and pass with it (applied twice); saved values above 2 are lowered and
-# recorded, and the rollback (twice) puts them back, with the functions, their grants and production's structure
-# exactly; both files refuse a function that drifted; both refuse to run outside read committed and take the schema
-# change lock; the file applies again after the rollback.
+# recorded (one audit row per business for each apply that lowers something), and the rollback (twice) puts them back,
+# with the functions, their grants and production's structure exactly; both files refuse a function that drifted; both
+# refuse to run outside read committed and take the schema change lock; the file applies again after the rollback.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZPG_DB:-zpr_attempts_$$}
@@ -51,6 +51,13 @@ rollback > /dev/null; "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply again after the rollback"; exit 1; }
 "${P[@]}" -f "$T" > /dev/null
 echo "PASS applies again after the rollback, and the behavior checks pass again"
+# every apply that lowers values writes its own audit row (DB-13): the first, the one after the drift check and the
+# one after the last rollback each lowered the seeded business's automation and open callback again; a second run of
+# the same apply lowers nothing and writes none
+audits=$("${P[@]}" -c "select count(*) || ':' || count(*) filter (where old_data = '{\"automations\": 1, \"open_callbacks\": 1, \"max_call_attempts_above\": 2}')
+  from public.audit_logs where action = 'automation.call_attempts_capped' and business_id = 'cb500000-0000-0000-0000-000000000010'")
+[ "$audits" = "3:3" ] || { echo "FAIL expected one audit row per apply that lowered values (3:3), got $audits"; exit 1; }
+echo "PASS each apply that lowers values writes its own audit row; a second run writes none"
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }
