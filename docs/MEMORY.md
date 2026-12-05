@@ -463,9 +463,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 <!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
 
-**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
+**Plan changes for a business paying through Stripe (pending owner decision).** **Superseded on 4 Dec 2026 by `sql/zella_plan_step_guard.sql` (never apply `sql/zella_stripe_plan_guard.sql`: it and `sql/zella_plan_catalog_lock.sql` refuse each other; apply `sql/zella_plan_step_guard.sql`, step 9a, instead); the same refusal, STRIPE_PLAN_MANAGED, now also covers Custom requests and their approval.** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
-**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
+**Custom minimum (owner, 4 Dec 2026, PR #227):** the price list's rule, checked against the business's size: at least 10 users AND (4 or more locations OR 3,000 or more minutes a month). Users and locations count as the greater of the figure stated and what the business has today (server actuals); minutes a month are the requester's own estimate (no actual exists). `zella_plan_evaluate_internal` (`custom_below_minimum`) and `options.custom.eligibility.rule` ("min_users and (min_locations or min_minutes)") in `sql/zella_plan_step_guard.sql`, and the Custom card ("For 10+ users, with 4+ locations or 3,000+ minutes/month.") say the same. Was built as (10 users AND 4 locations) OR 3,000 minutes.
+
+**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) (now `sql/zella_plan_step_guard.sql`, which supersedes the guard) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
 
 **Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
 `docs/GO_LIVE.md` and decide before go-live).** The Plan & pricing step opens only with `businesses.manage`, but
@@ -566,6 +568,33 @@ most often needed:
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
+  live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
+  is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
+  business, a dry run while off). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
+- **R12b (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_writes.sql` guards 89 tables from one list
+  (`payment_stop_tables`, 178 tables decided); a member's own write is refused with `PAYMENT_REQUIRED` only while
+  stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
+  cancel or delete requests stay allowed; invitations are refused; removing or deactivating a member stays allowed. A
+  new table with `business_id` must be added to the list, or the file refuses to apply.
+- **R12c (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_calls.sql` changes `zella_call_gate` and
+  `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
+  with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
+  accept R12c's gate (engineering order from the main session, not an owner decision).
+- **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
+  during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
+  the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied.
+- **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
+  admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
+  a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
+  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped.
+- **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
+  applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
+  automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
+  renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
+  bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
@@ -703,6 +732,9 @@ most often needed:
   moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
   routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
   industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
+- **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
+- **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (built, not applied).
+- **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).

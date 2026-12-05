@@ -732,9 +732,9 @@ export function MessagesPage({ workspace, refreshKey, onOpenPerson }) {
 /* AI Receptionist and automations                                     */
 /* ------------------------------------------------------------------ */
 
-export function ReceptionistPage({ workspace, onNotice, onReload }) {
+export function ReceptionistPage({ workspace, paymentStop = null, onNotice, onReload }) {
   const tz = workspace.timezone;
-  const agent = receptionistState(workspace);
+  const agent = receptionistState(workspace, paymentStop);
   const { data, error, loading, reload } = useLoad(async () => {
     const week = dayRange(tz, -6).start.toISOString();
     const [agents, calls] = await Promise.all([

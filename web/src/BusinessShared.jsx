@@ -154,6 +154,8 @@ const CODES = {
   BAD_INPUT: "Something in the form isn't valid. Check it and try again.",
   APPROVAL_REQUIRED: "A second owner or admin must approve this first. A request has been sent to them.",
   NOT_CHANGED: "Nothing was changed. Your role may not allow this, or it was removed meanwhile.",
+  // the failed payment stop (sql/zella_payment_stop_writes.sql, D-124)
+  PAYMENT_REQUIRED: "The Zella Voice plan payment failed, so nothing can be added or changed until it is paid. Nothing was saved. The owner can pay on the Billing page.",
 };
 
 // An update or delete that row-level security refuses comes back with no error and no rows changed. Ask for the

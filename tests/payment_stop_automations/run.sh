@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The failed payment stop, part R12d (#169 rebuild, docs/admin/PR169_REBUILD_PLAN.md section 5; D-123, D-125; option C
+# from the main session), sql/zella_payment_stop_automations.sql: zella_message_only also answers yes while a business
+# is stopped for a failed payment and payment_stop_live is on, so texts, emails, callbacks and follow-up calls are
+# refused or skipped as message only, never dropped; counted in payment_stop_events (automations); a dry run while off.
+# Checks: before (a stopped business's texts still pass the message only check, the gap); refuses repeatable read;
+# applies, twice (one archived version); while off: nothing changes, counted as a dry run; while on: the stopped
+# business's text and email are refused (message_only), another business's aren't, a business in message only still
+# is; zella_payment_stop_state: the business's members and admins only, paused only while on; paying ends it at once;
+# R12a's rollback refuses while it's used; rollback restores live switches' version exactly (language, volatility,
+# grants), twice; applies again; drift refused both ways.
+# Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_payauto}
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
+F="$REPO/sql/zella_payment_stop_automations.sql"; RB="$REPO/sql/rollback/zella_payment_stop_automations_rollback.sql"
+LS=176ea134ef1067b01619d89c5ff4decd
+mo() { q "select md5(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure))"; }
+only() { q "select public.zella_message_only('$1')"; }
+sms() { srv "select public.zella_prepare_sms('$1', null, 'test') ->> 'reason'"; }
+email() { srv "select public.zella_prepare_email('$1', null, 'test') ->> 'reason'"; }
+switch() { q "update public.platform_settings set value = '$1'::jsonb where key = 'payment_stop_live'" > /dev/null; }
+autos() { q "select coalesce((select counts #>> '{$1,automations}' from public.payment_stop_events where business_id = '$A'), '0')"; }
+state() { "${P[@]}" -c "set request.jwt.claims to '{\"sub\": \"$1\", \"role\": \"authenticated\"}'" -c "set role authenticated" -c "select public.zella_payment_stop_state('$A') ->> '$2'" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL\|^CONTEXT' | tail -1; }
+MA=${U}8; MB=${U}9
+q "insert into auth.users (id, email, invited_at) values ('$MA', 'a@aiphone.test', now()), ('$MB', 'b@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$MA', 'staff', 'active'), ('$B', '$MB', 'owner', 'active');
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$A', 'past_due', now() - interval '1 hour'), ('$B', 'active', null);
+   insert into public.business_message_only (business_id, reason, set_by) values ('$C', 'Test message only', '${U}1')" > /dev/null || { bad fixtures; finish; exit 1; }
+switch true
+[ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && ok "before: a stopped business's texts pass the message only check with the switch on (the gap)" || bad "before"
+switch false
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(mo)" = "$LS" ] && ok "refuses repeatable read, changing nothing" || bad "isolation"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" != "$LS" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+M1=$(mo)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" = "$M1" ] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_automations'")" = 1 ] && ok "applies again; live switches' version archived once" || bad "twice"
+# off: a dry run
+[ "$(only "$A")/$(sms "$A")" != "t/message_only" ] && [ "$(only "$A")" = f ] && [ "$(autos dry_run)" -ge 1 ] && ok "while off: nothing changes for the stopped business, counted as a dry run" || bad "off $(autos dry_run)"
+[ "$(state "$MA" paused)" = false ] && ok "while off: its members see no pause" || bad "state off"
+# on
+switch true
+[ "$(sms "$A")/$(email "$A")" = "message_only/message_only" ] && ok "while on: the stopped business's text and email are refused (message_only)" || bad "on $(sms "$A") $(email "$A")"
+[ "$(autos stopped)" -ge 2 ] && ok "each check is counted as stopped" || bad "count stopped"
+[ "$(sms "$B")" != message_only ] && [ "$(only "$B")" = f ] && ok "another business isn't affected" || bad "B"
+[ "$(only "$C")" = t ] && [ "$(sms "$C")" = message_only ] && ok "a business in message only still is" || bad "C"
+[ "$(state "$MA" paused)" = true ] && [ -n "$(state "$MA" since)" ] && ok "its member reads the pause and since when (any role)" || bad "state on"
+[ "$(state "$MB" paused)" = NOT_ALLOWED ] && ok "another business's member can't read it (TEN-3)" || bad "state other"
+[[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_state('$A')" 2>&1)" == *"permission denied"* ]] && ok "signed out can't" || bad "anon"
+[[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_message_only('$A')" 2>&1)" == *"permission denied"* ]] && ok "zella_message_only stays server only" || bad "mo grants"
+# paid
+q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
+[ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && [ "$(state "$MA" paused)" = false ] && ok "paid: automations run again at once" || bad "paid"
+# rollback
+switch false
+[[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_message_only* ]] && ok "R12a's rollback refuses while zella_message_only asks its check" || bad "R12a rb"
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(mo)" = "$M1" ] && ok "rollback refuses repeatable read" || bad "rb iso"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && [ "$(q "select provolatile::text || has_function_privilege('authenticated', 'public.zella_message_only(uuid)', 'execute')::text from pg_proc where proname = 'zella_message_only'")" = sfalse ] \
+  && [ "$(q "select to_regprocedure('public.zella_payment_stop_state(uuid)') is null")" = t ] && ok "rollback restores live switches' version exactly (stable, server only) and drops the state read" || bad "rb $(mo)"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(mo)" = "$LS" ] && ok "rollback twice" || bad "rb twice"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mo)" = "$M1" ] && ok "applies again" || bad "reapply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed function" || bad "drift apply"
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_automations'")" = 1 ] && ok "rollback refuses a changed function, changing nothing" || bad "drift rb"
+finish

@@ -6,6 +6,7 @@ import { Empty, Notice, PageHead, Segment, explain, loadPeople, orThrow, useLoad
 import { ATTEMPT_LABEL, CB_CLOSED, CB_REASON, CB_STATUS, NewCallbackModal, PRIORITY_TONE, when } from "./BusinessWork";
 import { Assignee, useRoster } from "./BusinessLeads";
 import { usePhoneUi } from "./navigation/phoneContext";
+import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment } from "./paymentStop";
 import { Skeleton, SwipeRow } from "./navigation/PhoneNav";
 
 /* The callback work queue: what is due now, what is coming, what slipped, and
@@ -41,7 +42,7 @@ function optedOut(person) {
   return Boolean(person?.do_not_contact || person?.do_not_call);
 }
 
-function CallbackDetail({ cb, person, last, roster, workspace, startFinishing, onClose, onChanged, onNotice, onOpenPerson }) {
+function CallbackDetail({ cb, person, last, stop, roster, workspace, startFinishing, onClose, onChanged, onNotice, onOpenPerson }) {
   const tz = workspace.timezone;
   const closed = CB_CLOSED.includes(cb.status);
   const blocked = optedOut(person);
@@ -107,7 +108,7 @@ function CallbackDetail({ cb, person, last, roster, workspace, startFinishing, o
     onClose();
   }
 
-  const [label, tone] = CB_STATUS[cb.status] ?? [cb.status, ""];
+  const [label, tone] = pausedForPayment(cb, stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[cb.status] ?? [cb.status, ""];
   return (
     <Modal wide title={personName(person) ?? cb.contact_number ?? "Callback"} onClose={onClose} busy={busy}
       description={`${CB_REASON[cb.reason] ?? "Call back"}, ${closed ? `closed ${timeAgo(cb.completed_at ?? cb.updated_at)}` : `due ${when(cb.due_at, tz)}`}`}>
@@ -207,7 +208,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
     const tries = rows.length ? await supabase.from("callback_attempts").select("callback_id, outcome, attempted_at, attempt_no").in("callback_id", rows.map((r) => r.id)).order("attempted_at", { ascending: false }).limit(1000) : { data: [] };
     const last = {};
     (tries.data ?? []).forEach((a) => { if (!last[a.callback_id]) last[a.callback_id] = a; });
-    return { rows, people, last };
+    const stop = await loadPaymentStop(supabase, workspace.id);   // zella_payment_stop_state (R12d)
+    return { rows, people, last, stop };
   }, [workspace.id, refreshKey]);
 
   const rows = data?.rows ?? [];
@@ -295,7 +297,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                   const person = data.people[c.customer_id];
                   const name = personName(person) ?? c.contact_number ?? "Unknown caller";
                   const last = data.last[c.id];
-                  const [label, tone] = CB_STATUS[c.status] ?? [c.status, ""];
+                  const [label, tone] = pausedForPayment(c, data.stop) ? [PAYMENT_PAUSED, "warning"] : CB_STATUS[c.status] ?? [c.status, ""];
                   const closed = CB_CLOSED.includes(c.status);
                   const blocked = optedOut(person);
                   const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
@@ -344,7 +346,7 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
       {open && (
         <CallbackDetail
           key={open.cb.id + (open.finishing ? "f" : "")}
-          cb={open.cb} person={data?.people[open.cb.customer_id]} last={data?.last[open.cb.id]} roster={roster}
+          cb={open.cb} person={data?.people[open.cb.customer_id]} last={data?.last[open.cb.id]} stop={data?.stop} roster={roster}
           startFinishing={open.finishing} workspace={workspace}
           onClose={() => setOpen(null)} onChanged={changed} onNotice={onNotice} onOpenPerson={onOpenPerson}
         />

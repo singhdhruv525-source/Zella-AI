@@ -278,7 +278,9 @@ takes it too (`tests/onboarding_pack_90_days/run.sh`).
   also waits on its own prerequisites: `zella_contact_window.sql` (needed through `zella_business_clock.sql` and
   `zella_ai_dates.sql`) and `zella_live_switches.sql` (step 0) both replace `zella_prepare_sms` and
   `zella_claim_callbacks`; that order is decided and built in pull request #237 (live switches first, contact window on
-  top). money_dates itself is left for later.
+  top). money_dates itself is left for later. It is also applied after `sql/zella_payment_stop_calls.sql` (R12c,
+  engineering order of 5 Dec 2026): when it is rebuilt, its `zella_call_gate` guard must accept R12c's version
+  (`91549aa5a536820f8bc3cd4e1090551a`) and its new gate must keep the payment stop.
 
 Rollback, newest first: `sql/rollback/zella_onboarding_pack_90_days_rollback.sql` (if step 6 was applied),
 `zella_pack_90_days_rollback.sql`, `zella_rollover_minutes_cap_rollback.sql`, `zella_extra_line_money_rules_rollback.sql`
@@ -321,18 +323,41 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
 7. `sql/zella_plans_offers_reads.sql` (every business's discount and price; needs 6).
 8. `sql/zella_discount_controls.sql` (claims kept while payments are off, codes, report, preview, support view; needs 7).
 9. `sql/zella_pricing_versions.sql` (O5 price list versions; needs 8).
+9a. `sql/zella_plan_step_guard.sql` (the plan step; owner approval of the design and owner decisions of 4 Dec 2026;
+    needs 9). It supersedes `sql/zella_stripe_plan_guard.sql`, which is never applied: that file and step 6 refuse each
+    other in either order (`VERSION_MISMATCH`). It adds the Stripe refusal (`STRIPE_PLAN_MANAGED`) to the save and to
+    Custom approval, the plan step's read (`stripe_managed`, `read_only_reason`, `options`, `custom_request`, version
+    ids), trials by an approver only (`TRIAL_OWNER_ONLY`), every plan-fee discount approved (threshold 0), costs and
+    profit for the Zella Voice owner and the partner only (D-72; the owner only until `sql/zella_platform_approvers.sql`
+    is applied), and Custom below the minimum only with a written reason (`CUSTOM_REASON_REQUIRED`). If
+    `sql/zella_stripe_plan_guard.sql` was ever applied, run its rollback before step 6. It and its rollback run only at
+    read committed (`ISOLATION_REQUIRED`) and take the billing chain lock
+    (`pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`) first, so an apply and a rollback that overlap
+    run one after the other.
+    Before applying (read only): run `tests/plan_step_guard/pre_apply_check.sql`. It lists each waiting Custom request
+    that lacks what 9a requires (the business's size and "Why Custom"), with what it lacks, and changes nothing. After
+    9a such a request can't be approved as it is. For each one, the owner decides before 9a: approve or decline it now,
+    or decline it with a note asking for the request to be sent again with the size and the reason. Apply 9a only when
+    the check returns no rows. A missing below-minimum reason alone is not listed: from 9a the approver can write it
+    while approving. The check is a snapshot: from the check until 9a commits, no new Custom request is sent (tell the
+    billing admins; a request sent in between needs the same decision), and the check is run again right before 9a.
+    Known issue (owner decision D-121, 5 Dec 2026): a Stripe Checkout that billing-api refused before reaching Stripe
+    (a consent mismatch, an interrupted request) stays "preparing" and holds the plan (`CHECKOUT_IN_PROGRESS`) until the
+    owner starts a checkout again. The fix is its own billing PR ("Checkout that never reached Stripe no longer locks
+    the plan"): billing-api marks such a checkout failed, and old "preparing" rows that never reached Stripe are cleared.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
-11. Deploy the web app.
+11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).
 
 Before step 6, check that the web app's plan step sends only `core`, `nova`, `apex` or `custom` (step 6 retires `base`
 and `pro` for new plan versions) and reads `result: "pending_approval"` for Custom.
 
-Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount above 10% or claims an
+Right after step 5 (it installs `approver_grant`), and before anyone enters a setup discount (from step 9a every
+discount above 0% waits for an approver; before it, above 10%) or claims an
 offer that needs approval, the owner grants `approvals.decide` to at least one other admin, or every request the owner
 makes waits: nobody approves their own request (R1).
 
-Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
+Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
@@ -488,6 +513,80 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Failed payment stop (D-63, D-112, D-123, D-125; #169 rebuild R12)
+
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Nothing here
+turns the stop on.
+
+1. `sql/zella_payment_stop.sql` (R12a), after `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql`
+   (it refuses with `VERSION_MISMATCH` before them). It adds the switch `payment_stop_live` switched off, the check
+   `zella_payment_stop` and the record `payment_stop_events`. Verify: `select value from public.platform_settings where
+   key = 'payment_stop_live';` gives `false`.
+2. `sql/zella_payment_stop_writes.sql` (R12b), after step 1 (`VERSION_MISMATCH` before it). It adds the guard on the 89
+   tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
+   `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
+   the list in a reviewed change first. Verify: `select count(*) from pg_trigger where tgname =
+   'zella_payment_stop_guard';` gives 89.
+3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1. It replaces `zella_call_gate` and `zella_assistant_for_call`
+   from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
+   `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
+   dials `forward_number` and plays the closed message. Verify: `select public.zella_call_gate(<business>) ->>
+   'payment_stopped';` answers.
+4. `sql/zella_payment_stop_automations.sql` (R12d), after step 1 and `sql/zella_live_switches.sql`. It changes only
+   `zella_message_only` (live switches' version) and adds `zella_payment_stop_state`. While it is applied, roll it back
+   before `sql/rollback/zella_live_switches_rollback.sql` (which refuses on drift). Deploy the web build with it (the
+   CRM's "Paused: plan payment needed").
+   **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
+   `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
+   changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
+5. `sql/zella_payment_stop_notice.sql` (R12e), after step 4 and after D-131 (`sql/zella_fallback_number_required.sql`),
+   so "calls are being forwarded to your own phone" is always true. Deploy the web build with it (the CRM banner, Pay now,
+   the read only shell). Then switching on the job `zella_payment_stop_notify` (created switched off:
+   `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify';`) is its own
+   owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
+   off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
+5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
+   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `813673f0…`), `zella_payment_stop_notify_due` (`490bb602…` to
+   `5104596d…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
+   and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
+   Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+   part is applied and its dry run records have been checked.
+
+Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
+later part still asks the check). It refuses while the switch is on or
+a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
+
+## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
+
+`sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
+owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
+
+1. Deploy the `provider-deletions` and `owner-provision-business` edge functions from this pull request.
+   - Until step 3 the worker's dispatch call has no function to ask, so it sends nothing (it fails closed); claimed rows
+     are picked up again after 10 minutes, and from step 3 on such a claim uses no attempt.
+   - Until step 3 the new `provider_deletion_retry` action fails with a server error (its database function doesn't
+     exist yet). From step 3 only a Zella Voice owner can use it, with a fresh two step code (D-118).
+2. Wait at least 10 minutes after step 1, so no run of the earlier worker (which sends a claimed row without the
+   dispatch step) is still going: it never runs with this file (CodeAnt on #232).
+3. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
+   Rows already in sending are stamped: they may have been sent (the file can't tell an earlier worker's claim from an
+   unsent one, so it assumes the worst: a later hold alerts for them and never cancels them silently). A business
+   already on hold has its queued and failed deletions cancelled now, its rows in sending marked held, and one urgent
+   "may have been sent" alert raised (D-111). A tenth failure the earlier code left as failed becomes a dead letter with
+   its alert, so a Zella Voice owner can retry it (D-118). Verify:
+   `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));` returns
+   `c9e3588829277923f422ac0e2e3bde52`, and `select count(*) from public.provider_deletions d where d.status in
+   ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
+4. Rollback, if needed, in this order (review 6201847052):
+   1. `sql/rollback/zella_legal_hold_deletions_rollback.sql` first, while the guarded worker from step 1 stays in place.
+      It refuses while any deletion is cancelled or a dead letter (a person decides about those first), while a deletion
+      a hold left in flight is still sending, and when a function, the trigger or the status check changed since.
+   2. Only if it succeeded: put the earlier `provider-deletions` function back. Until then the guarded worker sends
+      nothing (no dispatch step any more, it fails closed).
+   3. If the SQL rollback refused: keep the guarded worker. The earlier one would send rows the hold sweep cancelled.
 
 ## Inbound email sender (pull request replacing #209)
 

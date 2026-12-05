@@ -12,6 +12,7 @@ import { APPT_LABEL, APPT_TONE, changed, clock, friendly, orThrow, sourceLabel, 
 import { humanize } from "./copy/labels";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { formatPhone } from "./lib/format";
+import { PAYMENT_PAUSED, loadPaymentStop, pausedForPayment } from "./paymentStop";
 import { escalationWords } from "./callCard.js";
 
 // How someone was added, read as the end of "Guest added yesterday ...": " by phone", " from the website".
@@ -147,7 +148,8 @@ export function CallCard({ call, tz, role, defaultOpen, onChanged, onNotice }) {
   );
 }
 
-function followLabel(f) {
+function followLabel(f, stop) {
+  if (pausedForPayment(f, stop)) return PAYMENT_PAUSED;
   const tries = `${f.attempts ?? 0} of ${f.max_attempts ?? 2} tries`;
   if (f.status === "pending") return "Zella Voice will call to offer a new time";
   if (f.status === "in_progress") return "Zella Voice is calling to offer a new time";
@@ -199,11 +201,13 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
       supabase.from("crm_record_types").select("key, singular, plural, statuses, closed_statuses, icon").eq("business_id", workspace.id).order("position"),
     ]);
     // Texts, emails and record changes come from the server timeline (calls, appointments and the rest are loaded above).
+    const stop = await loadPaymentStop(supabase, workspace.id);   // zella_payment_stop_state (R12d)
     const tlRes = await supabase.rpc("zella_customer_timeline", { p_business_id: workspace.id, p_customer_id: personId, p_limit: 100 });
     // Contact changes a caller asked for by phone wait here for the team (sql/zella_caller_verification.sql, applied first).
     const pendRes = await supabase.from("customer_pending_changes").select("id, field, new_value, created_at").eq("business_id", workspace.id)
       .eq("customer_id", personId).eq("status", "pending").order("created_at");
     return {
+      stop,
       pending: pendRes.error ? [] : pendRes.data ?? [],
       person: row, calls: orThrow(calls), appts: orThrow(appts), convos: orThrow(convos), follows: followRes.error ? [] : (followRes.data ?? []),
       cbs: cbRes.error ? [] : cbRes.data ?? [], tasks: taskRes.error ? [] : taskRes.data ?? [], staff: staffRes.error ? [] : staffRes.data ?? [],
@@ -408,7 +412,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
                           {e.kind === "call" && `${e.call.status === "missed" ? "Missed call" : !isAnswered(e.call.status) ? `Call: ${callResult(e.call.status).label.toLowerCase()}` : e.call.ai_handled ? "Call answered by the AI receptionist" : "Call answered by the team"}`}
                           {e.kind === "appt" && `${e.appt.title}, ${APPT_LABEL[e.appt.status] ?? e.appt.status}${e.appt.attendance_note || e.appt.cancel_reason ? ` (${e.appt.attendance_note || e.appt.cancel_reason})` : ""}`}
                           {e.kind === "convo" && `${e.convo.channel ? humanize(e.convo.channel) : "Message"} conversation${e.convo.subject ? `: ${e.convo.subject}` : ""}`}
-                          {e.kind === "follow" && followLabel(e.follow)}
+                          {e.kind === "follow" && followLabel(e.follow, data.stop)}
                           {e.kind === "cb" && `${CB_REASON[e.cb.reason] ?? "Callback"}${CB_CLOSED.includes(e.cb.status) ? ", done" : `, due ${formatDay(e.cb.due_at, tz)}`}`}
                           {e.kind === "task" && `${e.task.title}${e.task.status === "open" ? "" : ", done"}`}
                           {e.kind === "added" && `Added to your ${term("customers").toLowerCase()}`}
@@ -491,7 +495,7 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
               const items = [
                 ...data.cbs.map((c) => ({ key: `cb${c.id}`, at: c.due_at ?? c.created_at, title: CB_REASON[c.reason] ?? "Callback", icon: "phone_callback", done: CB_CLOSED.includes(c.status), detail: `${c.attempts} of ${c.max_attempts} tries${c.summary ? `, ${c.summary}` : ""}`, status: c.status })),
                 ...data.tasks.map((k) => ({ key: `t${k.id}`, at: k.due_at ?? k.created_at, title: k.title, icon: "task_alt", done: k.status !== "open", detail: k.body ?? "", status: k.status })),
-                ...data.follows.map((f) => ({ key: `f${f.id}`, at: f.status === "pending" ? f.due_at : (f.completed_at ?? f.due_at), title: followLabel(f), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status })),
+                ...data.follows.map((f) => ({ key: `f${f.id}`, at: f.status === "pending" ? f.due_at : (f.completed_at ?? f.due_at), title: followLabel(f, data.stop), icon: "forward_to_inbox", done: !["pending", "in_progress"].includes(f.status), detail: "", status: f.status })),
               ].sort((a, b) => new Date(b.at) - new Date(a.at));
               return items.length ? items.map((i) => (
                 <div key={i.key} className="ba-mini">

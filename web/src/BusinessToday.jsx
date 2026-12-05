@@ -259,7 +259,7 @@ function Empty({ title, children }) {
 // refresh: changes when the workspace asks for fresh data (Refresh, pull to refresh); Today reads again without being
 // remounted, so its chosen day and filter stay. onTaskDone: after a task is completed here (the bell and "Needs you
 // now" read again).
-export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone }) {
+export default function BusinessToday({ workspace, industry, operations = [], capabilities, canEdit = true, paymentStop = null, onAddLead, onBook, onGo, onNotice, onOpenPerson, refresh = 0, onTaskDone }) {
   // What this business does (zella_capabilities). A shop or a firm without bookings gets no booking cards or buttons.
   const scheduling = capabilityOn(capabilities, "scheduling");
   const checkinsOn = scheduling && capabilityOn(capabilities, "checkins");
@@ -277,7 +277,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
   const tz = workspace.timezone;
   const term = makeTerm(workspace);
   const cfg = todayConfig(industry);
-  const agent = receptionistState(workspace);
+  const agent = receptionistState(workspace, paymentStop);
 
   const today = todayInput(tz);
   const [day, setDay] = useState(today);
@@ -598,7 +598,7 @@ export default function BusinessToday({ workspace, industry, operations = [], ca
               })}
             </ul>
           ) : (
-            <Empty title={loading && !data ? "Loading…" : "No activity yet"}>{!loading && (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live.")}</Empty>
+            <Empty title={loading && !data ? "Loading…" : "No activity yet"}>{!loading && (agent.note ?? (agent.live ? "Calls and messages your AI receptionist handles appear here." : "Starts once your AI receptionist is live."))}</Empty>
           )}
         </Card>
 
