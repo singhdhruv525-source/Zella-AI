@@ -568,6 +568,9 @@ turns the stop on.
    `zella_payment_stop_state`) ships with the "Calls aren't being answered" words for a business without one (`NN-11`).
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
+   Turn on `payment_stop_live` only while `payments_live` is on. A stop without live payments leaves the owner no way
+   to pay: the bill is listed without Pay now, so the paused alert has no next step (#702). G-41 makes the live switch
+   function refuse that pairing; until it lands, this order is the guard.
 
 Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a

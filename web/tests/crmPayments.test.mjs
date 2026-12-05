@@ -377,3 +377,19 @@ test("a listed bill that can't be paid here: never 'will appear' and never 'pay'
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   assert.match(src, /billListed: bill === "listed"/, "the panel tells both the alert and the Auto pay off words");
 });
+
+// Lead's check on the listed-bill fix: every paused alert an owner can reach while payments are live gives a next step
+// (pay the listed bill, or where the bill will appear). The "listed" bill without a next step exists only while
+// payments_live is off (payable needs zella_payments_live(), zella_stripe_owner_pay.sql).
+test("paused alert: a next step in every state an owner reaches while payments are live", async () => {
+  const { stopAlert, openBillState } = await import("../src/billing/payState.js");
+  const live = [[{ status: "open", amount_due_minor: 23900, payable: true }], [{ status: "payment_failed", amount_due_minor: 23900, payable: true }], [], [{ status: "paid", amount_due_minor: 0, payable: false }]];
+  for (const invoices of live) {
+    const bill = openBillState(invoices);
+    assert.notEqual(bill, "listed", "with payments live, an open bill with an amount due is payable");
+    for (const reason of ["renewal_unpaid", "past_due", "paused_nonpayment", undefined]) {
+      const w = stopAlert({ paused: true, since: "2026-11-30T00:00:00Z", reason }, { hasOpenBill: bill === "payable", billListed: bill === "listed" });
+      assert.match(w, /(Pay the bill|appear under Invoices)/, `${reason} with ${bill}: a next step`);
+    }
+  }
+});

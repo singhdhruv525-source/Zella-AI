@@ -354,7 +354,7 @@ async function shot(page, look, width, state, axeSource) {
     await o.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
     const oa = await o.page.locator(".zpay-alert").allInnerTexts();
     check("payments not live, bill listed without Pay now: the paused alert leaves out 'will appear' and 'pay'", oa.length === 1
-      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. ${CALLS}`)
+      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Calls go to your own phone.`)
       && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
     await o.ctx.close();
   }
