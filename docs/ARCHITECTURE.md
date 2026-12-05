@@ -2499,7 +2499,9 @@ becomes the bill. Any other refusal of the credit delete keeps the cleanup there
 (`prepaid_credit_unresolved`). A credit (or re-created credit) whose reply was lost is `unknown` with an urgent alert
 (`prepaid_credit_unknown`), and a renewal carrying it is held by the line binding; a lost cleanup step leaves the bill
 where it is with an urgent alert naming the step (`prepaid_step_held`); a failed bill paid while its credit delete is
-held raises the refund-or-void alert. Reading Stripe's pending items to settle these is G-40. The function guard
+held raises the refund-or-void alert. An item whose reply was lost (or is still on its way) may be on the draft, so the
+draft is not deleted (Stripe would return the item to pending, where the renewal charges it); an urgent alert
+(`prepaid_item_unknown`) names the item key and the draft for a person. Reading Stripe's pending items to settle these is G-40. The function guard
 covers every function the file creates (absent or this file's version), in the apply and the rollback. If the renewal used the credit of an unpaid bill that bills nothing
 (failed, being withdrawn, withdrawn or held), an urgent alert says "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and
 is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while

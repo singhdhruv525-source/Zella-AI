@@ -441,6 +441,13 @@ srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BY" stripe_customer_id)" = cus_Y ] && ok "the early bill uses the customer in the subscription's Stripe mode, not the oldest link (CodeAnt G)" || bad "Y customer $(bill "$BY" stripe_customer_id)"
 [ "$(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")/$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BZ' and detail = 'customer_unknown'")" = "0/1" ] \
   && ok "no customer in the subscription's mode: no bill, the prepaid_bill_blocked alert says customer_unknown (SEC-9)" || bad "Z customer $(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")"
+# an item Stripe refused (never created): a later withdrawal deletes the draft as usual
+BAB=$(mkbiz 'Test Abelia Salon' 'America/Chicago'); industry "$BAB" beauty-salon; plan "$BAB" apex 3 > /dev/null; stripe_setup "$BAB" AB send_invoice '5 days'
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BAB" prepay_invoice in_AB1 '{"status":"draft","customer":"cus_AB"}' > /dev/null; refused "$BAB" prepay_item > /dev/null
+q "update public.subscriptions set metadata = metadata || '{\"cancel_at_period_end\":true}' where business_id = '$BAB'" > /dev/null
+[ "$(cmd "$BAB" prepay_draft_delete idempotency_key)/$(nalert "$BAB" prepaid_item_unknown)" = "prepay_draft_delete:in_AB1/0" ] \
+  && ok "an item Stripe refused was never created: the withdrawal deletes the draft, no item alert" || bad "AB $(ncmd "$BAB" prepay_draft_delete) $(bill "$BAB" status)"
 # a credit Stripe refused (not lost): the bill is held by its failure step; no credit exists
 sent "$BAA" prepay_invoice in_AA1 '{"status":"draft","customer":"cus_AA"}' > /dev/null; sent "$BAA" prepay_item ii_AA1 '{"invoice":"in_AA1"}' > /dev/null
 refused "$BAA" prepay_credit > /dev/null
@@ -486,6 +493,14 @@ sent "$BX" prepay_invoice in_X1 '{"status":"draft","customer":"cus_X"}' > /dev/n
 srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BX" status)/$(nalert "$BX" prepaid_bill_failed)/$(q "select detail from public.platform_alerts where kind = 'prepaid_bill_failed' and business_id = '$BX'")" = "failed/1/item_lost" ] \
   && ok "an issuing step whose reply was lost (the item): the bill fails with an urgent alert (CodeAnt B)" || bad "X $(bill "$BX" status) $(nalert "$BX" prepaid_bill_failed)"
+# the item may exist at Stripe on the draft (CodeAnt on #703, round 16:15): deleting the draft would return it to pending,
+# where the renewal would charge it, so the cleanup holds for a person, with the item key and the draft id
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+EX=$(bill "$BX" "extract(epoch from period_start)::bigint")
+[ "$(ncmd "$BX" prepay_draft_delete)/$(nalert "$BX" prepaid_item_unknown)/$(q "select occurrences from public.platform_alerts where kind = 'prepaid_item_unknown' and business_id = '$BX'")" = "0/1/1" ] \
+  && [[ "$(q "select detail from public.platform_alerts where kind = 'prepaid_item_unknown' and business_id = '$BX'")" == *"prepay:sub_X:$EX:v1:item"*"in_X1"* ]] \
+  && ok "a lost item reply: the draft is not deleted; one urgent alert names the item key and the draft id (delete the draft and its item)" \
+  || bad "X item $(ncmd "$BX" prepay_draft_delete) $(nalert "$BX" prepaid_item_unknown) $(q "select detail from public.platform_alerts where kind = 'prepaid_item_unknown' and business_id = '$BX'")"
 # B: a lost credit delete, then the owner pays the failed bill: never assume the credit stays
 chain3 "$BV" V; lost "$BV" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(lost "$BV" prepay_credit_delete)" = held ] || bad "V lost setup"

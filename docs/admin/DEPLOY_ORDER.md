@@ -558,6 +558,10 @@ turns the stop on.
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
+   **Before payments go live, with the owner's approval:** verify in Stripe test mode the error Stripe returns when we
+   delete an invoice item that is already on an invoice. The file reads `invoice_not_editable` (the fake's code) as
+   "used by the renewal"; any other code falls to the safe hold (the credit stays deleting, the urgent alert
+   `prepaid_credit_unresolved`, the cleanup stops), so a different real code is safe but needs a person each time.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
