@@ -10,7 +10,9 @@
 --     dash, underscore, colon; checked each time the function reads it, so a later bad edit of the setting is caught):
 --     a new problem, "voice_llm_vapi_models is not set or not valid (a JSON array of the model ids the voice provider
 --     offers)", and ready_to_send is false. It fails closed: never a list that lets any model through.
--- Nothing else in the function changes. Who can do what after it: unchanged (service_role only, as before).
+-- Nothing else in the function changes. Scope: only the AI language model list. The function still writes its speech
+-- catalogs (transcriber models and languages, text to speech models, checked provider names); moving those to settings
+-- is a separate AI-19 change (docs/MEMORY.md, open problems). Who can do what after it: unchanged (service_role only).
 -- This file names no model: the body is patched with patterns, and production's definition is kept in
 -- zella_function_archive (server only) for the exact rollback.
 -- Before applying: the owner adds the platform setting voice_llm_vapi_models (configuration data, the ids the function

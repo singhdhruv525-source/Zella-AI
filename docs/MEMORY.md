@@ -256,6 +256,16 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   commit messages (a history rewrite needs the owner's separate approval). Production's last written list,
   `zella_assistant_config`'s voice model list, moves to the setting `voice_llm_vapi_models` with
   `sql/zella_voice_model_list.sql`: built, **not applied**, needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`).
+  Owner decision (5 Dec 2026): the applied migration files stay unchanged, as history.
+  Two gaps found in review (CodeAnt on PR #717), not fixed there:
+  1. **No alert for a missing model:** with a live AI feature and its model setting missing, the claim functions hand
+     out no work (`sql/zella_model_defaults.sql`) and nothing tells anyone; the work waits silently. The n8n steps'
+     own refusal never runs, because no item reaches them. A fix belongs in the database (`NN-6`, `ARC-3`): the claim
+     functions or the dispatcher raise one deduplicated platform alert. That needs its own migration, ordered with
+     `sql/zella_business_clock.sql` and `sql/zella_dispatch_response.sql`, which replace the same functions.
+  2. **Speech catalogs still written in code (`AI-19`):** `zella_assistant_config` lists the transcriber models and
+     languages, the text to speech models and the checked provider names in its body. Moving them to settings is a
+     separate change, like `sql/zella_voice_model_list.sql`.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
