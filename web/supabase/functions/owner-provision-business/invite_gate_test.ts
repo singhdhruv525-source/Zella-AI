@@ -16,14 +16,15 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown } = {}) {
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean } = {}) {
+  let asked = 0;
   const log: string[] = [];
   const query = (table: string) => {
     const filters: Record<string, unknown> = {};
-    let op = "select";
+    let op = "select"; let patch: unknown = null;
     const answer = () => {
-      log.push(`${op}:${table}${filters.user_id ? `:${filters.user_id}` : ""}`);
-      if (op !== "select") return { data: [], error: null };
+      log.push(`${op}:${table}${filters.user_id ? `:${filters.user_id}` : ""}${rows.updates && patch ? `:${JSON.stringify(patch)}` : ""}`);
+      if (op !== "select") return { data: rows.updates ? [{ id: "inv-1" }] : [], error: null };
       if (table === "platform_admins") return { data: filters.user_id === OWNER ? { role: "zella_owner", is_active: true } : null, error: null };
       if (table === "businesses") return { data: rows.business ?? null, error: null };
       if (table === "business_invitations") return { data: rows.invitation ?? null, error: null };
@@ -33,7 +34,7 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown } = {}) {
     for (const m of ["select", "eq", "neq", "is", "in", "order", "limit"]) {
       chain[m] = (k?: string, v?: unknown) => { if (m === "eq" && typeof k === "string") filters[k] = v; return chain; };
     }
-    chain.update = () => { op = "update"; return chain; };
+    chain.update = (p?: unknown) => { op = "update"; patch = p ?? null; return chain; };
     chain.insert = () => { op = "insert"; return chain; };
     chain.maybeSingle = () => Promise.resolve(answer());
     chain.single = () => Promise.resolve(answer());
@@ -44,7 +45,7 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown } = {}) {
     from: (t: string) => query(t),
     rpc: (name: string, args: Record<string, unknown>) => {
       log.push(`rpc:${name}`);
-      if (name === "zella_invite_email_gate") return Promise.resolve({ data: { live: false }, error: null });
+      if (name === "zella_invite_email_gate") { asked++; return Promise.resolve({ data: { live: rows.gates?.[asked - 1] ?? false }, error: null }); }
       if (name === "zella_platform_is_approver") return Promise.resolve({ data: args.p_user === OWNER, error: null });
       if (name === "zella_admin_access_set") return Promise.resolve({ data: { reason: null }, error: null });
       return Promise.resolve({ data: true, error: null });
@@ -108,4 +109,20 @@ Deno.test("onboarding checks: an owner invitation that is saved but not emailed 
   assertEquals(ownerInviteChecks([{ status: "accepted" }, { status: "pending" }]), { owner_invited: true, owner_invite_saved: false });
   assertEquals(ownerInviteChecks([{ status: "failed" }]), { owner_invited: false, owner_invite_saved: false });
   assertEquals(ownerInviteChecks([]), { owner_invited: false, owner_invite_saved: false });
+});
+
+// CodeAnt on #704 (P1): Resend asks the switch once more right before the email (the dispatch boundary). Turned off
+// after the claim: the claim is given back (status and updated_at as they were), nothing is emailed, the answer says so
+Deno.test("Resend: switched off between the first check and the email: claim given back, nothing emailed", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null }, gates: [true, false], updates: true,
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: "2026-12-01T10:00:00.000Z" },
+  });
+  Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+  const r = await invitationResend(admin, { businessId: BIZ }, OWNER) as Record<string, unknown>;
+  assertEquals([r.emailsOff, r.invitationStatus], [true, "failed"]);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
+  assertEquals(log.filter((l) => l === "rpc:zella_invite_email_gate").length, 2);
+  const updates = log.filter((l) => l.startsWith("update:business_invitations"));
+  assertEquals(updates.at(-1), 'update:business_invitations:{"status":"failed","updated_at":"2026-12-01T10:00:00.000Z"}');
 });

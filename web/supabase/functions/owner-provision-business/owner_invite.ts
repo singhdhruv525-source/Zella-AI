@@ -74,6 +74,8 @@ export interface FinishDeps {
   // a new account gets an invitation; an existing account gets a sign in link (existingAccount: true)
   sendInvite(email: string, name: string | null): Promise<{ userId: string; existingAccount?: boolean } | { error: string }>;
   release(invitationId: string, reason: string): Promise<void>;        // sent (unsent, ours) -> failed
+  // CodeAnt on #704: sent (unsent, ours) -> the status it had before the claim, when the switch went off meanwhile
+  unclaim(invitationId: string, status: string): Promise<void>;
   // links the account; "closed" when the invitation was cancelled meanwhile, or a bookkeeping error message
   recordSent(invitationId: string, userId: string): Promise<null | "closed" | string>;
   // false when the business could not be activated because it was suspended or cancelled meanwhile
@@ -131,6 +133,17 @@ export async function finishSetupWith(d: FinishDeps) {
     // before the claim, so a refusal leaves the invitation exactly as it was
     if (!d.appUrlSet()) throw new FinishError(APP_URL_MISSING, 503);
     if (!(await d.claim(inv!.id))) throw new FinishError("Setup is already being finished in another window. Reload the page to see the result.", 409);
+    // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned
+    // off meanwhile: the claim is given back (the invitation as it was) and the finish goes on as with emails off;
+    // unreadable: the claim is given back and nothing is sent. Off after this point can't recall an email Auth has.
+    const last = await askEmailGate(() => d.emailGate(inv!.id));
+    if (last !== "live") {
+      await d.unclaim(inv!.id, inv!.status);
+      if (last === "unknown") throw new FinishError(EMAIL_SWITCH_UNKNOWN, 503);
+      emailsOff = true; invitationStatus = inv!.status;
+    }
+  }
+  if (plan.kind === "send" && !emailsOff) {
     let sent: { userId: string; existingAccount?: boolean } | { error: string };
     try { sent = await d.sendInvite(inv!.email, inv!.owner_name); }
     catch (e) { console.error("Owner invitation failed", e); sent = { error: "Try again in a moment." }; }
