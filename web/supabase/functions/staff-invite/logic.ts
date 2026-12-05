@@ -91,6 +91,10 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     if (invitation.role === "owner") return err(403, "The owner's invitation has its own Resend invitation.", "OWNER_NOT_HERE");
     // D-173, TEN-9: Zella Voice admins invite up to Manager only; only the business owner makes someone an Admin
     if (invitation.role === "admin") return err(403, "Only the business owner can invite someone as an Admin.", "ADMIN_OWNER_ONLY");
+    // only an invitation the database just saved or reopened (pending: zella_admin_staff_invite or
+    // zella_admin_staff_invite_resend, which hold the 10 minute wait and the shared limits); anything else needs Send
+    // again, so posting an invitation id again can't skip those rules (CodeAnt on #705)
+    if (invitation.status !== "pending") return err(409, "This invitation needs Send again on the row. Nothing was sent.", "RESEND_NEEDED");
   } else {
     // The caller must run this business, checked here and never taken from the request (and again when finishing).
     const role = await deps.callerRole(invitation.business_id, callerId);

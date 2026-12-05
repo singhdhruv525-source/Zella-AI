@@ -7,8 +7,8 @@
 -- app (as before); otherwise each active owner of the business is told, one notification each, never the person who
 -- just joined. An invitation from the admin business page is known by its staff_invited audit row (by platform_admin,
 -- written in the same transaction as the invitation), never guessed from membership: a Zella Voice admin who is also
--- on the business's team still has the owners told. An admin page invitation never brings back a suspended or invited
--- owner or Admin with another role (D-115, D-173): it is left open and reported as MEMBER_ROLE_PROTECTED. The words are unchanged.
+-- on the business's team still has the owners told. An admin page invitation never changes an owner or Admin of the
+-- business, whatever their status (D-115, D-173): it is left open, reported as MEMBER_ROLE_PROTECTED, and no one is told. The words are unchanged.
 -- Nothing else changes; zella_accept_staff_invitations (the old entry point) calls this function, so it follows.
 -- Who can do what after it: unchanged (signed in people accept their own invitations).
 -- Dependencies: sql/zella_invitation_hardening.sql (applied). Deploy with sql/zella_admin_staff_invite.sql.
@@ -27,7 +27,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'bead88b80f02a58553edebf4bfd95e8a') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', '9274c4fa68d59aff72bf026fe3b00c8e') then
     raise exception 'VERSION_MISMATCH: zella_accept_staff_invitations_v2 is not the version this file was written against (%)', v;
   end if;
 end $$;
@@ -64,9 +64,10 @@ begin
     -- an invitation from the admin business page: its staff_invited audit row says by platform_admin
     v_admin_page := exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
                               and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin');
-    -- it never brings back a suspended or invited owner or Admin with another role (D-115, D-173); it stays open
+    -- it never changes an owner or Admin of this business, whatever their status (D-115, D-173): it stays open, and no
+    -- one is told they joined
     if v_admin_page and exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = v_user
-                                  and m.role in ('owner', 'admin') and m.status <> 'active') then
+                                  and m.role in ('owner', 'admin')) then
       v_errors := v_errors || jsonb_build_object('invitation_id', i.id, 'reason', 'MEMBER_ROLE_PROTECTED');
       continue;
     end if;
@@ -105,7 +106,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'bead88b80f02a58553edebf4bfd95e8a' then
+  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> '9274c4fa68d59aff72bf026fe3b00c8e' then
     raise exception 'VERSION_MISMATCH: the function after the change is not this file''s version';
   end if;
 end $$;

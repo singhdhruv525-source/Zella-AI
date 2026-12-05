@@ -342,3 +342,16 @@ Deno.test("business app mode doesn't ask the admin path's payment stop check (th
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals([r.status, calls.includes("stop")], [200, false]);
 });
+
+// CodeAnt on #705: the admin path emails only an invitation the database just saved or reopened (status pending, set
+// only by zella_admin_staff_invite and zella_admin_staff_invite_resend, which hold the 10 minute wait and the shared
+// limits). Anything else needs Send again, so posting an invitation id again can't skip those rules.
+Deno.test("platform admin mode: only a just saved or reopened (pending) invitation is emailed; others need Send again", async () => {
+  for (const status of ["sent", "failed", "expired"]) {
+    const { deps, calls } = fake({}, { role: "staff", status });
+    const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+    assertEquals([r.status, r.body.code, calls], [409, "RESEND_NEEDED", []], status);
+  }
+  const ok = fake({}, { role: "staff", status: "pending" });
+  assertEquals((await sendInvitation(ok.deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
+});

@@ -91,6 +91,16 @@ for r in owner admin; do
     && ok "an admin page invitation leaves a suspended $r as they were: no new role, not reactivated, no notice" || bad "protected $r: $(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")"
   clear
 done
+# and an active owner or Admin too: the invitation stays open and no one is told they joined (CodeAnt on #705)
+p=$(invite "${U}3" staff)
+q "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$p', 'admin', 'active');
+   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
+     from public.business_invitations where auth_user_id = '$p'" > /dev/null
+accept "$p"
+[ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "admin/active/sent/" ] \
+  && ok "an admin page invitation to an active Admin isn't accepted: their role stays, no one is told they joined" || bad "active admin: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
+clear
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"
 [ "$(told)" = "O1:1,O2:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"
