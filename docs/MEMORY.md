@@ -599,8 +599,9 @@ most often needed:
 - **G-03, the plan bill 7 days early (owner decision D-138; lead review 5 Dec 2026; built, not applied):**
   `sql/zella_prepaid_bills.sql`. The bill covers the whole recurring renewal (plan + active extra lines). Step order
   invoice (exclude) -> item -> credit -> finalize: the credit exists before the bill can be paid. The lead's condition
-  for that order: a finalize that Stripe refuses or that is lost makes the bill `failed` (urgent alert), deletes the
-  credit (`prepay_credit_delete:<item>`) and the draft (a void if Stripe did finalize it), then the deleted draft's item
+  for that order: a finalize that Stripe refuses, or any issuing step whose reply is lost, makes the bill `failed`
+  (urgent alert), deletes the credit (`prepay_credit_delete:<item>`) and only after Stripe settles the credit (deleted,
+  not found, or used) the draft (a void if Stripe did finalize it), then the deleted draft's item
   (`prepay_item_delete:<item>`: Stripe may put it back to pending, where the renewal would charge it), and Stripe's
   normal owner-paid renewal invoice becomes the bill; a renewal that used the credit of an unpaid bill that bills
   nothing (failed, being withdrawn, withdrawn or held) raises the urgent alert "A renewal was covered by a credit with
@@ -612,6 +613,13 @@ most often needed:
   go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in
   advance", "service paused until paid"); a paid bill on cancel raises an urgent alert only; a Zella
   Voice owner refunds it from the admin dashboard after a retention call (no automatic refunds, G-08).
+  CodeAnt chat findings (5 Dec 2026, lead-approved plans): the cleanup is one command at a time, credit first (F); a
+  credit delete refused as already invoiced = used, not found = deleted, anything else = alert `prepaid_credit_unresolved`
+  and the cleanup stops (D; Stripe's real code for an invoiced item is NOT VERIFIED, the fake's `invoice_not_editable` is
+  our assumption until a test-mode proof); held replies of every step are handled by the sweep (B, C: credit `unknown`
+  with alert `prepaid_credit_unknown`, cleanup step alert `prepaid_step_held`; reading Stripe's pending items is G-40);
+  the customer link in the subscription's mode (G); every new function md5-guarded in apply and rollback (E, H). A (the
+  dispute branch) was not a defect: `zella_prepaid_renewal_ok` runs before it; a test proves it.
 - **G-23, a change while the credit waits (owner decisions D-143, D-144; lead-approved plan with R1 to R3; built, not
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
@@ -628,6 +636,9 @@ most often needed:
   (its own PR, a go-live blocker); until then the renewal grant raises "Owed top-up at renewal: G-38 not built". R2 runs the same from
   a downgrade's schedule and an extra line ending. R4 (owner, 3 Dec) still refuses an extra line with auto pay off, so
   the extra line case reaches the gate only after auto pay was turned on with a paid early bill (consistent with D-144).
+  CodeAnt I (5 Dec 2026, lead-approved): held changes go one at a time, oldest first. Merging G-03's CodeAnt fixes, G-23's
+  own copies (step, failed, sweep, manual grant) carry them too (a lost top-up step raises `prepaid_step_held`), and the
+  lead approved an md5 map of all 26 functions G-23 creates, checked by its apply and rollback (as E and H on #703).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

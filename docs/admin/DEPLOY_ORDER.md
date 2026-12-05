@@ -554,7 +554,8 @@ turns the stop on.
 5b. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a and the billing chain to `sql/zella_extra_line_money_rules.sql`
    (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`669c5013…` to `39bb5bce…`),
    `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`) and `zella_billing_email_invoice_trg` (`9ed45258…`
-   to `64f26592…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
+   to `64f26592…`), adds `prepaid_bills` and its 36 functions (each absent or exactly its version, md5, in the apply and
+   the rollback), and needs the billing worker that calls
    `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
    `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
    follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
@@ -564,7 +565,8 @@ turns the stop on.
    `zella_stripe_after_extra_update`, `zella_stripe_after_schedule`, `zella_stripe_grant_subscription_update`,
    `zella_owner_invoice_pay_status`, `zella_owner_invoices`, and thirteen of step 5b's prepaid functions; it adds the
    G-23 columns to `prepaid_bills`, the status `replacing`, the gate, the top-up chain, `zella_stripe_after_upgrade` and
-   `zella_stripe_after_extra_end`. It takes `zella_schema_change` and then `zella_billing_chain`. Before payments go
+   `zella_stripe_after_extra_end`. Each of the 26 functions it creates must be absent or exactly its version (md5), in the
+   apply and the rollback. It takes `zella_schema_change` and then `zella_billing_chain`. Before payments go
    live. Verify: `select count(*) from public.prepaid_bills where status = 'replacing';` gives 0 while payments are off.
    **Hard blocker: payments must not go live before G-38 lands** (owner, 5 Dec 2026). `payments_live` is one switch
    for everything, so this path can't be kept off alone. Until G-38, a top-up Stripe refuses is recorded `owed` and

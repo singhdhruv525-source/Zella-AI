@@ -12,6 +12,9 @@
 # and a manual invoice that isn't ours are held; auto pay turned on, cancel at period end and a withdrawal mid-chain;
 # a finalize refused or lost (the bill failed, an urgent alert, credit and draft removed, the normal renewal invoice is
 # the bill; the renewal used the credit first; paid before the void: the credit kept or re-created, or a late alert); server only; the rollback refuses while a bill exists
+# CodeAnt chat findings: the cleanup one command at a time, credit first (F); the credit delete's refusal classes (D); held
+# replies of the credit, item, credit delete and re-created credit (B, C); the customer in the subscription's mode (G); a
+# disputed subscription's renewal (A, proof that it was already handled); a new helper changed by hand (E, H).
 # and on drift. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE (default
 # zpc_tpl), database ZT_DB (default zpc_prepaid). ZT_BEFORE=1: the "before" check only (red first, TDD).
 set -u
@@ -86,6 +89,9 @@ refused() { # business kind [error, as the worker words it]
   id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')")
   q "select public.zella_billing_outbox_result('$id', false, null, '{}', '${3:-invalid_request_error}', false, false, (select attempts from public.billing_outbox where id = '$id'))"
 }
+# the worker's wording of Stripe's refusal to delete an item already on an invoice (the fake's code; Stripe's real code is
+# NOT VERIFIED in test mode, CodeAnt D)
+INVOICED='invalid_request_error invoice_not_editable: This invoice item is already on an invoice that is not a draft'
 evt() { # type, object json: stored and applied through the pipeline
   local id evn; evn=$(date +%s%N)$RANDOM   # unique per call (a $(...) subshell can't keep a counter)
   q "select public.zella_stripe_event_store(jsonb_build_object('id', 'evt_prepay_$evn', 'type', '$1', 'livemode', false, 'created', extract(epoch from now())::bigint,
@@ -220,10 +226,12 @@ for s in invoice item credit finalize; do sent "$BD" prepay_$s $([ $s = credit ]
   "$(case $s in invoice) echo '{"status":"draft","customer":"cus_D"}';; item) echo '{"invoice":"in_D1"}';; credit) echo '{"invoice":null}';; finalize) echo '{"status":"open","total":109900,"amount_due":109900}';; esac)" > /dev/null; done
 [ "$(bill "$BD" "status || credit_status")" = openplaced ] || bad "D setup $(bill "$BD" "status || credit_status")"
 q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"charge_automatically\"}' where business_id = '$BD'" > /dev/null
-[ "$(bill "$BD" "status || '|' || void_reason || '|' || credit_status")" = "voiding|autopay_on|deleting" ] && [ "$(cmd "$BD" prepay_void idempotency_key)" = "prepay_void:in_D1" ] \
+[ "$(bill "$BD" "status || '|' || void_reason || '|' || credit_status")" = "voiding|autopay_on|deleting" ] && [ "$(ncmd "$BD" prepay_void)" = 0 ] \
   && [ "$(cmd "$BD" prepay_credit_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_DC prepay_credit_delete:ii_DC" ] \
-  && ok "auto pay turned on, bill unpaid: the bill is voided and its credit deleted (A7.2)" || bad "D withdraw $(bill "$BD" "status || '|' || coalesce(void_reason,'') || '|' || credit_status")"
-sent "$BD" prepay_credit_delete ii_DC '{"deleted":true}' > /dev/null; sent "$BD" prepay_void in_D1 '{"status":"void"}' > /dev/null
+  && ok "auto pay turned on, bill unpaid: the credit delete first, the invoice untouched until Stripe answers it (A7.2; CodeAnt F)" || bad "D withdraw $(bill "$BD" "status || '|' || coalesce(void_reason,'') || '|' || credit_status") void $(ncmd "$BD" prepay_void)"
+sent "$BD" prepay_credit_delete ii_DC '{"deleted":true}' > /dev/null
+[ "$(cmd "$BD" prepay_void idempotency_key)" = "prepay_void:in_D1" ] && ok "the credit deleted: then the void (one command at a time, ARC-4)" || bad "D void queued $(ncmd "$BD" prepay_void)"
+sent "$BD" prepay_void in_D1 '{"status":"void"}' > /dev/null
 [ "$(bill "$BD" "status || invoice_state || credit_status")" = voidvoiddeleted ] && ok "then void, with no credit left" || bad "D void"
 # E: withdrawn mid-chain (only the draft exists): the draft is deleted, the waiting item is never sent
 sent "$BE" prepay_invoice in_E1 '{"status":"draft","customer":"cus_E"}' > /dev/null
@@ -272,10 +280,12 @@ chain3 "$BG" G; chain3 "$BH" H; chain3 "$BI" I
 refused "$BG" prepay_finalize > /dev/null
 [ "$(bill "$BG" "status || '|' || credit_status")" = "failed|deleting" ] && [ "$(nalert "$BG" prepaid_bill_failed)" = 1 ] \
   && ok "finalize refused: the bill is failed and an urgent alert is raised" || bad "G failed $(bill "$BG" "status || '|' || credit_status") $(nalert "$BG" prepaid_bill_failed)"
-[ "$(cmd "$BG" prepay_credit_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_GC prepay_credit_delete:ii_GC" ] \
-  && [ "$(cmd "$BG" prepay_draft_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoices/in_G1 prepay_draft_delete:in_G1" ] \
-  && ok "the credit is deleted (key prepay_credit_delete:<item>) and the draft withdrawn" || bad "G cleanup $(cmd "$BG" prepay_credit_delete idempotency_key) $(cmd "$BG" prepay_draft_delete idempotency_key)"
-sent "$BG" prepay_credit_delete ii_GC '{"deleted":true}' > /dev/null; sent "$BG" prepay_draft_delete in_G1 '{"deleted":true}' > /dev/null
+[ "$(cmd "$BG" prepay_credit_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_GC prepay_credit_delete:ii_GC" ] && [ "$(ncmd "$BG" prepay_draft_delete)" = 0 ] \
+  && ok "the credit delete is queued first (key prepay_credit_delete:<item>); the draft is not touched while the credit may still be pending (CodeAnt F)" || bad "G cleanup $(cmd "$BG" prepay_credit_delete idempotency_key) draft $(ncmd "$BG" prepay_draft_delete)"
+sent "$BG" prepay_credit_delete ii_GC '{"deleted":true}' > /dev/null
+[ "$(cmd "$BG" prepay_draft_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoices/in_G1 prepay_draft_delete:in_G1" ] && [ "$(ncmd "$BG" prepay_item_delete)" = 0 ] \
+  && ok "the credit deleted: then the draft delete, and the item waits for it" || bad "G draft after credit $(ncmd "$BG" prepay_draft_delete)"
+sent "$BG" prepay_draft_delete in_G1 '{"deleted":true}' > /dev/null
 # Stripe may put a deleted draft's item back to pending, where a later invoice would charge it (CodeAnt on #703): it is deleted too
 [ "$(cmd "$BG" prepay_item_delete "method || ' ' || path || ' ' || idempotency_key")" = "DELETE /v1/invoiceitems/ii_G1 prepay_item_delete:ii_G1" ] \
   && ok "the draft deleted: its item is deleted too (key prepay_item_delete:<item>), so no later invoice charges it" || bad "G item delete $(ncmd "$BG" prepay_item_delete)"
@@ -301,21 +311,22 @@ move "$BG" '-10 minutes'; EG=$(bill "$BG" "extract(epoch from period_start)::big
 [ "$(lost "$BH" prepay_finalize)" = held ] && [ "$(bill "$BH" status)" = issuing ] || bad "H lost setup"
 srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 [ "$(bill "$BH" "status || '|' || credit_status")" = "failed|deleting" ] && [ "$(nalert "$BH" prepaid_bill_failed)" = 1 ] \
-  && [ "$(cmd "$BH" prepay_draft_delete idempotency_key)" = "prepay_draft_delete:in_H1" ] \
-  && ok "finalize lost (held by the outbox): the sweep fails the bill, deletes the credit and withdraws the draft" || bad "H failed $(bill "$BH" "status || '|' || credit_status")"
+  && [ "$(cmd "$BH" prepay_credit_delete idempotency_key)/$(ncmd "$BH" prepay_draft_delete)" = "prepay_credit_delete:ii_HC/0" ] \
+  && ok "finalize lost (held by the outbox): the sweep fails the bill and deletes the credit first" || bad "H failed $(bill "$BH" "status || '|' || credit_status")"
 EH=$(bill "$BH" "extract(epoch from period_start)::bigint")
 evt invoice.finalized "$(inv in_H1 open manual cus_H '' 109900 0 "$EH" item:ii_H1:109900)" > /dev/null
 [ "$(q "select count(*) from public.billing_email_intents where business_id = '$BH' and code = 'C1'")" = 0 ] && ok "no invoice email for a failed bill that Stripe finalized after all" || bad "H C1"
-refused "$BH" prepay_draft_delete > /dev/null
-[ "$(cmd "$BH" prepay_void "method || ' ' || path || ' ' || idempotency_key")" = "POST /v1/invoices/in_H1/void prepay_void:in_H1" ] \
-  && ok "the draft was finalized after all (delete refused): the bill is voided instead" || bad "H void $(ncmd "$BH" prepay_void)"
 # the renewal used the credit before Stripe deleted it
 move "$BH" '-10 minutes'; EH=$(bill "$BH" "extract(epoch from period_start)::bigint")
 evt invoice.paid "$(inv in_HR paid subscription_cycle cus_H sub_H 0 0 "$EH" price_H:109900 item:ii_HC:-109900)" > /dev/null
 [ "$(nalert "$BH" prepaid_credit_no_bill)" = 1 ] && [ "$(q "select title from public.platform_alerts where kind = 'prepaid_credit_no_bill' and business_id = '$BH'")" = "A renewal was covered by a credit with no bill" ] \
   && ok "the renewal used the credit of a failed bill: an urgent alert, renewal covered by a credit with no bill" || bad "H credit no bill $(nalert "$BH" prepaid_credit_no_bill)"
-refused "$BH" prepay_credit_delete > /dev/null
-[ "$(bill "$BH" credit_status)/$(nalert "$BH" prepaid_credit_no_bill)" = "applied/1" ] && ok "the credit delete then refused: recorded as used, the same alert (not a second)" || bad "H applied $(bill "$BH" credit_status)"
+refused "$BH" prepay_credit_delete "$INVOICED" > /dev/null
+[ "$(bill "$BH" credit_status)/$(nalert "$BH" prepaid_credit_no_bill)" = "applied/1" ] && ok "the credit delete then refused as already invoiced: recorded as used, the same alert (not a second)" || bad "H applied $(bill "$BH" credit_status)"
+[ "$(cmd "$BH" prepay_draft_delete idempotency_key)" = "prepay_draft_delete:in_H1" ] && ok "the credit settled (used): then the draft delete" || bad "H draft after applied $(ncmd "$BH" prepay_draft_delete)"
+refused "$BH" prepay_draft_delete > /dev/null
+[ "$(cmd "$BH" prepay_void "method || ' ' || path || ' ' || idempotency_key")" = "POST /v1/invoices/in_H1/void prepay_void:in_H1" ] \
+  && ok "the draft was finalized after all (delete refused): the bill is voided instead" || bad "H void $(ncmd "$BH" prepay_void)"
 sent "$BH" prepay_void in_H1 '{"status":"void"}' > /dev/null
 [ "$(bill "$BH" "status || invoice_state")" = failedvoid ] && ok "the bill is voided and stays failed" || bad "H void done $(bill "$BH" "status || invoice_state")"
 # A failed bill that Stripe finalized after all, paid by the owner before our void: the payment is kept, the void is
@@ -326,20 +337,20 @@ for b in $BJ $BK; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; d
 stripe_setup "$BJ" J send_invoice '5 days'; stripe_setup "$BK" K send_invoice '5 days'
 srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 chain3 "$BJ" J; chain3 "$BK" K
-lost "$BI" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; refused "$BI" prepay_draft_delete > /dev/null
+lost "$BI" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
 EI=$(bill "$BI" "extract(epoch from period_start)::bigint")
 evt invoice.finalized "$(inv in_I1 open manual cus_I '' 109900 0 "$EI" item:ii_I1:109900)" > /dev/null
 [ "$(evt invoice.paid "$(inv in_I1 paid manual cus_I '' 109900 109900 "$EI" item:ii_I1:109900)")" = applied ] \
   && [ "$(bill "$BI" "status || '|' || (paid_at is not null) || '|' || credit_status || '|' || stripe_credit_item_id")" = "paid|true|placed|ii_IC" ] \
-  && [ "$(cmd "$BI" prepay_void status)/$(cmd "$BI" prepay_credit_delete status)" = cancelled/cancelled ] && [ "$(ncmd "$BI" prepay_credit_r)" = 0 ] \
-  && ok "paid before the void, credit delete not sent yet: the payment is kept, void and delete cancelled, the credit stays, the bill is paid" \
-  || bad "I paid $(bill "$BI" "status || '|' || credit_status") $(cmd "$BI" prepay_void status) $(cmd "$BI" prepay_credit_delete status)"
+  && [ "$(ncmd "$BI" prepay_void)/$(ncmd "$BI" prepay_draft_delete)/$(cmd "$BI" prepay_credit_delete status)" = 0/0/cancelled ] && [ "$(ncmd "$BI" prepay_credit_r)" = 0 ] \
+  && ok "paid while the credit delete waits (no draft delete or void was queued before it): the payment is kept, the delete cancelled, the credit stays, the bill is paid" \
+  || bad "I paid $(bill "$BI" "status || '|' || credit_status") $(ncmd "$BI" prepay_void) $(cmd "$BI" prepay_credit_delete status)"
 move "$BI" '-10 minutes'; EI=$(bill "$BI" "extract(epoch from period_start)::bigint")
 [ "$(evt invoice.paid "$(inv in_IR paid subscription_cycle cus_I sub_I 0 0 "$EI" price_I:109900 item:ii_IC:-109900)")" = applied ] && [ -n "$(bill "$BI" granted_at)" ] \
   && [ "$(stop "$BI" stopped)" = false ] && ok "then Stripe's \$0 renewal opens the period: charged once" || bad "I renewal $(bill "$BI" "credit_status || coalesce(granted_at::text, '-')")"
 # J: the credit was already deleted when the owner paid: re-created (key credit_r1), once, and the renewal uses it
-lost "$BJ" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; refused "$BJ" prepay_draft_delete > /dev/null
-sent "$BJ" prepay_credit_delete ii_JC '{"deleted":true}' > /dev/null
+lost "$BJ" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BJ" prepay_credit_delete ii_JC '{"deleted":true}' > /dev/null; refused "$BJ" prepay_draft_delete > /dev/null
 EJ=$(bill "$BJ" "extract(epoch from period_start)::bigint")
 evt invoice.paid "$(inv in_J1 paid manual cus_J '' 109900 109900 "$EJ" item:ii_J1:109900)" > /dev/null
 [ "$(bill "$BJ" "status || credit_status")" = paiddeleted ] \
@@ -356,8 +367,8 @@ move "$BJ" '-10 minutes'; EJ=$(bill "$BJ" "extract(epoch from period_start)::big
 [ "$(evt invoice.paid "$(inv in_JR paid subscription_cycle cus_J sub_J 0 0 "$EJ" price_J:109900 item:ii_JR:-109900)")" = applied ] && [ -n "$(bill "$BJ" granted_at)" ] \
   && ok "Stripe's \$0 renewal with the re-created credit opens the period: charged once" || bad "J renewal"
 # K: paid only after the renewal moment, credit already deleted: too late for a credit; urgent alert, no credit_r
-lost "$BK" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; refused "$BK" prepay_draft_delete > /dev/null
-sent "$BK" prepay_credit_delete ii_KC '{"deleted":true}' > /dev/null
+lost "$BK" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BK" prepay_credit_delete ii_KC '{"deleted":true}' > /dev/null; refused "$BK" prepay_draft_delete > /dev/null
 move "$BK" '-10 minutes'; EK=$(bill "$BK" "extract(epoch from period_start)::bigint")
 evt invoice.paid "$(inv in_K1 paid manual cus_K '' 109900 109900 "$EK" item:ii_K1:109900)" > /dev/null
 [ "$(bill "$BK" status)/$(ncmd "$BK" prepay_credit_r)/$(nalert "$BK" prepaid_paid_full_renewal)" = "paid/0/1" ] \
@@ -396,8 +407,10 @@ move "$BO" '-10 minutes'; EO=$(bill "$BO" "extract(epoch from period_start)::big
 evt invoice.paid "$(inv in_OR paid subscription_cycle cus_O sub_O 0 0 "$EO" price_O:109900 item:ii_OC:-109900)" > /dev/null
 [ "$(nalert "$BO" prepaid_credit_no_bill)" = 1 ] && [ -z "$(q "select current_period_start = to_timestamp($EO) or null from public.subscriptions where business_id = '$BO'")" ] \
   && ok "a bill being withdrawn: the renewal used its credit, nothing is billed: the urgent alert, no period opened" || bad "O no bill $(nalert "$BO" prepaid_credit_no_bill)"
-refused "$BO" prepay_credit_delete > /dev/null
-[ "$(bill "$BO" credit_status)/$(nalert "$BO" prepaid_credit_no_bill)" = "applied/1" ] && ok "the credit delete then refused: recorded as used, the same alert (not a second)" || bad "O applied"
+[ "$(ncmd "$BO" prepay_void)" = 0 ] && ok "the invoice is not voided while its credit delete is unanswered (CodeAnt F)" || bad "O void early"
+refused "$BO" prepay_credit_delete "$INVOICED" > /dev/null
+[ "$(bill "$BO" credit_status)/$(nalert "$BO" prepaid_credit_no_bill)" = "applied/1" ] && [ "$(cmd "$BO" prepay_void idempotency_key)" = "prepay_void:in_O1" ] \
+  && ok "the credit delete then refused as already invoiced: recorded as used, the same alert (not a second), then the void" || bad "O applied $(bill "$BO" credit_status) $(ncmd "$BO" prepay_void)"
 # Q: a held bill whose credit the renewal used (no step sets held with a credit placed today; set here to prove the alert)
 chain3 "$BQ" Q; q "update public.prepaid_bills set status = 'held' where business_id = '$BQ'" > /dev/null
 move "$BQ" '-10 minutes'; EQ=$(bill "$BQ" "extract(epoch from period_start)::bigint")
@@ -408,12 +421,97 @@ EP=$(bill "$BP" "extract(epoch from period_start)::bigint")
 evt invoice.finalized "$(inv in_P1 open manual cus_P '' 109900 0 "$EP" item:ii_P1:109900)" > /dev/null
 [ "$(evt invoice.paid "$(inv in_P1 paid manual cus_P '' 109900 109900 "$EP" item:ii_P1:109900)")" = applied ] \
   && [ "$(bill "$BP" "status || '|' || credit_status || '|' || coalesce(void_reason, '-')")" = "paid|placed|-" ] \
-  && [ "$(cmd "$BP" prepay_credit_delete status)/$(cmd "$BP" prepay_void status)/$(nalert "$BP" prepaid_paid_while_withdrawn)" = "cancelled/cancelled/0" ] \
-  && ok "paid while the credit delete waits (auto pay turned on): the delete and the void are cancelled, the credit stays, the bill is paid" \
+  && [ "$(cmd "$BP" prepay_credit_delete status)/$(ncmd "$BP" prepay_void)/$(nalert "$BP" prepaid_paid_while_withdrawn)" = "cancelled/0/0" ] \
+  && ok "paid while the credit delete waits (auto pay turned on): the delete is cancelled (no void was queued before it), the credit stays, the bill is paid" \
   || bad "P $(bill "$BP" "status || '|' || credit_status || '|' || coalesce(void_reason, '-')") $(cmd "$BP" prepay_credit_delete status) $(nalert "$BP" prepaid_paid_while_withdrawn)"
 move "$BP" '-10 minutes'; EP=$(bill "$BP" "extract(epoch from period_start)::bigint")
 [ "$(evt invoice.paid "$(inv in_PR paid subscription_cycle cus_P sub_P 0 0 "$EP" price_P:109900 item:ii_PC:-109900)")" = applied ] && [ -n "$(bill "$BP" granted_at)" ] \
   && ok "then Stripe's renewal is \$0 with that credit and opens the period: charged once" || bad "P renewal $(bill "$BP" "credit_status || coalesce(granted_at::text, '-')")"
+
+# ---- CodeAnt chat findings on #703 (5 Dec 2026): refusal classes of a credit delete (D), held commands after a lost
+# reply (B, C), the customer in the subscription's Stripe mode (G), and a disputed subscription's renewal (A)
+BR=$(mkbiz 'Test Rowan Salon' 'America/Chicago'); BS=$(mkbiz 'Test Sumac Salon' 'America/Chicago'); BT=$(mkbiz 'Test Tupelo Salon' 'America/Chicago')
+BU=$(mkbiz 'Test Ulmus Salon' 'America/Chicago'); BV=$(mkbiz 'Test Viburnum Salon' 'America/Chicago'); BW=$(mkbiz 'Test Walnut Salon' 'America/Chicago')
+BX=$(mkbiz 'Test Xylosma Salon' 'America/Chicago'); BY=$(mkbiz 'Test Yew Salon' 'America/Chicago'); BZ=$(mkbiz 'Test Zelkova Salon' 'America/Chicago')
+BAA=$(mkbiz 'Test Acacia Salon' 'America/Chicago')
+for b in $BR $BS $BT $BU $BV $BW $BX $BY $BZ $BAA; do industry "$b" beauty-salon; plan "$b" apex 3 > /dev/null; done
+# G: Y has a live-mode customer link made first (the oldest link) and its test-mode one; Z has only a live-mode customer
+q "select public.zella_stripe_link_add('cus_Ylive', 'customer', '$BY', true)" > /dev/null
+for x in R S T U V W X Y Z AA; do eval "stripe_setup \"\$B$x\" $x send_invoice '5 days'"; done
+q "delete from public.billing_stripe_links where stripe_id = 'cus_Z'; select public.zella_stripe_link_add('cus_Zlive', 'customer', '$BZ', true)" > /dev/null
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BY" stripe_customer_id)" = cus_Y ] && ok "the early bill uses the customer in the subscription's Stripe mode, not the oldest link (CodeAnt G)" || bad "Y customer $(bill "$BY" stripe_customer_id)"
+[ "$(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")/$(q "select count(*) from public.platform_alerts where kind = 'prepaid_bill_blocked' and business_id = '$BZ' and detail = 'customer_unknown'")" = "0/1" ] \
+  && ok "no customer in the subscription's mode: no bill, the prepaid_bill_blocked alert says customer_unknown (SEC-9)" || bad "Z customer $(q "select count(*) from public.prepaid_bills where business_id = '$BZ'")"
+# a credit Stripe refused (not lost): the bill is held by its failure step; no credit exists
+sent "$BAA" prepay_invoice in_AA1 '{"status":"draft","customer":"cus_AA"}' > /dev/null; sent "$BAA" prepay_item ii_AA1 '{"invoice":"in_AA1"}' > /dev/null
+refused "$BAA" prepay_credit > /dev/null
+# D: the refusal classes of a credit delete
+chain3 "$BS" S; chain3 "$BT" T
+refused "$BS" prepay_finalize > /dev/null; refused "$BT" prepay_finalize > /dev/null
+refused "$BS" prepay_credit_delete 'invalid_request_error resource_missing: No such invoiceitem' > /dev/null
+[ "$(bill "$BS" credit_status)/$(cmd "$BS" prepay_draft_delete idempotency_key)" = "deleted/prepay_draft_delete:in_S1" ] \
+  && ok "credit delete refused as not found (resource_missing): recorded as deleted, then the draft delete (CodeAnt D)" || bad "S $(bill "$BS" credit_status) $(ncmd "$BS" prepay_draft_delete)"
+refused "$BT" prepay_credit_delete 'api_error: An unknown error occurred' > /dev/null
+[ "$(bill "$BT" credit_status)/$(nalert "$BT" prepaid_credit_unresolved)/$(ncmd "$BT" prepay_draft_delete)" = "deleting/1/0" ] \
+  && ok "credit delete refused for any other reason: the credit stays deleting, an urgent alert, and no draft delete is queued (CodeAnt D, F)" \
+  || bad "T $(bill "$BT" credit_status) $(nalert "$BT" prepaid_credit_unresolved) $(ncmd "$BT" prepay_draft_delete)"
+# A: a disputed subscription's renewal carrying our credit is checked before the dispute branch
+q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BT'" > /dev/null
+move "$BT" '-10 minutes'; ET=$(bill "$BT" "extract(epoch from period_start)::bigint")
+evt invoice.paid "$(inv in_TR paid subscription_cycle cus_T sub_T 0 0 "$ET" price_T:109900 item:ii_TC:-109900)" > /dev/null
+[ "$(bill "$BT" "credit_status || '|' || coalesce(renewal_invoice_id, '-')")/$(nalert "$BT" prepaid_credit_no_bill)" = "applied|in_TR/1" ] \
+  && ok "a disputed subscription's \$0 renewal with the credit of a failed bill: the credit is recorded as used and the urgent alert is raised (CodeAnt A)" \
+  || bad "A failed $(bill "$BT" "credit_status || '|' || coalesce(renewal_invoice_id, '-')") $(nalert "$BT" prepaid_credit_no_bill)"
+full4 "$BR" R
+q "update public.subscriptions set status = 'suspended_dispute' where business_id = '$BR'" > /dev/null
+move "$BR" '-10 minutes'; ER=$(bill "$BR" "extract(epoch from period_start)::bigint")
+[ "$(evt invoice.paid "$(inv in_RR paid subscription_cycle cus_R sub_R 0 0 "$ER" price_R:109900 item:ii_RC:-109900)")" = applied ] \
+  && [ "$(bill "$BR" "credit_status || '|' || coalesce(renewal_invoice_id, '-') || '|' || (granted_at is null)")" = "applied|in_RR|true" ] \
+  && [ "$(q "select (current_period_start = to_timestamp($ER)) || '|' || coalesce(metadata ->> 'saved_status', '-') from public.subscriptions where business_id = '$BR'")" = "false|-" ] \
+  && ok "a disputed subscription's \$0 renewal with the bill unpaid: the credit and the renewal are recorded on the bill, nothing moves on (CodeAnt A)" \
+  || bad "A unpaid $(bill "$BR" "credit_status || '|' || coalesce(renewal_invoice_id, '-')") $(q "select current_period_start = to_timestamp($ER) from public.subscriptions where business_id = '$BR'")"
+# C: the credit's reply lost past Stripe's idempotency window
+sent "$BU" prepay_invoice in_U1 '{"status":"draft","customer":"cus_U"}' > /dev/null; sent "$BU" prepay_item ii_U1 '{"invoice":"in_U1"}' > /dev/null
+[ "$(lost "$BU" prepay_credit)" = held ] || bad "U lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BU" "status || '|' || credit_status")/$(nalert "$BU" prepaid_bill_failed)/$(nalert "$BU" prepaid_credit_unknown)/$(ncmd "$BU" prepay_draft_delete)/$(ncmd "$BU" prepay_finalize)" = "failed|unknown/1/1/0/0" ] \
+  && [ "$(q "select occurrences from public.platform_alerts where kind = 'prepaid_credit_unknown' and business_id = '$BU'")" = 1 ] \
+  && ok "a credit whose reply was lost: the bill fails, the credit is unknown with one urgent alert, nothing is finalized and the draft is left alone (CodeAnt C)" \
+  || bad "U $(bill "$BU" "status || '|' || credit_status") $(nalert "$BU" prepaid_bill_failed) $(nalert "$BU" prepaid_credit_unknown) $(ncmd "$BU" prepay_draft_delete)"
+move "$BU" '-10 minutes'; EU=$(bill "$BU" "extract(epoch from period_start)::bigint")
+[ "$(evt invoice.paid "$(inv in_UR paid subscription_cycle cus_U sub_U 0 0 "$EU" price_U:109900 item:ii_UX:-109900)")" = quarantined ] \
+  && ok "a renewal carrying that unrecorded credit is held for a person, never granted on a guess" || bad "U renewal"
+# B: an issuing step's reply lost (the item): the bill fails like a lost finalize
+sent "$BX" prepay_invoice in_X1 '{"status":"draft","customer":"cus_X"}' > /dev/null
+[ "$(lost "$BX" prepay_item)" = held ] || bad "X lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BX" status)/$(nalert "$BX" prepaid_bill_failed)/$(q "select detail from public.platform_alerts where kind = 'prepaid_bill_failed' and business_id = '$BX'")" = "failed/1/item_lost" ] \
+  && ok "an issuing step whose reply was lost (the item): the bill fails with an urgent alert (CodeAnt B)" || bad "X $(bill "$BX" status) $(nalert "$BX" prepaid_bill_failed)"
+# B: a lost credit delete, then the owner pays the failed bill: never assume the credit stays
+chain3 "$BV" V; lost "$BV" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(lost "$BV" prepay_credit_delete)" = held ] || bad "V lost setup"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BV" "status || '|' || credit_status")/$(nalert "$BV" prepaid_step_held)/$(q "select detail || '|' || occurrences from public.platform_alerts where kind = 'prepaid_step_held' and business_id = '$BV'")/$(ncmd "$BV" prepay_draft_delete)" = "failed|deleting/1/prepay_credit_delete|1/0" ] \
+  && ok "a cleanup step whose reply was lost (the credit delete): the bill stays, one urgent alert names the step, the draft is not touched (CodeAnt B)" \
+  || bad "V held $(bill "$BV" "status || '|' || credit_status") $(nalert "$BV" prepaid_step_held) $(ncmd "$BV" prepay_draft_delete)"
+[ "$(nalert "$BS" prepaid_step_held)/$(nalert "$BT" prepaid_step_held)/$(nalert "$BN" prepaid_step_held)/$(nalert "$BAA" prepaid_credit_unknown)/$(bill "$BAA" "status || credit_status")" = "0/0/0/0/heldnone" ] \
+  && ok "a step Stripe refused (its failure step already ran) is never taken for a lost reply by the sweep" \
+  || bad "refused as lost: S $(nalert "$BS" prepaid_step_held) T $(nalert "$BT" prepaid_step_held) N $(nalert "$BN" prepaid_step_held) AA $(bill "$BAA" "status || credit_status")"
+EV=$(bill "$BV" "extract(epoch from period_start)::bigint")
+evt invoice.paid "$(inv in_V1 paid manual cus_V '' 109900 109900 "$EV" item:ii_V1:109900)" > /dev/null
+[ "$(bill "$BV" "status || '|' || credit_status")/$(nalert "$BV" prepaid_paid_full_renewal)/$(ncmd "$BV" prepay_credit_r)" = "paid|deleting/1/0" ] \
+  && ok "paid while that credit delete is held: an urgent alert to refund or void the renewal, never an assumed credit (CodeAnt B)" \
+  || bad "V paid $(bill "$BV" "status || '|' || credit_status") $(nalert "$BV" prepaid_paid_full_renewal)"
+# B: the re-created credit's reply lost
+chain3 "$BW" W; lost "$BW" prepay_finalize > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+sent "$BW" prepay_credit_delete ii_WC '{"deleted":true}' > /dev/null
+EW=$(bill "$BW" "extract(epoch from period_start)::bigint")
+evt invoice.paid "$(inv in_W1 paid manual cus_W '' 109900 109900 "$EW" item:ii_W1:109900)" > /dev/null
+[ "$(lost "$BW" prepay_credit_r)" = held ] || bad "W lost setup $(bill "$BW" "status || credit_status")"
+srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BW" "status || '|' || credit_status")/$(nalert "$BW" prepaid_credit_unknown)" = "paid|unknown/1" ] \
+  && ok "a re-created credit whose reply was lost: the credit is unknown with an urgent alert (CodeAnt B)" || bad "W $(bill "$BW" "status || '|' || credit_status") $(nalert "$BW" prepaid_credit_unknown)"
 
 # ---- server only, and the rollback guards
 [[ "$(as "${U}01" "select public.zella_prepaid_bill_sweep(1)")" == *"permission denied"* ]] && ok "a signed in person can't run the sweep (SEC-7)" || bad "auth sweep"
@@ -437,6 +535,11 @@ PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); C
 "${PG0[@]}" -d "$CP" -c "delete from public.prepaid_bills" -c "delete from public.billing_stripe_links where expected_amount_minor < 0" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
 out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
 [ "$(out "$REPO/sql/$M.sql")/$(out "$REPO/sql/rollback/${M}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] && ok "the file and its rollback refuse a function changed by hand (DB-3)" || bad "drift"
+"${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
+"${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
+"${PG0[@]}" -d "$CP" -c "delete from public.prepaid_bills" -c "delete from public.billing_stripe_links where expected_amount_minor < 0" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_prepaid_recurring(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
+[ "$(out "$REPO/sql/$M.sql")/$(out "$REPO/sql/rollback/${M}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] \
+  && [ -n "$("${PG0[@]}" -d "$CP" -c "select to_regclass('public.prepaid_bills')")" ] && ok "a new helper changed by hand: the file and its rollback both refuse, nothing is dropped (CodeAnt E, H)" || bad "helper drift"
 "${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
 
 # ---- the same flow against the local fake Stripe (never Stripe)

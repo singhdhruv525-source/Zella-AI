@@ -53,11 +53,14 @@ sent() { # business kind stripe_id extra_json
   q "select public.zella_billing_outbox_result('$id', true, '$3', (select coalesce(body, '{}') - 'metadata' || jsonb_build_object('id', '$3', 'livemode', false) || '${4:-{\}}'::jsonb from public.billing_outbox where id = '$id'),
      null, false, false, (select attempts from public.billing_outbox where id = '$id'))" 2>&1 | tail -1
 }
-refused() { # business kind
+refused() { # business kind [error, as the worker words it]
   local id; id=$(q "select id from public.billing_outbox where business_id = '$1' and kind = '$2' and status = 'pending' order by created_at limit 1")
   id=$(q "select id from public.zella_billing_outbox_claim(1, '$id')")
-  q "select public.zella_billing_outbox_result('$id', false, null, '{}', 'invalid_request_error', false, false, (select attempts from public.billing_outbox where id = '$id'))"
+  q "select public.zella_billing_outbox_result('$id', false, null, '{}', '${3:-invalid_request_error}', false, false, (select attempts from public.billing_outbox where id = '$id'))"
 }
+# Stripe's refusal to delete an item already on an invoice, as the worker words it (the fake's code; Stripe's real code
+# is NOT VERIFIED in test mode, CodeAnt D on #703)
+INVOICED='invalid_request_error invoice_not_editable: This invoice item is already on an invoice that is not a draft'
 evt() { # type, object json: stored and applied through the pipeline
   local id evn; evn=$(date +%s%N)$RANDOM   # unique per call (a $(...) subshell can't keep a counter)
   q "select public.zella_stripe_event_store(jsonb_build_object('id', 'evt_prepay_$evn', 'type', '$1', 'livemode', false, 'created', extract(epoch from now())::bigint,
@@ -188,11 +191,19 @@ L=$(as "$O1" "select jsonb_agg(jsonb_build_object('n', x ->> 'number', 'p', x ->
 
 # ---- a refused credit delete (the renewal already used it): the change goes at once (X)
 BX=$(newbiz Xylo X '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BX" X 109900; CX=$(upgrade "$BX" X); confirm "$BX" "$CX" > /dev/null
-refused "$BX" prepay_credit_delete > /dev/null
+refused "$BX" prepay_credit_delete "$INVOICED" > /dev/null
 [ "$(bill "$BX" credit_status)/$(cmd "$BX" upgrade idempotency_key)/$(ncmd "$BX" prepay_credit_r)" = "applied/upgrade:$CX/0" ] \
   && ok "Stripe refused the delete (the renewal used the credit): the credit is recorded as applied and the upgrade queued at once" || bad "X $(bill "$BX" "credit_status || status")"
 sent "$BX" upgrade sub_X '{"latest_invoice":"in_XX"}' > /dev/null
 [ "$(bill "$BX" "status || credit_status")/$(ncmd "$BX" prepay_credit_r)" = "openapplied/0" ] && ok "then the bill is open again and no credit is re-created (the renewal used it)" || bad "X after $(bill "$BX" "status || credit_status")"
+
+# a credit delete refused for any other reason while a change is held (CodeAnt D on #703): the credit stays deleting with
+# an urgent alert, and the change is never released on a guess
+BY=$(newbiz Yucca Y '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BY" Y 109900; CY=$(upgrade "$BY" Y); confirm "$BY" "$CY" > /dev/null
+refused "$BY" prepay_credit_delete 'api_error: An unknown error occurred' > /dev/null; srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
+[ "$(bill "$BY" credit_status)/$(nalert "$BY" prepaid_credit_unresolved)/$(ncmd "$BY" upgrade)/$(nalert "$BY" prepaid_step_held)" = "deleting/1/0/0" ] \
+  && ok "credit delete refused for another reason: the credit stays deleting, an urgent alert, the held change is not released" \
+  || bad "Y $(bill "$BY" credit_status) $(nalert "$BY" prepaid_credit_unresolved) $(ncmd "$BY" upgrade)"
 
 # ---- the paid path (P): the credit swapped for the new total, a top-up for the difference, both needed for the period
 BP=$(newbiz Poplar P '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BP" P 109900; EP=$(bill "$BP" "extract(epoch from period_start)::bigint")
@@ -392,6 +403,15 @@ ok "every G-23 function is server only (SEC-7)"
 O2=$(as "${U}06" "select public.zella_owner_plan_change_confirm('$BU', '$CU')" aal2)
 [ "$O2" = NOT_ALLOWED ] && ok "another business's owner can't confirm this business's change (TEN-3)" || bad "cross tenant confirm: $O2"
 [ "$(rollback_try $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses while a bill holds G-23 data (DB-4)" || bad "rollback blocked: $(rollback_err $M)"
+# a function this file created, changed by hand (as CodeAnt E and H on #703): the file and its rollback both refuse, nothing is dropped
+PG0=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1); CP=${DB}_drift
+"${PG0[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $CP" -c "create database $CP template $DB" > /dev/null
+"${PG0[@]}" -d "$CP" -c "delete from public.prepaid_bills" -c "do \$x\$ begin execute replace(pg_get_functiondef('public.zella_prepaid_changes_tick(uuid)'::regprocedure), 'AS \$function\$', 'AS \$function\$ '); end \$x\$" > /dev/null
+out() { "${PG0[@]}" -d "$CP" -f "$1" 2>&1 | grep -m1 -oE 'VERSION_MISMATCH|ROLLBACK_DRIFT'; }
+[ "$(out "$REPO/sql/$M.sql")/$(out "$REPO/sql/rollback/${M}_rollback.sql")" = "VERSION_MISMATCH/ROLLBACK_DRIFT" ] \
+  && [ -n "$("${PG0[@]}" -d "$CP" -c "select to_regprocedure('public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)')")" ] \
+  && ok "a new G-23 function changed by hand: the file and its rollback both refuse, nothing is dropped (DB-3)" || bad "G-23 drift"
+"${PG0[@]}" -d postgres -c "drop database $CP" > /dev/null
 
 # ---- the same against the local fake Stripe (never Stripe)
 if command -v deno > /dev/null; then

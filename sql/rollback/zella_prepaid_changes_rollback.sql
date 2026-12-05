@@ -3,7 +3,8 @@
 -- prepaid_bills loses the G-23 columns and the status 'replacing'. It refuses while any bill holds data only G-23 knows
 -- (a reissued version, a replacement or correction in progress, a held change, a top-up, a credit re-created more than
 -- once, or a total other than its amount): ROLLBACK_BLOCKED, roll forward instead (DB-4, never deletes money data). It
--- refuses when a changed function is not this file's version (ROLLBACK_DRIFT). Nothing changes when it refuses. Safe to
+-- refuses when a changed function, or any function the apply created, is not this file's version (ROLLBACK_DRIFT: never
+-- drop a function someone changed). Nothing changes when it refuses. Safe to
 -- run twice. Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock.
 -- Verify: tests/prepaid_changes/run.sh.
 begin;
@@ -24,19 +25,48 @@ declare s text; d text;
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": ["9c569e3284c13cd3c2df0f028e9d57c3", "be6de238f4b1e77a2ee487b05685ef6e"],
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
-    "public.zella_prepaid_bill_advance(uuid)": ["0b38e0efc08ca9951b89f0e6ab737afb", "aa4673078ae6eb399c5002341a5d7b73"],
+    "public.zella_prepaid_bill_advance(uuid)": ["fb297112d27f3c1ae85fc7cfba4479b0", "aa4673078ae6eb399c5002341a5d7b73"],
     "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["dc14f5ecb9456530fe78534c80984c98", "7597487056525bd3df05840f33e26953"],
-    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["e12694976e0733b134f3bd827475d0cb", "4b8823b1a4b39e80547f09e5087c545c"],
+    "public.zella_stripe_grant_manual(jsonb,jsonb)": ["8064e550f9dadc0d6b14efbbf7e7f652", "9c9104b1800380500438d222132fe6cc"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
-    "public.zella_prepaid_failed(billing_outbox)": ["27e6de5f0597b9f83173d24a54e9f759", "ed80c9763ef0064dbf7f379d9bc0c230"],
+    "public.zella_prepaid_failed(billing_outbox)": ["d6370a79f82700a02c9c317d95ef58fd", "ec0d30e7fcbf407cffcfca3528534909"],
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "3da7067218cd419e529469e959bf5ed5"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
-    "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "bd91e74d54e274f5037aa13b32dc45ec"],
+    "public.zella_prepaid_bill_sweep(integer)": ["bf8b1ba3e0f727cd5a51d17b31f1c304", "44cff5bd21650b000c03efa0aee36f55"],
     "public.zella_prepaid_bill_withdraw(uuid,text)": ["70acb6259c08c947543405cd02ed150d", "f041dcf23687f155bdfe53f79ef151e4"],
     "public.zella_stripe_after_prepay_draft_delete(billing_outbox)": ["db475224df1d75eb26e5c4f5538a88bd", "eea60832e4802dd81e5c08603fc12c10"],
     "public.zella_stripe_after_prepay_item_delete(billing_outbox)": ["706dda3ebe8085d680681fbf19134109", "653918dc7d82451f9c150f3a52b69169"]
+  }';
+  -- every function the apply created new, at the version it made (the same map as sql/zella_prepaid_changes.sql)
+  created constant jsonb := '{
+    "public.zella_prepaid_after_change(public.billing_outbox)": "aca9578611ab1d9cae873103c9c5a045",
+    "public.zella_prepaid_bill_of_invoice(uuid,text)": "123027bd8d121cb139d32bca225848fc",
+    "public.zella_prepaid_bill_step(uuid)": "bcfe576b8985544852d902c149f1e725",
+    "public.zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)": "a51785a6b35c8d0db8cc97a7b19db6fd",
+    "public.zella_prepaid_change_paid(uuid,text,uuid)": "e2ce8e64626d5fe4f873fa2537730128",
+    "public.zella_prepaid_changes_tick(uuid)": "98199f092e56096413673b4f486f70b2",
+    "public.zella_prepaid_correct(uuid)": "f268490549905147c8f91d2cb63e91cc",
+    "public.zella_prepaid_credit_again(uuid)": "ec63b73ab07b8b7d3057f6acd217c94a",
+    "public.zella_prepaid_credit_delete(uuid)": "6c86fa1847657ec959d883fc4c9950b5",
+    "public.zella_prepaid_fully_paid(public.prepaid_bills)": "d2deb80cabfc8a8311cc1ca3773b3544",
+    "public.zella_prepaid_invoice_facts(uuid,text)": "d347b82ab6c8facfe8fd7ce2f9b23730",
+    "public.zella_prepaid_is_replaced(uuid,text)": "dfe6c0e3c19ce5d50696da633e0450f3",
+    "public.zella_prepaid_live_bill(uuid)": "343e4e08904af7f3e1094edec712f693",
+    "public.zella_prepaid_next_total(uuid)": "9f0668646a7152cde56302ba4d346a5e",
+    "public.zella_prepaid_replaced_check(public.billing_invoices)": "9b978a53d87ee853f7934051315fec0d",
+    "public.zella_prepaid_topup_owed(uuid)": "bf4c4592bf3675a32e879ab604ae9104",
+    "public.zella_prepaid_topup_unneeded(public.prepaid_bills)": "1178c06cb4d393c8078298799a43dc94",
+    "public.zella_prepaid_total(public.prepaid_bills)": "5e0bd8d66f2fd7f985a47594c2305129",
+    "public.zella_stripe_after_extra_end(public.billing_outbox)": "fda4c83f8ad1aa4e54cc7609c26aa84c",
+    "public.zella_stripe_after_prepay_topup_finalize(public.billing_outbox)": "73c9b7e3de673840e46b9de6d6d8710b",
+    "public.zella_stripe_after_prepay_topup_invoice(public.billing_outbox)": "15fd69093a92f834b36c36b8c2c284e5",
+    "public.zella_stripe_after_prepay_topup_item(public.billing_outbox)": "285536bb43917d692b24f0e29a03efc6",
+    "public.zella_stripe_after_upgrade(public.billing_outbox)": "91d97431a5a5b233068c0673e3922800",
+    "public.zella_stripe_failed_prepay_topup_finalize(public.billing_outbox)": "9d74debadf55f3abe2d9bfc7c89e1c84",
+    "public.zella_stripe_failed_prepay_topup_invoice(public.billing_outbox)": "1ebab73021f44d3ccdb3f9914f32ce7d",
+    "public.zella_stripe_failed_prepay_topup_item(public.billing_outbox)": "9a5c9f83a8e7dbfb592b8f3e0d12e368"
   }';
 begin
   if to_regclass('public.prepaid_bills') is not null and exists (select 1 from information_schema.columns where table_schema = 'public'
@@ -47,6 +77,11 @@ begin
       raise exception 'ROLLBACK_BLOCKED: a prepaid bill holds plan change data; roll forward instead (a person decides about each bill)';
     end if;
   end if;
+  for s in select jsonb_object_keys(created) loop   -- checked before anything is restored or dropped
+    if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> created ->> s then
+      raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_prepaid_changes.sql made', s;
+    end if;
+  end loop;
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing', s; end if;
     d := md5(pg_get_functiondef(s::regprocedure));
