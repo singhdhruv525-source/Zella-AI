@@ -305,3 +305,19 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
+
+`sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
+owner's approval (`NN-4`). `vapi_deletion_live` stays as it is throughout.
+
+1. Deploy the `provider-deletions` edge function from this pull request. Until step 2 its dispatch call has no function
+   to ask, so it sends nothing (it fails closed); claimed rows are picked up again after 10 minutes.
+2. Apply `sql/zella_legal_hold_deletions.sql` (read committed; it takes the schema change lock and the legal hold lock).
+   A business already on hold has its queued and failed deletions cancelled now; rows already in sending are stamped as
+   possibly sent. Verify: `select md5(pg_get_functiondef('public.zella_legal_hold_place(uuid,uuid,text)'::regprocedure));`
+   returns `6e616ba3d711bb84b8f3220ca280678b`, and `select count(*) from public.provider_deletions d where d.status in
+   ('queued', 'failed') and public.zella_retention_on_hold(d.business_id);` returns 0.
+3. Rollback, if needed: put the earlier `provider-deletions` function back first, then
+   `sql/rollback/zella_legal_hold_deletions_rollback.sql`. It refuses while any deletion is cancelled (a person decides
+   about those first) and when a function, the trigger or the status check changed since.

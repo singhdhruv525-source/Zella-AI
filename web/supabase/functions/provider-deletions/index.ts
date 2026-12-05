@@ -1,8 +1,10 @@
 // Zella Voice - provider-deletions: deletes calls at Vapi (recording, transcript and the call) that the database queued
 // (sql/zella_privacy_retention.sql: retention after 90 days, a customer's erasure, an account deletion).
 //   POST {}   the server key only. Claims due rows (zella_provider_deletions_claim, which hands out nothing while the
-//             platform setting vapi_deletion_live is off), sends DELETE https://api.vapi.ai/call/<id> for each, and
-//             records the result (done; not_found when Vapi no longer has it; failed is retried later, alerted after 10).
+//             platform setting vapi_deletion_live is off). Right before each request it asks zella_provider_deletion_dispatch
+//             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed after the claim wins, and the
+//             row is then never sent ("held"). Then DELETE https://api.vapi.ai/call/<id>, and the result is recorded (done;
+//             not_found when Vapi no longer has it; failed is retried later, alerted after 10).
 // Needs VAPI_API_KEY to send anything; without it nothing is claimed ("not_configured"). Off until the owner turns vapi_deletion_live on (a live provider change). verify_jwt is off: the server key
 // is not a JWT; it is compared here.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -20,11 +22,15 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
   if (!hasKey) return { error: "not_configured" };
   const claimed = await deps.rpc("zella_provider_deletions_claim", { p_limit: 20 });
   if (!claimed.ok || !Array.isArray(claimed.data)) return { error: "claim_failed" };
-  const out = { done: 0, not_found: 0, failed: 0, unrecorded: 0 };
+  const out = { done: 0, not_found: 0, failed: 0, unrecorded: 0, held: 0 };
   for (const r of claimed.data as Row[]) {
     let outcome: "done" | "not_found" | "failed" = "failed", error: string | null = null;
     if (r.provider !== "vapi" || r.kind !== "call" || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)) error = "unsupported";
     else {
+      // the database lets each request go, under the legal hold lock; anything but "go" (a hold, a cancelled row, no
+      // answer) sends nothing and records nothing: an unanswered row is claimed again after 10 minutes
+      const go = await deps.rpc("zella_provider_deletion_dispatch", { p_id: r.id });
+      if (!go.ok || go.data !== "go") { out.held++; continue; }
       try {
         const status = await deps.vapiDelete(r.external_id);
         if (status >= 200 && status < 300) outcome = "done";
