@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Icon } from "../../BusinessUI";
 import { Banner, Card, LoadState, Pill, useAsync, useForm, when } from "../SettingsKit";
+import { isPlatformOwner } from "../../lib/platformOwner.js";
 
 // Operational rules (Settings, Platform): timings and thresholds the scheduled checks read from
 // platform_settings. Saved by a Zella Voice owner; the admin function checks each value before it is stored, and the
@@ -53,7 +54,7 @@ export default function OperationalRules({ me }) {
       const missing = OPERATIONAL.flatMap(([, keys]) => keys).filter(([k]) => !byKey.has(k));
       return (
         <div className="or-page">
-          {me?.role !== "zella_owner" && <Banner tone="warn">Only a Zella Voice owner can change these. You can see the current values.</Banner>}
+          {!isPlatformOwner(me) && <Banner tone="warn">Only a Zella Voice owner can change these. You can see the current values.</Banner>}
           {missing.length > 0 && (
             <div className="or-banner" role="status" data-missing-settings={missing.length}>
               <Icon name="info" />
@@ -71,7 +72,7 @@ export default function OperationalRules({ me }) {
 }
 
 function Section({ me, group, keys, byKey }) {
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   const present = keys.filter(([k]) => byKey.has(k));
   const initial = Object.fromEntries(present.map(([k]) => [k, asText(byKey.get(k).value)]));
   const form = useForm(initial);
