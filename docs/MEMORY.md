@@ -579,6 +579,10 @@ most often needed:
   `zella_assistant_for_call`: a stopped business's calls are forwarded to its own fallback number (D-76), else closed
   with the urgent alert `payment_stop_no_number` (D-126). Applied before `sql/zella_money_dates.sql`, whose rebuild must
   accept R12c's gate (engineering order from the main session, not an owner decision).
+- **R12d (5 Dec 2026; built, not applied):** option C (main session, engineering): `zella_message_only` also says yes
+  during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
+  the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
+  SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
