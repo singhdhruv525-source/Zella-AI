@@ -4,8 +4,9 @@
 //             platform setting vapi_deletion_live is off). Right before each request it asks zella_provider_deletion_dispatch
 //             (sql/zella_legal_hold_deletions.sql) and sends only on "go": a legal hold placed before that answer wins,
 //             and the row is never sent ("held"). A hold placed after "go" can't stop the request already let go; the
-//             hold alerts that it may have been sent (owner decision D-111). Then DELETE https://api.vapi.ai/call/<id>, and the result is recorded (done;
-//             not_found when Vapi no longer has it; failed is retried later, alerted after 10).
+//             hold alerts that it may have been sent (owner decision D-111). Then DELETE https://api.vapi.ai/call/<id>, and the
+//             result is recorded (done; not_found when Vapi no longer has it; failed is retried later, alerted after 10
+//             requests to Vapi: a claim that ends before a request uses no attempt).
 // Needs VAPI_API_KEY to send anything; without it nothing is claimed ("not_configured"). Off until the owner turns vapi_deletion_live on (a live provider change). verify_jwt is off: the server key
 // is not a JWT; it is compared here.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -29,7 +30,8 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
     if (r.provider !== "vapi" || r.kind !== "call" || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)) error = "unsupported";
     else {
       // the database lets each request go, under the legal hold lock; anything but "go" (a hold, a cancelled row, no
-      // answer) sends nothing and records nothing: an unanswered row is claimed again after 10 minutes
+      // answer) sends nothing and records nothing: an unanswered row is claimed again after 10 minutes, without using up
+      // an attempt (the claim counts an attempt only when the previous one reached Vapi)
       const go = await deps.rpc("zella_provider_deletion_dispatch", { p_id: r.id });
       if (!go.ok || go.data !== "go") { out.held++; continue; }
       try {
