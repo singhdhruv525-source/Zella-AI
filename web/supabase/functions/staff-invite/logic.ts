@@ -42,6 +42,10 @@ export interface Deps {
   appUrlSet(): boolean;
   // D-199: Send again's server step (zella_resend's checks, limits and re-dating, server only): ok or a stable code
   resendStep(invitationId: string, actorId: string, limits: readonly (readonly [string, number, number])[]): Promise<string>;
+  // #169 rebuild R8 (D-199, D-187 on the admin path): the admin page's Send again step, zella_admin_staff_invite_resend,
+  // run right before the email; "ok", or the database's refusal code
+  adminResendStep(invitationId: string, actorId: string, businessId: string, reason: string,
+                  limits: readonly (readonly [string, number, number])[]): Promise<string>;
   now(): Date;
 }
 
@@ -89,7 +93,22 @@ const RESEND_MESSAGES: Record<string, [number, string]> = {
 // step right before the email, so a switch-off before it changes nothing
 // R8: asPlatformAdmin is a Zella Voice admin sending a staff invitation from the admin business page. A plain boolean is
 // the business app's resend flag (D-199).
-export type SendMode = { asPlatformAdmin?: boolean; resend?: boolean };
+export type SendMode = { asPlatformAdmin?: boolean; resend?: boolean; reason?: string };
+
+// the admin Send again step's refusals (sql/zella_admin_staff_invite_manage.sql); each says nothing was sent
+const ADMIN_RESEND_MESSAGES: Record<string, [number, string]> = {
+  RESEND_TOO_SOON: [409, "An email for this invitation went out less than 10 minutes ago. Nothing was sent."],
+  TOO_MANY_INVITES: [429, "Too many invitations for this business in a short time (20 an hour, 60 a day). Nothing was sent."],
+  TOO_MANY_EMAILS: [429, "Too many invitation emails in a short time. Try again later. Nothing was sent."],
+  ALREADY_INVITED: [409, "This email already has another open invitation. Nothing was sent."],
+  TEAM_LIMIT_REACHED: [409, "Every seat on this business's plan is taken. Nothing was sent."],
+  PAUSED_FOR_PAYMENT: [409, "This business is paused for payment. Nothing was sent."],
+  PAYMENT_STOP_UNKNOWN: [503, "Zella Voice couldn't check this business's payment status. Nothing was sent."],
+  BUSINESS_CLOSED: [409, "This business is canceled. Nothing was sent."],
+  CLOSED: [409, "This invitation was accepted or canceled meanwhile. Reload the page. Nothing was sent."],
+  NOT_ADMIN_INVITATION: [409, "This invitation was made in the business's own app. Nothing was sent."],
+  NOT_ALLOWED: [403, "Your admin role doesn't allow this. Nothing was sent."],
+};
 
 export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: SendMode | boolean = {}): Promise<Result> {
   const m: SendMode = typeof mode === "boolean" ? { resend: mode } : mode;
@@ -107,8 +126,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   if (platform) {
     // R8: a Zella Voice admin with businesses.manage, checked here by the database's own rule and again when finishing.
     // A business membership is never asked: the admin path and the business app's path stay apart. An error refuses.
-    // the business app's Send again step (D-199) is never reached from here: the admin page has its own Send again
-    if (resend) return err(400, "Send again on the admin page uses its own step. Nothing was sent.", "RESEND_NOT_HERE");
+    // Send again from the admin page (D-199, D-187): a reason of 10 to 300 characters, as the database counts them
+    if (resend) {
+      const chars = [...String(m.reason ?? "").trim()].length;
+      if (chars < 10 || chars > 300) return err(400, "Give a reason of 10 to 300 characters. Nothing was sent.", "REASON_REQUIRED");
+    }
     let can = false;
     try { can = await deps.platformCanManage(callerId); } catch { can = false; }
     if (!can) return err(403, "Your admin role doesn't allow inviting people to a business.", "NOT_ALLOWED");
@@ -118,7 +140,7 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     // only an invitation the database just saved or reopened (pending: zella_admin_staff_invite or
     // zella_admin_staff_invite_resend, which hold the 10 minute wait and the shared limits); anything else needs Send
     // again, so posting an invitation id again can't skip those rules (CodeAnt on #705)
-    if (invitation.status !== "pending") return err(409, "This invitation needs Send again on the row. Nothing was sent.", "RESEND_NEEDED");
+    if (!resend && invitation.status !== "pending") return err(409, "This invitation needs Send again on the row. Nothing was sent.", "RESEND_NEEDED");
     // pending isn't proof of origin: only an invitation made on the admin business page is sent from here; the admin
     // finalizer checks it again (CodeAnt on #705). One that can't be checked sends nothing.
     let adminMade: boolean | null = null;
@@ -175,15 +197,28 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   } catch (e) {
     return await sendFailed(deps, invitation.id, e);
   }
+  // D-150 right before the email, and before Send again's step (CodeAnt on #705): a business paused for payment gets
+  // no invitation email from the admin path, even when the stop began after the invitation was saved. A stop that
+  // can't be checked sends nothing.
+  if (platform) {
+    let stopped: boolean | null = null;
+    try { stopped = await deps.paymentStopEnforced(invitation.business_id); } catch { stopped = null; }
+    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
+    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
+  }
   // D-199: Send again's server step, right before the email: the switch under its lock, the role in the invitation's own
   // business, the waits and limits, then the re-dating, all or nothing. Off: nothing changed, counted or recorded.
   if (resend) {
     let code: string;
-    try { code = await deps.resendStep(invitation.id, callerId, limitKeys); }
-    catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
+    // the admin page's own step (D-199 and D-187 on the admin path): the same rules, as a Zella Voice admin, with the reason
+    try {
+      code = platform
+        ? await deps.adminResendStep(invitation.id, callerId, invitation.business_id, String(m.reason ?? "").trim(), limitKeys)
+        : await deps.resendStep(invitation.id, callerId, limitKeys);
+    } catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
     if (code === "INVITE_EMAILS_OFF") return { status: 200, body: { sent: false, emailsOff: true } };
     if (code !== "ok") {
-      const [status, message] = RESEND_MESSAGES[code] ?? [409, "The invitation could not be sent again. Reload and try again."];
+      const [status, message] = (platform ? ADMIN_RESEND_MESSAGES[code] : RESEND_MESSAGES[code]) ?? [409, "The invitation could not be sent again. Reload and try again. Nothing was sent."];
       return err(status, message, code);
     }
   }
@@ -197,14 +232,6 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
   if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
-  // D-150 at the same boundary (CodeAnt on #705): a business paused for payment gets no invitation email from the admin
-  // path, even when the stop began after the invitation was saved. A stop that can't be checked sends nothing.
-  if (platform) {
-    let stopped: boolean | null = null;
-    try { stopped = await deps.paymentStopEnforced(invitation.business_id); } catch { stopped = null; }
-    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
-    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
-  }
   try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.

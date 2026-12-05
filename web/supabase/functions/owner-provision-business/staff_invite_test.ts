@@ -23,9 +23,11 @@ function client(answer: { data?: unknown; error?: { message: string; code?: stri
 const h = (c: SupabaseClient, fields: Record<string, unknown>) =>
   detailHandlers(c, { businessId: BIZ, invitationId: INV, email: "Pat@Example.com", name: "Pat Lee", role: "staff", reason: REASON, ...fields }, kit, "admin-1").handlers;
 
-Deno.test("the three actions need businesses.manage", () => {
-  assertEquals([DETAIL_PERMISSIONS.member_invite, DETAIL_PERMISSIONS.member_invite_resend, DETAIL_PERMISSIONS.member_invite_cancel],
-    ["businesses.manage", "businesses.manage", "businesses.manage"]);
+Deno.test("the two actions need businesses.manage; Send again isn't an action here (D-199, D-187: staff-invite runs it right before the email)", () => {
+  assertEquals([DETAIL_PERMISSIONS.member_invite, DETAIL_PERMISSIONS.member_invite_cancel], ["businesses.manage", "businesses.manage"]);
+  assertEquals("member_invite_resend" in DETAIL_PERMISSIONS, false);
+  const { c } = client({});
+  assertEquals("member_invite_resend" in detailHandlers(c, {}, kit, "admin-1").handlers, false);
 });
 
 Deno.test("member_invite asks the database as the signed in admin and answers what it saved, never that it was sent", async () => {
@@ -48,17 +50,14 @@ Deno.test("member_invite refuses before the database: an owner, an unknown role,
   }
 });
 
-Deno.test("member_invite_resend and member_invite_cancel name the invitation and the business the page showed", async () => {
-  const r = client({ data: { id: INV, business_id: BIZ, role: "staff", status: "pending", expires_at: "2026-12-19T12:00:00Z" } });
-  assertEquals(((await h(r.c, {}).member_invite_resend()) as Record<string, unknown>).status, "pending");
-  assertEquals(r.calls, [["zella_admin_staff_invite_resend", { p_actor: "admin-1", p_business: BIZ, p_invitation: INV, p_reason: REASON }]]);
+Deno.test("member_invite_cancel names the invitation and the business the page showed", async () => {
   const x = client({ data: { id: INV, business_id: BIZ, status: "revoked", before: "sent" } });
   assertEquals(await h(x.c, {}).member_invite_cancel(), { businessId: BIZ, invitationId: INV, status: "revoked", before: "sent" });
   assertEquals(x.calls, [["zella_admin_staff_invite_cancel", { p_actor: "admin-1", p_business: BIZ, p_invitation: INV, p_reason: REASON }]]);
 });
 
 Deno.test("each database refusal has words that say nothing was saved or changed", async () => {
-  for (const action of ["member_invite", "member_invite_resend", "member_invite_cancel"] as const) {
+  for (const action of ["member_invite", "member_invite_cancel"] as const) {
     for (const code of Object.keys(STAFF_INVITE_ERRORS)) {
       const { c } = client({ error: { message: code } });
       const e = await assertRejects(() => h(c, {})[action](), InputError);
@@ -71,18 +70,17 @@ Deno.test("each database refusal has words that say nothing was saved or changed
 });
 
 Deno.test("before the database update, each action says so and changes nothing", async () => {
-  for (const [action, fn] of [["member_invite", "zella_admin_staff_invite"], ["member_invite_resend", "zella_admin_staff_invite_resend"],
-    ["member_invite_cancel", "zella_admin_staff_invite_cancel"]] as const) {
+  for (const [action, fn] of [["member_invite", "zella_admin_staff_invite"], ["member_invite_cancel", "zella_admin_staff_invite_cancel"]] as const) {
     const { c } = client({ error: { message: `Could not find the function public.${fn}`, code: "PGRST202" } });
     const e = await assertRejects(() => h(c, {})[action](), InputError);
     assertEquals((e as InputError).status, 503);
   }
 });
 
-Deno.test("no audit row of their own (the database records staff_invited, staff_invitation.resend_requested and invitation_revoked)", () => {
+Deno.test("no audit row of their own (the database records staff_invited and invitation_revoked)", () => {
   const { c } = client({});
   const a = detailHandlers(c, {}, kit, "admin-1").audited;
-  assertEquals([a.member_invite({}), a.member_invite_resend({}), a.member_invite_cancel({})], [null, null, null]);
+  assertEquals([a.member_invite({}), a.member_invite_cancel({})], [null, null]);
 });
 
 Deno.test("one name for the action: Send again, as docs/DESIGN_SYSTEM.md says for resending a message (BRD-4)", () => {

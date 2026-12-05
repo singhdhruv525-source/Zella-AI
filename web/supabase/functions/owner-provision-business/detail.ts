@@ -62,7 +62,6 @@ export const DETAIL_PERMISSIONS: Record<string, string> = {
   member_mfa_reset: MEMBER_SUPPORT_PERMISSION,   // UI-06 part d: needs the owner's approval to deploy
   member_set_role: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R7 (D-115): needs the owner's approval to deploy
   member_invite: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R8: needs the owner's approval to deploy
-  member_invite_resend: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R8
   member_invite_cancel: MEMBER_SUPPORT_PERMISSION,   // #169 rebuild R8
   business_pack_catalog: "billing.view",   // CFG-22
   business_pack_grant: "billing.manage",   // CFG-22: needs the owner's approval to deploy; each real grant too
@@ -348,15 +347,8 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const out = await staffInviteRpc("zella_admin_staff_invite", { p_actor: userId, p_business: businessId, p_email: email, p_name: name, p_role: role, p_reason: reason });
       return { businessId, invitationId: out.id ?? null, role: out.role ?? role, status: out.status ?? null, expiresAt: out.expires_at ?? null };
     },
-    member_invite_resend: async () => {
-      const businessId = k.requireId(fields.businessId);
-      const invitationId = k.requireId(fields.invitationId, "invitation");
-      const reason = k.text(fields.reason, 301);
-      const bad = reasonProblem(reason);
-      if (bad) throw new k.InputError(bad);
-      const out = await staffInviteRpc("zella_admin_staff_invite_resend", { p_actor: userId, p_business: businessId, p_invitation: invitationId, p_reason: reason });
-      return { businessId, invitationId, role: out.role ?? null, status: out.status ?? null, expiresAt: out.expires_at ?? null };
-    },
+    // Send again isn't an action here: staff-invite runs zella_admin_staff_invite_resend right before the email (D-199,
+    // D-187 on the admin path), so the invitation is never reopened without the email it is for
     member_invite_cancel: async () => {
       const businessId = k.requireId(fields.businessId);
       const invitationId = k.requireId(fields.invitationId, "invitation");
@@ -431,7 +423,6 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
     member_set_status: () => null,   // zella_admin_member_set_status writes member.suspended / member.reactivated itself
     member_set_role: () => null,   // zella_admin_member_set_role writes member.role_changed itself
     member_invite: () => null,   // zella_admin_staff_invite writes staff_invited itself
-    member_invite_resend: () => null,   // zella_admin_staff_invite_resend writes staff_invitation.resend_requested itself
     member_invite_cancel: () => null,   // zella_admin_staff_invite_cancel writes invitation_revoked itself
     invitation_cancel: (r) => ({
       action: "invitation.revoked", business_id: r.businessId as string, entity_type: "business_invitation", entity_id: r.invitationId as string,

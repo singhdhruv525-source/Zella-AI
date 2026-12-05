@@ -6,8 +6,10 @@
 // through an email link (sql/zella_invitation_hardening.sql). Deploy that SQL before this function.
 //
 //   POST { invitationId }   (signed in; the caller must be an active owner or admin of that business)
-//   POST { invitationId, asPlatformAdmin: true }   (#169 rebuild R8: a Zella Voice admin with businesses.manage, for a
-//        staff invitation made on the admin business page; finished by zella_admin_staff_invite_finalize)
+//   POST { invitationId, asPlatformAdmin: true, resend?, reason? }   (#169 rebuild R8: a Zella Voice admin with
+//        businesses.manage, for a staff invitation made on the admin business page; finished by
+//        zella_admin_staff_invite_finalize. resend: true with a reason is the admin page's Send again: its reopening runs
+//        in zella_admin_staff_invite_resend right before the email, D-199 and D-187)
 //   POST { invitationId, resend? }   (signed in; the caller must be an active owner or admin of that business;
 //   resend: true is Send again, D-199: its checks, limits and re-dating run in zella_staff_invite_resend before the email)
 //   -> { sent: true, existingAccount: boolean }
@@ -74,6 +76,9 @@ Deno.serve(withCors(async (req: Request) => {
   // D-199: Send again from the Team page (true only; anything else is a first send)
   if (body.resend !== undefined && typeof body.resend !== "boolean") return respond({ error: "Invalid request" }, 400);
   const resend = body.resend === true;
+  // R8: the admin page's Send again carries its reason (checked again by the database; never trusted as an identity)
+  if (body.reason !== undefined && typeof body.reason !== "string") return respond({ error: "Invalid request" }, 400);   // SEC-13
+  const reason = typeof body.reason === "string" ? body.reason.slice(0, 1201) : undefined;
 
   const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -148,12 +153,20 @@ Deno.serve(withCors(async (req: Request) => {
     appUrlSet: () => appUrl !== "",
     // D-199: Send again's server step (zella_staff_invite_resend, server only)
     resendStep: (id, actorId, limits) => rpcText(admin, "zella_staff_invite_resend", { p_invitation: id, p_actor: actorId, p_send_limits: limits }),
+    // R8 (D-199, D-187 on the admin path): the admin page's Send again step; a refusal is its stable code
+    async adminResendStep(id, actorId, businessId, why, limits) {
+      const { error } = await admin.rpc("zella_admin_staff_invite_resend", { p_actor: actorId, p_business: businessId, p_invitation: id, p_reason: why, p_send_limits: limits });
+      if (!error) return "ok";
+      const code = /^[A-Z_]{3,}$/.exec((error.message ?? "").trim())?.[0];
+      if (code) return code;
+      throw new Error(`zella_admin_staff_invite_resend: ${error.message}`);
+    },
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };
 
   try {
-    const result = await sendInvitation(deps, user.id, invitationId, { asPlatformAdmin, resend });
+    const result = await sendInvitation(deps, user.id, invitationId, { asPlatformAdmin, resend, reason });
     if (result.status >= 500) console.error("staff-invite failed", invitationId, result.body.error);
     return respond(result.body, result.status);
   } catch (e) {

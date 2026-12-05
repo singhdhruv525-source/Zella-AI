@@ -13,7 +13,7 @@
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr8_staffmanage}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
 F="$REPO/sql/zella_admin_staff_invite_manage.sql"; RB="$REPO/sql/rollback/zella_admin_staff_invite_manage_rollback.sql"
-SIG_R='zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'; SIG_C='zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'
+SIG_R='zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'; SIG_C='zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'
 fns() { q "select count(*) from pg_proc where proname in ('zella_admin_staff_invite_resend', 'zella_admin_staff_invite_cancel')"; }
 md() { q "select md5(pg_get_functiondef('public.$1'::regprocedure))"; }
 O=${U}a
@@ -206,6 +206,14 @@ wait "$H1" "$H2"
 APPI=$(mk "$A" app.made@staffmanage.test failed staff "now() - interval '1 hour'" app); APPB=$(ROW "$APPI")
 [ "$(resend "${U}3" "$A" "$APPI")/$(ROW "$APPI")/$(q "select count(*) from public.audit_logs where entity_id = '$APPI'")" = "NOT_ADMIN_INVITATION/$APPB/0" ] \
   && ok "a business app invitation isn't sent again from the admin path; nothing changes" || bad "app made resend: $(resend "${U}3" "$A" "$APPI")"
+
+# D-199 and D-187 on the admin path: Send again is the server step right before the email, so it counts the email
+# limits staff-invite hands it too; one that is reached refuses, and nothing changes or is counted (all or nothing)
+EL=$(mk "$A" email.limit@staffmanage.test failed staff); ELB=$(ROW "$EL")
+q "select public.zella_rate_limit('invite-email:invitation:$EL:60', 1, 60)" > /dev/null
+HB=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A:%'")
+[ "$(srv "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$EL', '$REASON', '[[\"invite-email:invitation:$EL:60\", 1, 60]]'::jsonb) ->> 'status'")/$(ROW "$EL")/$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A:%'")" = "TOO_MANY_EMAILS/$ELB/$HB" ] \
+  && ok "an email limit reached in the step refuses Send again: the invitation and the invitation counters unchanged" || bad "email limit step: $(srv "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$EL', '$REASON', '[[\"invite-email:invitation:$EL:60\", 1, 60]]'::jsonb) ->> 'status'")"
 
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"

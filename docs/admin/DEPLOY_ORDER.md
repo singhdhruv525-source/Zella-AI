@@ -739,8 +739,8 @@ while the stop is enforced or can't be read.
    `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told
    "joined your team"). Approval needed for each (`NN-4`). The first file stops with
    `OPEN_DUPLICATES` if a business already has two open staff invitations for one email: a person resolves them first.
-2. Deploy `owner-provision-business` (`member_invite`, `member_invite_resend`, `member_invite_cancel`) and `staff-invite`
-   (`asPlatformAdmin`). Deployed before step 1, the actions answer that the database update is needed and save nothing.
+2. Deploy `owner-provision-business` (`member_invite`, `member_invite_cancel`) and `staff-invite` (`asPlatformAdmin`, and
+   its Send again: `resend` with a reason runs `zella_admin_staff_invite_resend` right before the email, D-199, D-187). Deployed before step 1, the actions answer that the database update is needed and save nothing.
 3. The web build (People tab).
 4. When `sql/zella_date_cosmetics.sql` is applied it moves the business app's 60 a day counter to the business's own day
    (`zella_rate_limit_day`); the admin functions still count a rolling day on the old key, so update them in the same

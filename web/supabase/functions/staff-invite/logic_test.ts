@@ -25,6 +25,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     platformCanManage: async (u) => u === PLATFORM,
     finalizeAsPlatformAdmin: async (_i, actor, user, existing) => { calls.push(`admin-finalize:${actor}:${user}:${existing}`); return "sent"; },
     resendStep: async (_i, actor, limits) => { calls.push(`resend:${actor}:${limits.length}`); return "ok"; },
+    adminResendStep: async (_i, actor, business, reason, limits) => { calls.push(`admin-resend:${actor}:${business}:${reason}:${limits.length}`); return "ok"; },
     appUrlSet: () => true,
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
@@ -325,11 +326,11 @@ Deno.test("the switch can't be read at the final check: nothing is sent (fails c
 
 // D-150 at the dispatch boundary (CodeAnt on #705): the admin path asks the failed payment stop right before Auth, so a
 // stop that started after the invitation was saved is honored and no email goes out
-Deno.test("platform admin mode: a business paused for payment gets no email; asked right before Auth, after the second switch check", async () => {
+Deno.test("platform admin mode: a business paused for payment gets no email; asked right before Auth (before the last switch check and Send again's step)", async () => {
   const { deps, calls } = fake({ paymentStopEnforced: async (b) => { calls.push(`stop:${b}`); return true; } }, { role: "manager" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.status, r.body.code], [409, "PAUSED_FOR_PAYMENT"]);
-  assertEquals(calls, ["gate:u-zella-admin", "gate:u-zella-admin", "stop:b1"]);
+  assertEquals(calls, ["gate:u-zella-admin", "stop:b1"]);
 });
 
 Deno.test("platform admin mode: a payment stop that can't be checked sends nothing (fails closed)", async () => {
@@ -389,10 +390,47 @@ Deno.test("D-199: the server step's refusals are said plainly and nothing is sen
 });
 
 // #704's closer and #705: the business app's Send again step (D-199) is never reached from the admin path
-Deno.test("platform admin mode with resend: refused before anything, the admin page has its own Send again", async () => {
-  const { deps, calls } = fake({}, { role: "staff" });
-  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true });
-  assertEquals([r.status, r.body.code, calls], [400, "RESEND_NOT_HERE", []]);
+// D-199 and D-187 on the admin path (owner, 5 Dec 2026, relayed by main): the admin page's Send again is one request.
+// The reopening (zella_admin_staff_invite_resend) is the server step right before the email, after the first switch
+// check, and it reads the switch again under its lock; a switch turned off between the two changes nothing
+Deno.test("platform Send again: the switch, then the admin server step with the reason and the email limits, then the email", async () => {
+  const counted: string[] = [];
+  const { deps, calls } = fake({ rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r, calls, counted], [{ status: 200, body: { sent: true, existingAccount: false } },
+    ["gate:u-zella-admin", "admin-resend:u-zella-admin:b1:The owner asked us again:3", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"], []]);
+});
+
+Deno.test("platform Send again: switched off between the first check and the step: nothing sent, nothing changed", async () => {
+  const { deps, calls } = fake({ adminResendStep: async (_i, actor) => { calls.push(`admin-resend:${actor}`); return "INVITE_EMAILS_OFF"; } }, { role: "staff", status: "expired" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-zella-admin", "admin-resend:u-zella-admin"]]);
+});
+
+Deno.test("platform Send again: the step's refusal is said, nothing is emailed; a step that fails says nothing was sent", async () => {
+  const no = fake({ adminResendStep: async () => "RESEND_TOO_SOON" }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(no.deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r.status, r.body.code, no.calls.some((c) => /^(invite|link|admin-finalize):/.test(c))], [409, "RESEND_TOO_SOON", false]);
+  const down = fake({ adminResendStep: async () => { throw new Error("db down"); } }, { role: "staff", status: "sent" });
+  const d = await sendInvitation(down.deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([d.status, down.calls.some((c) => /^(invite|link|admin-finalize):/.test(c))], [500, false]);
+});
+
+Deno.test("platform Send again needs a reason of 10 to 300 characters, checked before anything", async () => {
+  for (const reason of [undefined, "short", "x".repeat(301)]) {
+    const { deps, calls } = fake({}, { role: "staff", status: "sent" });
+    const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason });
+    assertEquals([r.status, r.body.code, calls], [400, "REASON_REQUIRED", []], String(reason));
+  }
+});
+
+Deno.test("platform Send again: the business app's step is never used, and a business app invitation is refused first", async () => {
+  const { deps, calls } = fake({ resendStep: async () => { calls.push("app-step"); return "ok"; } }, { role: "staff", status: "sent" });
+  await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals(calls.includes("app-step"), false);
+  const app = fake({ adminMade: async () => false }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(app.deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r.body.code, app.calls], ["NOT_ADMIN_INVITATION", []]);
 });
 
 // CodeAnt on #705: pending isn't proof of where an invitation came from; the admin path emails only one made on the

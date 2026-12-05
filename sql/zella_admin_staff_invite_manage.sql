@@ -4,22 +4,23 @@
 -- Before this file only a member of the business could send a staff invitation again or cancel it
 -- (zella_resend_invitation, zella_cancel_invitation), so one whose email was held (invitation emails off), failed or
 -- never finished had no way out from the admin page.
---   zella_admin_staff_invite_resend(actor, business, invitation, reason): reopens it the way the business app's resend
---     does (pending, error and reminders cleared, invited now, 14 days to accept). The same limits: RESEND_TOO_SOON
---     within 10 minutes of an email that went out, and the business's shared counters of 20 an hour and 60 a day
---     (TOO_MANY_INVITES). While invitation emails are off it is refused (INVITE_EMAILS_OFF, D-187) before any limit or
---     change: no row change, no audit row, no limit counted. A failed or expired one takes a seat again, so the plan's seats are checked as for a new
---     invitation (TEAM_LIMIT_REACHED; zella_team_capacity_trg checks inserts only), with the business row held first
---     so two reopenings or a reopening and a new invitation take the seats one at a time. Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
---     sql/zella_admin_staff_invite.sql holds it for requests at the same moment). Audit
---     staff_invitation.resend_requested (status before and after, role, reason, by platform_admin). Nothing is emailed
---     here: staff-invite sends next, only through zella_invite_email_gate (R6, D-113: while invitation emails are off it
---     records a dry run and sends nothing). Answer { id, business_id, role, status, expires_at }.
+--   zella_admin_staff_invite_resend(actor, business, invitation, reason, send limits): the admin page's Send again step.
+--     staff-invite (asPlatformAdmin, resend) runs it right before the email, after its first switch check (D-199 and
+--     D-187 on the admin path: a switch turned off before it changes nothing), and hands it the email limits. It reopens
+--     the invitation the way the business app's step does (pending, error and reminders cleared, invited now, 14 days
+--     to accept), all or nothing: only an invitation made on the admin page (NOT_ADMIN_INVITATION), never an Admin one
+--     (ADMIN_OWNER_ONLY, D-173); INVITE_EMAILS_OFF under the switch's shared lock; D-150 (PAUSED_FOR_PAYMENT, or
+--     PAYMENT_STOP_UNKNOWN when the answer can't be read); RESEND_TOO_SOON within 10 minutes of an email that went
+--     out; ALREADY_INVITED; the plan's seats for a failed or expired one (TEAM_LIMIT_REACHED, checked again under the
+--     business row's lock); the business's shared counters of 20 an hour and 60 a day (TOO_MANY_INVITES) and the
+--     email limits (TOO_MANY_EMAILS). Locks in one order with every invitation writer: the invitation, the hour and
+--     day counters, the business row. Audit staff_invitation.resend_requested (status before and after, role, reason,
+--     by platform_admin). Answer { id, business_id, role, status, expires_at }.
 --   zella_admin_staff_invite_cancel(actor, business, invitation, reason): revoked (as zella_cancel_invitation), so its
 --     link stops working. Audit invitation_revoked (status before, role, reason, by platform_admin).
 --     Answer { id, business_id, status: 'revoked', before }.
--- Both: server only (the edge actions member_invite_resend and member_invite_cancel, which checked the admin's session
--- and two step sign in; the database checks the admin again: businesses.manage, NOT_ALLOWED). The invitation must
+-- Both: server only (staff-invite's Send again and the edge action member_invite_cancel, which checked the admin's
+-- session and two step sign in; the database checks the admin again: businesses.manage, NOT_ALLOWED). The invitation must
 -- belong to the business named (NOT_FOUND otherwise; TEN-3), must not be an owner invitation (OWNER_NOT_HERE: it has its
 -- own Resend and Cancel, D-115) and must still be open (pending, sent, failed or expired; CLOSED otherwise). A cancelled
 -- business is BUSINESS_CLOSED. A reason of 10 to 300 characters (REASON_REQUIRED). The invitation row is held, so two
@@ -44,7 +45,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "2c0b5f1db6660310f378e8c51ff0cc25",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "937522adab6ce56ceec689873016a435",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -67,9 +68,10 @@ begin
   end loop;
 end $$;
 
-create or replace function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text)
+create or replace function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text,
+                                                                   p_send_limits jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations; v_stop jsonb;
+declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations; v_stop jsonb; l jsonb;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
@@ -120,6 +122,11 @@ begin
      or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
     raise exception 'TOO_MANY_INVITES';
   end if;
+  -- the email limits staff-invite hands this step (it runs right before the email, D-199 and D-187 on the admin path):
+  -- counted here with everything else, so a refusal changes and counts nothing
+  for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
+    if not public.zella_rate_limit(l ->> 0, (l ->> 1)::integer, (l ->> 2)::integer) then raise exception 'TOO_MANY_EMAILS'; end if;
+  end loop;
   perform 1 from public.businesses b where b.id = i.business_id for update of b;
   -- a cancellation meanwhile is honored, as the admin invite does
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
@@ -159,13 +166,13 @@ begin
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'status', 'revoked', 'before', i.status);
 end $$;
 
-revoke all on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
+revoke all on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text, jsonb), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
   from public, anon, authenticated;
-grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
+grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text, jsonb), public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text)
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '2c0b5f1db6660310f378e8c51ff0cc25'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '937522adab6ce56ceec689873016a435'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
