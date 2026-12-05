@@ -29,7 +29,7 @@ Update them in the same pull request as the change:
 
 ## Commands
 
-- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh [--keep-going]` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.txt` on an isolated copy of production (its own tests: `tests/release_rehearsal/test.sh`).
+- Database, before a release (`QA-5`): `tests/release_rehearsal/run.sh --keep-going` applies, re-runs and rolls back every pending file of `docs/admin/deploy-order.txt` on an isolated copy of production (without `--keep-going` the applies stop at the first failing file, as a real deploy would; its own tests: `tests/release_rehearsal/test.sh`).
 
 ## Never, without the owner's explicit approval for that specific action
 

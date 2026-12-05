@@ -517,8 +517,15 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition; the reason is printed) or
-  `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only those objects are left out of the exact
-  comparison, and they are printed). Eleven rollbacks keep a table or a column with its rows; each says so in its header.
+  `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
+  is left out of the exact comparison, never a change to them, and they are printed). Eleven rollbacks keep a table or
+  a column with its rows; each says so in its header.
+- What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants) and,
+  for each file's second run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
+  no customer rows, so whether a rollback keeps customer data (DB-4) is tested by each file's own suite, not here. A
+  security suite that exits without running any test is a failure of its own.
+- The texting files follow the order above: registration, sender, range guard, inbound (the sender after contact
+  window).
 - Where two pending files change the same production function and neither accepts the other's version, one of them
   must be rebuilt on the other. Until then the order puts first the file more others build on: `zella_usage_month` before
   `zella_plan_limits_closed` (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard`

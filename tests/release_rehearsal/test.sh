@@ -22,8 +22,9 @@ has() { grep -Fq -- "$1" "$OUT"; }
 cleaned() {
   local rid left; rid=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' "$OUT" | head -1)
   [ -n "$rid" ] || { bad "$1: the run printed no run id"; return; }
-  left=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select string_agg(datname, ' ') from pg_database where datname like '${rid}\_%' or datname = '$rid'")
-  [ -z "$left" ] && ok "$1: every database of run $rid was dropped" || bad "$1: databases left behind: $left"
+  left=$(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "select coalesce(string_agg(datname, ' '), '') || '.' from pg_database where datname like '${rid}\_%' or datname = '$rid'") \
+    || { bad "$1: could not check for databases left behind"; return; }
+  [ "$left" = . ] && ok "$1: every database of run $rid was dropped" || bad "$1: databases left behind: ${left%.}"
 }
 show() { echo "---- output of the $1 case"; sed 's/^/    /' "$OUT"; echo "----"; }
 
@@ -95,6 +96,36 @@ rehearse clean
 has "SEED not needed: this run's copy has no platform_admins table" && ok "owner admin: a copy without the table gets nothing, and says so" \
   || { bad "owner admin: the clean fixture did not say why nothing was seeded"; show clean; }
 cleaned "owner admin, no table"
+
+# 8. DB-2 covers the data too: a second run that adds its rows again fails
+rehearse twice_rows
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_rows: second run (DB-2) changed the rows" && has "public.zrrfx_rows|1" && has "public.zrrfx_rows|2"; then
+  ok "rows: a second run that inserts its rows again fails (DB-2), with the counts"
+else bad "rows: a second run that adds rows passed (exit $CODE)"; show twice_rows; fi
+cleaned "rows"
+
+# 9. a kept table still can't change: its rollback turning row security on is reported, though the table is kept
+rehearse kept_rls
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_note: rollback not exact" && has "rls=false"; then
+  ok "keeps: a kept table's row security changed by its rollback is reported (only what the rollback adds is kept)"
+else bad "keeps: a changed row security on a kept table was hidden (exit $CODE)"; show kept_rls; fi
+cleaned "keeps"
+
+# 10. a rollback that gives a function another owner is not exact
+rehearse owner_change
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_fn2: rollback not exact" && has "owner=authenticated"; then
+  ok "owners: a rollback that changes a function's owner is reported"
+else bad "owners: a changed function owner passed (exit $CODE)"; show owner_change; fi
+cleaned "owners"
+
+# 11. a security suite that stops without running (no FAIL line) is a failure, never an empty pass
+fx="$HERE/fixtures/clean"
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=1 \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_refused/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 1): REFUSED: the fixture suite stops before any test"; then
+  ok "security: a suite that stops before any test fails the rehearsal, with its first line"
+else bad "security: a suite with no result was not reported (exit $CODE)"; show security_refused; fi
+cleaned "security"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

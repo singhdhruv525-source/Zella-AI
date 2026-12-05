@@ -21,6 +21,8 @@ for t in "$HERE"/*_test.sql; do
   name=$(basename "$t" _test.sql); db="$PREFIX$name"
   if [ -n "$FROM" ]; then
     zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$db" || exit 1
+    # the copy is dropped first: never the very database it is copied from
+    [ "$db" != "$FROM" ] || { echo "REFUSED: the copy for $name would be $FROM itself (ZSEC_PREFIX + test name = ZSEC_FROM)" >&2; exit 1; }
     $PSQL -d postgres -c "drop database if exists \"$db\"" -c "create database \"$db\" template \"$FROM\"" > /dev/null 2>&1 || { fail "copy $FROM for $name"; continue; }
   else
     extra=(); for m in "${MIGRATIONS[@]}"; do [ -f "$REPO/sql/$m.sql" ] && extra+=("$REPO/sql/$m.sql"); done

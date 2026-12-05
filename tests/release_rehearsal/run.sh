@@ -13,7 +13,8 @@
 #   base      a fresh database of this run: sql/baseline plus sql/MANIFEST (tests/lib/build_live.sh), whose fingerprint
 #             must equal production's (sql/live/production.fingerprint)
 #   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it
-#   second run   each file again at once: it must succeed and change nothing in the schema (DB-2)
+#   second run   each file again at once: it must succeed and change nothing in the schema or in any table's number of
+#             rows (DB-2)
 #   security  tests/security/run.sh on copies (ZSEC_FROM) of the base and of the result. The suite is written for
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files
@@ -24,7 +25,11 @@
 #             equal the snapshot taken just before that file's apply (tests/release_rehearsal/schema.sql: functions with
 #             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs),
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
-#             KEPT with the reason); a second run of the rollback must succeed and change nothing
+#             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
+#             security, grants or columns changed is still reported; a second run of the rollback must succeed and
+#             change nothing. Data: the copy holds no customer rows, so the rehearsal compares schema (functions with
+#             their owner) and, for the second run, row counts; that a rollback keeps customer rows (DB-4) is each
+#             file's own suite's test, not this one's
 #   whole run the schema after every rollback equals the one before the first apply
 #   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2)
 # By default the first failing apply stops the applies (later files build on it, as in a real deploy); the files applied
@@ -156,6 +161,12 @@ rollback_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "$REPO/sql/rollback/run.sh" "$1" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$WORK" -q > "$2" 2>&1
 }
 err() { local e; e=$(grep -m1 -E 'ERROR|FATAL|refused' "$1" | sed -E 's/^psql:[^:]*:([0-9]+): /line \1: /'); echo "${e:-no error text (exit code only)}"; }
+rows() { # out: one line per table, its number of rows (DB-2: a second run must not add or remove any)
+  "${P[@]}" -d "$WORK" -c "select n.nspname || '.' || c.relname || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1" > "$1" 2> "$1.err" \
+    || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
+}
 snap() { # out
   "${P[@]}" -d "$WORK" -f "$HERE/schema.sql" > "$1" 2> "$1.err" && [ -s "$1" ] && return 0
   fail "snapshot: the schema query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1
@@ -171,11 +182,20 @@ differs() { # expected actual: prints up to 8 differing items, "-" only in the e
 # tests/security/run.sh is written for sql/baseline plus its own MIGRATIONS list, not for production's state, so some of
 # its tests can fail on production itself. It runs on the base first; a test fails the rehearsal only when it passes on
 # the base and fails once the pending files are applied. Tests that already fail on the base are listed, never hidden.
-security() { # out: the suite on copies of $WORK; the failing test names go to out.failed
-  ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$REPO/tests/security/run.sh" > "$1" 2>&1
+SUITE=${ZRR_SECURITY_SUITE:-$REPO/tests/security/run.sh}   # another suite only for this script's own tests
+security() { # out [where]: the suite on copies of $WORK; the failing test names go to out.failed. A suite that exits
+  # with an error and no FAIL line (its isolation guard refused, it could not copy, ...) gave no result: that is a failure
+  # of its own, never an empty list that would let the rehearsal pass (out.noresult)
+  local rc
+  ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$SUITE" > "$1" 2>&1; rc=$?
   grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
+  rm -f "$1.noresult"
+  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ]; then
+    echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
+    fail "security suite on $2: $(cat "$1.noresult")"
+  fi
 }
-[ "$SECURITY" = 1 ] && security "$TMP/security_base"
+[ "$SECURITY" = 1 ] && security "$TMP/security_base" "the base"
 
 # ---- apply, each file twice ---------------------------------------------------------------------------------------
 snap "$TMP/start"
@@ -192,11 +212,12 @@ for n in "${ORDERED[@]}"; do
   fi
   pass "$n: apply"
   APPLIED+=("$n")
-  snap "$TMP/after.$n"
+  snap "$TMP/after.$n"; rows "$TMP/rows.$n"
   if ! apply_file "$f" "$TMP/apply2.$n"; then fail "$n: second run (DB-2): $(err "$TMP/apply2.$n")"
   else
-    snap "$TMP/after2.$n"
+    snap "$TMP/after2.$n"; rows "$TMP/rows2.$n"
     if differs "$TMP/after.$n" "$TMP/after2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the schema:"; cat "$TMP/dd"
+    elif differs "$TMP/rows.$n" "$TMP/rows2.$n" > "$TMP/dd"; then fail "$n: second run (DB-2) changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run (DB-2)"; fi
   fi
 done
@@ -205,8 +226,9 @@ snap "$TMP/applied"
 # ---- security suite on the result ---------------------------------------------------------------------------------
 if [ "$SECURITY" != 1 ]; then echo "NOT RUN security suite (ZRR_SECURITY=0)"
 elif [ -n "$STOPPED" ]; then echo "NOT RUN security suite on the result (the applies stopped at $STOPPED; --keep-going runs it on what applied)"
+elif [ -f "$TMP/security_base.noresult" ]; then echo "NOT RUN security suite on the result (it gave no result on the base)"
 else
-  security "$TMP/security_after"
+  security "$TMP/security_after" "the result"
   sec_pass=$(grep -c '^PASS' "$TMP/security_after")
   pre=$(tr '\n' ' ' < "$TMP/security_base.failed")
   [ -n "$pre" ] && echo "NOTE security suite: these tests already fail on production's own state, before any pending file: $pre"
@@ -216,7 +238,7 @@ else
   done
   fixed=$(comm -23 "$TMP/security_base.failed" "$TMP/security_after.failed" | tr '\n' ' ')
   [ -n "$fixed" ] && echo "NOTE security suite: these tests fail on production and pass after the pending files: $fixed"
-  [ -z "$new" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
+  [ -z "$new" ] && [ ! -f "$TMP/security_after.noresult" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
 fi
 
 # ---- one fake owner admin, in this run's own copy only --------------------------------------------------------------
@@ -257,10 +279,10 @@ fi
 add_keeps() { # file
   local o t c
   for o in ${KEEPS[$1]//,/ }; do
-    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^[<>] c\|public\.$t\.$c\|"
-    else t=$o; printf '%s\n' "^[<>] r\|public\.$t\|" "^[<>] c\|public\.$t\." "^[<>] k\|(public\.)?$t\." \
-      "^[<>] i\|.* ON public\.$t USING " "^[<>] p\|public\.$t\." "^[<>] t\|(public\.)?$t\." \
-      "^[<>] r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$"
+    if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^> c\|public\.$t\.$c\|"
+    else t=$o; printf '%s\n' "^> r\|public\.$t\|" "^> c\|public\.$t\." "^> k\|(public\.)?$t\." \
+      "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
+      "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$"
     fi
   done >> "$TMP/keep_pat"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
