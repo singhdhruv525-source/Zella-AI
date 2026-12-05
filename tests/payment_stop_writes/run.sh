@@ -13,7 +13,7 @@
 # paying ends it at once; rollback (twice), R12a's rollback refuses while the guard exists, applies again; drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr12_paywrites}
-. "$REPO/tests/lib/aiphone_fixtures.sh" zella_payment_stop
+. "$REPO/tests/lib/aiphone_fixtures.sh" zella_invite_email_gate zella_payment_stop
 F="$REPO/sql/zella_payment_stop_writes.sql"; RB="$REPO/sql/rollback/zella_payment_stop_writes_rollback.sql"
 trg() { q "select count(*) from pg_trigger where tgname = 'zella_payment_stop_guard' and not tgisinternal"; }
 MA=${U}8; MB=${U}9
@@ -123,8 +123,63 @@ q "insert into auth.users (id, email, invited_at) values ('${U}a', 'c@aiphone.te
 [ "$(mem "$MA" "update public.business_members set role = 'admin' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "a role change is refused" || bad "role"
 [ "$(mem "$MA" "update public.business_members set status = 'suspended' where user_id = '${U}a'")" = "" ] && ok "taking a member off the team is allowed (D-132, security)" || bad "deactivate: $(q "select status from public.business_members where user_id = '${U}a'")"
 [ "$(mem "$MA" "update public.business_members set status = 'active' where user_id = '${U}a'")" = PAYMENT_REQUIRED ] && ok "putting them back is refused" || bad "reactivate"
+# CodeAnt on #676 (P1): the app's own offboarding (zella_offboard_member: suspend, accepts_work off, open work released)
+# completes while stopped (D-124, D-132), and nothing else rides on that exemption
+q "insert into auth.users (id, email, invited_at) values ('${U}b', 'd@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status, accepts_work) values ('$A', '${U}b', 'staff', 'active', true);
+   update public.customers set assigned_to = '${U}b' where id = '$CU'" > /dev/null || bad "offboard seed"
+R=$(mem "$MA" "select public.zella_offboard_member('$A', '${U}b', null)")
+[[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select status || '|' || accepts_work::text from public.business_members where business_id = '$A' and user_id = '${U}b'")" = "suspended|false" ] \
+  && [ "$(q "select coalesce(assigned_to::text, 'none') from public.customers where id = '$CU'")" = none ] \
+  && ok "offboarding a member completes while stopped (D-124): suspended, no new work, open work released" || bad "offboard: $R"
+[ "$(mem "$MA" "update public.customers set notes = 'after offboarding' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "other writes are still refused after offboarding" || bad "after offboard"
+# D-132: a paused business can still open and answer a support request
+q "insert into public.profiles (id) values ('$MA') on conflict do nothing" > /dev/null || bad "profile seed"   # tickets name their author's profile
+R=$(mem "$MA" "select public.zella_business_request('$A', 'support', 'Help please', 'We are paused and need help')")
+[[ "$R" =~ ^[0-9a-f-]{36}$ ]] && [ "$(mem "$MA" "select public.zella_business_ticket_reply('$R', 'More detail', null) ->> 'message_id' is not null")" = t ] \
+  && ok "a paused business opens a support request and replies to it (D-132)" || bad "support: $R"
 [ "$(mem "$MA" "insert into public.business_invitations (business_id, email, role) values ('$A', 'new@aiphone.test', 'staff')")" = PAYMENT_REQUIRED ] && ok "an invitation is refused (D-132)" || bad "invite"
 
+# Owner decisions of 5 Dec 2026 for a paused business (D-124, D-132; scratchpad paused-screens G2, G3, Q3, Q4)
+# taking access away stays allowed: cancelling a pending invitation, disconnecting a calendar
+INV=ca000000-0000-0000-0000-0000000002c1
+E=$(q "insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role) values ('$INV', '$A', 'pending@aiphone.test', 'Pat', '$MA', 'staff')" 2>&1) || bad "inv seed: $E"
+R=$(mem "$MA" "select public.zella_cancel_invitation('$INV')")
+[[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select status from public.business_invitations where id = '$INV'")" != pending ] && ok "cancelling a pending invitation is allowed while stopped" || bad "cancel invitation: $R"
+E=$(q "insert into public.calendar_connections (business_id, provider, status) values ('$A', 'google', 'active')" 2>&1) || bad "calendar seed: $E"
+R=$(mem "$MA" "select public.zella_calendar_disconnect('$A')")
+[[ "$R" != *PAYMENT_REQUIRED* ]] && [ "$(q "select count(*) from public.calendar_connections where business_id = '$A' and status = 'active'")" = 0 ] && ok "disconnecting a calendar is allowed while stopped" || bad "calendar disconnect: $R"
+[ "$(mem "$MA" "insert into public.calendar_connections (business_id, provider, status) values ('$A', 'google', 'active')")" = PAYMENT_REQUIRED ] && ok "connecting a calendar is still refused" || bad "calendar connect"
+# the fallback number: one narrow function, the business's owners and admins only, the number only
+E=$(q "insert into public.ai_agents (id, business_id, name, agent_type, is_default) values ('ca000000-0000-0000-0000-0000000002d1', '$A', 'Main', 'receptionist', true) on conflict do nothing;
+   insert into public.ai_agent_configs (agent_id, business_id, escalation_rules) values ('ca000000-0000-0000-0000-0000000002d1', '$A', '{\"transfer_enabled\": true}'::jsonb)" 2>&1) || bad "agent seed: $E"
+R=$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', '(512) 555-0123') ->> 'fallback_number'")
+FB=$(q "select escalation_rules ->> 'fallback_number' from public.ai_agent_configs c join public.ai_agents a on a.id = c.agent_id where a.business_id = '$A' and a.is_default")
+[ "$FB" = "+15125550123" ] && [ "$(q "select escalation_rules ->> 'transfer_enabled' from public.ai_agent_configs c join public.ai_agents a on a.id = c.agent_id where a.business_id = '$A' and a.is_default")" = true ] \
+  && ok "an owner changes the fallback number while stopped (only that number)" || bad "fallback: $R / $FB"
+[ "$(mem "${U}a" "select public.zella_owner_set_fallback_number('$A', '+15125550124')")" = NOT_ALLOWED ] && ok "a staff member can't change the fallback number" || bad "fallback staff"
+[ "$(mem "$MB" "select public.zella_owner_set_fallback_number('$A', '+15125550125')")" = NOT_ALLOWED ] && ok "another business's owner can't change it (TEN-3)" || bad "fallback cross"
+[ "$(mem "$MA" "select public.zella_owner_set_fallback_number('$A', 'not a number')")" = INVALID_FALLBACK_NUMBER ] && ok "a fallback that isn't a phone number is refused" || bad "fallback invalid"
+[ "$(mem "$MA" "update public.ai_agent_configs set escalation_rules = escalation_rules || '{\"transfer_enabled\": false}'::jsonb where agent_id = 'ca000000-0000-0000-0000-0000000002d1'")" = PAYMENT_REQUIRED ] && ok "other receptionist settings are still refused" || bad "agent other"
+# an invitation sent before the stop can still be accepted (they join, and their writes are refused like everyone's)
+IU=ca000000-0000-0000-0000-0000000002e1; INV2=ca000000-0000-0000-0000-0000000002e2
+SID=ca000000-0000-0000-0000-0000000002e3
+E=$(q "insert into auth.users (id, email, invited_at, email_confirmed_at) values ('$IU', 'joiner@aiphone.test', now(), now());
+   insert into auth.sessions (id, user_id) values ('$SID', '$IU');
+   insert into auth.identities (user_id, provider, email, identity_data) values ('$IU', 'email', 'joiner@aiphone.test', '{\"email\": \"joiner@aiphone.test\", \"email_verified\": true}'::jsonb);
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$IU', 'staff', 'invited');
+   insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, auth_user_id) values ('$INV2', '$A', 'joiner@aiphone.test', 'Pat', '$MA', 'staff', 'sent', '$IU')" 2>&1) || bad "accept seed: $E"
+R=$("${P[@]}" -c "set client_min_messages = warning" -c "$(printf "set request.jwt.claims to '{\"sub\": \"%s\", \"role\": \"authenticated\", \"email\": \"joiner@aiphone.test\", \"session_id\": \"%s\", \"amr\": [{\"method\": \"otp\"}]}'" "$IU" "$SID")" -c "select public.zella_accept_my_invitations()" 2>&1 | tail -1)
+[ "$(q "select status from public.business_members where business_id = '$A' and user_id = '$IU'")" = active ] && [ "$(mem "$IU" "update public.customers set notes = 'joiner' where id = '$CU'")" = PAYMENT_REQUIRED ] \
+  && ok "an invitation sent before the stop is accepted; the new member's writes are refused like everyone's" || bad "accept: $R / $(q "select coalesce(status, 'none') from public.business_members where business_id = '$A' and user_id = '$IU'")"
+# sending an invitation again (staff-invite, the server key) is refused while stopped; another business is not affected
+q "update public.platform_settings set value = 'true'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
+INV3=ca000000-0000-0000-0000-0000000002f1; INV4=ca000000-0000-0000-0000-0000000002f2
+E=$(q "insert into public.business_invitations (id, business_id, email, owner_name, invited_by, role, status, invited_at) values ('$INV3', '$A', 'again@aiphone.test', 'Pat', '$MA', 'staff', 'failed', now() - interval '1 day'),
+   ('$INV4', '$B', 'again-b@aiphone.test', 'Pat', '$MB', 'staff', 'failed', now() - interval '1 day')" 2>&1) || bad "resend seed: $E"
+[ "$(srv "select public.zella_staff_invite_resend('$INV3', '$MA', '[]'::jsonb)")" = PAYMENT_REQUIRED ] && [ "$(q "select status from public.business_invitations where id = '$INV3'")" = failed ] \
+  && ok "sending an invitation again is refused while stopped, the invitation unchanged (D-132)" || bad "resend: $(srv "select public.zella_staff_invite_resend('$INV3', '$MA', '[]'::jsonb)")"
+[ "$(srv "select public.zella_staff_invite_resend('$INV4', '$MB', '[]'::jsonb)")" = ok ] && ok "another business's resend is not affected" || bad "resend B"
 # paying ends it at once
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(app "$MA" "update public.blocked_times set title = 'Paid' where id = '$BT'")" = "" ] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Paid ] && [ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "paid: every guarded table takes writes again at once" || bad "paid"
