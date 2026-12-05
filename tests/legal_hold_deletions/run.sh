@@ -35,12 +35,34 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F";
 [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL isolation: $out"; exit 1; }
 echo "PASS the file refuses at any isolation but read committed (ISOLATION_REQUIRED)"
 before=$(fp)
-# a release of RB in progress while the file applies (review on #232): the file waits for it (it locks legal_holds before
-# it reconciles), so RB's deletion, released, stays queued; never cancelled under a hold that no longer exists
+# a release of RLB in progress while the file applies (review on #232), made deterministic: a gate session this test
+# controls holds an advisory lock; the release session runs the release and then waits on that gate, so it is open and
+# uncommitted at a known point. The test then sees the file blocked on legal_holds (pg_locks, not granted) before it
+# opens the gate. The file waits for the release, so RLB's deletion, released, stays queued.
 RH=$("${P[@]}" -c "select id from public.legal_holds where business_id = '$RLB'")
-{ printf "begin;\nselect public.zella_legal_hold_release('$HO', '$RH', 'Counsel released it');\nselect pg_sleep(2);\ncommit;\n" | "${P[@]}" > /dev/null 2>&1; } & RPID=$!
-sleep 0.6
-"${P[@]}" -f "$F"; wait $RPID
+GK=232000001 GATE=zlhd_gate_$$ REL=zlhd_rel_$$ MIG=zlhd_mig_$$
+# poll: wait up to 15 s for a query to answer t
+until_t() { local i; for i in $(seq 1 150); do [ "$("${P[@]}" -c "$1" 2>/dev/null)" = t ] && return 0; sleep 0.1; done; return 1; }
+pid_of() { "${P[@]}" -c "select pid from pg_stat_activity where application_name = '$1' and datname = current_database() limit 1"; }
+PGAPPNAME=$GATE "${P[@]}" -c "select pg_advisory_lock($GK); select pg_sleep(60)" > /dev/null 2>&1 & GPID=$!
+until_t "select exists (select 1 from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$GATE' and l.locktype = 'advisory' and l.granted)" \
+  || { echo "FAIL the gate session never took its lock"; exit 1; }
+{ printf "begin;\nselect public.zella_legal_hold_release('$HO', '$RH', 'Counsel released it');\nselect pg_advisory_xact_lock_shared($GK);\ncommit;\n" \
+    | PGAPPNAME=$REL "${P[@]}" > /dev/null 2>&1; } & RPID=$!
+until_t "select exists (select 1 from pg_stat_activity where application_name = '$REL' and wait_event_type = 'Lock')" \
+  || { echo "FAIL the release session never reached the gate"; exit 1; }
+[ "$("${P[@]}" -c "select released_at is null from public.legal_holds where id = '$RH'")" = t ] || { echo "FAIL the release committed before the gate"; exit 1; }
+PGAPPNAME=$MIG "${P[@]}" -f "$F" > "${TMPDIR:-/tmp}/zlhd_mig.$$" 2>&1 & MPID=$!
+waited=0
+until_t "select exists (select 1 from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$MIG' and a.wait_event_type = 'Lock'
+           and not l.granted and l.locktype = 'relation' and l.relation = 'public.legal_holds'::regclass)" && waited=1
+# open the gate either way, so nothing is left waiting
+"${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$GATE'" > /dev/null
+wait $RPID; wait $MPID || { echo "FAIL the file did not apply: $(grep -m1 ERROR "${TMPDIR:-/tmp}/zlhd_mig.$$")"; exit 1; }
+rm -f "${TMPDIR:-/tmp}/zlhd_mig.$$"; wait $GPID 2> /dev/null || true
+[ $waited = 1 ] || { echo "FAIL the file did not wait for the release in progress (no lock wait on legal_holds)"; exit 1; }
+[ "$("${P[@]}" -c "select released_at is not null from public.legal_holds where id = '$RH'")" = t ] || { echo "FAIL the release did not commit"; exit 1; }
+echo "PASS while a release is held open at a known point, the file waits on legal_holds (seen in pg_locks), then applies after it"
 "${P[@]}" -f "$F"
 r=$("${P[@]}" -c "select string_agg(external_id || '=' || status || '/' || (dispatched_at is not null), ',' order by external_id) from public.provider_deletions where external_id like 'zp-%'")
 [ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
