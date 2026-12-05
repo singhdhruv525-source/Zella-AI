@@ -12,6 +12,7 @@ import { APPT_LABEL, APPT_TONE, changed, clock, friendly, orThrow, sourceLabel, 
 import { humanize } from "./copy/labels";
 import { PeopleAndConsent } from "./BusinessPeople";
 import { formatPhone } from "./lib/format";
+import { escalationWords } from "./callCard.js";
 
 // How someone was added, read as the end of "Guest added yesterday ...": " by phone", " from the website".
 const ADDED_VIA = { manual: " by the team", phone: " by phone", call: " by phone", walk_in: " as a walk in", website: " from the website",
@@ -23,6 +24,18 @@ const addedVia = (s) => ADDED_VIA[s] ?? (s ? ` from ${sourceLabel(s)}` : "");
 // hand-off to a human. Opened by clicking a name anywhere in the app.
 
 export const isOpenEscalation = (call) => Boolean(call?.needs_human) && !call?.escalation_resolved_at;
+
+// Why a call was handed to a person, in words (UX-10, BRD-4: callCard.js holds the one label map). An emergency says so
+// first, in the danger tone, with what to do next. `children` adds actions (the profile's Call now).
+export function HandOver({ reason, extra, children }) {
+  const w = escalationWords(reason);
+  return (
+    <div className={`ba-banner alert ba-handover${w.emergency ? " emergency" : ""}`} role="alert">
+      <span><strong>{w.title}</strong> {w.text}{extra ? ` ${extra}` : ""}</span>
+      {children}
+    </div>
+  );
+}
 
 const ESCALATION_REASONS = [
   "Caller asked for a person",
@@ -122,7 +135,7 @@ export function CallCard({ call, tz, role, defaultOpen, onChanged, onNotice }) {
         </div>
       </button>
       {call.summary && <p className="ba-item-text">{call.summary}</p>}
-      {call.needs_human && call.escalation_reason && <p className="ba-item-text"><strong>Why:</strong> {call.escalation_reason}</p>}
+      {call.needs_human && call.escalation_reason && <p className="ba-item-text"><strong>Why:</strong> {escalationWords(call.escalation_reason).emergency ? "Emergency reported." : escalationWords(call.escalation_reason).text}</p>}
       {open && call.recording_url && (
         <audio className="ba-audio" controls preload="none" src={call.recording_url}>
           <a href={call.recording_url}>Listen to the recording</a>
@@ -305,14 +318,9 @@ export default function PersonProfile({ personId, workspace, onClose, onChanged,
         {person && (
           <>
             {openCalls.length > 0 && (
-              <div className="ba-banner alert" role="alert">
-                <span>
-                  <strong>Needs a person.</strong>{" "}
-                  {openCalls[0].escalation_reason || "The AI receptionist handed this over."}{" "}
-                  {openCalls.length > 1 ? `(${openCalls.length} open handoffs)` : ""}
-                </span>
+              <HandOver reason={openCalls[0].escalation_reason} extra={openCalls.length > 1 ? `(${openCalls.length} open handoffs)` : ""}>
                 {person.phone && <a className="ba-btn primary sm" href={`tel:${person.phone}`}><Icon name="call" size="sm" />Call now</a>}
-              </div>
+              </HandOver>
             )}
             {person.do_not_contact && <div className="ba-banner error">This person asked not to be contacted.</div>}
             {workspace.role !== "viewer" && data.pending.map((c) => (
