@@ -111,7 +111,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
               : pendingRequestsView(requests.value).state === "error"
                 ? <span className="lc-errline" role="status">The requests waiting for approval couldn't be loaded. <button type="button" className="lc-link" onClick={() => readRequests()}>Try again</button></span>
                 : pendingRequestsView(requests.value).items.length
-                  ? pendingRequestsView(requests.value).items.map((q) => <span key={q.id} className="lc-muted">{q.name}, an extra location sent to the Zella Voice owner or partner for approval.</span>)
+                  ? pendingRequestsView(requests.value).items.map((q) => <span key={q.id} className="lc-muted">{q.name}, an extra location sent to the Zella Voice owners for approval.</span>)
                   : <span className="lc-muted">No requests are waiting for approval.</span>}
           </div>
         )}
@@ -131,7 +131,7 @@ export default function LocationsStep({ businessId, saveRef, onDirty, onGoTo, sa
               <label className="lc-check"><input disabled={saving} type="radio" name={`wn${i}`} checked={f.num === "forward"} onChange={() => set(i, "num", "forward")} /> Forward its own</label>
               {f.num === "forward" && <input disabled={saving} className="lc-select" aria-label={`Location ${i + 2}, its number`} inputMode="tel" placeholder="(555) 555 0190" value={f.fwd} onChange={(e) => set(i, "fwd", e.target.value)} />}
             </fieldset>
-            <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owner or partner for approval.` : ""}</p>
+            <p className="lc-muted">Uses the business's hours, greeting, transfers and services until changed on its page.{items.length + i + 1 > al.included ? ` Extra location, ${price} a month: sent to the Zella Voice owners for approval.` : ""}</p>
           </div>
         ))}
         {slots.map((s) => (

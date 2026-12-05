@@ -7,8 +7,10 @@
 #   part 2  each automation really uses its window: its own database function, run for real (now() is the server's
 #           clock, so these compare with zella_contact_window at the same instant, in one transaction)
 #   part 3  the final check when work is handed to n8n, with businesses and customers in zones where it is now day or
-#           night (whole-hour zones picked at run time as the nearest day-night pair, so the result never depends on when the test runs)
-# Runs on production's state (tests/lib/build_live.sh) plus PR #168's pending migrations. Isolated server only, never
+#           night (whole-hour zones picked at run time as the nearest day-night pair, so the result never depends on
+#           when the test runs)
+# Runs on production's state (tests/lib/build_live.sh) plus PR #168's pending migrations and sql/zella_live_switches.sql
+# (applied first: messaging safety order, tests/messaging_safety_order/run.sh). Isolated server only, never
 # production (QA-1); fake data only (SEC-4). Nothing is sent and no call is made (NN-3): work is only planned and claimed.
 #   tests/contact_window/run.sh            apply, roll back, apply again, then every behavior check
 #   BEFORE=1 tests/contact_window/run.sh   the behavior checks without sql/zella_contact_window.sql (they should fail)
@@ -24,7 +26,7 @@ ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=
 t() { local got; got=$(q "$2"); [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got] want [$3]"; }
 run() { "${P[@]}" -f "$1" > /dev/null 2>&1; }
 
-for f in zella_customer_timezone zella_reminder_times zella_usage_month; do
+for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
   run "$REPO/sql/$f.sql" || { bad "apply sql/$f.sql"; echo "$passes passed, $fails failed"; exit 1; }
 done
 M="$REPO/sql/zella_contact_window.sql"; MRB="$REPO/sql/rollback/zella_contact_window_rollback.sql"
@@ -53,7 +55,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   "${P[@]}" -c "create or replace function public.zella_skip_followup_task(p_task_id uuid, p_reason text) returns text language sql as 'select ''x''::text'" > /dev/null
   ! run "$M" && [ "$(q "$NEW")" = 0 ] && ok "migration: a drifted zella_skip_followup_task stops it (VERSION_MISMATCH), nothing changed (DB-3)" || bad "drift not refused"
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
-  for f in zella_customer_timezone zella_reminder_times zella_usage_month; do run "$REPO/sql/$f.sql"; done
+  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do run "$REPO/sql/$f.sql"; done
   q "$PLANGRANT" > /dev/null
   run "$M" && [ "$(q "$FP")" = "$after" ] && ok "migration: applies again after the rollback" || bad "re-apply"
   t "migration: zella_contact_window_rollback refuses while a later change sits on top (ROLLBACK_DRIFT)" \
@@ -62,7 +64,7 @@ if [ "${BEFORE:-}" != 1 ]; then
   [ $rc -ne 0 ] && echo "$err" | grep -q 'ROLLBACK_DRIFT: public.zella_contact_class(text,text) has changed' && [ "$(q "$FP")" = "$drifted" ] \
     && ok "migration: ... and changes nothing (every definition, owner and grant as before the refused rollback)" || bad "rollback drift not refused or changed something: $(echo "$err" | grep -m1 ERROR)"
   "$REPO/tests/lib/build_live.sh" $DB || exit 1
-  for f in zella_customer_timezone zella_reminder_times zella_usage_month; do run "$REPO/sql/$f.sql"; done
+  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do run "$REPO/sql/$f.sql"; done
   run "$M" || { bad "final apply"; exit 1; }
 fi
 "${P[@]}" -f "$REPO/tests/contact_window/fixture.sql" > /dev/null 2>&1 || { bad "fixture: $("${P[@]}" -f "$REPO/tests/contact_window/fixture.sql" 2>&1 | grep -m1 ERROR)"; echo "$passes passed, $fails failed"; exit 1; }
