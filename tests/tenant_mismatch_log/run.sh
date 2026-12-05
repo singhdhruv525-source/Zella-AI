@@ -123,11 +123,11 @@ ok "the file applies again after the rollback"
 
 # a record being written while the rollback runs is never dropped with the table: the rollback locks the table first,
 # waits for the writer, then counts (ROWS_PRESENT)
-( "${P[@]}" -c "begin; set local role service_role; select public.zella_record_tenant_mismatch('{\"function\": \"n8n_zt6_inflight\", \"reason\": \"call_other_business\"}') is not null; select pg_sleep(3); commit;" > /dev/null 2>&1 ) &
+( "${P[@]}" -c "begin; set local role service_role; select public.zella_record_tenant_mismatch('{\"function\": \"zella_tenant_mismatch_clean\", \"reason\": \"call_other_business\"}') is not null; select pg_sleep(3); commit;" > /dev/null 2>&1 ) &
 writer=$!; sleep 1
 if out=$(rollback 2>&1); then wait "$writer"; fail "the rollback dropped the table under an in-flight record"; fi
 wait "$writer"
-[[ "$out" == *ROWS_PRESENT* ]] && [ "$("${P[@]}" -c "select count(*) from public.tenant_mismatches where function_name = 'n8n_zt6_inflight'")" = 1 ] \
+[[ "$out" == *ROWS_PRESENT* ]] && [ "$("${P[@]}" -c "select count(*) from public.tenant_mismatches where function_name = 'zella_tenant_mismatch_clean'")" = 1 ] \
   || fail "in-flight record: $out"
 ok "the rollback locks the table before counting, so a record written meanwhile is kept (ROWS_PRESENT)"
 

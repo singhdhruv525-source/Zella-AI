@@ -23,7 +23,7 @@ do $$
 declare f record; n bigint; users text;
 begin
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', 'e545ade045c4f6f77cb946fff3e7c110'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', '166129b92cd2591b97d0109301e126cf'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop

@@ -63,7 +63,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', 'e545ade045c4f6f77cb946fff3e7c110'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', '166129b92cd2591b97d0109301e126cf'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -170,10 +170,9 @@ begin
     end loop;
   end if;
   return jsonb_build_object(
-    -- codes only, never free text (PRV-7): a function is kept when it names a real database function or an n8n or edge
-    -- adapter (n8n_..., edge_...); a reason when it is a known code; anything else is unknown or unspecified
-    'function', case when f ~ '^[a-z_][a-z0-9_]{0,62}$'
-                       and (f ~ '^(n8n|edge)_[a-z0-9_]+$' or exists (select 1 from pg_catalog.pg_proc p where p.proname = f))
+    -- codes only, never free text (PRV-7): a function is kept when it names a real database function (an n8n or edge
+    -- adapter names the database function it called); a reason when it is a known code; else unknown or unspecified
+    'function', case when f ~ '^[a-z_][a-z0-9_]{0,62}$' and exists (select 1 from pg_catalog.pg_proc p where p.proname = f)
                      then f else 'unknown' end,
     'reason', case when r ~ '^[a-z][a-z0-9_]{0,60}$' and (r = any (codes) or r ~ ('^(' || things || ')(_ids?|_other_business)$'))
                    then r else 'unspecified' end,
