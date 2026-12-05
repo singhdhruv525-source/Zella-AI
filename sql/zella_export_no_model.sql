@@ -1,6 +1,8 @@
 -- Zella Voice: a business export never carries the AI model name (owner decision D-96, 5 Dec 2026: the AI model name
 -- is shown only to Zella Voice platform admins; it never reaches the business CRM, the business app, callers,
--- customers or exports. Rules AI-19, PRV-1, TEN-8, ARC-7).
+-- customers or exports. Rules AI-19, PRV-1, TEN-8, ARC-7). This file closes the export path only. The business app's
+-- path (agent_config_versions.sync_error, and zella_assistant_delivery_status for members) is closed separately by
+-- sql/zella_receptionist_problem_privacy.sql (D-107, pull request #291); until that is applied, members can still read it.
 -- WHY: zella_export_rows (sql/zella_business_export.sql, applied) copies whole rows of every table with business_id,
 -- less secret-looking columns and some call content. Three exported columns carry the model value from platform
 -- settings:
@@ -22,7 +24,8 @@
 -- (4adac74824a52691f0c50d87b4109dbb, sql/zella_business_export.sql) or this file's (c35c7bc3e6fccea14805b970a03dd3b1);
 -- zella_export_platform_only must be absent or this file's (8241a59a13e6dfb0879d46bf48d3f00c). Anything else:
 -- VERSION_MISMATCH and nothing changes. Production's zella_export_rows is archived in zella_function_archive first.
--- Read committed and the zella_schema_change lock before the check (docs/admin/DEPLOY_ORDER.md). Safe to run twice.
+-- Read committed and the zella_schema_change lock before the check (docs/admin/DEPLOY_ORDER.md). While an export is running
+-- it refuses (EXPORT_RUNNING: that export copied some tables under the old rule); a claim waits for it. Safe to run twice.
 -- No table, row or grant of an existing object changes.
 -- VERIFY: tests/export_no_model/run.sh; select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));
 -- ROLLBACK: sql/rollback/zella_export_no_model_rollback.sql (restores the archived exporter exactly, drops the new
@@ -58,6 +61,15 @@ begin
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_export_no_model', 'public.zella_export_rows(uuid,uuid,text,text,integer)', d, md5(d))
     on conflict (migration, signature) do nothing;
+  end if;
+end $$;
+
+-- an export already running keeps the tables it copied under the old rule, so none may run while the rule changes: the
+-- table lock makes a claim wait for this file, and a running export stops it (EXPORT_RUNNING; DEPLOY_ORDER step 1)
+lock table public.business_export_jobs in share row exclusive mode;
+do $$ begin
+  if exists (select 1 from public.business_export_jobs where status = 'running') then
+    raise exception 'EXPORT_RUNNING: an export is running; apply this file once it has ended (nothing changed)';
   end if;
 end $$;
 

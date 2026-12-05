@@ -8,7 +8,8 @@
 # and the three tables lose only those columns; another business's export is unaffected and never mixes in; a column a
 # future table adds with an AI model or provider name (llm_provider) is withheld by the same rule; every column of an
 # exported table whose name mentions model or llm is withheld; only the server may call the new function; the file
-# refuses another isolation level and a changed exporter; the rollback runs twice, restores the exporter exactly (and
+# refuses another isolation level, a running export (EXPORT_RUNNING) and a changed exporter; the rollback refuses a
+# missing exporter, keeping the archived original; the rollback runs twice, restores the exporter exactly (and
 # the model comes back into the export, as before), refuses drift; the file applies again after it.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -79,6 +80,15 @@ n=$(export_run before "$B")
 
 # the file refuses another isolation level, changing nothing
 out=$("${P[@]}" -c "set default_transaction_isolation = 'serializable'" -f "$F" 2>&1); [[ "$out" == *ISOLATION_REQUIRED* ]] && [ -z "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] && ok "the file refuses serializable and changes nothing" || bad "isolation: $out"
+# an export already running keeps the tables it copied under the old rule, so the file refuses while one runs (CodeAnt,
+# PR #283), changing nothing; it applies once that export ended
+RJ=$(q "select public.zella_export_request('$O', '${U}1', 'Test export running')"); q "select public.zella_export_decide('$RJ', '${U}2', true, null)" > /dev/null
+RC=$(q "select public.zella_export_claim()::text")
+out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_RUNNING* ]] && [ -z "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] \
+  && [ "$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")" = "$ORIG_ROWS" ] \
+  && ok "the file refuses while an export is running (EXPORT_RUNNING) and changes nothing" || bad "running export: $(grep -m1 ERROR <<< "$out")"
+q "update public.business_export_jobs set status = 'failed', claim_token = null where id = '$RJ'" > /dev/null   # ended (test data only)
+[ "$(jq -r .id <<< "$RC")" = "$RJ" ] || bad "fixture: the running export"
 apply && ok "applies" || { bad "applies"; "${P[@]}" -f "$F" 2>&1 | grep ERROR | head -3; }
 apply && ok "applies again (idempotent)" || bad "second apply"
 A1=$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")
@@ -136,6 +146,13 @@ g=$(q "select (has_function_privilege('authenticated', 'public.zella_export_plat
 export_run rolledback "$B" > /dev/null
 [ "$(has_model rolledback)" -ge 3 ] && ok "after the rollback the export is as before (the model is back)" || bad "rolled back export: $(has_model rolledback)"
 apply && [ "$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")" = "$A1" ] && ok "applies again after the rollback, to the same version" || bad "reapply"
+# the rollback with the exporter missing refuses and keeps the archived original (CodeAnt, PR #283): nothing is dropped
+# or deleted, so the exporter can still be restored
+q "begin; alter function public.zella_export_rows(uuid,uuid,text,text,integer) rename to zella_export_rows_aside; commit;" > /dev/null
+out=$("${RBRUN[@]}" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] \
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_export_no_model'")" = 1 ] \
+  && ok "the rollback refuses when the exporter is missing, and keeps the archived original and the new function" || bad "missing exporter: $out"
+q "alter function public.zella_export_rows_aside(uuid,uuid,text,text,integer) rename to zella_export_rows" > /dev/null
 # drift: a changed exporter stops the file and the rollback, and nothing changes
 q "create or replace function public.zella_export_rows(p_id uuid, p_token uuid, p_table text, p_after text, p_limit integer) returns jsonb language sql security definer set search_path = public as \$f\$ select null::jsonb \$f\$" > /dev/null
 out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "a changed exporter stops the file" || bad "drift: $out"
