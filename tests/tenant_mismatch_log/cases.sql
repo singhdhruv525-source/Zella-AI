@@ -20,7 +20,8 @@ begin
     perform public.zella_refuse_tenant_mismatch(jsonb_build_object('function', 'zt6_entry', 'reason', 'customer_other_business',
       'actor_kind', 'worker', 'business_id', '6a000000-0000-4000-8000-00000000000A', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
       'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb', 'phone', '+15555550102', 'digits', '5555550102',
-                                'email', 'ann@example.com', 'provider_message_id', 'msg_zt6.ab-1', 'note', 'two words', 'count', 7)));
+                                'email', 'ann@example.com', 'provider_message_id', 'msg_zt6.ab-1', 'note', 'two words', 'count', 7,
+                                'dashed', '555-555-0102', 'dotted', '555.555.0102')));
     return 'not refused';
   exception when others then
     get stacked diagnostics v_msg = message_text, v_det = pg_exception_detail, v_state = returned_sqlstate;
@@ -43,7 +44,7 @@ do $$ declare m public.tenant_mismatches; begin
      or m.actor_kind <> 'worker' or m.function_name <> 'zt6_entry' or m.reason <> 'customer_other_business' then
     raise exception 'FAIL wrong record: %', row_to_json(m);
   end if;
-  if m.ids <> '{"count": "redacted", "customer_id": "6a000000-0000-4000-8000-0000000000cb", "digits": "redacted", "email": "redacted",
+  if m.ids <> '{"count": "redacted", "customer_id": "6a000000-0000-4000-8000-0000000000cb", "dashed": "redacted", "digits": "redacted", "dotted": "redacted", "email": "redacted",
                 "note": "redacted", "phone": "redacted", "provider_message_id": "msg_zt6.ab-1"}'::jsonb then
     raise exception 'FAIL ids not sanitized: %', m.ids;
   end if;
@@ -53,7 +54,7 @@ do $$ declare m public.tenant_mismatches; begin
     raise exception 'FAIL no grouped urgent alert for the record';
   end if;
 end $$;
-select 'PASS path a: the refused write rolled back, the refusal is recorded under A with B named, IDs only (phone, digits, email, free text redacted), one urgent alert';
+select 'PASS path a: the refused write rolled back, the refusal is recorded under A with B named, IDs only (phone in any format, digits, email, free text redacted), one urgent alert';
 
 -- Path b: a refusal that escapes to the adapter rolls back everything, the record included; the adapter then posts the
 -- error's details in a new request.

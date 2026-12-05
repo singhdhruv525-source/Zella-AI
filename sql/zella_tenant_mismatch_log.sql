@@ -61,7 +61,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', 'a7838bd3866487e58e8a35ec1c4b1828'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', 'c5bc92aa36edbd74517da88a9ced1dd5'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -70,9 +70,10 @@ begin
     end if;
   end loop;
   if to_regclass('public.tenant_mismatches') is not null then
-    select string_agg(column_name || ':' || data_type, ',' order by ordinal_position) into cols
+    -- names, types, not-null and defaults: an insert relies on the defaults (id, occurred_at, ids)
+    select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position) into cols
       from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches';
-    if cols is distinct from 'id:uuid,occurred_at:timestamp with time zone,scope:text,trusted_business_id:uuid,other_business_id:uuid,actor_kind:text,function_name:text,reason:text,ids:jsonb,alert_id:uuid' then
+    if cols is distinct from 'id:uuid:NO:gen_random_uuid(),occurred_at:timestamp with time zone:NO:now(),scope:text:NO:-,trusted_business_id:uuid:YES:-,other_business_id:uuid:YES:-,actor_kind:text:NO:-,function_name:text:NO:-,reason:text:NO:-,ids:jsonb:NO:''{}''::jsonb,alert_id:uuid:YES:-' then
       raise exception 'VERSION_MISMATCH: a different tenant_mismatches table already exists';
     end if;
   end if;
@@ -133,8 +134,9 @@ begin
       s := case when jsonb_typeof(v) = 'string' then v #>> '{}' end;
       v_ids := v_ids || jsonb_build_object(k, case
         when s ~ u then lower(s)
-        -- an opaque token: short, no spaces, no @, never a run of 7 or more digits (a phone number)
-        when s ~ '^[A-Za-z0-9._:-]{1,200}$' and s !~ '[0-9]{7}' and s !~ '^\+' then s
+        -- an opaque token: short, no spaces, no @, never 7 or more digits in all, however they are split (a phone
+        -- number such as 555-555-0102 or 555.555.0102)
+        when s ~ '^[A-Za-z0-9._:-]{1,200}$' and regexp_replace(s, '[^0-9]', '', 'g') !~ '[0-9]{7}' and s !~ '^\+' then s
         else 'redacted' end);
       n := n + 1;
     end loop;

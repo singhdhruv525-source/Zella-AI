@@ -572,8 +572,9 @@ approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
    select to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is not null,
           to_regprocedure('public.zella_mfa_satisfied()') is not null,
           to_regclass('public.tenant_mismatches') is null
-            or (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches') = 10
-            and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches' and column_name = 'business_id');
+            or (select string_agg(column_name || ':' || data_type || ':' || is_nullable || ':' || coalesce(column_default, '-'), ',' order by ordinal_position)
+                  from information_schema.columns where table_schema = 'public' and table_name = 'tenant_mismatches')
+               = 'id:uuid:NO:gen_random_uuid(),occurred_at:timestamp with time zone:NO:now(),scope:text:NO:-,trusted_business_id:uuid:YES:-,other_business_id:uuid:YES:-,actor_kind:text:NO:-,function_name:text:NO:-,reason:text:NO:-,ids:jsonb:NO:''{}''::jsonb,alert_id:uuid:YES:-';
    ```
 2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
    the new table is empty and nothing calls the functions yet. Verify:
