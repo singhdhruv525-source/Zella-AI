@@ -11,8 +11,10 @@ create temp table zti_result (finding text, passed boolean, detail text) on comm
 grant all on zti_result to authenticated, service_role;
 -- A case passes only on a real tenant refusal: a check that names the mismatch (23514 or P0001 with a stable code such
 -- as TENANT_MISMATCH), a composite business foreign key (23503 on a constraint named <table>_business_<link>_fkey), or,
--- only for a case whose fix is a revoke (p_privilege_ok), a permission error (42501). Any other error (a lost grant, an
--- unrelated check or key, a missing function, a bug in this file) is a failure.
+-- only for a case whose fix is a revoke and whose own control proves the error comes from the protected column or
+-- function (p_privilege_ok: F-03 and F-15 first write another column, F-20 checks the function named), a permission
+-- error (42501). Any other error (a lost grant, an unrelated check or key, a missing function, a bug in this file) is a
+-- failure.
 create function public.zti_is_refusal(p_state text, p_msg text, p_privilege_ok boolean default false) returns boolean language sql immutable as $f$
   select (p_state in ('23514', 'P0001')
           and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|NOT_ALLOWED|NOT_VALID|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS|BAD_RECORD)')
@@ -131,13 +133,20 @@ do $$ begin
   if (select status from public.integrations where id = '7a000000-0000-4000-8000-0000000008cb') = 'error' then
     insert into zti_result values ('F-20', false, 'A''s lookup log set B''s store connection to error');
   else insert into zti_result values ('F-20', true, 'B''s connection unchanged'); end if;
-exception when others then insert into zti_result values ('F-20', public.zti_is_refusal(sqlstate, sqlerrm, true), sqlstate || ' ' || sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-20',
+  public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_store_lookup_log%'), sqlstate || ' ' || sqlerrm); end $$;
 reset role;
 
 -- F-03 (Sev1): a manager of A points A's appointment at B's record through the suggestion column, then reads its title.
 set local role authenticated;
 do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000a2","role":"authenticated","aal":"aal2"}', true); end $$;
-do $$ declare j jsonb; v_rows int; v_saved uuid; begin
+do $$ declare j jsonb; v_rows int; v_saved uuid; v_control boolean := false; begin
+  -- control: the same manager can still change another column of the same booking, so a permission error below comes
+  -- from the protected column (the intended revoke), never from a lost table grant
+  begin
+    update public.appointments set title = title where id = '7a000000-0000-4000-8000-0000000002ca';
+    get diagnostics v_rows = row_count; v_control := v_rows = 1;
+  exception when others then v_control := false; end;
   update public.appointments set record_suggested_id = '7a000000-0000-4000-8000-0000000003cb' where id = '7a000000-0000-4000-8000-0000000002ca';
   get diagnostics v_rows = row_count;
   select record_suggested_id into v_saved from public.appointments where id = '7a000000-0000-4000-8000-0000000002ca';
@@ -151,7 +160,7 @@ do $$ declare j jsonb; v_rows int; v_saved uuid; begin
   else   -- the update ran, the database kept its own suggestion and B's record never reached A
     insert into zti_result values ('F-03', true, 'the suggestion kept the database''s value; B''s record not shown');
   end if;
-exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm, v_control), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident.
 do $$ declare v uuid; begin
@@ -160,11 +169,18 @@ do $$ declare v uuid; begin
 exception when others then insert into zti_result values ('F-09', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-15 (Sev3): a manager of A saves A's blocked time against B's calendar connection.
-do $$ begin
+do $$ declare v_control boolean := false; begin
+  -- control: the same manager can still save a blocked time without a connection, so a permission error below comes
+  -- from the protected column (the intended revoke), never from a lost table grant
+  begin
+    insert into public.blocked_times (business_id, title, start_time, end_time)
+    values ('7a000000-0000-4000-8000-00000000000a', 'zti control', now() + interval '5 days', now() + interval '5 days 1 hour');
+    v_control := true;
+  exception when others then v_control := false; end;
   insert into public.blocked_times (business_id, title, start_time, end_time, connection_id)
   values ('7a000000-0000-4000-8000-00000000000a', 'zti', now() + interval '3 days', now() + interval '3 days 1 hour', '7a000000-0000-4000-8000-0000000006cb');
   insert into zti_result values ('F-15', false, 'A''s blocked time saved with B''s calendar connection');
-exception when others then insert into zti_result values ('F-15', public.zti_is_refusal(sqlstate, sqlerrm, true), sqlstate || ' ' || sqlerrm); end $$;
+exception when others then insert into zti_result values ('F-15', public.zti_is_refusal(sqlstate, sqlerrm, v_control), sqlstate || ' ' || sqlerrm); end $$;
 
 -- F-16 (Sev3): a manager of A saves a knowledge answer linked to B's question.
 do $$ declare v uuid; begin
