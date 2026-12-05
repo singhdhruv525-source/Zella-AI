@@ -37,6 +37,11 @@ resend() { local out; out=$("${P[@]}" -c "set client_min_messages = warning" -c 
 row() { q "select status || '/' || expires_at || '/' || coalesce(invited_at::text, '') from public.business_invitations where id = '$1'"; }
 hits() { q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A%'"; }
 PROD_MD5=$(rmd5)
+# D-199 (owner, 5 Dec 2026): Send again's checks, limits and re-dating run in zella_staff_invite_resend, which staff-invite
+# calls right before the email (server only); $1 actor, $2 invitation; the answer is ok or a stable code
+SR() { srv "select public.zella_staff_invite_resend('$2', '$1', '[[\"invite-email:invitation:$2:60\", 1, 60]]'::jsonb)"; }
+allhits() { q "select coalesce(sum(hits), 0) from public.rate_limits"; }
+audits() { q "select count(*) from public.audit_logs"; }
 
 # before: nothing stops an invitation email (no switch, no gate)
 [ "$(fns)/$(setting)" = "0/none" ] && ok "before: there is no switch and no gate" || bad "before: $(fns)/$(setting)"
@@ -104,21 +109,37 @@ ID=$(srv "select public.zella_live_switch_request_on('${U}1', '$K', null, 'Send 
 [ "$(setting)" = false ] && [ "$(srv "select public.zella_live_switch_decide('${U}1', '$ID', true, 'ON', 'me again')")" = OWN_REQUEST ] && ok "asking isn't enough, and the asker can't approve" || bad "own approve"
 srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner agrees')" > /dev/null
 [ "$(setting)" = true ] && ok "the second owner's approval turns it on" || bad "on: $(setting)"
-[ "$(resend "${U}8" "$EXP")" != INVITE_EMAILS_OFF ] && [ "$(q "select status || '/' || (expires_at > now() + interval '13 days') from public.business_invitations where id = '$EXP'")" = "pending/true" ] \
-  && ok "while on, Send again reopens the invitation for 14 days as before" || bad "on resend: $(resend "${U}8" "$EXP") $(row "$EXP")"
-RON=$(row "$EXP")   # CodeAnt on #704 (P1): the Send again above ran while on; the switch is turned off below before its email
+# D-199: the business app's database call no longer re-dates (even while on); the server step does, once
+R1=$(row "$EXP"); H1=$(allhits)
+[ "$(resend "${U}8" "$EXP")" = ok ] && [ "$(row "$EXP")" = "$R1" ] && [ "$(allhits)" = "$H1" ] \
+  && ok "D-199: zella_resend_invitation no longer changes or counts anything, even while on" || bad "rpc still re-dates: $(row "$EXP")"
+[[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_staff_invite_resend('$EXP', '${U}8', '[]')" 2>&1)" == *"permission denied"* ]] \
+  && ok "D-199: a signed in session can't call the server step (SEC-7)" || bad "server step grant"
+[ "$(SR "${U}9" "$EXP")" = NOT_ALLOWED ] && [ "$(row "$EXP")" = "$R1" ] && ok "D-199: another business's owner is refused against the invitation's own business, nothing changes (TEN-3)" || bad "other owner: $(SR "${U}9" "$EXP")"
+[ "$(SR "${U}8" "$EXP")" = ok ] && [ "$(q "select status || '/' || (expires_at > now() + interval '13 days') from public.business_invitations where id = '$EXP'")" = "pending/true" ] \
+  && [ "$(q "select hits from public.rate_limits where key = 'invite-email:invitation:$EXP:60'")" = 1 ] \
+  && ok "D-199: while on, the server step reopens it for 14 days and counts the email limit" || bad "on server step: $(row "$EXP")"
+[ "$(SR "${U}8" "$EXP")" = TOO_MANY_EMAILS ] && [ "$(q "select hits from public.rate_limits where key = 'invite-email:invitation:$EXP:60'")" = 1 ] \
+  && ok "D-199: a refused limit changes and counts nothing (the whole step rolls back)" || bad "limit refusal: $(SR "${U}8" "$EXP")"
+q "delete from public.rate_limits where key like 'invite-email:invitation:$EXP:%'" > /dev/null
+RON=$(row "$EXP")
 B4=$(dry "$INV")
 [ "$(gate "$INV" "'${U}1'" " ->> 'live'")" = true ] && [ "$(dry "$INV")" = "$B4" ] && ok "while on the answer is live and nothing is recorded" || bad "on answer"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = true ] && ok "a re-run never changes the owners' choice" || bad "re-run changed it"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 1 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
 srv "select public.zella_live_switch_off('${U}1', '$K', null, 'OFF', 'Stop invitation emails')" > /dev/null
 [ "$(setting)" = false ] && ok "one owner turns it off alone" || bad "off: $(setting)"
-# ... so staff-invite's check (the gate, asked again right before Auth) holds the email, records the dry run, and the
-# invitation stays as that Send again left it (the press happened while emails were on; the page then says it was
-# saved, not emailed)
-D0=$(dry "$EXP")
-[ "$(gate "$EXP" "'${U}8'" " ->> 'live'")" = false ] && [ "$(row "$EXP")" = "$RON" ] && [ "$(dry "$EXP")" = $((D0 + 1)) ] \
-  && ok "switched off between Send again and its email: the email is held, the dry run recorded, nothing else changes" || bad "off between: $(row "$EXP") was $RON"
+# D-199: the server step reads the switch under its own lock (shared): while a switch change holds it, it waits
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_live_switch:$K:', 0)), pg_sleep(4)" > /dev/null 2>&1 & HOLD=$!
+sleep 1
+LK=$("${P[@]}" -c "set lock_timeout = '1s'" -c "set role service_role" -c "select public.zella_staff_invite_resend('$EXP', '${U}8', '[]')" 2>&1)
+wait "$HOLD"
+[[ "$LK" == *"lock timeout"* ]] && [ "$(row "$EXP")" = "$RON" ] && ok "D-199: the server step waits for a switch change in progress, changing nothing" || bad "server step lock: $LK"
+# D-199: switched off between the press (staff-invite's first check said on) and the email: the server step refuses,
+# and the invitation, every limit and the audit log are unchanged (D-187: Send again while off changes nothing)
+H2=$(allhits); A2=$(audits)
+[ "$(SR "${U}8" "$EXP")" = INVITE_EMAILS_OFF ] && [ "$(row "$EXP")" = "$RON" ] && [ "$(allhits)" = "$H2" ] && [ "$(audits)" = "$A2" ] \
+  && ok "D-199: switched off between the press and the email: nothing changes, no limit counted, no audit row" || bad "off between: $(SR "${U}8" "$EXP") $(row "$EXP")"
 ID2=$(srv "select public.zella_live_switch_request_on('${U}1', '$K', null, 'Ask again')")
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_REQUEST_WAITING* ]] && [ "$(fns)" = 1 ] && ok "rollback refuses while a request to turn it on waits" || bad "rollback request"
 srv "select public.zella_live_switch_cancel('${U}1', '$ID2')" > /dev/null
@@ -138,13 +159,13 @@ ROWS=$(q "select count(*) from public.audit_logs where action = 'invitation.emai
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation.email_dry_run'")" = "$ROWS" ] && ok "rollback keeps the dry run records" || bad "rollback rows"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = false ] && ok "applies again after the rollback, off" || bad "re-apply"
 NEW_MD5=$(rmd5)
-[ "$NEW_MD5" = a61afc7d93be7dd3fc6e24ea1c4c36e5 ] && ok "on production's Send again the change gives exactly the md5 the file expects" || bad "prod md5 $NEW_MD5"
+[ "$NEW_MD5" = 72d8d381ea0a50575411dcd0ad8bbc22 ] && ok "on production's Send again the change gives exactly the md5 the file expects" || bad "prod md5 $NEW_MD5"
 # main's other three versions of Send again (date cosmetics, and either with the resend authorization check), each built
 # here from main's own files: the change gives each its expected md5 and the rollback puts each back exactly
 DCB() { sed -n '/^-- ---- replaced: public.zella_resend_invitation(uuid)/,/^end \$function\$;/p' "$REPO/sql/zella_date_cosmetics.sql" | "${P[@]}" -f - > /dev/null; }
 AUTH() { q "delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'" > /dev/null; "${P[@]}" -f "$REPO/sql/zella_invitation_resend_authorization.sql" > /dev/null 2>&1; }
-for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:54889ce956e15a7af96728514ec1cba8" "DCB:a0c7a9e4e89dbbe930f0b1a1aa41781b:b16a3b4ce5b62a500e78dc46e4e108fa" \
-         "AUTH:969860489ef3702d74d58988c103af75:b6a98fcc8d4fb380f5dca2e098382eb0"; do
+for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:8b2784077dd6906ed3be668af5e54171" "DCB:a0c7a9e4e89dbbe930f0b1a1aa41781b:4046c1e0284549bc77c61efcb594df12" \
+         "AUTH:969860489ef3702d74d58988c103af75:f4b829df83ca6d2ae3c2dda6797c5fa1"; do
   IFS=: read -r how base want <<< "$v"
   "${P[@]}" -f "$RB" > /dev/null 2>&1; $how
   if [ "$(rmd5)" != "$base" ]; then bad "could not build version $base (got $(rmd5))"; continue; fi
@@ -153,7 +174,7 @@ for v in "AUTH:9bac27f52a66cdc8211352dfad9d2396:54889ce956e15a7af96728514ec1cba8
     && ok "version $base: applies (twice) to $want, refuses while off, and rolls back exactly" || bad "version $base: $(rmd5)"
 done
 "${P[@]}" -f "$RB" > /dev/null 2>&1; q "select 1" > /dev/null
-"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(rmd5)" = b6a98fcc8d4fb380f5dca2e098382eb0 ] || bad "re-apply on the last version"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(rmd5)" = f4b829df83ca6d2ae3c2dda6797c5fa1 ] || bad "re-apply on the last version"
 NEW_MD5=$(rmd5)
 [ "$NEW_MD5" != "$PROD_MD5" ] && ok "applied again, Send again checks the switch again" || bad "re-apply resend"
 # a Send again changed by someone else stops the rollback (nothing changes) and a re-run of the migration

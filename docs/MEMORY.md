@@ -124,7 +124,7 @@ an "Invitation emails are off" pop-up, admin owners with Open Switches), a dry r
 setup still switches the business on, and the screens say "Saved, not emailed". With the switch off the app address
 check above doesn't apply: it is checked only when an email would go out, so setup finishes and activates without it.
 The owner turns it on once at launch. Admin invitations (`admin_invite`) never ask it (D-146). Action word: Send again
-(D-168); waits before sending again: owner 5 minutes, staff 10.
+(D-168); waits before sending again: owner 5 minutes, staff 10. D-199: the Team page's Send again is one request to `staff-invite`; its checks, limits and re-dating run in the server only `zella_staff_invite_resend` right before the email, so a switch-off after the press changes nothing.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

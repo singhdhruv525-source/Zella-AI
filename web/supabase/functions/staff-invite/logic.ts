@@ -38,6 +38,8 @@ export interface Deps {
   finalizeAsPlatformAdmin(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
   // ZELLA_APP_URL is set: the email's link needs it, so it is checked only once an email would go out (CodeAnt on #704)
   appUrlSet(): boolean;
+  // D-199: Send again's server step (zella_resend's checks, limits and re-dating, server only): ok or a stable code
+  resendStep(invitationId: string, actorId: string, limits: readonly (readonly [string, number, number])[]): Promise<string>;
   now(): Date;
 }
 
@@ -69,10 +71,27 @@ async function sendFailed(deps: Deps, invitationId: string, e: unknown): Promise
     : "The invitation email could not be sent. Please try again.");
 }
 
-export type SendMode = { asPlatformAdmin?: boolean };
+// D-199: what the server step's refusals say (DB-12 codes, words for the business app)
+const RESEND_MESSAGES: Record<string, [number, string]> = {
+  RESEND_TOO_SOON: [429, "This invitation was sent a few minutes ago. Wait 10 minutes before sending it again."],
+  TOO_MANY_INVITES: [429, "Too many invitations were sent from this workspace in a short time. Try again later."],
+  TOO_MANY_EMAILS: [429, "Too many invitation emails were sent from this workspace. Try again later."],
+  NOT_ALLOWED: [403, "You don't have permission to do that in this workspace."],
+  ONLY_OWNER_CAN_INVITE_ADMIN: [403, "Only the owner can invite an admin."],
+  CANNOT_RESEND: [409, "This invitation is already closed."],
+  NOT_FOUND: [404, "Invitation not found"],
+};
 
-export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: SendMode = {}): Promise<Result> {
-  const platform = mode.asPlatformAdmin === true;
+// resend (D-199): Send again from the business app, one request: the checks, limits and re-dating run in the server
+// step right before the email, so a switch-off before it changes nothing
+// R8: asPlatformAdmin is a Zella Voice admin sending a staff invitation from the admin business page. A plain boolean is
+// the business app's resend flag (D-199).
+export type SendMode = { asPlatformAdmin?: boolean; resend?: boolean };
+
+export async function sendInvitation(deps: Deps, callerId: string, invitationId: string, mode: SendMode | boolean = {}): Promise<Result> {
+  const m: SendMode = typeof mode === "boolean" ? { resend: mode } : mode;
+  const platform = m.asPlatformAdmin === true;
+  const resend = m.resend === true;
   // Two step sign in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
   let mfaOk = false;
@@ -85,6 +104,8 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   if (platform) {
     // R8: a Zella Voice admin with businesses.manage, checked here by the database's own rule and again when finishing.
     // A business membership is never asked: the admin path and the business app's path stay apart. An error refuses.
+    // the business app's Send again step (D-199) is never reached from here: the admin page has its own Send again
+    if (resend) return err(400, "Send again on the admin page uses its own step. Nothing was sent.", "RESEND_NOT_HERE");
     let can = false;
     try { can = await deps.platformCanManage(callerId); } catch { can = false; }
     if (!can) return err(403, "Your admin role doesn't allow inviting people to a business.", "NOT_ALLOWED");
@@ -102,8 +123,9 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     if (invitation.role === "owner") return err(403, "Owner invitations are sent by the Zella Voice team.");
     if (invitation.role === "admin" && role !== "owner") return err(403, "Only the owner can invite an admin.");
   }
-  if (!["pending", "sent", "failed"].includes(invitation.status)) return err(409, "This invitation is already closed.");
-  if (invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
+  if (!(resend ? ["pending", "sent", "failed", "expired"] : ["pending", "sent", "failed"]).includes(invitation.status)) return err(409, "This invitation is already closed.");
+  // an expired one is reopened by Send again's server step
+  if (!resend && invitation.expires_at && new Date(invitation.expires_at) <= deps.now()) return err(409, "This invitation has expired. Choose Send again.");
   if (!(await deps.businessOpen(invitation.business_id))) return err(409, "This workspace is closed.");
   // NN-3, ARC-8: no invitation email while the live switch is off. Asked before the send limits (CodeAnt on #704,
   // D-187): while off, or unreadable, a press counts nothing against them. The invitation stays saved as it is (never
@@ -117,14 +139,16 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   // only an email needs the app address: refused here, after the switch (an off switch still records its dry run) and
   // before the send limits, so a refusal counts nothing against them (CodeAnt on #704)
   if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
-  for (const [scope, max, seconds] of SEND_LIMITS) {
-    const key = `invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`;
+  const limitKeys = SEND_LIMITS.map(([scope, max, seconds]) =>
+    [`invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`, max, seconds] as const);
+  // Send again (D-199): the server step counts them, together with its own checks
+  if (!resend) for (const [key, max, seconds] of limitKeys) {
     let allowed = false;
     try { allowed = await deps.rateLimit(key, max, seconds); } catch { allowed = false; }
     // nothing is sent and nothing is changed: a resend that sent nothing can be tried again (zella_resend_invitation
     // waits 10 minutes only after an email went out)
     if (!allowed) {
-      return err(429, scope === "invitation" && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
+      return err(429, key.startsWith("invite-email:invitation:") && seconds === 60 ? "This invitation was just sent. Wait a minute before sending it again." : "Too many invitation emails were sent from this workspace. Try again later.", "TOO_MANY_INVITES");
     }
   }
 
@@ -142,11 +166,24 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   } catch (e) {
     return await sendFailed(deps, invitation.id, e);
   }
+  // D-199: Send again's server step, right before the email: the switch under its lock, the role in the invitation's own
+  // business, the waits and limits, then the re-dating, all or nothing. Off: nothing changed, counted or recorded.
+  if (resend) {
+    let code: string;
+    try { code = await deps.resendStep(invitation.id, callerId, limitKeys); }
+    catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
+    if (code === "INVITE_EMAILS_OFF") return { status: 200, body: { sent: false, emailsOff: true } };
+    if (code !== "ok") {
+      const [status, message] = RESEND_MESSAGES[code] ?? [409, "The invitation could not be sent again. Reload and try again."];
+      return err(status, message, code);
+    }
+  }
   // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). A switch
   // turned off since the first check is honored: nothing is emailed and the invitation stays as it is. A switch turned
-  // off after this point can't recall an email Auth already has (as for texts, rulebook Part 12).
-  let last: { live?: unknown } | null = null;
-  try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; }
+  // off after this point can't recall an email Auth already has (as for texts, rulebook Part 12). Send again's server
+  // step above read it under its lock already.
+  let last: { live?: unknown } | null = resend ? { live: true } : null;
+  if (!resend) { try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; } }
   if (!last || typeof last.live !== "boolean") {
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }

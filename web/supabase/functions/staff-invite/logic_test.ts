@@ -23,6 +23,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: true }; },
     platformCanManage: async (u) => u === PLATFORM,
     finalizeAsPlatformAdmin: async (_i, actor, user, existing) => { calls.push(`admin-finalize:${actor}:${user}:${existing}`); return "sent"; },
+    resendStep: async (_i, actor, limits) => { calls.push(`resend:${actor}:${limits.length}`); return "ok"; },
     appUrlSet: () => true,
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
@@ -354,4 +355,41 @@ Deno.test("platform admin mode: only a just saved or reopened (pending) invitati
   }
   const ok = fake({}, { role: "staff", status: "pending" });
   assertEquals((await sendInvitation(ok.deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
+});
+
+// D-199 (owner, 5 Dec 2026): Send again from the business app is one request to staff-invite. Its checks, limits and
+// re-dating run in the server step (zella_staff_invite_resend) right before the email, instead of the switch's second
+// check; the step counts the email limits too, so nothing is counted here
+Deno.test("D-199: Send again: the switch, then the server step with the email limits, then the email", async () => {
+  const counted: string[] = [];
+  const { deps, calls } = fake({ rateLimit: async (k) => { counted.push(k); return true; } }, { status: "expired", expires_at: "2026-10-01T00:00:00Z" });
+  const r = await sendInvitation(deps, OWNER, "i1", true);
+  assertEquals([r, calls, counted], [{ status: 200, body: { sent: true, existingAccount: false } },
+    ["gate:u-owner", "resend:u-owner:3", "invite:person@example.com", "finalize:u-owner:u-new:false"], []]);
+});
+
+Deno.test("D-199: switched off between the press and the email: nothing sent, nothing changed or counted here", async () => {
+  const counted: string[] = [];
+  const { deps, calls } = fake({ rateLimit: async (k) => { counted.push(k); return true; },
+    resendStep: async (_i, actor) => { calls.push(`resend:${actor}`); return "INVITE_EMAILS_OFF"; } });
+  const r = await sendInvitation(deps, OWNER, "i1", true);
+  assertEquals([r, calls, counted], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-owner", "resend:u-owner"], []]);
+});
+
+Deno.test("D-199: the server step's refusals are said plainly and nothing is sent", async () => {
+  for (const [code, status] of [["RESEND_TOO_SOON", 429], ["TOO_MANY_INVITES", 429], ["TOO_MANY_EMAILS", 429], ["NOT_ALLOWED", 403],
+    ["ONLY_OWNER_CAN_INVITE_ADMIN", 403], ["CANNOT_RESEND", 409], ["NOT_FOUND", 404]] as const) {
+    const { deps, calls } = fake({ resendStep: async () => code });
+    const r = await sendInvitation(deps, OWNER, "i1", true);
+    assertEquals([r.status, r.body.code, calls.filter((c) => c.startsWith("invite:") || c.startsWith("finalize"))], [status, code, []]);
+  }
+  const { deps } = fake({ resendStep: async () => { throw new Error("db down"); } });
+  assertEquals((await sendInvitation(deps, OWNER, "i1", true)).status, 500);
+});
+
+// #704's closer and #705: the business app's Send again step (D-199) is never reached from the admin path
+Deno.test("platform admin mode with resend: refused before anything, the admin page has its own Send again", async () => {
+  const { deps, calls } = fake({}, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true });
+  assertEquals([r.status, r.body.code, calls], [400, "RESEND_NOT_HERE", []]);
 });

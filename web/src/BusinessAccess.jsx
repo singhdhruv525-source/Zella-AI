@@ -5,7 +5,7 @@ import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { MEMBER_ROLES, humanize } from "./copy/labels";
-import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, isEmailsOff, notEmailedYet } from "./copy/inviteOutcome";
+import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 import { formatInstant } from "./lib/time";
 import { keepBrand } from "./ui/popupLogic";
 
@@ -35,8 +35,9 @@ const say = (error) => {
   return code ? ERRORS[code] : friendly(error);
 };
 // Sends the invitation email and ties the invitation to that person's account (staff-invite function).
-async function sendInvitationEmail(invitationId) {
-  const { data, error } = await supabase.functions.invoke("staff-invite", { body: { invitationId } });
+// resend: Send again (D-199): its checks, limits and re-dating run on the server right before the email
+async function sendInvitationEmail(invitationId, resend = false) {
+  const { data, error } = await supabase.functions.invoke("staff-invite", { body: resend ? { invitationId, resend: true } : { invitationId } });
   if (error) {
     let message = "The invitation email could not be sent. Please try again.";
     try { message = (await error.context?.json())?.error ?? message; } catch { /* keep the general message */ }
@@ -245,11 +246,11 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
     resendLock.current = invite.id;
     setResending(invite.id);
     try {
-      const { error: e } = await supabase.rpc("zella_resend_invitation", { p_invitation_id: invite.id });
-      // D-187: while invitation emails are off nothing changed; a pop-up says so (the invitation keeps its expiry)
-      if (isEmailsOff(e)) { setModal({ kind: "emailsOff", invite }); return; }
-      if (e) { onNotice(say(e)); reload(); return; }
-      onNotice(sentMessage(invite.email, await sendInvitationEmail(invite.id)));
+      // D-199: one request; D-187: while invitation emails are off nothing changed, and a pop-up says so (the
+      // invitation keeps its expiry), even when they went off after the press
+      const result = await sendInvitationEmail(invite.id, true);
+      if (result?.sent === false && result?.emailsOff === true) { setModal({ kind: "emailsOff", invite }); return; }
+      onNotice(sentMessage(invite.email, result));
       reload();
     } catch (err) {
       onNotice(err.message);

@@ -176,3 +176,14 @@ test("a second open invitation refused by the database's unique index reads as a
   const errors = src.slice(src.indexOf("const ERRORS = {"), src.indexOf("};", src.indexOf("const ERRORS = {")));
   assert.match(errors, /business_invitations_one_open_staff: "That person already has an invitation waiting\.",/);
 });
+
+// D-199 (owner, 5 Dec 2026): the Team page's Send again is one request to staff-invite (resend: true); its checks,
+// limits and re-dating run on the server right before the email, and a held answer opens the off pop-up
+test("D-199: Team page Send again calls only staff-invite, and a held answer opens the pop-up", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /rpc\("zella_resend_invitation"/);
+  assert.match(page, /sendInvitationEmail\(invite\.id, true\)/);
+  assert.match(page, /resend: true/);
+  assert.match(page, /result\?\.emailsOff === true\) \{ setModal\(\{ kind: "emailsOff", invite \}\)/);
+});

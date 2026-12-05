@@ -681,7 +681,8 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
 invitation still expires on its date, and a Zella Voice owner gets Open Switches (other admins are told to ask an
 owner); nothing turns them on by itself; Settings, Business onboarding shows "Saved, not emailed"
   instead of Missing. Send again (business page and Settings, Business onboarding) changes nothing while they are off.
-  The business app's Team page Send again changes nothing while they are off either (no 14 more days, D-187).
+  The business app's Team page Send again changes nothing while they are off either (no 14 more days, D-187), even when
+  they go off just after the press: its re-dating happens on the server only right before the email (D-199).
   Settings, Business onboarding's Send owner invite opens the same "Invitation emails are off" pop-up while they are off.
   The wait before sending again stays as it is: 5 minutes for the owner's invitation, 10 for staff invitations. Zella
   Voice's own admin invitations always send.

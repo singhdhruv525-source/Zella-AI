@@ -2898,9 +2898,14 @@ again goes through `zella_resend_invitation`, which since D-187 (owner, 5 Dec 20
 authorization checks and before anything else, under the switch's own lock taken shared (a switch change waits for
 it, so the two can't race): while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
 days, no invitation limit counted, no email) and the page shows a pop-up that never names the switch ("Zella Voice turns
-invitation emails on; your business can't"); while on it re-dates the invitation (status pending, 14 more days,
-reminders reset) and then asks `staff-invite`. `sql/zella_invite_email_gate.sql` changes it in place at one fixed line,
-accepting only main's four versions of it (archived for the rollback). The owner's Send again
+invitation emails on; your business can't"). Since D-199 (owner, 5 Dec 2026) it changes and counts nothing even while
+on, and the Team page no longer calls it: Send again is one request to `staff-invite` (`resend: true`), which asks the
+switch, looks the person up and then runs Send again's checks, limits and re-dating in the server only
+`zella_staff_invite_resend(invitation, actor, send limits)` right before the email: the actor's role in the invitation's
+own business, the switch under its lock (off: `INVITE_EMAILS_OFF`), the 10 minute wait, the business's invitation limits
+and `staff-invite`'s email limits, then the re-dating, all or nothing. So a switch-off after the press changes nothing,
+counts nothing and records nothing (D-187). `sql/zella_invite_email_gate.sql` changes `zella_resend_invitation` in place
+at one fixed place, accepting only main's four versions of it (archived for the rollback). The owner's Send again
 changes nothing while off. With the switch off, a missing `ZELLA_APP_URL` doesn't stop either sender (only an email needs
 it). A gate that can't be asked sends nothing
 (fails closed). The switch stays off only until launch, when the owner turns it on once (D-145). Zella Voice's own admin
@@ -3479,6 +3484,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
 | D-145 | ~~Owner invitations while invitation emails are off~~ **Decided 5 Dec 2026:** business invitation emails (owner and staff) stay behind `auth_invite_emails_live` (D-113) only until launch. While it is off, Finish setup still finishes and switches the business on; the invitation is saved as pending, never marked sent, a dry run is recorded, and the page says "Saved, not emailed" (one label on every invitation screen; the action is Send again, D-168). Send again and staff invitations work the same. At launch the owner turns the switch on once (#169 rebuild R6) | owner, closed |
+| D-199 | ~~Send again's checks and re-dating, and a switch-off after the press~~ **Decided 5 Dec 2026:** option B. The business app's Send again is one request to `staff-invite`, which asks the switch and then runs the role checks, limits and re-dating in the server only `zella_staff_invite_resend` right before the email; `zella_resend_invitation` no longer re-dates. A Send again while invitation emails are off changes nothing, even when they go off after the press (D-187, CodeAnt on #704) | owner, closed |
 | D-187 | ~~Send again while invitation emails are off~~ **Decided 5 Dec 2026:** while `auth_invite_emails_live` is off, Send again extends nothing and changes nothing (`zella_resend_invitation` refuses `INVITE_EMAILS_OFF` after its authorization checks); pressing it shows a pop-up saying emails are off and who turns them on (the business app never names the switch; admin owners get Open Switches); never turned on automatically (`NN-3`). Refines D-145 (#704) | owner, closed |
 | D-146 | ~~Are Zella Voice's own admin invitations behind the switch?~~ **Decided 5 Dec 2026:** no. Invitations to Zella Voice's own admins (`admin_invite`) always send and never ask `auth_invite_emails_live` (#169 rebuild R6, tested in `invite_gate_test.ts`) | owner, closed |
 | D-150 | ~~Admin invitations while a business is stopped for non-payment~~ **Decided 5 Dec 2026:** refused, the same rule for everyone (D-132). Built in R8 (#705): invite and Send again ask `zella_payment_stop_note(business, 'writes')` and refuse `PAUSED_FOR_PAYMENT` while the stop is enforced (a dry run is recorded and goes ahead); the R8 files refuse to apply (`PAYMENT_STOP_MISSING`) until `sql/zella_payment_stop.sql` (#671) is applied | owner, closed |
