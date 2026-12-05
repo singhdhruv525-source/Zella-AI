@@ -69,7 +69,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | D-76, D-126 | while stopped, calls forward to the business's own number; with no number the call ends politely and Zella Voice is alerted | A8 | in review (#679) |
 | D-112, D-124, D-132 | while stopped, members can't change business data, with listed exceptions (opt-outs, paying, data requests, removing a team member) | A8 | in review (#676) |
 | D-125 | the stop has its own live switch `payment_stop_live`, off; off means dry run only | A8 | in review (#671) |
-| D-121 (proposed, PR #604) | a checkout stuck "preparing" that never reached Stripe is released after 1 hour | A5 | proposed; owner's answer pending |
+| D-121 (decided 5 Dec 2026, PR #604) | a checkout stuck "preparing" that never reached Stripe is released after 1 hour | A5 | decided; built in #604, in review |
 | D-122 | CodeAnt reviews every pull request | process | decided |
 | **D-136 (5 Dec 2026)** | automatic payment ON: Stripe charges and retries. OFF: Stripe charges nothing; the business pays the bill itself. Either way service is off while the current plan bill is unpaid and back on as soon as it is paid | A7, A8 | partly built (G-01 to G-05) |
 | **D-137 (5 Dec 2026)** | automatic payment OFF: service stops **on the renewal date** if the new plan bill is unpaid, and comes back as soon as it is paid | A7, A8 | not built (G-01, G-02) |
@@ -79,6 +79,10 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-141 (5 Dec 2026)** | with automatic payment off, auto reload is off too: nothing is charged automatically | A10 | not built (G-22) |
 | **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | built as decided (no change) |
 | **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill | A7.3 | not built (G-23) |
+| **D-144 (5 Dec 2026)** | an upgrade or a new extra line while a prepaid renewal credit is waiting is allowed, prorated and paid with the change; the change never absorbs the credit; the early bill is corrected (void and reissue if unpaid, a top-up bill if paid) | A7.3 | not built (G-23) |
+| **D-153 (5 Dec 2026)** | turning automatic payment back on while stopped charges the open plan bill at once (idempotent); service resumes when it is paid | A9 | not built (G-28) |
+| **D-154 (5 Dec 2026)** | grace for a stopped business: the Zella Voice owners can grant any number of days from the admin dashboard, other Zella Voice admins at most 2 days; audited; the stop check honors it | A8 | not built (G-29) |
+| **D-155 (5 Dec 2026)** | paid extras added from the admin dashboard: requested by the team, approved by a Zella Voice owner, and the business owner is told before being charged | §6.6a | partly built (G-30) |
 
 The 27 Nov 2026 rule "no paying before Stripe has made the renewal invoice" still holds for everything else (packs are
 bought when wanted; there is no "pay ahead" for usage).
@@ -209,9 +213,9 @@ sequenceDiagram
   API-->>PG: confirmed → "Payment received"
 ```
 
-**A checkout stuck "preparing"** (D-121, proposed, PR #604): if billing-api stops after reserving the checkout but
+**A checkout stuck "preparing"** (D-121, decided 5 Dec 2026, PR #604): if billing-api stops after reserving the checkout but
 before anything reached Stripe, the row would hold the plan. The proposal releases it after 1 hour (or at once on a
-consent mismatch), only when no session command was ever tried. Owner's answer pending.
+consent mismatch), only when no session command was ever tried.
 
 ---
 
@@ -341,7 +345,18 @@ Rules that make it safe:
   `send_invoice` renewal invoice is marked paid without an email; deleting a pending item; voiding an open one-off
   invoice; what Stripe answers when a PaymentIntent is processing on a bill we void.
 
-### A7.3 A plan change inside the 7 days (D-143): proposed design, not built
+### A7.3 A plan change inside the 7 days (D-143, D-144): proposed design, not built
+
+**D-144: an upgrade or a new extra line while the credit waits.** The change is allowed and paid with its own
+prorated invoice, and must never absorb the prepaid credit. The worker deletes the credit
+(`prepay_credit_delete:{item}`), sends the change with its unchanged body, and re-creates the credit for the current
+bill total as soon as Stripe returns the change's invoice (`prepay:{sub}:{period}:v{n}:credit_r{k}`). The early bill
+is corrected once the change is paid. Two credits are never on the subscription at once: the swap happens only more
+than an hour before renewal. A change confirmed in the last hour before renewal is made just after the renewal
+invoice exists ("We'll make this change right after your renewal at {time}."). A downgrade or an extra line ending at
+the period end corrects the credit to the lower total, with the refund of the excess (G-08).
+
+**D-143: the plan change voids and reissues an unpaid early bill.**
 
 ```mermaid
 sequenceDiagram
@@ -410,6 +425,12 @@ to treat an open current-period plan bill as stopped from the renewal date (G-01
 
 What callers hear while stopped is D-76: calls go to the business's own number.
 
+**Grace (D-154, not built, G-29).** From the admin dashboard, a Zella Voice owner can give a stopped business any number
+of days of grace; any other Zella Voice admin at most 2 days. Each grant is audited (who, business, days, until when,
+reason), needs the admin's two-step sign in, and the one stop check (`zella_payment_stop`) answers "not stopped,
+reason grace, until {time}" while it lasts. When grace ends and the bill is still unpaid, the stop starts again at
+once. Grace never changes what is owed and never marks a bill paid.
+
 ---
 
 ## A9. Resume on payment
@@ -430,6 +451,13 @@ sequenceDiagram
   DB->>DB: zella_payment_stop answers "not stopped": calls, automations, writes back at once
   DB-->>BO: "Payment received. Your service is fully back on." (notice, and email when email is live)
 ```
+
+**Turning automatic payment back on while stopped (D-153, not built, G-28).** The owner agrees to the amount ("I
+agree ... to charge this card $X now"), the switch is sent to Stripe as today, and once Stripe confirms the change
+(`customer.subscription.updated`) the worker pays the open plan bill on the saved card at once:
+`POST /v1/invoices/{id}/pay`, key `autopay_pay:{invoice}:{autopay version}`, one per invoice and choice. A repeated
+switch, a second tab or a lost reply never charges twice: the key and Stripe's invoice (paid once) stop it. Service
+resumes from the verified `invoice.paid`, as above; a declined card leaves the business stopped with the bank's reason.
 
 Only the **current** period's plan bill resumes service. An older period's bill, paid late, is recorded only
 (`sql/zella_stripe_renewals.sql:87`). Updating the card on Stripe's page does not resume service by itself; the next
@@ -743,10 +771,29 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-18 | Medium | An event that keeps failing holds every later event for the same subscription (including the payment that would resume service) for up to 7 days; an alert fires after 5 attempts. | Keep the order rule; page a person at once for a held money event and add a runbook line. |
 | G-19 | Medium | A renewal paid at Stripe but quarantined (for example a coupon or tax line we didn't create) leaves a paying business stopped. | Keep quarantining, but alert urgently with "paid but held" and let an admin release it after checking. |
 | G-24 | Low | The legacy `zella_check_renewals` first loop moves Stripe subscriptions to `renewal_due` 3 days ahead, while the renewal notice (B1) sweep reads only `active`: B1 can be skipped. | Skip `provider = 'stripe'` in both loops of `zella_check_renewals` (with G-02). |
+| G-25 | Medium | The admin Billing tab still shows "answering pauses on" (`sql/zella_billing_tab_reads.sql:147`, `web/src/business/billingTab.js:36`). | Show the stop state from `zella_payment_stop`: stopped since, reason, grace until (D-154). |
+| G-26 | Medium | `sql/zella_email_read_only.sql` M1 says calls are still answered and computes a pause from `pause_after_days`. | Use the stop state; words per D-63, D-137. |
+| G-27 | High | The Payments panel decides "stopped" from the renewal date (#702); with the early bill live it would wrongly say stopped in the hour before Stripe's $0 renewal invoice. | Read `zella_payment_stop_state` (stopped, reason, since) once #691 is on main; show nothing rather than guess when it is missing (`NN-6`). Go-live blocker. |
+| G-28 | High | D-153: turning auto pay back on while stopped must charge the open bill at once. | Backend: after Stripe confirms `charge_automatically`, queue `POST /v1/invoices/{id}/pay` (key `autopay_pay:{invoice}:{version}`) for the open current plan bill, with the owner's agreement to the amount recorded first; tests for repeat, two tabs, decline. Frontend: the auto pay dialog shows the amount charged now and the "I agree" words, then confirming until the server says paid. |
+| G-29 | High | D-154: grace for a stopped business is not built. | Backend: `payment_stop_grace` (business, until, days, granted_by, role, reason), `zella_admin_payment_grace_grant` (Zella Voice owner any days, other admins at most 2, two-step sign in, audit, cancels or replaces an earlier grant), `zella_payment_stop` honors it (reason grace), the stop starts again when it ends. Frontend: the admin dashboard action (rule 27: owner-reviewer, designer, UX writer's mock-up, owner approval) and the business's banner "Service is on until {date} while you pay". |
+| G-30 | Medium | D-155: paid extras added from the admin dashboard. Mostly built (§6.6a: approval by either of the two owners, never on their own request; the business owner confirms Stripe's amount before any charge, E10). Missing: a request action for team members, and a check that every path tells the business owner before a charge. | Backend: `zella_admin_extra_line_request` for team members (permission named), then the existing approval and confirm; a test that no extra is charged without the owner's confirm. Frontend: the request form and the approval queue (rule 27). |
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
 | G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
 | G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
 | G-23 | High | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, the automatic refund of a payment on a voided bill, the email. |
+
+**Build order after G-23 (main session, 5 Dec 2026):**
+
+| Order | Backend engineer | Frontend engineer |
+|---|---|---|
+| 1 | G-29 grace (the stop check depends on it) | G-27 stop state from the server |
+| 2 | G-28 auto pay back on charges the open bill | G-28 the auto pay dialog with the amount and agreement |
+| 3 | G-30 admin-requested extras | G-29 admin grace action and the business banner (rule 27) |
+| 4 | G-25, G-26 stop words in admin reads and emails | G-30 request form and approval queue (rule 27) |
+| 5 | G-08, G-06, G-22, G-21, then the rest by severity | G-21, G-22, G-03/G-23 screens, G-25 screen, G-13, G-17 |
+
+Screens follow rule 27: the owner-reviewer, the designer, the UX writer's mock-up, then the owner's approval, before
+the PR.
 
 **Owner questions:**
 
@@ -756,7 +803,8 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | Q-2 | Auto reload with automatic payment OFF? | **D-141:** off too; nothing is charged automatically (G-22) |
 | Q-3 | Stop at renewal or only when the charge fails (auto pay ON)? | **D-142:** only when the charge fails (G-04 closed) |
 | Q-4 | Plan change inside the 7 days, auto pay OFF? | **D-143:** void the early bill and issue a new one (G-23, A7.3) |
-| Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **waiting for the owner**; recommendation (a) yes |
+| Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **decided:** yes, 1 hour |
+| Q-6 | A plan change or extra line while a prepaid credit waits? | **D-144:** allowed, paid with the change, the credit never absorbed (G-23, A7.3) |
 
 ---
 
