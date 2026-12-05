@@ -530,25 +530,20 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   comes right after `zella_contact_window`. Not rebuilt yet: `zella_closures_local_day` before `zella_business_clock`
   (`zella_brain_context`); which one is rebuilt is the owner's decision.
 
-**Result on origin/main (bcc1d044, 5 Dec 2026, `--keep-going`): FAILED** (399 checks passed, 31 failed). 102 of 122
-files apply and run twice. 20 files fail at their apply (9 causes; the other 10 fail because a file they build on
-failed), and 3 security tests that pass on production fail after the pending files. On the way back,
-`zella_partner_equal_owner`'s rollback refuses (`ROLLBACK_NO_OWNER_ROLE`: the isolated copy is schema only, so no
-active admin holds the owner role, the precondition its rollback checks on purpose). Its changes then stay, so the
-rollbacks of `zella_platform_approvers`, `zella_live_switches` and `zella_admin_access_safety` refuse with
-`ROLLBACK_DRIFT`, the snapshots after `zella_staff_sms_dry_run`'s, `zella_honest_numbers`'s and
-`zella_texting_registration`'s rollbacks differ by those functions, the whole run differs from the start, and the
-second apply is not run. Every other file rolls back exactly (with the 11 declared keeps). Not skipped (`QA-2`): the
-rehearsal needs a way to give its copy an owner admin, or the owner decides otherwise. Since e4430847 (93 of 114),
-`zella_contact_window` applies (#237), which shows the `zella_business_clock` row below. Nothing was fixed here; each
-needs its own pull request:
+**Result on origin/main (bcc1d044, 5 Dec 2026, `--keep-going`): FAILED** (420 checks passed, 21 failed). 104 of 122
+files apply, run twice, roll back exactly (with the 11 declared keeps), and apply again to the same state; the schema
+after every rollback equals the start. 18 files fail at their apply (8 causes; the other 9 fail because a file they
+build on failed), and 3 security tests that pass on production fail after the pending files. Before the rollbacks the
+rehearsal adds one fake owner admin to its own copy (`rehearsal-owner@example.com`, role `zella_owner`, an invited
+account that has never signed in; printed as SEED every run), because the copy has no data and
+`zella_partner_equal_owner`'s rollback refuses on purpose without an active owner admin (`ROLLBACK_NO_OWNER_ROLE`).
+`zella_texting_sender` and `zella_texting_range_guard` come right after `zella_contact_window` (messaging safety order,
+#237) and apply. Nothing was fixed here; each needs its own pull request:
 
 | File | Step | Cause |
 |---|---|---|
 | `zella_business_email_send` | apply | `VERSION_MISMATCH` on `zella_prepare_email`: it accepts production's 18 Nov version (169dc4af…) or caller verification's (d0d67a38…), but production has 4e6e89a8… since `zella_message_gate_no_plan` (in `sql/MANIFEST`). Must be rebuilt on production's version |
 | `zella_email_action_buttons` | apply | builds on `zella_business_email_send`'s versions of `zella_prepare_email` (follows from the row above) |
-| `zella_texting_sender` | apply | `VERSION_MISMATCH` on `zella_prepare_sms`: it and `zella_live_switches` both change production's version and neither accepts the other's |
-| `zella_texting_range_guard` | apply | needs `zella_texting_sender` |
 | `zella_plan_limits_closed` | apply | `VERSION_MISMATCH` on `zella_entitlement_allows`: it and `zella_usage_month` both change production's version and neither accepts the other's |
 | `zella_extra_number_capacity` | apply | needs `zella_plan_limits_closed` |
 | `zella_stripe_plan_guard` | apply | `VERSION_MISMATCH` on `zella_admin_plan_save`: it and `zella_plan_catalog_lock` both change production's version and neither accepts the other's |
@@ -558,7 +553,6 @@ needs its own pull request:
 | `zella_email_industry_updates`, `zella_email_safety_lines` | apply | need `sql/zella_admin_industries.sql` (branch `claude/industries-backend`), which is not on main |
 | `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
-| `zella_partner_equal_owner` | rollback | `ROLLBACK_NO_OWNER_ROLE` on the schema-only copy (see above); then `ROLLBACK_DRIFT` for `zella_platform_approvers`, `zella_live_switches` and `zella_admin_access_safety`, and inexact snapshots after the rollbacks of `zella_staff_sms_dry_run`, `zella_honest_numbers` and `zella_texting_registration` |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 
 **Result on `claude/pending-migration-conflicts` with main bcc1d044 (5 Dec 2026, `--keep-going`): FAILED, 110 of 122

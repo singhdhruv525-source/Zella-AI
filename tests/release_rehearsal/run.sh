@@ -17,6 +17,9 @@
 #   security  tests/security/run.sh on copies (ZSEC_FROM) of the base and of the result. The suite is written for
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
 #             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files
+#   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
+#             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
+#             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run
 #   rollback  newest first, each sql/rollback/<file>_rollback.sql through sql/rollback/run.sh; afterwards the schema must
 #             equal the snapshot taken just before that file's apply (tests/release_rehearsal/schema.sql: functions with
 #             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs),
@@ -214,6 +217,34 @@ else
   fixed=$(comm -23 "$TMP/security_base.failed" "$TMP/security_after.failed" | tr '\n' ' ')
   [ -n "$fixed" ] && echo "NOTE security suite: these tests fail on production and pass after the pending files: $fixed"
   [ -z "$new" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
+fi
+
+# ---- one fake owner admin, in this run's own copy only --------------------------------------------------------------
+# The copy is schema only, so no admin holds the owner role, and a rollback that refuses without one on purpose (as
+# sql/zella_partner_equal_owner.sql's does, ROLLBACK_NO_OWNER_ROLE) could never run. Before the rollbacks the rehearsal
+# adds one admin with obviously fake values (SEC-4) to $WORK, the database this run created (checked by its oid), and
+# never anywhere else. It says so every run. Data only: the schema snapshots don't see it.
+OWNER_ID=00000000-0000-4000-8000-00000000f00d; OWNER_EMAIL=rehearsal-owner@example.com
+if [ "$(dboid "$WORK")" != "${OIDS[$WORK]:-x}" ]; then fail "owner admin: $WORK is not the database this run created; nothing added"
+else
+  seeded=$("${P[@]}" -d "$WORK" -c "do \$\$ begin
+      if to_regclass('public.platform_admins') is null then raise notice 'ZRR_SEED none'; return; end if;
+      if exists (select 1 from public.platform_admins where role = 'zella_owner' and is_active) then raise notice 'ZRR_SEED has'; return; end if;
+      if to_regclass('auth.users') is not null then
+        -- an invited account that has never signed in, which production accepts as a new admin without a verified
+        -- identity (ADMIN_EMAIL_NOT_CONFIRMED, sql/zella_review_sql_fixes.sql); its email confirmed for the older rule
+        insert into auth.users (id, email, email_confirmed_at, invited_at, last_sign_in_at)
+        values ('$OWNER_ID', '$OWNER_EMAIL', now(), now(), null) on conflict do nothing;
+      end if;
+      insert into public.platform_admins (user_id, role, is_active) values ('$OWNER_ID', 'zella_owner', true);
+      raise notice 'ZRR_SEED added';
+    end \$\$" 2>&1)
+  case "$seeded" in
+    *"ZRR_SEED added"*) echo "SEED one fake owner admin ($OWNER_EMAIL, role zella_owner) in this run's own copy $WORK, so a rollback that needs an owner admin can run (SEC-4: fake values; data only)" ;;
+    *"ZRR_SEED none"*) echo "SEED not needed: this run's copy has no platform_admins table" ;;
+    *"ZRR_SEED has"*) echo "SEED not needed: this run's copy already has an active owner admin" ;;
+    *) fail "owner admin: could not be added to $WORK: $(echo "$seeded" | grep -m1 ERROR)" ;;
+  esac
 fi
 
 # ---- rollback, newest first ---------------------------------------------------------------------------------------

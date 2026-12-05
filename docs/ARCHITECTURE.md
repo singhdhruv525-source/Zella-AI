@@ -3452,7 +3452,8 @@ Zella Voice is built in phases. Each phase follows the same safety pattern:
   from `docs/admin/deploy-order.txt` (every pending file exactly once; applied files are in `sql/MANIFEST`, files from
   before the baseline in `docs/admin/before-baseline.txt`), builds production on its own isolated databases, applies
   each file in a read committed transaction and again (DB-2), runs the security suite on the result against the same
-  suite on production, rolls everything back newest first checking the schema after each rollback against the state
+  suite on production, adds one fake owner admin to its own copy (a rollback may refuse on purpose without one; printed
+  as SEED), rolls everything back newest first checking the schema after each rollback against the state
   before that file (DB-4; only what a rollback keeps on purpose, declared in the order file, is left out), and applies
   everything again; it names the file, the step and the error (`docs/admin/DEPLOY_ORDER.md`, "Release rehearsal");
 - run in staging in **dry-run** mode;

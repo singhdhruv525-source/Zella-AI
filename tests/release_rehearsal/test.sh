@@ -83,6 +83,19 @@ has "NOT RUN security suite (ZRR_SECURITY=0)" && ok "clean pass: the security su
   || { bad "clean pass: the skipped security suite is not reported"; show clean; }
 cleaned "clean pass"
 
+# 7. a rollback that needs an active owner admin (as sql/zella_partner_equal_owner.sql's does) on a copy with no data:
+# the rehearsal adds one fake owner admin to its own copy before the rollbacks, says so, and the rollback runs
+rehearse owner_admin
+if [ "$CODE" = 0 ] && has "SEED one fake owner admin (rehearsal-owner@example.com, role zella_owner) in this run's own copy" \
+   && has "PASS zrrfx_owner_rule: rollback exact" && has "PASS zrrfx_owner_rule: second run of the rollback" && has "RESULT: PASSED"; then
+  ok "owner admin: a fake owner admin is added to the run's own copy before the rollbacks, said every run, and the rollback runs"
+else bad "owner admin: not seeded, not said, or the rollback still refused (exit $CODE)"; show owner_admin; fi
+cleaned "owner admin"
+rehearse clean
+has "SEED not needed: this run's copy has no platform_admins table" && ok "owner admin: a copy without the table gets nothing, and says so" \
+  || { bad "owner admin: the clean fixture did not say why nothing was seeded"; show clean; }
+cleaned "owner admin, no table"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
