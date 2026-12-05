@@ -62,6 +62,14 @@ enforce false
 
 # no number to forward to (D-126): the polite end, one urgent alert a day
 fallback "$A" ""
+# CodeAnt on #679: one payment-stop answer for the record and the routing: while a call is being decided, the
+# business's subscription and the stop switch can't change under it (held to the end of that call's transaction)
+"${P[@]}" -c "set role service_role" -c "begin" -c "select public.zella_assistant_for_call('+15125550201', null, 'call-held-1') is not null" -c "select pg_sleep(6)" -c "commit" > /dev/null 2>&1 &
+HELD=$!; sleep 2
+SWW=$("${P[@]}" -c "set lock_timeout = '1s'" -c "update public.platform_settings set value = value where key = 'payment_stop_live'" 2>&1 | grep -c "lock timeout")
+SUBW=$("${P[@]}" -c "set lock_timeout = '1s'" -c "update public.subscriptions set past_due_since = past_due_since where business_id = '$A'" 2>&1 | grep -c "lock timeout")
+wait $HELD
+[ "$SUBW/$SWW" = "1/1" ] && ok "while a call is decided, its business's subscription and the stop switch wait for it (one answer for record and route)" || bad "held: subscription $SUBW switch $SWW"
 R=$(call +15125550201 call-nonum-1)
 [ "$(js outcome "$R")/$(js reason "$R")" = "closed/payment_stopped" ] && [ "$(gate "$A" reason)" = no_number_to_forward_to ] && ok "no number: the call ends politely (closed)" || bad "no number: $R"
 [ "$(q "select outcome from public.assistant_deliveries where provider_call_id = 'call-nonum-1'")" = closed_payment ] && ok "recorded as closed_payment" || bad "closed delivery"
