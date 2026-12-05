@@ -16,6 +16,9 @@
 --      authorization checks it asks the switch, under the switch's own lock taken shared (a switch change waits for
 --      it); while off it refuses INVITE_EMAILS_OFF and changes nothing (no 14 more days, no invitation limit counted).
 --      Changed in place at one fixed place; the version it replaced is archived.
+--   4. D-199 (owner, 5 Dec 2026): zella_resend_invitation then changes and counts nothing, even while on; Send again's
+--      checks, limits and re-dating run in zella_staff_invite_resend(invitation, actor, send limits), server only, which
+--      staff-invite calls right before the email (all or nothing; off: INVITE_EMAILS_OFF, nothing changed or counted).
 -- Who can do what after it: only the server runs the gate; signed in and signed out callers can't (SEC-7). The switch is
 -- turned on and off through the existing live switch functions. Send again: the same owners and admins as before, but
 -- while the switch is off it is refused and changes nothing.
@@ -43,7 +46,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f record;
   owned constant jsonb := '{
-    "public.zella_invite_email_gate(uuid,uuid)": "7bb7a7f7e9a2262a75e0f43209b30f37"
+    "public.zella_invite_email_gate(uuid,uuid)": "7bb7a7f7e9a2262a75e0f43209b30f37",
+    "public.zella_staff_invite_resend(uuid,uuid,jsonb)": "a64b14feac6e50b880cc8c823ba5c04c"
   }';
 begin
   if to_regclass('public.live_switch_catalog') is null or to_regclass('public.business_invitations') is null then
@@ -94,15 +98,18 @@ grant execute on function public.zella_invite_email_gate(uuid, uuid) to service_
 do $$
 declare
   sig constant text := 'public.zella_resend_invitation(uuid)';
-  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"a61afc7d93be7dd3fc6e24ea1c4c36e5",
-                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"b16a3b4ce5b62a500e78dc46e4e108fa",
-                               "9bac27f52a66cdc8211352dfad9d2396":"54889ce956e15a7af96728514ec1cba8",
-                               "969860489ef3702d74d58988c103af75":"b6a98fcc8d4fb380f5dca2e098382eb0"}';
+  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"72d8d381ea0a50575411dcd0ad8bbc22",
+                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"4046c1e0284549bc77c61efcb594df12",
+                               "9bac27f52a66cdc8211352dfad9d2396":"8b2784077dd6906ed3be668af5e54171",
+                               "969860489ef3702d74d58988c103af75":"f4b829df83ca6d2ae3c2dda6797c5fa1"}';
   anchor constant text := $line$  if i.status not in ('pending', 'sent', 'failed', 'expired')$line$;
   gate constant text := $gate$  /* zella_invite_email_gate (D-187): while invitation emails are off, Send again changes nothing. The switch's own lock,
      shared: a switch change waits for this resend, and this read sees one that committed first (CodeAnt on #704) */
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
   if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then raise exception 'INVITE_EMAILS_OFF'; end if;
+  /* D-199: Send again's limits and re-dating moved to zella_staff_invite_resend, which staff-invite runs right before the
+     email; this call changes and counts nothing */
+  return;
 $gate$;
   current_def text := pg_get_functiondef(to_regprocedure(sig));
   current_md5 text := md5(current_def);
@@ -123,7 +130,51 @@ begin
   execute new_def;
 end $$;
 
+
+-- 4. D-199 (owner, 5 Dec 2026): Send again from the business app runs here, server only, called by staff-invite right
+-- before the email: the actor's role in the invitation's own business (TEN-3), the invitation's status, the switch
+-- under its own lock taken shared (a switch change waits; off: INVITE_EMAILS_OFF), the 10 minute wait, the business's
+-- invitation limits (as zella_resend_invitation counted them) and staff-invite's email limits (p_send_limits, its
+-- SEND_LIMITS as [key, max, seconds]), then the re-dating. Any refusal changes and counts nothing (the counters roll
+-- back with it), so a Send again while emails are off changes nothing, even when they go off after the press (D-187).
+-- Answers ok or a stable code (DB-12).
+create or replace function public.zella_staff_invite_resend(p_invitation uuid, p_actor uuid, p_send_limits jsonb)
+returns text language plpgsql security definer set search_path = public as $$
+declare i public.business_invitations; v_role text; l jsonb;
+begin
+  select * into i from public.business_invitations where id = p_invitation for update;
+  if i.id is null then return 'NOT_FOUND'; end if;
+  select m.role into v_role from public.business_members m
+   where m.business_id = i.business_id and m.user_id = p_actor and m.status = 'active';
+  if v_role is null or v_role not in ('owner', 'admin') or i.role = 'owner' then return 'NOT_ALLOWED'; end if;
+  if i.role = 'admin' and v_role <> 'owner' then return 'ONLY_OWNER_CAN_INVITE_ADMIN'; end if;
+  if i.status not in ('pending', 'sent', 'failed', 'expired') then return 'CANNOT_RESEND'; end if;
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then
+    return 'INVITE_EMAILS_OFF';
+  end if;
+  if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then return 'RESEND_TOO_SOON'; end if;
+  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
+     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
+    raise exception 'TOO_MANY_INVITES';
+  end if;
+  for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
+    if not public.zella_rate_limit(l ->> 0, (l ->> 1)::integer, (l ->> 2)::integer) then raise exception 'TOO_MANY_EMAILS'; end if;
+  end loop;
+  update public.business_invitations set status = 'pending', reminder_count = 0, last_reminded_at = null, last_error = null,
+    invited_at = now(), expires_at = now() + interval '14 days', updated_at = now() where id = i.id;
+  return 'ok';
+exception when raise_exception then
+  if sqlerrm in ('TOO_MANY_INVITES', 'TOO_MANY_EMAILS') then return sqlerrm; end if;
+  raise;
+end $$;
+revoke all on function public.zella_staff_invite_resend(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.zella_staff_invite_resend(uuid, uuid, jsonb) to service_role;
+
 do $$ begin
+  if md5(pg_get_functiondef('public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure)) <> 'a64b14feac6e50b880cc8c823ba5c04c' then
+    raise exception 'VERSION_MISMATCH: zella_staff_invite_resend after the change is not this file''s version';
+  end if;
   if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then
     raise exception 'VERSION_MISMATCH: zella_invite_email_gate after the change is not this file''s version';
   end if;

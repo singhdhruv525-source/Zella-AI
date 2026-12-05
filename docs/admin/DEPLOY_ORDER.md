@@ -593,8 +593,11 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
    `INVITE_EMAILS_OFF` and changes nothing). It accepts production's version and the versions `zella_date_cosmetics.sql`
    and `zella_invitation_resend_authorization.sql` make (alone or both), so apply those two first when they are approved;
    applied after this file they refuse (VERSION_MISMATCH, nothing changes) until their guards are rebuilt. From this step
-   the business app's Send again refuses while the switch is off, so deploy the web build (step 3) soon after: until then
-   the Team page shows the refusal as an error message.
+   `zella_resend_invitation` changes nothing (D-199): Send again's checks, limits and re-dating move to the new server
+   only `zella_staff_invite_resend`, which the new `staff-invite` calls. So deploy `staff-invite` (step 2) and the web
+   build (step 3) right after: until then the old Team page's Send again re-dates nothing. If
+   `zella_date_cosmetics.sql` is applied later, its business day limit (`zella_rate_limit_day`) belongs in
+   `zella_staff_invite_resend` too.
 2. Deploy `staff-invite` and `owner-provision-business` together. From then on no business invitation is emailed while
    the switch is off: Finish setup still switches the business on, the invitation is saved, not emailed, and a dry run
    is recorded (D-145). Deployed before step 1, every business invitation answers that the switch couldn't be checked

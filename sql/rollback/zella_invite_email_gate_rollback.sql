@@ -35,10 +35,10 @@ end $$;
 do $$
 declare
   sig constant text := 'public.zella_resend_invitation(uuid)';
-  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"a61afc7d93be7dd3fc6e24ea1c4c36e5",
-                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"b16a3b4ce5b62a500e78dc46e4e108fa",
-                               "9bac27f52a66cdc8211352dfad9d2396":"54889ce956e15a7af96728514ec1cba8",
-                               "969860489ef3702d74d58988c103af75":"b6a98fcc8d4fb380f5dca2e098382eb0"}';
+  versions constant jsonb := '{"bc0872cbffde6dc83f1bb89943aef9bf":"72d8d381ea0a50575411dcd0ad8bbc22",
+                               "a0c7a9e4e89dbbe930f0b1a1aa41781b":"4046c1e0284549bc77c61efcb594df12",
+                               "9bac27f52a66cdc8211352dfad9d2396":"8b2784077dd6906ed3be668af5e54171",
+                               "969860489ef3702d74d58988c103af75":"f4b829df83ca6d2ae3c2dda6797c5fa1"}';
   a record;
 begin
   if to_regclass('public.zella_function_archive') is null then return; end if;
@@ -53,6 +53,14 @@ begin
   end if;
   delete from public.zella_function_archive where migration = 'zella_invite_email_gate' and signature = sig;
 end $$;
+-- D-199: the server step this file added (refused if changed since)
+do $$ begin
+  if to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)'))) <> 'a64b14feac6e50b880cc8c823ba5c04c' then
+    raise exception 'ROLLBACK_DRIFT: zella_staff_invite_resend is not the version sql/zella_invite_email_gate.sql installed';
+  end if;
+end $$;
+drop function if exists public.zella_staff_invite_resend(uuid, uuid, jsonb);
 drop function if exists public.zella_invite_email_gate(uuid, uuid);
 do $$ begin
   if to_regclass('public.live_switch_catalog') is not null then

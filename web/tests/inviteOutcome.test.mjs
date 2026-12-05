@@ -169,3 +169,14 @@ test("D-187: Business onboarding opens the shared off pop-up for a held answer",
   assert.match(read("business/PeopleTab.jsx"), /<EmailsOffPopup /);
   assert.match(read("business/EmailsOffPopup.jsx"), /emailsOffPopup\(/);
 });
+
+// D-199 (owner, 5 Dec 2026): the Team page's Send again is one request to staff-invite (resend: true); its checks,
+// limits and re-dating run on the server right before the email, and a held answer opens the off pop-up
+test("D-199: Team page Send again calls only staff-invite, and a held answer opens the pop-up", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../src/BusinessAccess.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /rpc\("zella_resend_invitation"/);
+  assert.match(page, /sendInvitationEmail\(invite\.id, true\)/);
+  assert.match(page, /resend: true/);
+  assert.match(page, /result\?\.emailsOff === true\) \{ setModal\(\{ kind: "emailsOff", invite \}\)/);
+});

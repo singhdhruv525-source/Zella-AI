@@ -5,7 +5,8 @@
 // the invitation is finished atomically by zella_staff_invite_finalize and acceptance needs a session signed in
 // through an email link (sql/zella_invitation_hardening.sql). Deploy that SQL before this function.
 //
-//   POST { invitationId }   (signed in; the caller must be an active owner or admin of that business)
+//   POST { invitationId, resend? }   (signed in; the caller must be an active owner or admin of that business;
+//   resend: true is Send again, D-199: its checks, limits and re-dating run in zella_staff_invite_resend before the email)
 //   -> { sent: true, existingAccount: boolean }
 //
 // verify_jwt is off for the same reason as owner-provision-business: the function checks the caller's token itself.
@@ -65,6 +66,9 @@ Deno.serve(withCors(async (req: Request) => {
   body = obj;
   const invitationId = typeof body?.invitationId === "string" ? body.invitationId : "";
   if (!UUID_RE.test(invitationId)) return respond({ error: "Invalid request" }, 400);
+  // D-199: Send again from the Team page (true only; anything else is a first send)
+  if (body.resend !== undefined && typeof body.resend !== "boolean") return respond({ error: "Invalid request" }, 400);
+  const resend = body.resend === true;
 
   const admin = createClient(supabaseUrl, serverSecretKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const publicClient = createClient(supabaseUrl, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -113,12 +117,14 @@ Deno.serve(withCors(async (req: Request) => {
       return data as { live: boolean };
     },
     appUrlSet: () => appUrl !== "",
+    // D-199: Send again's server step (zella_staff_invite_resend, server only)
+    resendStep: (id, actorId, limits) => rpcText(admin, "zella_staff_invite_resend", { p_invitation: id, p_actor: actorId, p_send_limits: limits }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };
 
   try {
-    const result = await sendInvitation(deps, user.id, invitationId);
+    const result = await sendInvitation(deps, user.id, invitationId, resend);
     if (result.status >= 500) console.error("staff-invite failed", invitationId, result.body.error);
     return respond(result.body, result.status);
   } catch (e) {
