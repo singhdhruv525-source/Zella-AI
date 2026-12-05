@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
-import { canEndSupportAccess, endedMessage, loadProblem, msUntilNextEnd, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
 
 // Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
 // for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
@@ -24,16 +24,17 @@ export default function SupportAccessPanel({ w }) {
   const state = useAsync(() => loadGrants(w.id), [w.id]);
   const [ending, setEnding] = useState(null);
   const [done, setDone] = useState("");
-  const [now, setNow] = useState(() => Date.now());
   const may = canEndSupportAccess(w.role);
-  // the words follow the clock: when an open grant reaches its end time, it reads as ended by itself (UX-1)
+  // the server's state stands (UX-1): when an open grant should end by itself, the page asks the server again, so it
+  // never keeps saying "Open now" after the database ended it, and this device's clock never ends it early
+  const { data, reload } = state;
   useEffect(() => {
-    const wait = msUntilNextEnd(state.data, now);
+    const wait = nextCheckIn(data);
     if (wait === null) return undefined;
-    const t = setTimeout(() => setNow(Date.now()), Math.min(wait + 500, 2_147_000_000));
+    const t = setTimeout(() => reload(), Math.min(wait, 2_147_000_000));
     return () => clearTimeout(t);
-  }, [state.data, now]);
-  const grants = sortGrants(state.data ?? [], now);
+  }, [data, reload]);
+  const grants = sortGrants(state.data ?? []);
   const open = grants.filter((g) => g.state === "open");
   const ended = grants.filter((g) => g.state !== "open");
   return (
@@ -92,7 +93,7 @@ export default function SupportAccessPanel({ w }) {
             setDone(endedMessage(data));
             state.reload();
           }}>
-          <p>Zella Voice support loses access to your account at once. Your ticket stays open, and they may ask you again if they need to.</p>
+          <p>From now on, Zella Voice support can't open anything in your account. A page they were already loading may still finish. Your ticket stays open, and they may ask you again if they need to.</p>
         </Confirm>
       )}
     </Card>

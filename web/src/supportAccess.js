@@ -4,21 +4,23 @@
 
 export const canEndSupportAccess = (role) => role === "owner" || role === "admin";
 
-// the state as of now: an open grant past its end time ended by itself, even if the list was read before that
-export function liveGrants(rows, now = Date.now()) {
-  if (!Array.isArray(rows)) return [];
-  return rows.map((g) => (g?.state === "open" && g.expires_at && Date.parse(g.expires_at) <= now ? { ...g, state: "expired" } : g));
-}
-// how long until the next open grant ends by itself (so the page can re-read its words then), or null
-export function msUntilNextEnd(rows, now = Date.now()) {
-  const ends = liveGrants(rows, now).filter((g) => g.state === "open" && g.expires_at).map((g) => Date.parse(g.expires_at) - now);
-  return ends.length ? Math.min(...ends) : null;
+// The server's state stands (CodeAnt, PR #274): this device's clock can be ahead of the database, so it never turns an
+// open grant into an ended one or takes its End it now away. It only says when to ask the server again: one second after
+// the next open grant should end, or every 30 seconds while the server still says open after that time. null when
+// nothing is open.
+export const RECHECK_MS = 30_000;
+export function nextCheckIn(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return null;
+  const ends = rows.filter((g) => g?.state === "open" && g.expires_at && !Number.isNaN(Date.parse(g.expires_at))).map((g) => Date.parse(g.expires_at) - now);
+  if (!ends.length) return null;
+  const next = Math.min(...ends);
+  return next > 0 ? next + 1000 : RECHECK_MS;
 }
 
 const ORDER = { open: 0, expired: 1, closed: 1 };
-export function sortGrants(rows, now = Date.now()) {
+export function sortGrants(rows) {
   if (!Array.isArray(rows)) return [];
-  return liveGrants(rows, now).sort((a, b) => (ORDER[a.state] ?? 1) - (ORDER[b.state] ?? 1) || String(b.opened_at).localeCompare(String(a.opened_at)));
+  return [...rows].sort((a, b) => (ORDER[a.state] ?? 1) - (ORDER[b.state] ?? 1) || String(b.opened_at).localeCompare(String(a.opened_at)));
 }
 
 const LABELS = { open: "Open now", closed: "Ended", expired: "Ended by itself" };
@@ -27,7 +29,7 @@ export const stateLabel = (state) => LABELS[state] ?? "Unknown";
 // the answer of zella_support_access_close: changed true means this request ended it
 export function endedMessage(result) {
   if (!result || typeof result.changed !== "boolean") throw new Error("Zella Voice didn't confirm the change. Refresh to see whether support access ended.");
-  return result.changed ? "Support access ended. Zella Voice support can't see your account now." : "Support access had already ended. Nothing changed.";
+  return result.changed ? "Support access ended. Zella Voice support can't open anything more in your account." : "Support access had already ended. Nothing changed.";
 }
 
 const REFUSALS = [

@@ -28,7 +28,8 @@ async function context(browser, width) {
   require("fs").mkdirSync(SHOTS, { recursive: true });
   const openCount = () => Number(k.sql(`select count(*) from public.support_access_grants where business_id = '${BIZ}' and closed_at is null and expires_at > now()`));
   const browser = await k.chromium.launch();
-  for (const width of [360, 1280]) {
+  const WIDTHS = [360, 1280];
+  for (const width of WIDTHS) {
     k.check(`${width}: the business has an open grant to start from`, openCount() >= 1);
     let ctx = await context(browser, width); let p = await k.page(ctx);
     await k.signIn(p, ADMIN);
@@ -42,7 +43,8 @@ async function context(browser, width) {
     await p.waitForSelector("[role=dialog]");
     await p.waitForTimeout(600);   // the dialog has finished opening (reduced motion off)
     await p.screenshot({ path: path.join(SHOTS, `${width}-2-confirm.png`) });
-    k.check(`${width}: the confirm says what ending it does`, await p.isVisible("text=loses access to your account at once"));
+    k.check(`${width}: the confirm says what ending it does`, await p.isVisible("text=can't open anything in your account")
+      && await p.isVisible("text=A page they were already loading may still finish"));
     await p.locator("[role=dialog] button:has-text('End it now')").click();
     await p.waitForSelector("text=Support access ended.");
     await p.screenshot({ path: path.join(SHOTS, `${width}-3-ended.png`), fullPage: true });
@@ -58,8 +60,8 @@ async function context(browser, width) {
     k.check(`${width}: a manager can't open the page and sees no End it now`, !(await p.isVisible("button:has-text('End it now')")));
     await p.screenshot({ path: path.join(SHOTS, `${width}-4-manager.png`), fullPage: true });
     await ctx.close();
-    // another open grant for the next width (fixture only, on the isolated database)
-    k.sql(`insert into public.support_access_grants (business_id, ticket_id, areas, reason, opened_by, opened_at, expires_at)
+    // another open grant for the next width only (fixture, on the isolated database); none is left after the last one
+    if (width !== WIDTHS[WIDTHS.length - 1]) k.sql(`insert into public.support_access_grants (business_id, ticket_id, areas, reason, opened_by, opened_at, expires_at)
            select business_id, ticket_id, areas, reason, opened_by, now() - interval '10 minutes', now() + interval '110 minutes'
            from public.support_access_grants where business_id = '${BIZ}' order by opened_at desc limit 1`);
   }

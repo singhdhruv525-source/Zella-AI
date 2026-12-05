@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canEndSupportAccess, endedMessage, liveGrants, loadProblem, msUntilNextEnd, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
+import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
 
 // M14 "End it now" (D-93): owners and admins end Zella Voice support access. The words must never say it ended unless
 // the server said it changed, and a failed load must never read as "no access".
@@ -26,7 +26,7 @@ test("every state has a word (UX-14); an unknown state is never shown as open", 
   assert.equal(stateLabel("weird"), "Unknown");
 });
 test("success words follow what the server changed (UX-2, NN-11)", () => {
-  assert.equal(endedMessage({ changed: true }), "Support access ended. Zella Voice support can't see your account now.");
+  assert.equal(endedMessage({ changed: true }), "Support access ended. Zella Voice support can't open anything more in your account.");
   assert.equal(endedMessage({ changed: false }), "Support access had already ended. Nothing changed.");
   assert.throws(() => endedMessage(null));
   assert.throws(() => endedMessage({}));
@@ -45,19 +45,23 @@ test("a failed load is never an empty list", () => {
   for (const p of [loadProblem({ code: "PGRST202" }), loadProblem({ message: "MFA_REQUIRED" }), loadProblem({ message: "x" })]) assert.ok(p.text.length > 10);
 });
 
-// CodeAnt (PR #274): the list is read once, so a grant that ends by itself while the page stays open must not still say
-// "Open now" or offer End it now (UX-1). The page re-reads its words at the next end time.
-test("an open grant past its end time reads as ended by itself, without a new load", () => {
+// CodeAnt (PR #274, two rounds): the list is read once, so a grant that ends by itself while the page stays open must not
+// keep saying "Open now" (UX-1); and the device clock never decides it, because it can be ahead of the database. The
+// server's state stands: the page asks the server again when the next open grant should end, and again every 30
+// seconds while the server still says open after that time.
+test("the server's state stands; the page asks the server again when an open grant should end", () => {
   const now = Date.parse("2026-12-05T12:00:00Z");
   const rows = [
     { id: "a", state: "open", opened_at: "2026-12-05T09:59:00Z", expires_at: "2026-12-05T11:59:00Z" },
     { id: "b", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: "2026-12-05T13:00:00Z" },
     { id: "c", state: "closed", opened_at: "2026-12-05T08:00:00Z", expires_at: "2026-12-05T10:00:00Z" },
   ];
-  assert.deepEqual(liveGrants(rows, now).map((r) => `${r.id}:${r.state}`), ["a:expired", "b:open", "c:closed"]);
-  assert.deepEqual(sortGrants(rows, now).map((r) => r.id), ["b", "a", "c"]);
+  // a is past its end on this device's clock, but the server said open: it stays open, with End it now
+  assert.deepEqual(sortGrants(rows).map((r) => `${r.id}:${r.state}`), ["b:open", "a:open", "c:closed"]);
   assert.equal(rows[0].state, "open", "the loaded rows are not changed");
-  assert.equal(msUntilNextEnd(rows, now), 60 * 60 * 1000);
-  assert.equal(msUntilNextEnd([rows[0], rows[2]], now), null);
-  assert.deepEqual(liveGrants(null, now), []);
+  assert.equal(nextCheckIn(rows, now), 30_000, "past its end here but open on the server: ask again in 30 seconds");
+  assert.equal(nextCheckIn([rows[1], rows[2]], now), 60 * 60 * 1000 + 1000, "one second after the next end time");
+  assert.equal(nextCheckIn([rows[2]], now), null, "nothing open: nothing to ask");
+  assert.equal(nextCheckIn(null, now), null);
+  assert.equal(nextCheckIn([{ id: "d", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: null }], now), null);
 });
