@@ -162,9 +162,9 @@ async function shot(page, look, width, state, axeSource) {
       check(`${tag}: Pay now opens its own page in the CRM: the address, the shell kept, a way back, the title`,
         new URL(a.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await a.page.isVisible(".ba-content") && (await a.page.locator(".ba-topbar, header, #ba-sidebar").count()) > 0
         && await a.page.isVisible(".zpay-route-crumbs a:has-text('Billing and subscription')") && (await a.page.locator("#zpay-route-title").innerText()) === "Pay for your plan");
-      await a.page.waitForSelector(".zgc-summary:has-text('Your Pro plan')", { timeout: 5000 }).catch(() => {});
+      await a.page.waitForSelector(".zgc-summary:has-text('Your Core plan')", { timeout: 5000 }).catch(() => {});
       check(`${tag}: no invoice number is shown on the pay page (it stays in the PDF); the summary says the plan and what it covers`,
-        !/ZV-\d/.test(await a.page.locator(".ba-content").innerText()) && (await a.page.locator(".zgc-receipt, .zgc-summary").first().innerText().catch(() => "")).includes("Your Pro plan")
+        !/ZV-\d/.test(await a.page.locator(".ba-content").innerText()) && (await a.page.locator(".zgc-receipt, .zgc-summary").first().innerText().catch(() => "")).includes("Your Core plan")
         && (await a.page.locator(".ba-content").innerText()).includes("Nov 20 to Nov 30"));
       check(`${tag}: the glass checkout for the invoice, the amount from the server`, (await a.page.locator(".zgc-total strong").innerText()) === "$239");
       check(`${tag}: Stripe's hosted page isn't offered while the checkout works, and no PDF for an open invoice without one`,
