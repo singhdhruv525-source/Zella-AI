@@ -30,14 +30,16 @@ history.
   notifications while developing or testing.
 - **Say which kind of test proved something:** automated local, staging, or real provider. Never say "everything is
   fixed" or "production-ready" unless the evidence supports it (`NN-11`).
-- **Every change goes through a pull request** that CodeRabbit reviews. The owner has allowed Claude to merge once the
-  review is clean and the tests pass ("if it needs to be merged you can merge"; `NN-5`). **Claude fixes every CodeRabbit finding
-  itself** (owner, 25 Nov 2026), resolves the fixed threads, requests a new review, and merges only when every merge
-  condition holds: CodeRabbit's check a success on the final head, no new comments, no unresolved threads, a clean merge
-  state. Nobody needs to tick "Fix comments". **The last review before a merge is a full review** ("@coderabbitai full
-  review", owner, 25 Nov 2026: "make sure coderabbit review everything"): an incremental review only reads commits it
-  hasn't seen, so after merges of main it can cover a few files of a large pull request. The owner has two CodeRabbit
-  seats, so up to two reviews run at once.
+- **Every change goes through a pull request** that the code reviewer reviews. **Since 5 Dec 2026 the reviewer is
+  CodeAnt AI** (a GitHub app the owner bought; D-122, assessment in `docs/admin/CODEANT_ASSESSMENT.md`). It replaced
+  CodeRabbit, whose organization the owner deleted; `.coderabbit.yaml` stays in the repo, unused, until the owner asks to
+  remove it. The review rules live in `.codeant/review.json` (carried over from `.coderabbit.yaml`). A review is requested
+  by commenting `@codeant-ai: review` on the pull request (the form CodeAnt's docs give; confirm it on the first pull
+  request). The owner has allowed Claude to merge once the review is clean and the tests pass ("if it needs to be
+  merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
+  threads, requests a new review, and merges only when every merge condition holds: the reviewer's check a success on the
+  final head, no new comments, no unresolved threads, a clean merge state. **The last review before a merge covers the
+  final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
@@ -463,9 +465,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 <!-- coderabbit-ai-generated-section:v1:44475789537561584405377fe5587ab23fd1313fd118d63234da08006668f4bd -->
 
-**Plan changes for a business paying through Stripe (pending owner decision).** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
+**Plan changes for a business paying through Stripe (pending owner decision).** **Superseded on 4 Dec 2026 by `sql/zella_plan_step_guard.sql` (never apply `sql/zella_stripe_plan_guard.sql`: it and `sql/zella_plan_catalog_lock.sql` refuse each other; apply `sql/zella_plan_step_guard.sql`, step 9a, instead); the same refusal, STRIPE_PLAN_MANAGED, now also covers Custom requests and their approval.** The proposed `sql/zella_stripe_plan_guard.sql` blocks new local plan versions for current Stripe subscriptions and preserves retries. The Billing tab and Plan & pricing step honor the guard. The existing Stripe workflow expects an already saved target version. Before payments go live, confirm the block or design a draft target for Stripe preview and confirmation. Apply the approved guard before deploying the web changes.
 
-**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
+**Custom minimum (owner, 4 Dec 2026, PR #227):** the price list's rule, checked against the business's size: at least 10 users AND (4 or more locations OR 3,000 or more minutes a month). Users and locations count as the greater of the figure stated and what the business has today (server actuals); minutes a month are the requester's own estimate (no actual exists). `zella_plan_evaluate_internal` (`custom_below_minimum`) and `options.custom.eligibility.rule` ("min_users and (min_locations or min_minutes)") in `sql/zella_plan_step_guard.sql`, and the Custom card ("For 10+ users, with 4+ locations or 3,000+ minutes/month.") say the same. Was built as (10 users AND 4 locations) OR 3,000 minutes.
+
+**Operational notes from CodeRabbit's review of PR #156 (30 Nov 2026, minor, fail safe):** (1) (now `sql/zella_plan_step_guard.sql`, which supersedes the guard) rolling back `sql/zella_stripe_plan_guard.sql` on its own, while the web app that reads `stripe_managed` stays deployed, makes the Plan & pricing step read only for every business (including new ones), so roll the web app back first, or apply the guard again; (2) with `sql/zella_business_staff_notes.sql` applied, `zella_export_tables()` has a new fingerprint, so re-running `sql/zella_business_export.sql` or its rollback refuses (VERSION_MISMATCH) until the staff notes rollback has run first; both fail closed and never expose notes.
 
 **Who may change a business's plan (CodeRabbit security finding on PR #158, 30 Nov 2026, minor; owner: track it in
 `docs/GO_LIVE.md` and decide before go-live).** The Plan & pricing step opens only with `businesses.manage`, but
@@ -488,6 +492,13 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
+
+- **Code review moves to CodeAnt AI (owner, 5 Dec 2026, D-122):** the owner deleted the CodeRabbit organization and
+  bought CodeAnt AI as the pull request reviewer. The rules from `.coderabbit.yaml` (path instructions, the
+  `BACKEND_SCHEMA.md` rule, the test-database exception for live flags from #237, the legal-hold guarantees D-111 and
+  D-118) are carried over to `.codeant/review.json`. `.coderabbit.yaml` is kept, unused, until the owner asks to remove
+  it. Vendor assessment (`VEN-6`, `PRV-8`, `PRV-10`): `docs/admin/CODEANT_ASSESSMENT.md`; sub-processor list:
+  `docs/ARCHITECTURE.md` §39. The entries below that name CodeRabbit describe how reviews worked before 5 Dec 2026.
 
 - **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
@@ -637,6 +648,11 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
+  existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
+  a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
+  out or says which was wrong. The database checks the match, never the model. Otherwise the message becomes a new,
+  separate contact labeled with what the caller said, for staff to link. Not built yet: its own pull request.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -713,6 +729,9 @@ most often needed:
   moved: the answer rate note (`answerRateNote`, never 100% without a rate) is on Calls' inbound tile, and Missing
   routing (`zella_admin_routing_missing`, `routingEmptyWords`) is a list on Receptionists. The setup saves turn the
   industry launch gate's refusals into words (`setup_saves.ts`, `industryGateWords`).
+- **Legal hold and Vapi deletions (owner, 4 Dec 2026; replaces CodeRabbit PR #220):** the hold always wins. Placing it cancels at once the business's queued Vapi deletions, its failed ones and those whose current attempt the worker claimed but never let go (a claim is not a send: the worker asks the database right before each request, and a row it let go can still be unsent). A deletion in sending that the worker let go may have been sent: it is not cancelled, an urgent alert tells a person it may have been sent, its result is recorded, and it is marked held, so a failed answer is cancelled, also after the release (review 6201847052). Only attempts the worker let go, or a failure it recorded, use up a deletion's 10 attempts (a claim that stopped before uses none; a row the worker can't send, an unsupported provider, kind or id, records a failure each time and so ends as a dead letter after 10, never let go); and the tenth failed one makes a dead letter with an alert, never a stranded row (only a Zella Voice owner puts it back, D-118; a tenth failure the earlier code left as failed becomes one when the file is applied); the worker is let go only for its current claim, so one whose claim was taken over never sends a second request; a business already on hold when the file is applied gets the same urgent may-have-been-sent alert for its rows in sending; the new worker is deployed first and the file at least 10 minutes later, so the earlier worker never runs with it; a row the hold left in flight is never let go again by the worker, also after the release; one unclear provider answer never blocks a hold. Built in `sql/zella_legal_hold_deletions.sql` (built, not applied). What happens to recordings whose deletion was cancelled after a hold is released is a person's decision, never automatic.
+- **Legal hold, the window before a request to Vapi (owner decision D-111, 5 Dec 2026):** accepted. A deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release. Recorded in `sql/zella_legal_hold_deletions.sql` (built, not applied).
+- **Stuck call deletions (owner decision D-118, 5 Dec 2026):** Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off
   (send_invoice) A2, A3, B1 and C1 say an invoice is emailed and never promise a card charge (`docs/BILLING_EMAILS.md`).
@@ -930,8 +949,9 @@ most often needed:
   A3, A4, A6, B1, C1, C2, C3, D1, H2) are released once they use these fields; building that is legal launch
   blocker 22. B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry or remove the template. Recorded in the legal drafts (Terms 9.5, Privacy Policy 3.1 and 10, DPA Annex 3, Trust overview 5).
 
-- **Full review before every merge (owner, 25 Nov 2026):** "make sure coderabbit review everything". The last review
-  before a merge is a full review of the final head ("@coderabbitai full review"), because an incremental review reads
+- **Full review before every merge (owner, 25 Nov 2026; the reviewer is CodeAnt AI since 5 Dec 2026, D-122):** "make sure coderabbit review everything". The last review
+  before a merge is a review of the final head (today `@codeant-ai: review`, posted only by the owner; CodeRabbit's old
+  command was "@coderabbitai full review"), because an incremental review reads
   only commits it hasn't seen. `NN-5`, architecture §23.1.
 - **Wording pass, admin and CRM (owner, 25 Nov 2026):** the owner approved every item of the admin and CRM page audits,
   "yes to all A and C" (A1 to A59, C1 to C51). The wording items are built in one pull request (admin A2 to A5, A14 to
@@ -1266,7 +1286,7 @@ most often needed:
 - **Contact lookup privacy (Lane B, COM-29, 16 Nov 2026):** comms.manage only, one business, at least 4 digits or a
   full email, a reason, masked results (last 4 digits), every lookup audited. Default, owner can change.
 
-- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+- **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
   `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
@@ -1311,7 +1331,7 @@ most often needed:
   for the offer. Refused while it has payment or billing records: how long those are kept after deletion is an owner
   and legal decision not taken. Provider copies: numbers must be released first; deleting Vapi assistants or call
   recordings at Vapi isn't built.
-- **CodeRabbit review routine (owner, 17 Nov 2026):** CodeRabbit reviews a PR in full once, when it opens. Later
+- **CodeRabbit review routine (owner, 17 Nov 2026; replaced 5 Dec 2026 by CodeAnt AI, D-122):** CodeRabbit reviews a PR in full once, when it opens. Later
   pushes (merges of main, fixes) are reviewed only when someone comments `@coderabbitai review`, and the author must
   request that review on the final head before merging: no PR merges without a CodeRabbit success on its final changes.
   `docs/BACKEND_SCHEMA.md` is not reviewed, because it is generated; it shows only what is live and is regenerated with
@@ -1470,7 +1490,7 @@ Waiting on the owner:
   can't take files of about 200 KB. For large files, give the owner a single SQL file to run in the SQL editor.
 - **GitHub GraphQL is blocked here.** Use the REST API through `gh api` (create PRs with `gh api repos/.../pulls`,
   merge with `gh api -X PUT .../pulls/N/merge`).
-- **CodeRabbit is limited to roughly 4–8 reviews an hour.** Batch changes rather than pushing many small commits.
+- **CodeRabbit (the reviewer until 5 Dec 2026) was limited to roughly 4–8 reviews an hour.** Batch changes rather than pushing many small commits.
 - **The isolated test database stops when the worker restarts.** Start it again before running tests.
 - **CodeRabbit's "Fix comments" can push commits to the PR branch.** In PR #57 it applied changes that had been held
   for the owner (a new migration and a live call-handling change). Read every bot commit and run the tests before
