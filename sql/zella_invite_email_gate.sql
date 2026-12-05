@@ -47,7 +47,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_invite_email_gate(uuid,uuid)": "7bb7a7f7e9a2262a75e0f43209b30f37",
-    "public.zella_staff_invite_resend(uuid,uuid,jsonb)": "a64b14feac6e50b880cc8c823ba5c04c"
+    "public.zella_staff_invite_resend(uuid,uuid,jsonb)": "315b080ec6b9ba43e0ddb1c5b4ebfc0b"
   }';
 begin
   if to_regclass('public.live_switch_catalog') is null or to_regclass('public.business_invitations') is null then
@@ -141,7 +141,7 @@ end $$;
 -- user id), never a value from a request body (TEN-4).
 create or replace function public.zella_staff_invite_resend(p_invitation uuid, p_actor uuid, p_send_limits jsonb)
 returns text language plpgsql security definer set search_path = public as $$
-declare i public.business_invitations; v_role text; l jsonb;
+declare i public.business_invitations; v_role text; l jsonb; v_day boolean;
 begin
   select * into i from public.business_invitations where id = p_invitation for update;
   if i.id is null then return 'NOT_FOUND'; end if;
@@ -155,8 +155,15 @@ begin
     return 'INVITE_EMAILS_OFF';
   end if;
   if i.status = 'sent' and i.invited_at is not null and i.invited_at > now() - interval '10 minutes' then return 'RESEND_TOO_SOON'; end if;
-  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
-     or not public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400) then
+  -- the day limit on the business's own day once zella_date_cosmetics.sql gives zella_rate_limit_day (as its
+  -- zella_resend_invitation does), until then the rolling day production's does (CodeAnt on #704)
+  if to_regprocedure('public.zella_rate_limit_day(text,integer,uuid)') is not null then
+    -- called by name at run time: the helper may not exist when this function is made
+    execute 'select public.zella_rate_limit_day($1, 60, $2)' into v_day using 'invite:business:' || i.business_id::text || ':d', i.business_id;
+  else
+    v_day := public.zella_rate_limit('invite:business:' || i.business_id::text || ':d', 60, 86400);
+  end if;
+  if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600) or not v_day then
     raise exception 'TOO_MANY_INVITES';
   end if;
   for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
@@ -173,7 +180,7 @@ revoke all on function public.zella_staff_invite_resend(uuid, uuid, jsonb) from 
 grant execute on function public.zella_staff_invite_resend(uuid, uuid, jsonb) to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure)) <> 'a64b14feac6e50b880cc8c823ba5c04c' then
+  if md5(pg_get_functiondef('public.zella_staff_invite_resend(uuid,uuid,jsonb)'::regprocedure)) <> '315b080ec6b9ba43e0ddb1c5b4ebfc0b' then
     raise exception 'VERSION_MISMATCH: zella_staff_invite_resend after the change is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then

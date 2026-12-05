@@ -56,7 +56,7 @@ end $$;
 -- D-199: the server step this file added (refused if changed since)
 do $$ begin
   if to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)'))) <> 'a64b14feac6e50b880cc8c823ba5c04c' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)'))) <> '315b080ec6b9ba43e0ddb1c5b4ebfc0b' then
     raise exception 'ROLLBACK_DRIFT: zella_staff_invite_resend is not the version sql/zella_invite_email_gate.sql installed';
   end if;
 end $$;
