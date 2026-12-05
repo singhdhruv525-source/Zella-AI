@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, packAnswer, pastDueLead, stopAlert } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, stopAlert } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -106,12 +106,14 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
   // (owner decision, 27 Nov 2026)
   const openInvoices = invoices.filter((i) => i.payable);
   // paused: one alert for every reason the server's stop gives, whatever Auto pay shows (lead's review of #702, NN-6)
-  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0 });
+  // a bill listed but not payable here (payments not live) is neither "will appear" nor "pay" (CodeAnt review chat on #702)
+  const bill = openBillState(invoices);
+  const paused = stopAlert(stop, { hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" });
   // Auto pay off (main's ruling on #702): paused only from the server's stop; "pay" only with a listed bill
-  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0 })
+  const offView = apKnown && !apOn ? autopayOffView({ stop, status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now(), hasOpenBill: openInvoices.length > 0, billListed: bill === "listed" })
     : { kind: "none", alert: null, text: null };
   const nextAmount = overview?.plan?.price_cents;
-  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
+  const nextLine = active && bill === "none" && Number.isFinite(Number(nextAmount)) && !paused && offView.kind !== "pastdue" && offView.kind !== "passed"
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
@@ -149,8 +151,10 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
         {nextLine && <p className="zpay-next" role="note"><Icon name="event" size="sm" /> {nextLine}</p>}
         {paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {paused}</p>}
         {/* one alert only; with Auto pay off nothing was charged, so no "payment didn't go through" (owner MUST 3, NN-11) */}
-        {sub?.status === "past_due" && !paused && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {apOn
-          ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card."}</p>}
+        {sub?.status === "past_due" && !paused && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {bill === "payable" ? (apOn
+          ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card.")
+          // no Pay now below (not listed yet, or not payable here): never "Pay ... below" (CodeAnt review chat on #702, UX-1)
+          : apOn ? "Your card payment didn't go through." : "A payment didn't go through."}</p>}
         {cardReturned && <p className="zpay-note" role="status"><Icon name="task_alt" size="sm" /> Your card is updated.</p>}
         <div className="zpay-actions">
           <button type="button" className="ba-btn" disabled={update.busy} onClick={update.run}><Icon name="credit_card" size="sm" /> {update.busy ? "Opening Stripe…" : "Update card"}</button>

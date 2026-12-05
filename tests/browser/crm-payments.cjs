@@ -347,6 +347,17 @@ async function shot(page, look, width, state, axeSource) {
       }
     }
   }
+  // CodeAnt review chat on #702: payments not live, so the open bill is listed without Pay now. The paused alert never
+  // says the bill "will appear" (it's there) or to pay it here (UX-1, UX-10)
+  {
+    const o = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=off`, { stop: { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" } });
+    await o.page.waitForSelector(".zpay-alert", { timeout: 10000 }).catch(() => {});
+    const oa = await o.page.locator(".zpay-alert").allInnerTexts();
+    check("payments not live, bill listed without Pay now: the paused alert leaves out 'will appear' and 'pay'", oa.length === 1
+      && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. ${CALLS}`)
+      && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
+    await o.ctx.close();
+  }
   // turning Auto pay on with no saved card: the dialog offers Update card first, and nothing changes
   {
     const n = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=nocard`);

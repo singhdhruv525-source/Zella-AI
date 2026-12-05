@@ -312,7 +312,10 @@ test("the Payments panel reads the server's stop and shows one alert: paused, or
   assert.match(src, /className="zpay-alert is-danger" role="status"/, "paused: the alert pattern, danger tone");
   assert.match(src, /Your card payment didn't go through\. Pay the bill below, or update your card\./);
   assert.match(src, /past_due" && !paused && !\(apKnown && !apOn\)/, "nothing was charged with Auto pay off: no 'payment didn't go through'");
-  assert.match(src, /const paused = stopAlert\(stop, \{ hasOpenBill: openInvoices\.length > 0 \}\)/, "the paused alert for every server reason, Auto pay on, off or not known (lead's review)");
+  assert.match(src, /const paused = stopAlert\(stop, \{ hasOpenBill: openInvoices\.length > 0, billListed: bill === "listed" \}\)/, "the paused alert for every server reason, Auto pay on, off or not known (lead's review)");
+  // CodeAnt review chat on #702: "Pay ... below" only when Pay now is there; otherwise the failed charge, said once
+  assert.match(src, /bill === "payable" \? \(apOn\s*\? "Your card payment didn't go through\. Pay the bill below, or update your card\."/);
+  assert.match(src, /: apOn \? "Your card payment didn't go through\." : "A payment didn't go through\."/);
   assert.doesNotMatch(src, /offView\.alert/, "one paused alert, not one per Auto pay state");
   // paused for any reason, Auto pay on or off: the lead keeps the fact, never "renews on" a passed date or "We'll charge"
   // the card that just failed (only a paid plan bill moves the period end, sql/zella_payment_stop_renewal.sql; NN-11)
@@ -346,4 +349,31 @@ test("past due, not paused: the lead never says 'renews on' a passed date or 'We
   const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
   assert.match(src, /hasRenewalDate\(sub\)/, "the panel asks the one rule for the date");
   assert.match(src, /sub\?\.status === "past_due" && !\(apKnown && !apOn\)/, "past due with Auto pay on or not known gets its own lead before the 'We'll charge' one");
+});
+
+// CodeAnt review chat on #702 (at d3f2a5d6): a bill can be LISTED under Invoices but not payable here (payable is false
+// while payments aren't live, zella_stripe_owner_pay.sql). Then the words never say it "will appear" (it's there) and
+// never ask to pay it here (no Pay now): the sentence about the bill is left out (UX-1, UX-10). No new words.
+test("a listed bill that can't be paid here: never 'will appear' and never 'pay' (CodeAnt review chat)", async () => {
+  const { stopAlert, autopayOffView, openBillState } = await import("../src/billing/payState.js");
+  assert.equal(openBillState([{ status: "open", amount_due_minor: 23900, payable: true }]), "payable");
+  assert.equal(openBillState([{ status: "payment_failed", amount_due_minor: 23900, payable: false }]), "listed");
+  assert.equal(openBillState([{ status: "open", amount_due_minor: 0, payable: false }, { status: "paid", amount_due_minor: 0 }]), "none");
+  assert.equal(openBillState([]), "none");
+  const at = "2026-11-30T00:00:00Z", opts = { hasOpenBill: false, billListed: true };
+  assert.equal(stopAlert({ paused: true, since: at, reason: "renewal_unpaid" }, opts),
+    `Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. ${CALLS}`);
+  assert.equal(stopAlert({ paused: true, since: at, reason: "past_due" }, opts),
+    `Your payment didn't go through, so your AI receptionist and automations are paused. ${CALLS}`);
+  assert.equal(stopAlert({ paused: true, since: at }, opts), `Your AI receptionist and automations are paused until your plan bill is paid. ${CALLS}`);
+  const now = Date.parse("2027-01-06T12:00:00Z"), passed = "2027-01-05T12:00:00Z", ahead = "2027-01-09T12:00:00Z";
+  assert.equal(autopayOffView({ stop: null, status: "past_due", periodEnd: passed, now, ...opts }).text, "Your bill is past due.");
+  assert.equal(autopayOffView({ stop: { paused: false }, status: "active", periodEnd: passed, now, ...opts }).text, "Your renewal date has passed and your bill isn't paid yet.");
+  assert.equal(autopayOffView({ stop: null, status: "active", periodEnd: ahead, now, ...opts }).text, null, "ahead: only 'Your plan renews on <date>.'");
+  for (const w of [stopAlert({ paused: true, since: at, reason: "renewal_unpaid" }, opts), autopayOffView({ stop: null, status: "past_due", periodEnd: passed, now, ...opts }).text]) {
+    assert.doesNotMatch(w, /appear under Invoices|Pay (it|the bill)/);
+  }
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /billListed: bill === "listed"/, "the panel tells both the alert and the Auto pay off words");
 });
