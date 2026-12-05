@@ -64,6 +64,22 @@ q "insert into auth.users (id, email, invited_at) values ('$OI','oi@members.test
 [ "$(set_role "${U}3" "$A" "$OI" manager staff)" = OPEN_INVITATION ] && [ "$(role "$OI")" = staff/suspended ] \
   && [ "$(q "select count(*) from public.audit_logs where action = 'member.role_changed' and new_data ->> 'user_id' = '$OI'")" = 0 ] \
   && ok "an open invitation to a member who isn't active blocks the change (it would undo it), nothing written" || bad "open invitation: $(role "$OI")"
+# CodeAnt on #697 (round 15:50) said accepting never overwrites the role (ON CONFLICT DO NOTHING in
+# zella_staff_invite_binding.sql). Production's acceptance is zella_accept_staff_invitations_v2
+# (zella_invitation_hardening.sql, applied; the app calls it at sign in), which brings a member who isn't active back
+# with the invitation's role. Proved here on another member, so the guard above is needed:
+OJ=${U}9
+q "insert into auth.users (id, email, invited_at) values ('$OJ','oj@members.test',now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A','$OJ','viewer','suspended');
+   insert into public.business_invitations (business_id, email, owner_name, invited_by, status, auth_user_id, role, expires_at)
+     values ('$A','oj@members.test','Oj Test','${U}1','sent','$OJ','manager', now() + interval '7 days');
+   insert into auth.identities (user_id, provider, email, identity_data) values ('$OJ', 'email', 'oj@members.test', '{\"email\":\"oj@members.test\",\"email_verified\":true}');
+   insert into auth.sessions (id, user_id) values ('${U}8', '$OJ')" > /dev/null || bad "acceptance fixture"
+# a session that signed in by an emailed code (zella_session_proved_email)
+"${P[@]}" -c "select set_config('request.jwt.claims', '{\"sub\":\"$OJ\",\"role\":\"authenticated\",\"email\":\"oj@members.test\",\"session_id\":\"${U}8\",\"amr\":[{\"method\":\"otp\"}]}', false)" \
+  -c "set role authenticated" -c "select public.zella_accept_staff_invitations_v2()" > /dev/null 2>&1
+[ "$(role "$OJ")" = manager/active ] && ok "accepting an open invitation gives a member who isn't active the invitation's role (why the guard is needed)" \
+  || bad "acceptance overwrite: $(role "$OJ")"
 q "update public.business_invitations set expires_at = now() - interval '1 minute' where auth_user_id = '$OI'" > /dev/null
 [ "$(set_role "${U}3" "$A" "$OI" viewer staff)" = viewer ] && ok "an expired invitation doesn't block it" || bad "expired invitation"
 q "update public.business_invitations set expires_at = now() + interval '7 days', status = 'revoked' where auth_user_id = '$OI'" > /dev/null
