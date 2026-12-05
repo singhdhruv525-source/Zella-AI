@@ -2553,6 +2553,15 @@ renewal moment), so there is no second notice and never "payment failed"; a bill
 7-day early bill (D-138, G-03) extends this check when it is built. The file needs `sql/zella_stripe_owner_pay.sql`
 first: its `customer.subscription.updated` handler is the only writer of `collection_method`, so the file refuses
 (`VERSION_MISMATCH`) unless that handler is exactly owner-pay's or `zella_extra_line_money_rules.sql`'s version.
+
+**No pack purchase or auto reload while paused (D-210, D-206; `sql/zella_payment_stop_packs.sql`, built, not
+applied).** Zella Voice is prepaid, so while a business is paused for non-payment the only payments are the plan bill
+or a plan chosen to continue with. `zella_owner_pack_buy` (the purchase the owner's five argument version calls)
+refuses with `PAYMENT_REQUIRED`, before anything is recorded or sent to Stripe, and `zella_billing_maybe_reload` buys
+nothing, while the one check `zella_payment_stop` says the stop is enforced, for every reason, `renewal_unpaid`
+included (the old "subscription not active" check missed it, because the subscription stays `active`). A repeat of a
+purchase made before the pause answers with that purchase. While `payment_stop_live` is off both are only counted as a
+dry run. Paying the plan bill ends the stop and these refusals at once (`BIL-6`, `UX-3`).
 **One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
 applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
 `renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule
@@ -3695,6 +3704,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-198 | The hand edit of `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116), which only removes an AI model name, is a one-time exception to `AUT-6`, because that workflow has no source file in `n8n/src`; the held follow-up gives it one (#717). | §8, `AUT-6` |
 | D-199 | "Send again" on a staff invitation re-dates, counts limits and writes an audit row only after the final "invitation emails on" check passes, through a server-only step staff-invite calls after that check; `zella_resend_invitation` stops re-dating. Closes the D-187 gap (#704). | REQ-LC-06, `ARC-8` |
 | D-200 | Unpaid pay-as-you-go usage alone never stops a business's service; only an unpaid plan bill does (D-137); unpaid usage gets the normal unpaid-invoice reminders (#689). | §17, `BIL-6` |
+| D-210 | While a business is paused for non-payment, the server refuses add-on pack purchases and auto reload; the only payments are the plan bill or a chosen plan (D-216). Makes D-206 a server rule (`sql/zella_payment_stop_packs.sql`, #691). | §17, `BIL-6`, `UX-3` |
 
 ### 23.3 Rulebook alignment
 

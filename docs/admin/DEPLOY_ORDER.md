@@ -628,10 +628,18 @@ turns the stop on.
    `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
    so would never stop. A later file that changes the handler adds its version here.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. `sql/zella_payment_stop_packs.sql` (D-210), after step 5a. It changes `zella_owner_pack_buy(uuid,text,text)`
+   (owner-pay's `d10a9c76…` to `a76d8def…`, or stripe_packs' `ce968b09…` to `3ed9ee10…`) and
+   `zella_billing_maybe_reload(uuid,text)` (stripe_packs' `b6b17e57…` to `be5d829b…`, or money_dates' `1b77c1b9…` to
+   `ad37056b…`), each archived first; any other version refuses with `VERSION_MISMATCH`. **If
+   `sql/zella_money_dates.sql` is still not applied, apply it first:** after this file it would refuse, finding an auto
+   reload it was not written for. It takes `zella_schema_change` and then `zella_billing_chain`.
+   Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
+   the two results above.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+Rollback, newest part first (`sql/rollback/zella_payment_stop_packs_rollback.sql`, then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
