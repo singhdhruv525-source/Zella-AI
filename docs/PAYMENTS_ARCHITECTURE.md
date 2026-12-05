@@ -66,6 +66,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | International cards (27 Nov 2026) | any country, prices in USD | §6.1 | built, off |
 | P9 | packs last 90 days, no rollover | A10, §4 | built, off |
 | Refund policy (4 Dec 2026) | plan fee within 24 hours of payment; setup fee and unused packs within the same 24 hours if no work started; usage never; no 30 day guarantee | A12 | **code still has the old rules (G-08)** |
+| **Refunds are owner-run (5 Dec 2026, answering Q-7)** | "we will call the business and first retention will be done; every refund will be processed from the Zella Voice owner end from the dashboard": **no automatic refunds anywhere.** Every refund is processed by a Zella Voice owner from the admin dashboard, after a retention call. Where a design said "refunded automatically", it now raises an urgent alert and records what is owed back, and a Zella Voice owner decides | A12 | partly built (G-08, G-39) |
 | D-63 (4 Dec 2026), D-123 | everything stops at once on a failed plan payment and resumes when the current invoice is paid | A8, A9 | in review (#671 to #683) |
 | D-76, D-126 | while stopped, calls forward to the business's own number; with no number the call ends politely and Zella Voice is alerted | A8 | in review (#679) |
 | D-112, D-124, D-132 | while stopped, members can't change business data, with listed exceptions (opt-outs, paying, data requests, removing a team member) | A8 | in review (#676) |
@@ -79,7 +80,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-140 (5 Dec 2026)** | automatic payment is ON by default at onboarding; turning it off asks the owner for a reason, stored and audited; one line says why on helps: no break at renewal | A7.1 | not built (G-21) |
 | **D-141 (5 Dec 2026)** | with automatic payment off, auto reload is off too: nothing is charged automatically | A10 | not built (G-22) |
 | **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | in review with the payment stop (#671 to #691): stops on `invoice.payment_failed`; `main` still pauses after 5 days (G-07) |
-| **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill | A7.3 | not built (G-23) |
+| **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted (the automatic refund is replaced by the 5 Dec rule that refunds are owner-run: an urgent alert and a Zella Voice owner refunds it from the dashboard); the owner is emailed the new bill | A7.3 | not built (G-23) |
 | **D-144 (5 Dec 2026)** | an upgrade or a new extra line while a prepaid renewal credit is waiting is allowed, prorated and paid with the change; the change never absorbs the credit; the early bill is corrected (void and reissue if unpaid, a top-up bill if paid) | A7.3 | not built (G-23) |
 | **D-160 (5 Dec 2026)** | downgrades start only from the business's own app, effective at the next period | A11.2 | not built (G-35) |
 | **D-161 (5 Dec 2026)** | an admin-started upgrade only when the business asked; the prorated bill is paid at once by the business owner on the confirm screen (D-159); the plan changes only when paid; unpaid, the pending upgrade ends within the preview window | A11.1 | not built (G-33) |
@@ -344,8 +345,9 @@ Rules that make it safe:
 - **Auto pay turned on in the window**: an unpaid early bill is voided and its credit deleted (Stripe charges at
   renewal, D-136); a paid one stays, with its credit. **Turned off in the window**: the early bill is issued at once.
 - **Cancel at period end in the window**: void the early bill and delete its credit. A paid one is for a period
-  that never starts. **Owner decision pending (Q-7):** whether it is refunded in full outside the 24-hour plan-fee
-  rule. Until the owner decides, it raises an urgent alert and nothing is refunded automatically (G-08).
+  that never starts. **Owner, 5 Dec 2026 (Q-7):** the business gets a retention call first, and any refund is processed
+  by a Zella Voice owner from the admin dashboard. So: an urgent alert with the amount, and nothing is refunded
+  automatically (G-08).
 - **Emails.** The early bill uses the invoice email (C1) with owner-paid words; reminders at 3 days and 1 day before
   ("Pay by {date} to keep your service on"); "Paid in advance, thank you" on payment; on the renewal date, if unpaid,
   "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice. Dates on the
@@ -366,7 +368,7 @@ than an hour before renewal. A change confirmed in the last hour before renewal,
 the credit is placed, is refused (`CHANGE_AFTER_RENEWAL`, with the renewal time on the business's clock): nothing is
 queued or held, because its 15-minute quote would be stale after the renewal (D-161). The owner makes it after the
 renewal, with a new quote. (Changed 5 Dec 2026 from "made just after the renewal"; built in #708.) A downgrade or an extra line ending at
-the period end corrects the credit to the lower total, with the refund of the excess (G-08).
+the period end corrects the credit to the lower total; the excess paid raises an urgent alert for a Zella Voice owner to refund from the dashboard (G-08).
 
 **D-143: the plan change voids and reissues an unpaid early bill.**
 
@@ -389,9 +391,9 @@ sequenceDiagram
     ST-->>DB: invoice.finalized → email "Your new plan bill, it replaces the earlier one"
   else Stripe refused: v1 was paid a moment before
     ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided
-    DB->>DB: the difference: a new bill for the extra (key prepay:{sub}:{period}:diff) or a refund of the excess (key refund:{refund id}, kind plan_change)
+    DB->>DB: the difference: a new bill for the extra (key prepay:{sub}:{period}:diff) or the excess raised to a Zella Voice owner to refund (urgent alert)
   end
-  Note over DB,ST: a payment that still lands on a voided bill → refunded at once (key refund:{refund id}, kind error) + urgent alert
+  Note over DB,ST: a payment that still lands on a voided bill → urgent alert, a Zella Voice owner refunds it from the dashboard
 ```
 
 - **Never two payable bills.** The new bill is created only by the after-void step, after Stripe confirmed the void, and
@@ -400,8 +402,8 @@ sequenceDiagram
 - **Idempotent.** Each version has its own keys (`:v<n>:`); a repeated plan-change confirm finds the row already
   `replacing` and does nothing; a void retried after a lost reply reuses its key.
 - **Paid at the same moment.** Stripe refuses to void a paid invoice; the paid bill wins and only the difference moves.
-  A payment Stripe reports on a bill our record holds as void is refunded automatically and alerted (`refund:` key,
-  never blind; the refund flow of A12 with kind `error`, no owner approval needed because nothing was owed).
+  A payment Stripe reports on a bill our record holds as void raises an urgent alert with the amount; a Zella Voice
+  owner refunds it from the admin dashboard (A12). Nothing is refunded automatically (owner, 5 Dec 2026).
 - **Emails.** The new bill's email says it replaces the earlier one and gives the same renewal date; the reminders
   follow the new bill.
 
@@ -596,16 +598,18 @@ sequenceDiagram
   actor ZO as Zella Voice owner
   participant WK as billing-worker
   participant ST as Stripe
-  BO->>DB: zella_owner_refund_request (key, second confirmation) → eligibility re-checked, amount reserved
-  ZO->>DB: zella_admin_refund_decide (reason) → eligibility checked again
+  BO->>DB: asks for a refund (zella_owner_refund_request: key, second confirmation, amount reserved), or an alert asks a person
+  ZO->>BO: retention call first (owner, 5 Dec 2026)
+  ZO->>DB: zella_admin_refund_decide from the admin dashboard (reason) → the amount checked again
   DB->>DB: outbox POST /v1/refunds · key refund:{refund id}
   WK->>ST: send
   ST-->>DB: refund.created / refund.updated → settled once, ledger refund:{stripe id}
   Note over ST,DB: a refund made in Stripe's Dashboard is recorded, audited and raises an urgent alert
 ```
 
-Reserved amounts (requested, approved, sending, uncertain) count against the payment, so two requests can never refund
-more than was paid. **Gap G-08:** the code still has the 30 day guarantee, a 48 hour setup fee window and a 14 day
+**Every refund is processed by a Zella Voice owner from the admin dashboard, after a retention call (owner, 5 Dec
+2026). Nothing in the code refunds automatically.** Reserved amounts (requested, approved, sending, uncertain) count
+against the payment, so two requests can never refund more than was paid. **Gap G-08:** the code still has the 30 day guarantee, a 48 hour setup fee window and a 14 day
 pack window (`sql/zella_stripe_refunds.sql:92-110`); the owner's 4 Dec 2026 policy is 24 hours. Not built: the owner's
 Refund button and the admin approval screen.
 
@@ -822,7 +826,7 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-05 | High | Emails and screens say untrue things: "we'll charge your Visa" when auto pay is off; "your receptionist is not paused"; "keeps answering calls"; "pauses 5 days after it's due"; "due in 3 days". | One pass over every billing email (A3, B1, C1, D1, D3 to D5, H1), the in-app notices in `sql/zella_stripe_renewals.sql`, the auto pay dialog and its words: "Service stops on your renewal date until the bill is paid" (D-137), and the 7-day bill (D-138). Pass `autoPayOn` from the triggers. |
 | G-06 | Medium | If Stripe ever sent a second, different event for the first invoice, the first-payment grant would run again and could switch a business that is now past due back to active without payment. | In `zella_stripe_grant_subscription_create`: return at once when the checkout is already `paid`. Test with a replayed first invoice after a failed renewal. |
 | G-07 | High | The built pause still waits 5 days (`zella_billing_nonpayment_sweep`), against D-63. | Merged with the payment stop (#671 to #683): the stop is at once; the sweep's 5-day pause is retired in the same chain. |
-| G-08 | High | Refund rules are the old ones (30 days, 48 hours, 14 days), not the owner's 24 hours; the plan-fee refund also includes add-ons bought at onboarding. | Rewrite `zella_refund_options` to the 4 Dec 2026 policy; the plan amount from the plan price, not the payment minus the setup fee. |
+| G-08 | High | Refunds don't follow the owner's rules: the code still has the old windows (30 days, 48 hours, 14 days, not the 24 hours of 4 Dec 2026), the plan-fee refund includes onboarding add-ons, and refunds are not yet owner-run from the dashboard (5 Dec 2026: every refund processed by a Zella Voice owner after a retention call, none automatic). | Rewrite `zella_refund_options` to the 4 Dec policy (plan amount from the plan price); the dashboard refund screen for Zella Voice owners (rule 27) with the retention call recorded (who, when, outcome) before `zella_admin_refund_decide`; every "refund needed" alert (early bill cancelled, excess after a downgrade, payment on a voided bill, owed differences) lands in that queue. No refund is ever queued without a Zella Voice owner's decision. |
 | G-09 | Medium | The daily reconciliation reads only the first 100 Stripe invoices, refunds and disputes of the week; with more, some are never checked. | Page through every list (`starting_after`, `has_more`), with a page cap and an alert when cut short, as the event scan already does. |
 | G-10 | Low | `checkout_start` asks the database a server-key question before checking who is asking (`SEC-11`). | Move the migration check after the owner check, or make it a startup check. |
 | G-11 | Low | Rate limits count by a user id read from an unverified token; one action has no limit; the owner functions can be called directly. | Verify the token first (`auth.getUser`) and limit by the verified id and by business; add `next_bill_preview`; add database-side limits to `zella_owner_pack_buy` and `zella_owner_invoice_pay_start`. |
@@ -846,10 +850,11 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-35 | Medium | D-160: downgrades are started by an admin today (`zella_admin_plan_change_start`), not from the business's own app. | Backend: an owner-only start for downgrades, the admin path refuses them (`DOWNGRADE_BY_OWNER_ONLY`). Frontend: the plan choice in the CRM (rule 27), effective at the next period. |
 | G-31 | High | The early bill's go-live emails are not built: the 3-day reminder, "Paid in advance, thank you" and "Your service is paused until your bill is paid" (D-138 says "with the email and reminders"; #703 queues only C1, C5 at 1 day and C3). | Backend: new codes and their data in the email intents, one per bill and occurrence (`email:prepay:{bill}:d3`, `:paid`, `:stopped`); words and templates in `_shared/businessEmails.js` with email screenshots (rule 27 for the words). Go-live blocker. Not yet in the v2 document (added to this list on 5 Dec 2026). |
 | G-32 | Medium | While paused, the owner's one needed action (Pay now) sits below the alert, under Invoices (`UX-7`). Kept out of #702 by main's ruling (5 Dec 2026). | Frontend, its own small PR after the screen team (owner-reviewer, designer, UX writer's mock-up, owner approval): a Pay now button in the paused alert, opening the open plan bill's pay page, only when a payable bill is listed. |
+| G-39 | High | Two built paths refund automatically, against the owner's 5 Dec 2026 rule: `zella_extra_line_refund_payment` (`sql/zella_extra_line_money_rules.sql:174-187`) and `zella_extra_line_refund_late` (`sql/zella_location_number_billing.sql:627-639`) queue `POST /v1/refunds` for a payment that arrives after an extra line was withdrawn or not paid in time ("refunded automatically"). Both are on `main`, built and off. | Backend: replace the automatic refund with a `billing_refunds` row in status `requested` (kind `error`, the amount, the reason) and an urgent alert; a Zella Voice owner decides it from the dashboard (G-08). Tests that no refund command is queued without that decision. |
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
 | G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
 | G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
-| G-23 | High (in review, #708) | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, the automatic refund of a payment on a voided bill, the email. |
+| G-23 | High (in review, #708) | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, an urgent alert for a payment on a voided bill (a Zella Voice owner refunds it, A12), the email. |
 
 **Build order after G-23 (main session, 5 Dec 2026):**
 
@@ -875,7 +880,7 @@ the PR.
 | Q-4 | Plan change inside the 7 days, auto pay OFF? | **D-143:** void the early bill and issue a new one (G-23, A7.3) |
 | Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **decided:** yes, 1 hour |
 | Q-6 | A plan change or extra line while a prepaid credit waits? | **D-144:** allowed, paid with the change, the credit never absorbed (G-23, A7.3) |
-| Q-7 | A paid early bill when the owner cancels at period end before the renewal (no service given for that period): refund in full outside the 24-hour plan-fee rule? | **waiting for the owner**; recommendation: yes, in full, automatically |
+| Q-7 | A paid early bill when the owner cancels at period end before the renewal (no service given for that period): refund in full outside the 24-hour plan-fee rule? | **answered 5 Dec 2026, wider:** a retention call first; every refund is processed by a Zella Voice owner from the admin dashboard; no automatic refunds anywhere (G-08, G-39) |
 
 ---
 
@@ -1564,6 +1569,10 @@ sequenceDiagram
   Note over DB: paid after that: refunded (billing_refunds kind error, refund:<id>), item put back, urgent alert
   BO->>DB: close the location / zella_extra_number_release → "ending" at the period end · quantity down, proration none · E12
 ```
+
+**Refunds here are owner-run since 5 Dec 2026 (A12, G-39):** where R2, R5 and R6 below say a late payment is
+"refunded", the built code refunds it automatically; that is replaced by an urgent alert and a Zella Voice owner's
+refund from the dashboard.
 
 **The owner's money rules of 3 Dec 2026 (R1 to R8, `sql/zella_extra_line_money_rules.sql` and
 `sql/zella_extra_number_capacity.sql`, built, not applied; `tests/extra_line_money_rules/run.sh` with the fake Stripe
