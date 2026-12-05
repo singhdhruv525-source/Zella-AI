@@ -2,7 +2,7 @@
 -- Business A (trusted, bound) and Business B (owns the foreign record). Each case raises on failure and prints PASS.
 \set ON_ERROR_STOP on
 -- the red run (without the file) stops part way: start from a clean slate
-drop function if exists public.zt6_entry(); drop function if exists public.zt6_member_entry();
+drop function if exists public.zt6_entry(); drop function if exists public.zt6_member_entry(); drop function if exists public.zt6_anon_entry();
 drop function if exists public.zt6_lost(); drop function if exists public.zt6_adapter_path();
 drop function if exists public.zt6_keys(); drop function if exists public.zt6_values();
 delete from public.customers where business_id in ('6a000000-0000-4000-8000-00000000000a', '6a000000-0000-4000-8000-00000000000b');
@@ -239,5 +239,61 @@ do $$ declare m public.tenant_mismatches; v text := current_setting('zt6.member_
   end if;
 end $$;
 select 'PASS a signed in member''s entry point records the full context (B and the record ID) while the member''s error holds neither';
-drop function public.zt6_entry(); drop function public.zt6_member_entry(); drop function public.zt6_lost(); drop function public.zt6_adapter_path();
+
+-- Fail closed (SEC-14): only a trusted server context (the service role, or a direct database session with no request
+-- at all) sees the full detail. An anonymous request reaching a guard (role anon, JWT role anon, no user) gets the
+-- redacted detail, and the entry point's own record still holds the full context.
+create function public.zt6_anon_entry() returns text language plpgsql security definer set search_path = public as $$
+declare v_ctx jsonb; v_msg text; v_det text;
+begin
+  v_ctx := jsonb_build_object('function', 'zt6_anon_entry', 'reason', 'customer_other_business', 'actor_kind', 'link',
+    'business_id', '6a000000-0000-4000-8000-00000000000a', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
+    'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb'));
+  begin
+    perform public.zella_refuse_tenant_mismatch(v_ctx);
+    return 'not refused';
+  exception when others then
+    get stacked diagnostics v_msg = message_text, v_det = pg_exception_detail;
+    if v_msg not like 'TENANT_MISMATCH%' then raise; end if;
+    perform public.zella_record_tenant_mismatch(v_ctx);
+    return v_msg || ' | ' || coalesce(v_det, '');
+  end;
+end $$;
+revoke all on function public.zt6_anon_entry() from public;
+grant execute on function public.zt6_anon_entry() to anon;
+set role anon;
+select set_config('request.jwt.claims', '{"role": "anon"}', false) is not null as c4 \gset
+select public.zt6_anon_entry() as anon_sees \gset
+reset role;
+select set_config('request.jwt.claims', '', false) is not null as c5 \gset
+select set_config('zt6.anon_sees', :'anon_sees', false) is not null as c6 \gset
+do $$ declare m public.tenant_mismatches; v text := current_setting('zt6.anon_sees'); begin
+  if v not like 'TENANT_MISMATCH: customer_other_business%' or v ~* '00000000000b|0000000000cb' then
+    raise exception 'FAIL an anonymous caller''s error names the other business or its record: %', v;
+  end if;
+  select * into strict m from public.tenant_mismatches where function_name = 'zt6_anon_entry';
+  if m.other_business_id is distinct from '6a000000-0000-4000-8000-00000000000b'
+     or m.ids <> '{"customer_id": "6a000000-0000-4000-8000-0000000000cb"}'::jsonb then
+    raise exception 'FAIL the record lost the other business or the IDs: %', row_to_json(m);
+  end if;
+end $$;
+-- the trusted contexts still get the full detail: the service role (role or JWT role) and a direct session
+do $$ declare v_det text; begin
+  begin perform public.zella_refuse_tenant_mismatch('{"function": "zt6_anon_entry", "reason": "customer_other_business",
+      "other_business_id": "6a000000-0000-4000-8000-00000000000b"}');
+  exception when others then get stacked diagnostics v_det = pg_exception_detail; end;
+  if v_det not like '%00000000000b%' then raise exception 'FAIL a direct database session lost the detail: %', v_det; end if;
+end $$;
+set role service_role;
+select set_config('request.jwt.claims', '{"role": "service_role"}', false) is not null as c7 \gset
+do $$ declare v_det text; begin
+  begin perform public.zella_refuse_tenant_mismatch('{"function": "zt6_anon_entry", "reason": "customer_other_business",
+      "other_business_id": "6a000000-0000-4000-8000-00000000000b"}');
+  exception when others then get stacked diagnostics v_det = pg_exception_detail; end;
+  if v_det not like '%00000000000b%' then raise exception 'FAIL the service role lost the detail: %', v_det; end if;
+end $$;
+reset role;
+select set_config('request.jwt.claims', '', false) is not null as c8 \gset
+select 'PASS fail closed: an anonymous caller''s error holds neither B nor the record (its entry point records both); the service role and a direct session keep the full detail';
+drop function public.zt6_entry(); drop function public.zt6_member_entry(); drop function public.zt6_anon_entry(); drop function public.zt6_lost(); drop function public.zt6_adapter_path();
 drop function public.zt6_keys(); drop function public.zt6_values();

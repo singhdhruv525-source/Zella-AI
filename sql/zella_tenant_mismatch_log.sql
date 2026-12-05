@@ -35,8 +35,9 @@
 --      (kind tenant_mismatch, urgent, no business, dedupe 'tenant_mismatch'; later refusals add to its occurrences).
 --      Urgent, so an alert rule can never switch it off or lower it (sql/zella_alert_rules.sql).
 --   4. zella_refuse_tenant_mismatch(jsonb): optional helper for guards; raises the existing convention,
---      'TENANT_MISMATCH: <reason>' with errcode 23514, and the sanitized jsonb as DETAIL (for a signed in person without
---      the other business and the record IDs, SEC-14). It writes nothing. Service role only; guard triggers are
+--      'TENANT_MISMATCH: <reason>' with errcode 23514, and the sanitized jsonb as DETAIL. Fail closed (SEC-14): the
+--      other business and the record IDs stay in the DETAIL only for the service role or a direct database session
+--      with no request (workers, migrations); for a signed in member or an anonymous request they are removed. It writes nothing. Service role only; guard triggers are
 --      security definer functions and call it as their owner (SEC-6).
 --   5. zella_tenant_mismatches_fingerprint() returns text: the one fingerprint of the table (columns, constraints,
 --      indexes, policies, table and column grants, triggers by their full definition, row security), used by this
@@ -77,7 +78,7 @@ begin
       -- each function's definition and who may execute it (an added grant changes who may call a definer, SEC-6)
       ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
-      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '106987c74600ecb691f319af8b36d172', 'anon:false,authenticated:false,public:false,service_role:true'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false'),
       ('public.zella_tenant_mismatches_fingerprint()', '974317ff96bac6cfbae331650f3bf821', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants) loop
     if to_regprocedure(f.sig) is not null and (md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want
@@ -238,11 +239,20 @@ grant execute on function public.zella_record_tenant_mismatch(jsonb) to service_
 -- functions and call it as their owner, so signed in people get no grant (SEC-6).
 create or replace function public.zella_refuse_tenant_mismatch(p jsonb)
 returns void language plpgsql security definer set search_path = public as $$
-declare c jsonb := public.zella_tenant_mismatch_clean(p);
+declare
+  c jsonb := public.zella_tenant_mismatch_clean(p);
+  v_claims text := nullif(current_setting('request.jwt.claims', true), '');
+  v_role text := coalesce(current_setting('role', true), 'none');   -- the caller's role (current_user is this owner)
 begin
-  -- a signed in person never sees the other business or its record IDs in an error (SEC-14); the entry point that
-  -- catches the refusal records the full context it gave here, not this detail
-  if auth.uid() is not null then c := c - 'other_business_id' - 'ids'; end if;
+  -- fail closed (SEC-14): the other business and its record IDs go into the error only for a trusted server context,
+  -- the service role (its role or its JWT role) or a direct database session with no request at all (workers,
+  -- migrations); everyone else, a signed in member or an anonymous request, gets them removed. The entry point that
+  -- catches the refusal records the full context it gave here, not this detail.
+  if not (v_role = 'service_role'
+          or (v_claims is not null and v_claims::jsonb ->> 'role' = 'service_role')
+          or (v_claims is null and v_role = 'none' and session_user not in ('authenticator', 'anon', 'authenticated'))) then
+    c := c - 'other_business_id' - 'ids';
+  end if;
   raise exception 'TENANT_MISMATCH: %', c ->> 'reason' using errcode = '23514', detail = c::text;
 end $$;
 revoke all on function public.zella_refuse_tenant_mismatch(jsonb) from public, anon, authenticated;
