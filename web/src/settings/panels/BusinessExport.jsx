@@ -25,7 +25,7 @@ export default function BusinessExport({ me }) {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const oops = (err) => setNotice({ text: "", error: err.message });
   return (
-    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. Only the business's owner asks for it, in their app. A Zella Voice owner approves that it runs, then it's mailed to that owner and kept for 7 days. The export belongs to the business: Zella Voice can't open or download it. Secret keys, recording links and, in sensitive industries, call transcripts are never included.">
+    <Card title="Whole business export" sub="Everything a business has, as one file per table plus its stored files. Only the business's owner asks for it, in their app. A Zella Voice owner approves that it runs, then it's mailed to that owner and kept for 7 days. The export belongs to the business: Zella Voice can't open or download it. Secret keys and recording links are never included, and in sensitive industries, call transcripts and call summaries are left out for now.">
       <Banner tone="success">{notice.text}</Banner>
       <Banner tone="error">{notice.error}</Banner>
       <LoadState state={state}>{(s) => !s.available ? <p className="zs-muted">Business exports aren't installed on this database yet.</p> : (

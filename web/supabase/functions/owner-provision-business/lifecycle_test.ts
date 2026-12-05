@@ -549,6 +549,21 @@ Deno.test("exports: no Zella Voice admin can download an export or sign a link t
   assertEquals(JSON.stringify(status).includes("tables/calls.json") || JSON.stringify(status).includes("manifest"), false, JSON.stringify(status));
 });
 
+// The worker's failure text can name a stored file ("file read failed (500): <path>"); the status list keeps what went
+// wrong and leaves the file's path out (CodeAnt, PR #258; PRV-7, BE-5).
+Deno.test("export_status: a failure that names a stored file is shown without the file's path", async () => {
+  const rows = [
+    { id: A, business_id: B, status: "approved", last_error: "file read failed (500): 9f/customers/ana-lopez-passport.jpg" },
+    { id: B, business_id: B, status: "failed", last_error: "file upload failed: 9f/customers/ana-lopez-passport.jpg" },
+    { id: C, business_id: B, status: "failed", last_error: "file read failed: 9f/customers/ana-lopez-passport.jpg" },
+    { id: "d", business_id: B, status: "approved", last_error: "calls: upload failed" },
+  ];
+  const admin = { from: () => { const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "order", "limit"]) c[m] = () => c; c.then = (r: (v: unknown) => unknown) => r({ data: rows, error: null }); return c; } } as unknown as SupabaseClient;
+  const status = await lifecycleHandlers(admin, {}, kit, "owner-9", "zella_owner").handlers.export_status() as { jobs: Record<string, unknown>[] };
+  assertEquals(JSON.stringify(status).includes("passport"), false, JSON.stringify(status));
+  assertEquals(status.jobs.map((j) => j.last_error), ["A stored file couldn't be read (500).", "A stored file couldn't be copied.", "A stored file couldn't be read.", "calls: upload failed"]);
+});
+
 Deno.test("draftAges with everyDraft also checks drafts the page doesn't show, and alerts an old abandoned one", async () => {
   const shown = [{ id: B, name: "New Draft", created_at: daysAgo(2), updated_at: daysAgo(1) }];
   const { admin, alerts } = agesAdmin({ drafts: [shown[0], { id: C, name: "Old Hidden Draft", created_at: daysAgo(90), updated_at: daysAgo(80) }] });
