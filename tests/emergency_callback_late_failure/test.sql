@@ -1,0 +1,128 @@
+-- sql/zella_emergency_callback_late_failure.sql: an emergency call's one open callback keeps its "EMERGENCY - " words and
+-- urgency when the transfer failure is reported late, in either order (owner decision D-108, 5 Dec 2026; AI-20, D-95).
+-- Two businesses (TEN-7). Fake data only (SEC-4); nothing is sent (NN-3). Every case is checked and listed; the file
+-- fails at the end if any case failed. Everything is rolled back.
+\set ON_ERROR_STOP on
+begin;
+create temp table zt_result (n serial, name text, ok boolean, detail text);
+-- A and B pass calls to a person (transfer on), so an emergency asks for a transfer that the provider reports later
+insert into public.businesses (id, name) values ('f4000000-0000-0000-0000-0000000000ea', 'Emergency A'),
+  ('f4000000-0000-0000-0000-0000000000eb', 'Emergency B');
+insert into public.ai_agents (id, business_id, name, agent_type, is_default) values
+  ('f5000000-0000-0000-0000-0000000000ea', 'f4000000-0000-0000-0000-0000000000ea', 'Receptionist', 'receptionist', true),
+  ('f5000000-0000-0000-0000-0000000000eb', 'f4000000-0000-0000-0000-0000000000eb', 'Receptionist', 'receptionist', true);
+insert into public.ai_agent_configs (agent_id, business_id, business_context, escalation_rules) values
+  ('f5000000-0000-0000-0000-0000000000ea', 'f4000000-0000-0000-0000-0000000000ea', '{}', '{"transfer_enabled": true, "transfer_number": "+15555550181", "transfer_open_hours_only": false}'),
+  ('f5000000-0000-0000-0000-0000000000eb', 'f4000000-0000-0000-0000-0000000000eb', '{}', '{"transfer_enabled": true, "transfer_number": "+15555550182", "transfer_open_hours_only": false}');
+
+create temp view zt_open as
+  select c.external_call_id, b.* from public.callbacks b join public.calls c on c.id = b.call_id
+   where b.status not in ('completed', 'cancelled', 'needs_review');
+create function pg_temp.zt_seen(p_ext text) returns text language sql as $$
+  select coalesce(string_agg(b.reason || '/' || b.priority || '/' || b.status || '/' || coalesce(b.summary, '-') || '/' || coalesce(b.note, '-'), ' | ' order by b.created_at), 'none')
+    from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = p_ext $$;
+create function pg_temp.zt_check(p_name text, p_ok boolean, p_detail text) returns void language sql as $$
+  insert into zt_result (name, ok, detail) values (p_name, coalesce(p_ok, false), p_detail) $$;
+-- exactly one callback for the call (open, none cancelled), urgent, its summary the emergency words, the transfer's
+-- words kept in its note
+create function pg_temp.zt_emergency_kept(p_name text, p_ext text, p_emergency text, p_note text) returns void language plpgsql as $$
+declare n_open integer; n_all integer; r record;
+begin
+  select count(*) into n_open from zt_open where external_call_id = p_ext;
+  select count(*) into n_all from public.callbacks b join public.calls c on c.id = b.call_id where c.external_call_id = p_ext;
+  select * into r from zt_open where external_call_id = p_ext limit 1;
+  perform pg_temp.zt_check(p_name, n_open = 1 and n_all = 1 and r.priority = 'urgent' and r.summary like 'EMERGENCY - ' || p_emergency || '%'
+    and position(p_note in coalesce(r.note, '')) > 0, n_open || ' open of ' || n_all || ': ' || pg_temp.zt_seen(p_ext));
+end $$;
+
+do $$
+declare r jsonb; v_call uuid; before_b text;
+begin
+  -- 1. the owner's case: an emergency (urgent "EMERGENCY - " needs_human callback of the call, by the system), the
+  --    assistant starts the transfer, and the provider reports it failed later
+  r := public.zella_ai_voice('zt-em-1', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550171", "caller_number": "+15555550171", "summary": "Water pouring through the ceiling"}');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-1';
+  perform pg_temp.zt_emergency_kept('emergency, then the provider reports the transfer failed: the emergency callback stays, urgent, nothing cancelled',
+    'zt-em-1', 'Water pouring through the ceiling', 'transfer did not connect');
+
+  -- 2. the other order: the provider reports the failed transfer first, then the emergency is reported on the same call
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-2', '+15555550172', 'attempted');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-2';
+  r := public.zella_ai_voice('zt-em-2', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550172", "caller_number": "+15555550172", "summary": "Gas smell in the kitchen"}');
+  perform pg_temp.zt_emergency_kept('failed transfer reported first, then the emergency: one urgent callback with the emergency words',
+    'zt-em-2', 'Gas smell in the kitchen', 'transfer did not connect');
+
+  -- 3. an emergency, then the provider reports no one available: the same one callback
+  r := public.zella_ai_voice('zt-em-3', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550173", "caller_number": "+15555550173", "summary": "Boiler leaking"}');
+  update public.calls set transfer_status = 'no_one_available' where external_call_id = 'zt-em-3';
+  perform pg_temp.zt_emergency_kept('emergency, then no one available: the emergency callback stays', 'zt-em-3', 'Boiler leaking', 'transfer did not connect');
+
+  -- 4. the shared writer called directly in the other order: transfer_failed first, then the emergency words
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-4', '+15555550174') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550174', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550174', 'needs_human', 'urgent', 'EMERGENCY - Smoke in the hall', null, null, v_call, null, 'system', null);
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550174', 'transfer_failed', 'urgent', 'The transfer did not connect.', null, null, v_call, null, 'system', null);
+  perform pg_temp.zt_emergency_kept('writer: transfer_failed, the emergency, transfer_failed again: the emergency words win', 'zt-em-4', 'Smoke in the hall', 'The transfer did not connect.');
+  perform pg_temp.zt_check('writer: the transfer words are in the note once',
+    (select count(*) = 0 from zt_open where external_call_id = 'zt-em-4' and note like '%transfer did not connect.%transfer did not connect.%'), pg_temp.zt_seen('zt-em-4'));
+
+  -- 5. not an emergency: a person was asked for (system needs_human), then the provider reports the transfer failed.
+  --    One urgent callback with both reasons' words, as for no one available (D-95), none cancelled
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, escalation_reason, transfer_status)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-5', '+15555550175', 'Caller is upset', 'attempted') returning id into v_call;
+  update public.calls set needs_human = true where id = v_call;
+  update public.calls set transfer_status = 'failed' where id = v_call;
+  perform pg_temp.zt_check('not an emergency, failed reported late: one urgent callback with both reasons, none cancelled',
+    (select count(*) = 1 and bool_and(b.status not in ('cancelled', 'completed') and b.priority = 'urgent'
+            and position('Caller is upset' in coalesce(b.summary, '') || ' ' || coalesce(b.note, '')) > 0
+            and position('transfer did not connect' in coalesce(b.summary, '') || ' ' || coalesce(b.note, '')) > 0)
+       from public.callbacks b where b.call_id = v_call), pg_temp.zt_seen('zt-em-5'));
+
+  -- 6. a person took the call: the system needs_human callback is still closed, as before
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, escalation_reason, transfer_status)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-6', '+15555550176', 'Wants the manager', 'attempted') returning id into v_call;
+  update public.calls set needs_human = true where id = v_call;
+  update public.calls set transfer_status = 'connected' where id = v_call;
+  perform pg_temp.zt_check('transfer connected: the callback is closed as before',
+    (select count(*) = 1 and bool_and(b.status = 'cancelled' and b.outcome = 'transfer_connected') from public.callbacks b where b.call_id = v_call), pg_temp.zt_seen('zt-em-6'));
+
+  -- 7. the same caller's other call keeps its own callback: emergency on 7a, a failed transfer on 7b
+  r := public.zella_ai_voice('zt-em-7a', 'f4000000-0000-0000-0000-0000000000ea', 'emergency', '{"phone": "+15555550177", "caller_number": "+15555550177", "summary": "Window smashed"}');
+  insert into public.calls (business_id, direction, status, external_call_id, from_number, transfer_status)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-7b', '+15555550177', 'attempted');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-7b';
+  perform pg_temp.zt_check('same caller, other call: the emergency callback of the first call is untouched',
+    (select count(*) = 1 and bool_and(priority = 'urgent' and summary like 'EMERGENCY - Window smashed%' and note is null) from zt_open where external_call_id = 'zt-em-7a'),
+    pg_temp.zt_seen('zt-em-7a'));
+  perform pg_temp.zt_check('same caller, other call: its own urgent transfer_failed callback',
+    (select count(*) = 1 and bool_and(reason = 'transfer_failed' and priority = 'urgent' and summary like '%transfer did not connect%') from zt_open where external_call_id = 'zt-em-7b'),
+    pg_temp.zt_seen('zt-em-7b'));
+
+  -- 8. another business: B's emergency with a late failure gets its own one callback; nothing of A's changes (TEN-7)
+  select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id) into before_b
+    from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea';
+  r := public.zella_ai_voice('zt-em-8', 'f4000000-0000-0000-0000-0000000000eb', 'emergency', '{"phone": "+15555550171", "caller_number": "+15555550171", "summary": "Flooded basement"}');
+  update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-8';
+  perform pg_temp.zt_emergency_kept('another business: its own emergency callback stays, urgent', 'zt-em-8', 'Flooded basement', 'transfer did not connect');
+  perform pg_temp.zt_check('another business: A''s callbacks unchanged',
+    before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
+                  from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), 'A changed');
+  -- B's writer naming A's emergency call changes nothing of A's
+  select id into v_call from public.calls where external_call_id = 'zt-em-1';
+  begin
+    perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000eb', '+15555550171', 'transfer_failed', 'urgent', 'EMERGENCY - Wrong business', null, null, v_call, null, 'system', null);
+  exception when others then null;   -- refused by the tenant link checks: also fine
+  end;
+  perform pg_temp.zt_check('another business: a writer naming A''s call changes nothing of A''s',
+    before_b = (select string_agg(id || reason || priority || coalesce(summary, '') || coalesce(note, '') || status, ',' order by id)
+                  from public.callbacks where business_id = 'f4000000-0000-0000-0000-0000000000ea'), pg_temp.zt_seen('zt-em-1'));
+end $$;
+
+select case when ok then 'PASS ' else 'FAIL ' end || name || case when ok then '' else ': ' || detail end from zt_result order by n;
+select (select count(*) filter (where ok)) || ' passed, ' || (select count(*) filter (where not ok)) || ' failed' from zt_result;
+do $$ begin
+  if exists (select 1 from zt_result where not ok) then raise exception 'emergency callback late failure: % case(s) failed', (select count(*) from zt_result where not ok); end if;
+end $$;
+rollback;

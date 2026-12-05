@@ -699,9 +699,19 @@ most often needed:
   Now the shared writer takes a lock per call and lands the second of those two reasons on the call's open callback:
   the higher priority (urgent), the summary kept (an "EMERGENCY - " one keeps its words), the other words added to the
   note once. A different call from the same caller keeps its own callback. Built in
-  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file). Not changed: when the provider
+  `sql/zella_one_callback_per_transfer.sql` (built, not applied; after #235's file). Not changed there: when the provider
   reports `failed`, the calls trigger still cancels a system `needs_human` callback of the call before queuing
-  `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row).
+  `transfer_failed` (one open callback, but an emergency callback's words are then only on the cancelled row); fixed by
+  D-108 below.
+- **D-108, an emergency callback keeps its words when the transfer failure is reported late (owner, 5 Dec 2026;
+  `AI-20`, D-95):** `sql/zella_emergency_callback_late_failure.sql` (built, not applied; after #235's and #278's files).
+  The calls trigger no longer cancels the call's system `needs_human` callback on `failed` (only on `connected`, as
+  before); the urgent `transfer_failed` lands on it through `zella_create_callback`'s merge, like `no_one_available`.
+  In the merge, an emergency's words ("EMERGENCY - ") take the summary over other words, the earlier words go to the
+  note, so both orders leave one urgent callback with the emergency's words. A non-emergency call whose failure is
+  reported late now also keeps its "needs a person" callback (urgent, the transfer's words in the note) instead of a
+  cancelled one plus a new one. Callbacks cancelled before the file stay as they are. Tests
+  `tests/emergency_callback_late_failure/run.sh`.
 - **PR #184 merged onto main's Locations screens (owner, 4 Dec 2026):** where both built the same fix, main's stays
   (`closeMoveWords`, the pilot read's `unknown`, the preview key and clash choice, the team save words). Kept from #184
   because main lacked them: a lost close reply read again and reported once closed (`closedAfterUnknown`), a lost reply

@@ -472,6 +472,14 @@ version (`VERSION_MISMATCH`). Each step needs the owner's approval (`NN-4`).
    `2b572c080084f3d1a6e3b9a9bd7e8084` if `sql/zella_contact_window.sql` was applied before #235).
 2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's rollback (that one
    refuses with `ROLLBACK_DRIFT` while this file is applied). Callbacks merged meanwhile stay as they are.
+3. Then `sql/zella_emergency_callback_late_failure.sql` (owner decision D-108; at read committed, schema change lock).
+   It builds on step 1's `zella_create_callback` and production's `zella_calls_to_callbacks` and refuses any other
+   version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
+   urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback.
+   Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
+   `e78a800fec56aca3a06f17948a86c40b` (or `d5b00833d3d27f8ff09826915814bd4b` on contact window's version).
+   Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
+   `ROLLBACK_DRIFT` while this file is applied). No callback row changes either way.
 
 ## Invitation resend authorization (pull request #239)
 
