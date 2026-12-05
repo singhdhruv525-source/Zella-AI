@@ -6,10 +6,12 @@
 # (safety wording applied to every business).
 # Each event lives on another branch, so this test builds the isolated database with that branch's migration files
 # first, read with git show into a scratch folder (never into this branch), pinned to the commits below:
-#   claude/aiphone-backend         e5720ad8  zella_emergency_ack, zella_number_moves
+#   claude/aiphone-backend         e5720ad8  zella_number_moves
 #   claude/fix-texting-sender      00521174  zella_texting_registration          (PR #174)
 #   claude/business-manage-backend ed54cc14  zella_billing_read_only
 #   claude/industries-backend      6a39a09d  zella_industry_identity, zella_industry_rule_list, zella_admin_industries
+# zella_emergency_ack is main's own reviewed file (from claude/aiphone-backend, PRs #180 and #181), applied from this
+# branch: the e5720ad8 draft predates its review fixes.
 # For each email file: without its source it refuses with VERSION_MISMATCH and changes nothing; apply, apply again,
 # exact rollback, rollback again, apply again; the event queues exactly one intent in its own transaction; a replay
 # queues none (AUT-3); a wrong role can't cause it; another business gets none and is never named (TEN-7, TEN-8);
@@ -52,7 +54,7 @@ done
 [ "$refused" = ${#SOURCED[@]} ] && ok "each of the ${#SOURCED[@]} files that need another branch refuses with VERSION_MISMATCH before its source migration, and changes nothing" || true
 
 # ---- the sources, in the order recorded in docs/BUSINESS_EMAILS.md
-src $AIPHONE zella_emergency_ack; src $AIPHONE zella_number_moves; src $TEXTING zella_texting_registration; src $MANAGE zella_billing_read_only
+apply zella_emergency_ack || { bad "source zella_emergency_ack: $(apply_err zella_emergency_ack)"; loc_done; exit 1; }; src $AIPHONE zella_number_moves; src $TEXTING zella_texting_registration; src $MANAGE zella_billing_read_only
 src $INDUSTRIES zella_industry_identity; src $INDUSTRIES zella_industry_rule_list; src $INDUSTRIES zella_admin_industries
 ok "the source migrations apply from their own branches (git show into a scratch folder)"
 for M in "${FILES[@]}"; do echo "-- $M"; apply_cycle $M; done
