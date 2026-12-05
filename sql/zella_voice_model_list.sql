@@ -18,7 +18,8 @@
 -- Before applying: the owner adds the platform setting voice_llm_vapi_models (configuration data, the ids the function
 -- lists today, read from production) and runs the read only check tests/voice_model_list/pre_apply_check.sql; every
 -- column must be true. The file checks the same and refuses otherwise:
---   SETTING_MISSING   voice_llm_vapi_models is missing, or not a non-empty JSON array of model ids
+--   SETTING_MISSING   voice_llm_vapi_models is missing, or not a non-empty JSON array of model ids; or voice_llm_model
+--                     is missing, JSON null or blank
 --   SETTING_MISMATCH  the voice_llm_model in use is not on that list (the assistant would stop being ready)
 -- Version guard (DB-3): zella_assistant_config must be production's version (md5 of pg_get_functiondef, the version of
 -- sql/zella_admin_languages.sql and sql/zella_silence_timeout.sql, both applied) or this file's; anything else stops
@@ -68,7 +69,10 @@ begin
     raise exception 'SETTING_MISSING: add the platform setting voice_llm_vapi_models (a JSON array of model ids) first; nothing changed';
   end if;
   v_model := nullif(trim(public.zella_setting('voice_llm_model', 'null'::jsonb) #>> '{}'), '');
-  if v_model is not null and not exists (select 1 from jsonb_array_elements_text(v_list) x where x = v_model) then
+  if v_model is null then
+    raise exception 'SETTING_MISSING: the platform setting voice_llm_model is missing or blank; set the model in use first; nothing changed';
+  end if;
+  if not exists (select 1 from jsonb_array_elements_text(v_list) x where x = v_model) then
     raise exception 'SETTING_MISMATCH: the voice_llm_model in use is not on voice_llm_vapi_models; nothing changed';
   end if;
   if exists (select 1 from public.zella_function_archive where migration = 'zella_voice_model_list' and signature = sig and definition_md5 <> v_prod) then

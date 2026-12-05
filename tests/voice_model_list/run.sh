@@ -51,6 +51,15 @@ out=$(apply "$MIG") && bad "applied with the model in use missing from the list"
   echo "$out" | grep -q 'SETTING_MISMATCH' && [ "$(cfg)" = $LIVE ] && ok "the model in use must be on the list (SETTING_MISMATCH), nothing changes" || bad "mismatch: $(echo "$out" | grep -m1 ERROR)"; }
 q "update platform_settings set value = jsonb_build_array('$OK_MODEL', 'test-llm-model') where key = 'voice_llm_vapi_models'" > /dev/null
 [ "$(pre)" = "t|t|t|t|t" ] && ok "pre-apply check: all true once the list holds the model in use" || bad "pre-apply check ready: $(pre)"
+# the model in use must be set: missing, JSON null or blank refuses too (the assistant would not be ready)
+q "delete from platform_settings where key = 'voice_llm_model'" > /dev/null
+[ "$(pre)" = "t|t|f|f|t" ] && ok "pre-apply check: the model setting is missing" || bad "pre-apply check, no model: $(pre)"
+for v in MISSING 'null' '""' '"   "'; do
+  [ "$v" = MISSING ] || set_setting voice_llm_model "$v"
+  out=$(apply "$MIG") && bad "applied with voice_llm_model $v" || {
+    echo "$out" | grep -q 'SETTING_MISSING: .*voice_llm_model' && [ "$(cfg)" = $LIVE ] && ok "voice_llm_model $v: the file refuses (SETTING_MISSING) and changes nothing" || bad "model $v: $(echo "$out" | grep -m1 ERROR) $(cfg)"; }
+done
+set_setting voice_llm_model "\"$OK_MODEL\""
 out=$("${P[@]}" -d "$DB" -c "set default_transaction_isolation = 'repeatable read'" -f "$MIG" 2>&1) && bad "applied at repeatable read" || {
   echo "$out" | grep -q ISOLATION_REQUIRED && [ "$(cfg)" = $LIVE ] && ok "refuses outside read committed" || bad "isolation: $(echo "$out" | grep -m1 ERROR)"; }
 
