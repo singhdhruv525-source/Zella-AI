@@ -37,7 +37,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
   end if;
   if to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'd79e603a578b7ab3e75e7f496a3155dc' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '0d66faddae749048064ac464f72a6f74' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_member_set_role already exists';
   end if;
 end $$;
@@ -64,7 +64,7 @@ begin
   -- only from what the page showed
   if m.role is distinct from p_expected then raise exception 'STALE'; end if;
   if m.role = p_role then raise exception 'NO_CHANGE'; end if;
-  -- accepting an open invitation gives a member who isn't active the invitation's role back (zella_accept_my_invitations),
+  -- accepting an open invitation gives a member who isn't active the invitation's role back (zella_accept_staff_invitations_v2),
   -- which would silently undo this change: close the invitation first (CodeAnt, #697)
   if m.status <> 'active' and exists (select 1 from public.business_invitations i where i.business_id = p_business and i.auth_user_id = p_user
        and i.status in ('pending', 'sent') and i.role <> 'owner' and (i.expires_at is null or i.expires_at > now())) then
@@ -90,7 +90,7 @@ revoke all on function public.zella_admin_member_set_role(uuid, uuid, uuid, text
 grant execute on function public.zella_admin_member_set_role(uuid, uuid, uuid, text, text, text) to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'd79e603a578b7ab3e75e7f496a3155dc' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '0d66faddae749048064ac464f72a6f74' then
     raise exception 'VERSION_MISMATCH: zella_admin_member_set_role after the change is not this file''s version';
   end if;
 end $$;

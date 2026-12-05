@@ -12,7 +12,7 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$ begin
   if to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'd79e603a578b7ab3e75e7f496a3155dc' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '0d66faddae749048064ac464f72a6f74' then
     raise exception 'ROLLBACK_DRIFT: zella_admin_member_set_role is not the version sql/zella_admin_member_role.sql installed';
   end if;
 end $$;
