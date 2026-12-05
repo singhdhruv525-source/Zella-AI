@@ -55,7 +55,7 @@ begin
     raise exception 'VERSION_MISMATCH: public.zella_number_move_prepare is not a version this file was written for (%)', v;
   end if;
   for f in select * from (values
-      ('public.zella_number_move_note_names_receiver(text,uuid)', '5b14049cdaa00a4fd68971610cba8c12'),
+      ('public.zella_number_move_note_names_receiver(text,uuid)', '30123cb3387850102ea049224412fb17'),
       ('public.zella_business_number_moves(uuid)', '91dc7c28da10467d8925f7785054c317'),
       ('public.zella_business_number_move_stop(uuid,text)', 'f8b6547f36145bd37373088e20e4941c')) x(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(f.sig::regprocedure)) <> f.want then
@@ -78,7 +78,7 @@ comment on column public.number_moves.stopped_by is 'The owner or admin of that 
 -- the receiving business's name in a consent note (the M8 email's rule, sql/zella_email_number_moves.sql, made wider):
 -- anywhere in the note as typed (a name of 3 characters or more), or as whole words once both are plain words: "&" read
 -- as "and", case ignored, every run of other characters one space, so "A&B" is caught in "A and B agreed" and
--- "Birchwood Diner" in "BIRCHWOOD  DINER." (CodeAnt, PR #275). A name under 3 characters only as a whole word, so "AB"
+-- "Birchwood Diner" in "BIRCHWOOD  DINER." (CodeAnt, PR #275). Its id as well, with or without dashes, in any case. A name under 3 characters only as a whole word, so "AB"
 -- is caught in "Approved move to AB" but not in "about"; an empty name never matches
 create or replace function public.zella_number_move_note_names_receiver(p_note text, p_to uuid) returns boolean
 language plpgsql stable security definer set search_path = public as $$
@@ -86,6 +86,8 @@ declare v_to text; v_word text; v_note text := lower(coalesce(p_note, ''));
 begin
   select lower(btrim(b.name)) into v_to from public.businesses b where b.id = p_to;
   v_word := btrim(regexp_replace(replace(coalesce(v_to, ''), '&', ' and '), '[^[:alnum:]]+', ' ', 'g'));
+  -- the business's id too, with or without dashes, in any case (CodeAnt, PR #275; TEN-8)
+  if p_to is not null and strpos(regexp_replace(v_note, '[^0-9a-f]', '', 'g'), replace(p_to::text, '-', '')) > 0 then return true; end if;
   return coalesce(v_to, '') <> '' and (
        ((length(v_to) >= 3 or v_word = '') and strpos(v_note, v_to) > 0)
     or (v_word <> '' and strpos(' ' || btrim(regexp_replace(replace(v_note, '&', ' and '), '[^[:alnum:]]+', ' ', 'g')) || ' ', ' ' || v_word || ' ') > 0));
