@@ -9,6 +9,8 @@
 --   active member with the role owner or admin, two step sign in is still required once it is set up, ending twice or
 --   ending an expired grant changes nothing, and the audit row now names the role: 'owner', 'admin' or 'support'.
 -- Dependencies: sql/zella_support_access.sql (built, not applied). Absent or a different close: VERSION_MISMATCH.
+-- Ending applies to every support read that starts after it commits; a read already past its check finishes its one page
+--   (owner decision D-133, 5 Dec 2026: no lock is added to zella_support_access_read).
 -- Who can do what after it: active owners and admins of the business end its grants; the support admin who opened a
 --   grant still can; managers, staff, viewers and every other business get NOT_ALLOWED.
 -- Version guard (DB-3): md5(pg_get_functiondef) of zella_support_access_close is 1f112ec512d282404da599ea39f82bba

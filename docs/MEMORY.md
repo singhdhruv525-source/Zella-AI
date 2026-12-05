@@ -627,6 +627,10 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-133, ending support access and reads in flight (owner, 5 Dec 2026; PR #274):** End it now applies to every support
+  read that starts after it commits; a read already past its check when the end commits finishes its one page (at most
+  50 rows). `zella_support_access_read` keeps reading the grant without a lock (no FOR SHARE), the same boundary the
+  rulebook uses for sends (Part 12). Recorded in `sql/zella_support_access_admin_end.sql` and `docs/ARCHITECTURE.md`.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
