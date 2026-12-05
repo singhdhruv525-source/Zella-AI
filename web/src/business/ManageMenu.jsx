@@ -3,10 +3,10 @@
 // existing confirm dialog with a reason; the server checks businesses.lifecycle again.
 // Keyboard (WAI-ARIA menu button): Enter, Space or Arrow Down opens it on the first item; Arrow keys, Home and End move;
 // Escape closes it and puts focus back on the button; moving focus out, a click outside or a choice closes it.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../BusinessUI";
-import { tabKeyTarget } from "./tabs";
+import { menuTop, tabKeyTarget } from "./tabs";
 
 const MOVE = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", Home: "Home", End: "End" };
 
@@ -41,10 +41,17 @@ export default function ManageMenu({ items, disabled, id = "bd-manage-list", lab
   const toggle = () => {
     if (icon && !open && button.current) {
       const b = button.current.getBoundingClientRect();
-      setAt({ top: b.bottom + 4, right: Math.max(8, window.innerWidth - b.right) });
+      setAt({ top: b.bottom + 4, right: Math.max(8, window.innerWidth - b.right), button: { top: b.top, bottom: b.bottom } });
     }
     setOpen((o) => !o);
   };
+  // once the row menu is drawn its height is known: it moves above its button, or inside the window, when it wouldn't
+  // fit below (CodeAnt on #697; menuTop in tabs.js), before the browser paints it
+  useLayoutEffect(() => {
+    if (!icon || !open || !at?.button || !list.current) return;
+    const top = menuTop(at.button, list.current.getBoundingClientRect().height, window.innerHeight);
+    if (top !== at.top) setAt((a) => ({ ...a, top }));
+  }, [icon, open, at]);
   const onListKey = (e) => {
     const list = entries();
     const at = list.indexOf(document.activeElement);
