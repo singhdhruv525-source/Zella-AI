@@ -1161,6 +1161,7 @@ stateDiagram-v2
   Unknown --> accepted: reconciled
   Unknown --> Failed: reconciled as not done
   accepted --> Delivered: delivery receipt (text or email)
+  accepted --> Failed: provider reports a delivery failure or bounce
   accepted --> Ringing: call
   Ringing --> Answered: picked up by a person or a machine
   Ringing --> noanswer: not picked up
@@ -2727,10 +2728,9 @@ owner and the partner only (O3).
 
 ```mermaid
 flowchart TD
-  m(["Minutes reach 100%"]) --> live{"Call in progress?"}
-  live -- yes --> fin["The call is never cut (BIL-5);<br/>its extra minutes are not charged"]
-  m --> ch{"The owner's choice (D-44)"}
+  m(["Minutes reach 100%"]) --> ch{"The owner's choice (D-44)"}
   ch -- stop --> fb["New calls go to the fallback number"]
+  fb --> fin["A call already in progress is never cut (BIL-5);<br/>its minutes after the stop are not charged"]
   ch -- "auto reload" --> cap{"Within the monthly spend cap?"}
   cap -- yes --> pack["The chosen pack is bought,<br/>charged and receipted"]
   cap -- no --> fb
