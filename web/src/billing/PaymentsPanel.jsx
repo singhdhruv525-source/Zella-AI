@@ -67,7 +67,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
         const now = await api.autopayStatus(businessId).catch(() => null);
         if (now) { last = now; setData((d) => (d.status === "ok" ? { ...d, autopay: now } : d)); }
       }
-      setApStale(Boolean(last?.pending));   // the quick checks ran out: offer Check again (review)
+      setApStale(Boolean(last?.pending));   // the quick checks ran out: offer Try again (review)
     } catch (err) {
       apKey.current = null;
       setApError(words(err));
@@ -145,6 +145,9 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, pastDue: sub?.status === "past_due" })
     : null;
+  // the stop may be out of date: right under the paused alert it qualifies, else under the lead (designer's recheck)
+  const staleLine = stopStale ? <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.
+    {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Trying again…" : "Try again"}</button></p> : null;
   return (
     <div className="zpay">
       <section className="zpay-card" aria-labelledby="zpay-how">
@@ -160,8 +163,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
           : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text
           : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
-        {stopStale && <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.
-          {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Checking…" : "Check again"}</button></p>}
+        {!paused && staleLine}
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>
@@ -169,17 +171,18 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
               : apOn ? "On. We'll charge your saved card on each renewal date."
               : `Off. ${autopayWords(autopay?.email_live === true).offText}`}</span>
           </div>
-          {!apKnown && <button type="button" className="ba-btn sm" disabled={apBusy} onClick={refreshAutopay}>Check again</button>}
+          {!apKnown && <button type="button" className="ba-btn sm" disabled={apBusy} onClick={refreshAutopay}>Try again</button>}
           {canSwitch && (
             <button type="button" role="switch" aria-checked={autopay?.desired ?? apOn} aria-labelledby="zpay-autopay-label" className={`ba-switch${(autopay?.desired ?? apOn) ? " on" : ""}`}
               disabled={apBusy || autopay?.pending} onClick={() => { setApError(""); setAsk({ on: !(autopay?.desired ?? apOn) }); }}><span /></button>
           )}
         </div>
         {autopay?.pending && <p className="zpay-note" role="status"><Icon name="hourglass_top" size="sm" /> {autopay.desired ? "Turning Auto pay on…" : "Turning Auto pay off…"}
-          {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Check again</button></>}</p>}
+          {apStale && <> <button type="button" className="ba-link" disabled={apBusy} onClick={refreshAutopay}>Try again</button></>}</p>}
         {apError && !ask && <p className="ba-error" role="alert">{apError}</p>}
         {nextLine && <p className="zpay-next" role="note"><Icon name="event" size="sm" /> {nextLine}</p>}
         {paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" /> {paused}</p>}
+        {paused && staleLine}
         {/* one alert only; with Auto pay off nothing was charged, so no "payment didn't go through" (owner MUST 3, NN-11) */}
         {sub?.status === "past_due" && !paused && !(apKnown && !apOn) && <p className="zpay-alert" role="status"><Icon name="warning" size="sm" /> {bill === "payable" ? (apOn
           ? "Your card payment didn't go through. Pay the bill below, or update your card." : "A payment didn't go through. Pay it below, or update your card.")

@@ -377,13 +377,14 @@ async function shot(page, look, width, state, axeSource) {
     answer = "error";
     await r.page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await r.page.waitForSelector(".zpay-stale", { timeout: 5000 }).catch(() => {});
-    check("refresh: a failed read keeps the paused alert and says it may be out of date, with Check again", (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+    check("refresh: a failed read keeps the paused alert and says it may be out of date, with Try again right under the paused alert", (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+      && await r.page.evaluate(() => document.querySelector(".zpay-alert.is-danger")?.nextElementSibling?.classList.contains("zpay-stale"))
       && (await r.page.locator(".zpay-stale").innerText()).includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.")
-      && (await r.page.locator(".zpay-stale button:has-text('Check again')").count()) === 1);
+      && (await r.page.locator(".zpay-stale button:has-text('Try again')").count()) === 1);
     answer = { paused: false, since: null, reason: null };
-    await r.page.click(".zpay-stale button:has-text('Check again')");
+    await r.page.click(".zpay-stale button:has-text('Try again')");
     await r.page.waitForFunction(() => !document.querySelector(".zpay-alert.is-danger") && !document.querySelector(".zpay-stale"), null, { timeout: 5000 }).catch(() => {});
-    check("refresh: paid in another tab: Check again clears the alert and the stale line", (await r.page.locator(".zpay-alert.is-danger").count()) === 0
+    check("refresh: paid in another tab: Try again clears the alert and the stale line", (await r.page.locator(".zpay-alert.is-danger").count()) === 0
       && (await r.page.locator(".zpay-stale").count()) === 0);
     // lead's limit: no read while the tab is hidden (the CRM banner reads on its own focus and timer, so this uses the
     // visibility event, which only the panel listens to); visible again, one read

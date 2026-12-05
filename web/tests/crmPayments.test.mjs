@@ -413,5 +413,12 @@ test("payment stop refresh: a new answer replaces the old; a failed read keeps t
   assert.match(src, /finally \{ setApBusy\(false\); refreshStop\(\); \}/, "after an Auto pay change, the stop is read again");
   // the UX writer's words (5 Dec 2026, item 13): stale data carries a warning (UX-1)
   assert.ok(src.includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date."));
-  assert.match(src, /\{stopBusy \? "Checking…" : "Check again"\}/);
+  // DESIGN_SYSTEM.md (writing, Buttons): one name per action, "Try again" for a failed load or step, "Trying again…" while it
+  // works (writing, Buttons and working states); designer's recheck of #702
+  assert.match(src, /\{stopBusy \? "Trying again…" : "Try again"\}/);
+  // the same action on the same panel has the same name: Auto pay's failed lookups say Try again too (UX writer)
+  assert.doesNotMatch(src, />Check again</);
+  // the stale line sits right under the paused alert it qualifies; with no alert, under the lead (designer's recheck)
+  assert.match(src, /\{paused && <p className="zpay-alert is-danger" role="status"><Icon name="warning" size="sm" \/> \{paused\}<\/p>\}\s*\{paused && staleLine\}/);
+  assert.match(src, /\{!paused && staleLine\}\s*<div className="zpay-autopay">/);
 });
