@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill } from "./BusinessUI";
 import { Empty, PageHead, Segment, friendly, useLoad } from "./BusinessShared";
 import { formatDay, timeAgo } from "./businessTime";
-import { candidateRows, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
+import { approveLabel, approvedWords, candidateRows, disconnectWords, finishResult, googleCard, googleReason, googleReturn, linkWords, postNote, withoutGoogleReturn } from "./googleProfile";
 
 // Reviews: every review gets a reply draft at once (a short standard reply, or an AI rewrite when switched on).
 // Nothing is posted until an owner, admin or manager approves the exact words. Google reviews come in and approved
@@ -97,20 +97,32 @@ function ChooseProfile({ list, onClose, onLinked }) {
   const rows = candidateRows(list);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  async function pick(id) {
-    setBusy(id);
+  // a profile somewhere else than the business: shown first, in this same pop-up; never blocked (owner review of #271)
+  const [ask, setAsk] = useState(null);
+  async function pick(r) {
+    if (r.elsewhere && ask?.id !== r.id) return setAsk(r);
+    setBusy(r.id);
     setError("");
-    const r = await callGoogle({ action: "link", candidate_id: id });
+    const res = await callGoogle({ action: "link", candidate_id: r.id });
     setBusy("");
-    if (!r?.ok) return setError(googleReason(r?.error));
-    onLinked(linkWords(r));
+    if (!res?.ok) return setError(googleReason(res?.error));
+    onLinked(linkWords(res));
   }
   return (
-    <Modal icon="storefront" title="Choose your Google profile" busy={!!busy} onClose={onClose}
-      description="These are the Business Profiles your Google account manages. Pick the one for this business.">
+    <Modal icon="storefront" title={ask ? ask.elsewhere.title : "Choose your Google profile"} busy={!!busy} onClose={onClose}
+      description={ask ? null : "These are the Business Profiles your Google account manages. Pick the one for this business."}>
       <div className="ba-modal-body">
         {error && <div className="ba-banner error" role="alert">{error}</div>}
-        {!rows.length ? (
+        {ask ? (
+          <>
+            <p><strong>{ask.title}</strong></p>
+            <p>{ask.elsewhere.text}</p>
+            <div className="ba-form-actions rv-confirm">
+              <button type="button" className="ba-btn" disabled={!!busy} onClick={() => { setAsk(null); setError(""); }}>Choose another profile</button>
+              <button type="button" className="ba-btn primary" disabled={!!busy} onClick={() => pick(ask)}>{busy === ask.id ? "Linking…" : "Link it anyway"}</button>
+            </div>
+          </>
+        ) : !rows.length ? (
           <Empty icon="storefront" title="No Business Profiles on this Google account">
             Connect Google again with the account that owns your Business Profile.
           </Empty>
@@ -119,7 +131,7 @@ function ChooseProfile({ list, onClose, onLinked }) {
             {rows.map((r) => (
               <li key={r.id}>
                 {r.canLink ? (
-                  <button type="button" className="rv-choice" disabled={!!busy} onClick={() => pick(r.id)}>
+                  <button type="button" className="rv-choice" disabled={!!busy} onClick={() => pick(r)}>
                     <span><strong>{r.title}</strong>{r.address && <small>{r.address}</small>}</span>
                     <span className="rv-choice-go">{busy === r.id ? "Linking…" : <Icon name="chevron_right" size="sm" />}</span>
                   </button>
@@ -153,7 +165,7 @@ function ConfirmDisconnect({ onClose, onDone }) {
       description="Zella Voice stops reading your Google reviews and posting replies. Reviews already here stay. Approved replies wait 7 days and post if you connect this same profile again.">
       <div className="ba-modal-body">
         {error && <div className="ba-banner error" role="alert">{error}</div>}
-        <div className="ba-form-actions">
+        <div className="ba-form-actions rv-confirm">
           <button type="button" className="ba-btn" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="button" className="ba-btn danger" onClick={go} disabled={busy}>{busy ? "Disconnecting…" : "Disconnect"}</button>
         </div>
@@ -163,7 +175,7 @@ function ConfirmDisconnect({ onClose, onDone }) {
 }
 
 // Google on the Reviews page: the state in words, the one action this person may take, or why they can't.
-function GoogleCard({ workspace, onNotice, onLinked }) {
+function GoogleCard({ workspace, source, onNotice, onLinked }) {
   const status = useLoad(async () => {
     const { data, error } = await supabase.rpc("zella_google_profile_status", { p_business_id: workspace.id });
     if (error) { if (missing(error)) return { missing: true }; throw new Error("Google's status didn't load."); }
@@ -226,7 +238,7 @@ function GoogleCard({ workspace, onNotice, onLinked }) {
   } else if (s?.missing) {
     body = <p className="rv-google-text">Connecting Google needs the latest Zella Voice update. Until then, add reviews by hand.</p>;
   } else {
-    const c = googleCard(s, workspace.role);
+    const c = googleCard(s, workspace.role, source);
     body = (
       <>
         <div className="rv-google-head"><Icon name="storefront" size="sm" /><strong>Google reviews</strong><Pill tone={c.tone}>{c.badge}</Pill></div>
@@ -255,7 +267,7 @@ function GoogleCard({ workspace, onNotice, onLinked }) {
   );
 }
 
-function ReviewCard({ review, workspace, onChanged, onNotice }) {
+function ReviewCard({ review, list, workspace, onChanged, onNotice }) {
   const [text, setText] = useState(review.reply ?? review.draft ?? "");
   const [busy, setBusy] = useState(false);
   const tz = workspace.timezone;
@@ -269,8 +281,7 @@ function ReviewCard({ review, workspace, onChanged, onNotice }) {
     if (data === "copy_and_post") {
       try { await navigator.clipboard.writeText(text); onNotice("Approved and copied. Paste it as your reply on " + (review.site || "the review site") + "."); }
       catch { onNotice("Approved. Copy the reply and post it on " + (review.site || "the review site") + "."); }
-    } else if (data === "will_post") onNotice("Approved. It will be posted on Google in the next few minutes.");
-    else if (data === "waiting_for_google") onNotice("Approved. It posts once Google is connected to this profile and switched on.");
+    } else if (data === "will_post" || data === "waiting_for_google") onNotice(approvedWords(data, list, review));
     else onNotice(action === "skip" ? "Skipped. No reply will be posted." : "Moved back to To reply.");
     onChanged();
   }
@@ -301,7 +312,7 @@ function ReviewCard({ review, workspace, onChanged, onNotice }) {
           {postNote(review) && <small className="rv-error">{postNote(review)}</small>}
           <div className="rv-actions">
             {editable && <button type="button" className="ba-btn primary sm" disabled={busy || text.trim().length < 2} onClick={() => decide("approve")}>
-              <Icon name="check" size="sm" /><span>{review.provider === "manual" ? "Approve and copy" : "Approve and post"}</span>
+              <Icon name="check" size="sm" /><span>{approveLabel(review, list)}</span>
             </button>}
             {(editable || review.status === "approved") && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => decide("skip")}>Don't reply</button>}
             {["skipped", "approved", "failed"].includes(review.status) && <button type="button" className="ba-btn sm" disabled={busy} onClick={() => decide("reopen")}>Edit again</button>}
@@ -324,7 +335,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
 
   const head = (
     <PageHead crumb="Business growth / Reviews" title="Reviews"
-      sub="Reply to every review in a minute. Each one gets a draft; nothing is posted until you approve the words.">
+      sub="Each review gets a draft reply. Nothing is posted until you approve it.">
       {!data?.missing && <button type="button" className="ba-btn primary" onClick={() => setModal("add")}><Icon name="add" size="sm" /><span>Add a review</span></button>}
     </PageHead>
   );
@@ -340,10 +351,10 @@ export default function ReviewsPage({ workspace, onNotice }) {
       {error && <div className="ba-banner error"><span>{error}</span><button type="button" className="ba-btn sm" onClick={reload}>Try again</button></div>}
       <div className="rv-summary">
         <div><strong>{data ? counts.to_reply ?? 0 : loading ? "…" : didntLoad}</strong><span>To reply</span></div>
-        <div><strong>{data ? counts.average ?? (counts.total ? <small className="ba-kpi-missing">Not available</small> : "No ratings yet") : loading ? "…" : didntLoad}</strong><span>Average stars</span></div>
+        <div><strong>{data ? counts.average ?? (counts.total ? <small className="ba-kpi-missing">Not available</small> : "No ratings yet") : loading ? "…" : didntLoad}</strong><span>Average across all sites</span></div>
         <div><strong>{data ? counts.total ?? 0 : loading ? "…" : didntLoad}</strong><span>Reviews</span></div>
       </div>
-      <GoogleCard workspace={workspace} onNotice={onNotice} onLinked={reload} />
+      <GoogleCard workspace={workspace} source={data?.source} onNotice={onNotice} onLinked={reload} />
       <Segment value={tab} onChange={setTab} options={TABS} label="Which reviews" />
       <section className="ba-panel ba-gap">
         {loading && !data ? <div className="ba-panel-body"><p className="ba-muted">Loading…</p></div>
@@ -356,7 +367,7 @@ export default function ReviewsPage({ workspace, onNotice }) {
           ) : (
             <ul className="rv-list">
               {data.reviews.map((r) => (
-                <ReviewCard key={`${r.id}-${r.status}-${r.draft_source}`} review={r} workspace={workspace} onChanged={reload} onNotice={onNotice} />
+                <ReviewCard key={`${r.id}-${r.status}-${r.draft_source}`} review={r} list={data} workspace={workspace} onChanged={reload} onNotice={onNotice} />
               ))}
             </ul>
           )}

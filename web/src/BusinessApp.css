@@ -1976,8 +1976,12 @@ html[data-zella-theme="glass"] .td-week-bar { background: rgba(255, 255, 255, 0.
 @media (max-width: 720px) {
   .rv-summary { grid-template-columns: repeat(3, 1fr); }
   .rv-head .ba-pill { margin-left: 0; }
+}
+/* phone layout is under 768 wide, as the Modal's bottom sheet */
+@media (max-width: 767px) {
   .rv-google-head .ba-pill { margin-left: 0; }
   .rv-google-actions .ba-btn { flex: 1 1 100%; }
+  .rv-confirm .ba-btn { min-height: 44px; }
 }
 
 /* Scorecards */
