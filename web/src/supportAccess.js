@@ -1,0 +1,41 @@
+// Support access by Zella Voice, as the business sees it (M14 "End it now", owner decision D-93; sql/zella_support_access.sql
+// and sql/zella_support_access_admin_end.sql). The database decides who may end a grant (owners and admins of the
+// business that owns it); these helpers only choose words and order. Nothing here says it ended unless the server did.
+
+export const canEndSupportAccess = (role) => role === "owner" || role === "admin";
+
+const ORDER = { open: 0, expired: 1, closed: 1 };
+export function sortGrants(rows) {
+  if (!Array.isArray(rows)) return [];
+  return [...rows].sort((a, b) => (ORDER[a.state] ?? 1) - (ORDER[b.state] ?? 1) || String(b.opened_at).localeCompare(String(a.opened_at)));
+}
+
+const LABELS = { open: "Open now", closed: "Ended", expired: "Ended by itself" };
+export const stateLabel = (state) => LABELS[state] ?? "Unknown";
+
+// the answer of zella_support_access_close: changed true means this request ended it
+export function endedMessage(result) {
+  if (!result || typeof result.changed !== "boolean") throw new Error("Zella Voice didn't confirm the change. Refresh to see whether support access ended.");
+  return result.changed ? "Support access ended. Zella Voice support can't see your account now." : "Support access had already ended. Nothing changed.";
+}
+
+const REFUSALS = [
+  [/NOT_ALLOWED/, "Only an owner or admin of this business can end support access. Nothing changed."],
+  [/MFA_REQUIRED/, "Enter the code from your authenticator app first: sign out and sign in again. Nothing changed."],
+  [/NOT_SIGNED_IN/, "Your session ended. Sign in again, then try again. Nothing changed."],
+  [/NOT_FOUND/, "We couldn't find that support access. Refresh the page. Nothing changed."],
+];
+export function supportAccessError(error) {
+  const raw = `${error?.code ?? ""} ${error?.message ?? error ?? ""}`;
+  const hit = REFUSALS.find(([re]) => re.test(raw));
+  return hit ? hit[1] : "We couldn't reach Zella Voice, so we don't know whether support access ended. Refresh the page to check.";
+}
+
+// why the list couldn't be shown: never shown as "no access"
+export function loadProblem(error) {
+  const raw = `${error?.code ?? ""} ${error?.message ?? error ?? ""}`;
+  if (/PGRST202|could not find the function/i.test(raw)) return { kind: "not_applied", text: "Support access can't be shown yet: it needs a Zella Voice database update." };
+  if (/MFA_REQUIRED/.test(raw)) return { kind: "mfa", text: "Enter the code from your authenticator app to see support access: sign out and sign in again." };
+  if (/NOT_ALLOWED/.test(raw)) return { kind: "not_allowed", text: "Only owners and admins can see support access." };
+  return { kind: "error", text: "Support access couldn't be loaded, so we can't say whether support has access right now." };
+}

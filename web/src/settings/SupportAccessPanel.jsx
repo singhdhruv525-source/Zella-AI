@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { supabase } from "../supabase";
+import { Banner, Card, Confirm, Empty, Loading, Pill, useAsync, when } from "./SettingsKit";
+import { canEndSupportAccess, endedMessage, loadProblem, sortGrants, stateLabel, supportAccessError } from "../supportAccess.js";
+
+// Settings > Security and privacy > Audit history: Zella Voice support access to this account (AA32), with "End it now"
+// for owners and admins (M14, owner decision D-93). The database decides who may end it and records who did
+// (zella_support_access_close); this page shows only what the server answered.
+// Phone layout (D-82): each grant is its own block with its state as a word and a full width action, and the confirm
+// says what ending it does, studied from UXKIN references TikTok "Turning off 2-step verification" (j_ghspZDcPJ_4S)
+// and Tinder "Signing in using device verification" (j_qAU-tqYHroTF). Patterns only, nothing copied.
+
+async function loadGrants(businessId) {
+  const { data, error } = await supabase.rpc("zella_support_access_list", { p_business: businessId });
+  if (error) throw Object.assign(new Error(loadProblem(error).text), { problem: loadProblem(error) });
+  if (!Array.isArray(data)) throw Object.assign(new Error(loadProblem(null).text), { problem: loadProblem(null) });
+  return sortGrants(data);
+}
+
+const AREAS = { transcripts: "Call transcripts", contact_details: "Customer contact details" };
+const areaWords = (areas) => (Array.isArray(areas) && areas.length ? areas.map((a) => AREAS[a] ?? "Other").join(", ") : "None");
+
+export default function SupportAccessPanel({ w }) {
+  const state = useAsync(() => loadGrants(w.id), [w.id]);
+  const [ending, setEnding] = useState(null);
+  const [done, setDone] = useState("");
+  const may = canEndSupportAccess(w.role);
+  const grants = state.data ?? [];
+  const open = grants.filter((g) => g.state === "open");
+  const ended = grants.filter((g) => g.state !== "open");
+  return (
+    <Card title="Support access" sub="When you ask Zella Voice support for help, they may open parts of your account for 2 hours. Everything they open is recorded.">
+      {done && <Banner tone="success">{done}</Banner>}
+      {state.error ? (
+        <Banner tone="error">{state.error} <button type="button" className="zs-link" onClick={() => { setDone(""); state.reload(); }}>Try again</button></Banner>
+      ) : state.loading && !state.data ? <Loading /> : !grants.length ? (
+        <Empty title="Zella Voice support has no access to your account.">If support opens part of your account for a ticket, it shows here and the owners get an email.</Empty>
+      ) : (
+        <>
+          {open.length > 0 && <Banner tone="warn">{open.length === 1 ? "Zella Voice support can see part of your account right now." : `Zella Voice support can see parts of your account right now, through ${open.length} open accesses.`}</Banner>}
+          {open.length > 0 && (
+            <ul className="zs-access-list">
+              {open.map((g) => (
+                <li key={g.id} className="zs-access is-open">
+                  <div className="zs-access-head">
+                    <strong>Ticket {g.ticket}</strong>
+                    <Pill tone="warning">{stateLabel(g.state)}</Pill>
+                  </div>
+                  <dl className="zs-facts">
+                    <div><dt>What they can see</dt><dd>{areaWords(g.areas)}</dd></div>
+                    <div><dt>Reason</dt><dd>{g.reason || "None"}</dd></div>
+                    <div><dt>Opened</dt><dd>{when(g.opened_at)}</dd></div>
+                    <div><dt>Ends by itself</dt><dd>{when(g.expires_at)}</dd></div>
+                    <div><dt>Pages viewed</dt><dd>{Number(g.views ?? 0)}</dd></div>
+                  </dl>
+                  {may
+                    ? <button type="button" className="zs-btn danger zs-access-action" onClick={() => { setDone(""); setEnding(g); }}>End it now</button>
+                    : <p className="zs-muted">Only an owner or admin can end support access.</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {open.length === 0 && <p className="zs-muted">Zella Voice support has no open access to your account now.</p>}
+          {ended.length > 0 && (
+            <details className="zs-access-earlier">
+              <summary>Earlier support access ({ended.length})</summary>
+              <ul className="zs-rows">
+                {ended.map((g) => (
+                  <li key={g.id}>
+                    <div><strong>Ticket {g.ticket}</strong><small>{areaWords(g.areas)}. {g.state === "closed" ? "Ended" : "Ended by itself"} {when(g.state === "closed" ? g.closed_at : g.expires_at)}. Pages viewed: {Number(g.views ?? 0)}.</small></div>
+                    <Pill>{stateLabel(g.state)}</Pill>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+      {ending && (
+        <Confirm danger title="End support access now?" confirmLabel="End it now" onClose={() => setEnding(null)}
+          onConfirm={async () => {
+            const { data, error } = await supabase.rpc("zella_support_access_close", { p_grant: ending.id, p_reason: null });
+            if (error) throw new Error(supportAccessError(error));
+            setDone(endedMessage(data));
+            state.reload();
+          }}>
+          <p>Zella Voice support loses access to your account at once. Your ticket stays open, and they may ask you again if they need to.</p>
+        </Confirm>
+      )}
+    </Card>
+  );
+}

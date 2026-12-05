@@ -12,6 +12,7 @@ import { moduleName } from "./industryModules";
 import { DATA_RIGHTS_ROLES, DataRightsList } from "./BusinessDataRights";
 import { HoursSection } from "./BusinessHours";
 import { AccessPage, ApprovalsPage, FailedWorkPage, SecurityLogPage } from "./BusinessAccess";
+import SupportAccessPanel from "./settings/SupportAccessPanel";
 import { TeamPage } from "./BusinessTeam";
 import DeleteAccount from "./settings/DeleteAccount";
 import { KnowledgePage } from "./BusinessKnowledge";
@@ -1059,7 +1060,7 @@ function registry(w) {
       page("account", "Account security", (c) => <AccountSecurityPanel email={c.email} />, "password mfa sessions"),
       page("team", "Team access", (c) => only(manage, <AccessPage workspace={w} userId={c.userId} refreshKey={0} onNotice={c.onNotice} />), "roles revoke"),
       page("privacy", "Privacy", (c) => <Privacy w={w} onOpenPerson={c.onOpenPerson} onNotice={c.onNotice} />, "recordings export delete policy"),
-      page("audit", "Audit history", () => only(manage, <SecurityLogPage workspace={w} refreshKey={0} />), "changes log"),
+      page("audit", "Audit history", () => only(manage, <><SupportAccessPanel w={w} /><SecurityLogPage workspace={w} refreshKey={0} /></>), "changes log support access end"),
       page("data", "Data management", () => <DataExport w={w} />, "export retention deletion"),
     ] },
     { key: "reports", label: "Reports and preferences", icon: "monitoring", items: [

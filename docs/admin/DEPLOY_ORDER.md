@@ -229,3 +229,16 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+
+## End support access: owners and admins (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_support_access_admin_end.sql` lets an admin of the business end Zella Voice support access, not only an
+owner (M14 "End it now"). Each step needs the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_email_must.sql`, then `sql/zella_support_access.sql`, applied first.
+2. Apply `sql/zella_support_access_admin_end.sql` (read committed; it takes the schema change lock). Verify:
+   `select md5(pg_get_functiondef('public.zella_support_access_close(uuid,text)'::regprocedure));` is
+   `ed4631f412fdd4d27f59a1334757fa34`.
+3. Deploy the web app (the Support access card on Audit history).
+4. Rollback if needed: the web app first, then `sql/rollback/zella_support_access_admin_end_rollback.sql` (exact; grants
+   and audit rows are kept). Roll this file back before `sql/zella_support_access.sql`.
