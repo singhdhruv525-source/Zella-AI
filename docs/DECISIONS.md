@@ -203,6 +203,7 @@ Not found (no record anywhere).
 | [D-182](#d-182) | 5 Dec 2026 | Decided | A failed top-up bill for an upgrade | not built; payments PR |
 | [D-183](#d-183) | 5 Dec 2026 | Decided | Only the business owner deactivates a business Admin | its own small PR, not built yet |
 | [D-184](#d-184) | 5 Dec 2026 | Decided | Zella Voice staff shown as "Zella Voice admin" in a business's Security log | not built yet |
+| [D-185](#d-185) | 5 Dec 2026 | Decided | A business export holds only the business's own data (F-18) | not built yet (audit finding F-18) |
 
 ## Each decision
 
@@ -941,6 +942,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-184
 
 **Zella Voice staff shown as "Zella Voice admin" in a business's Security log.** A business's Security log shows "Zella Voice admin" instead of the Zella Voice person's email for actions taken by Zella Voice staff. The full identity stays in Zella Voice's own audit. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, DB-13, PRV-1; not built yet)_
+
+### D-185
+
+**A business export holds only the business's own data (F-18).** A business's full data export contains only the business's own data, from an explicit list of tables that is closed by default. Zella Voice's internal records about the business (legal holds, internal alerts, billing quarantine, setup steps, staff audit entries) stay out unless counsel says a record must be included. A test fails if a new table isn't classified. Narrows D-84. _(5 Dec 2026; Decided; rules: PRV-3, PRV-5, TEN-8, QA-3; not built yet (audit finding F-18))_
 
 ## Needs a number or conflicts
 
