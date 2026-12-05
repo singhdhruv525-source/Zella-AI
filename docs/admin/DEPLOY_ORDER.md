@@ -512,9 +512,11 @@ It needs `sql/zella_business_export.sql` (applied) and is independent of every o
 after `sql/zella_business_staff_notes.sql` (that file changes `zella_export_tables()`, this one `zella_export_rows`).
 One approval (`NN-4`):
 
-1. Before: no export is running (`select count(*) from public.business_export_jobs where status = 'running';` is 0),
-   so one export is never written half with the old rule and half with the new. The file checks this itself under a
-   lock on the export jobs and refuses with `EXPORT_RUNNING` otherwise.
+1. Before: no export is running or paused with copies (`select count(*) from public.business_export_jobs j where
+   j.status = 'running' or (j.status = 'approved' and (j.progress <> '{}' or exists (select 1 from
+   public.business_export_tables t where t.job_id = j.id)));` is 0), so one export is never written half with the old
+   rule and half with the new. The file checks this itself under a lock on the export jobs and refuses with
+   `EXPORT_RUNNING` otherwise.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));`
    is `c35c7bc3e6fccea14805b970a03dd3b1`, and `select public.zella_export_platform_only('call_insights');` is `{model}`.
    Then record it in `sql/MANIFEST` and `docs/SCHEMA_STATUS.md`.

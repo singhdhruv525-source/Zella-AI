@@ -4,7 +4,7 @@
 -- again (call_insights.model, assistant_deliveries.problems, agent_config_versions.sync_error), as before the file.
 -- Every check runs before any change: zella_export_rows must be that file's version (c35c7bc3e6fccea14805b970a03dd3b1)
 -- with its archived original, or already production's; zella_export_platform_only must be absent or that file's
--- version (8241a59a13e6dfb0879d46bf48d3f00c); a missing zella_export_rows refuses too (its archived original is kept).
+-- version (6b0ef198d4f4144d2fbc8700c95a4e5d); a missing zella_export_rows refuses too (its archived original is kept).
 -- Otherwise ROLLBACK_DRIFT and nothing changes. No table or row changes.
 -- Read committed and the zella_schema_change lock first. Safe to run twice. Run with sql/rollback/run.sh.
 begin;
@@ -20,7 +20,7 @@ declare
   v_only regprocedure := to_regprocedure('public.zella_export_platform_only(text)');
   v_orig text;
 begin
-  if v_only is not null and md5(pg_get_functiondef(v_only)) <> '8241a59a13e6dfb0879d46bf48d3f00c' then
+  if v_only is not null and md5(pg_get_functiondef(v_only)) <> '6b0ef198d4f4144d2fbc8700c95a4e5d' then
     raise exception 'ROLLBACK_DRIFT: zella_export_platform_only(text) has changed since sql/zella_export_no_model.sql';
   end if;
   if v_rows is null then   -- never drop the new function or the archived original without an exporter to restore

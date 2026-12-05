@@ -13,8 +13,9 @@
 --     fixes; the business is told separately in plain words (staff notification assistant_not_ready).
 -- WHAT: one new function, zella_export_platform_only(table), is the one place (ARC-7) that names the columns an export
 -- withholds because they are platform only: the three above by name, and, for any table added later, every column
--- named for an AI model or provider: model, ai_model, ai_provider, *_ai_model, *_ai_provider, and any name with llm as
--- a word (llm, llm_*, *_llm, *_llm_*). zella_export_rows adds that list to the columns it already drops, in one line.
+-- named for an AI model or provider: model, ai_model, ai_provider, *_ai_model, *_ai_provider, voice_model, stt_model,
+-- tts_model (and *_voice_model, *_stt_model, *_tts_model), and any name with llm as a word (llm, llm_*, *_llm, *_llm_*).
+-- A business's own model column (a car's or a device's, car_model) stays: the export must be complete (PRV-5). zella_export_rows adds that list to the columns it already drops, in one line.
 -- The stored rows don't change; only the export leaves these columns out. Every other table, column and row of an
 -- export is exactly as before. Provider names and provider IDs a business needs (billing, calendar, reviews, numbers,
 -- payments, the receptionist voice it picked) are kept.
@@ -22,10 +23,11 @@
 -- (revoked from public, anon, authenticated); zella_export_rows calls it as its owner.
 -- VERSION GUARD (DB-3): md5(pg_get_functiondef) of zella_export_rows must be production's
 -- (4adac74824a52691f0c50d87b4109dbb, sql/zella_business_export.sql) or this file's (c35c7bc3e6fccea14805b970a03dd3b1);
--- zella_export_platform_only must be absent or this file's (8241a59a13e6dfb0879d46bf48d3f00c). Anything else:
+-- zella_export_platform_only must be absent or this file's (6b0ef198d4f4144d2fbc8700c95a4e5d). Anything else:
 -- VERSION_MISMATCH and nothing changes. Production's zella_export_rows is archived in zella_function_archive first.
 -- Read committed and the zella_schema_change lock before the check (docs/admin/DEPLOY_ORDER.md). While an export is running
--- it refuses (EXPORT_RUNNING: that export copied some tables under the old rule); a claim waits for it. Safe to run twice.
+-- or is paused with copies it refuses (EXPORT_RUNNING: that export copied some tables under the old rule); a claim waits
+-- for it. Safe to run twice.
 -- No table, row or grant of an existing object changes.
 -- VERIFY: tests/export_no_model/run.sh; select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure));
 -- ROLLBACK: sql/rollback/zella_export_no_model_rollback.sql (restores the archived exporter exactly, drops the new
@@ -50,7 +52,7 @@ begin
   if v_rows is null or to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_business_export.sql first (zella_export_rows or zella_function_archive is missing)';
   end if;
-  if v_only is not null and md5(pg_get_functiondef(v_only)) <> '8241a59a13e6dfb0879d46bf48d3f00c' then
+  if v_only is not null and md5(pg_get_functiondef(v_only)) <> '6b0ef198d4f4144d2fbc8700c95a4e5d' then
     raise exception 'VERSION_MISMATCH: zella_export_platform_only(text) is not a version this file was written for';
   end if;
   d := pg_get_functiondef(v_rows);
@@ -64,12 +66,16 @@ begin
   end if;
 end $$;
 
--- an export already running keeps the tables it copied under the old rule, so none may run while the rule changes: the
--- table lock makes a claim wait for this file, and a running export stops it (EXPORT_RUNNING; DEPLOY_ORDER step 1)
+-- an export already running, or paused (out of time: back to approved with its progress), keeps the tables it copied
+-- under the old rule, and its next claim reads those copies, so none may hold copies while the rule changes: the table
+-- lock makes a claim wait for this file, and such an export stops it (EXPORT_RUNNING; DEPLOY_ORDER step 1). An
+-- approved export that copied nothing yet doesn't (CodeAnt, PR #283).
 lock table public.business_export_jobs in share row exclusive mode;
 do $$ begin
-  if exists (select 1 from public.business_export_jobs where status = 'running') then
-    raise exception 'EXPORT_RUNNING: an export is running; apply this file once it has ended (nothing changed)';
+  if exists (select 1 from public.business_export_jobs j where j.status = 'running'
+               or (j.status = 'approved' and (j.progress <> '{}'::jsonb
+                   or exists (select 1 from public.business_export_tables t where t.job_id = j.id)))) then
+    raise exception 'EXPORT_RUNNING: an export is running or paused with copies taken under the old rule; apply this file once it has ended (nothing changed)';
   end if;
 end $$;
 
@@ -85,6 +91,7 @@ AS $function$
    where c.table_schema = 'public' and c.table_name = p_table
      and ((c.table_name, c.column_name) in (('call_insights', 'model'), ('assistant_deliveries', 'problems'), ('agent_config_versions', 'sync_error'))
           or c.column_name ~* '^(model|ai_model|ai_provider|.+_ai_model|.+_ai_provider)$'
+          or c.column_name ~* '(^|_)(voice|stt|tts)_model$'
           or c.column_name ~* '(^|_)llm(_|$)')
 $function$;
 revoke all on function public.zella_export_platform_only(text) from public, anon, authenticated;
@@ -97,7 +104,7 @@ declare
                      || E'    v_drop := v_drop || public.zella_export_platform_only(p_table);   -- zella_export_no_model: platform only columns (D-96)\n';
   d text := pg_get_functiondef(v_rows);
 begin
-  if md5(pg_get_functiondef('public.zella_export_platform_only(text)'::regprocedure)) <> '8241a59a13e6dfb0879d46bf48d3f00c' then
+  if md5(pg_get_functiondef('public.zella_export_platform_only(text)'::regprocedure)) <> '6b0ef198d4f4144d2fbc8700c95a4e5d' then
     raise exception 'VERSION_MISMATCH: zella_export_platform_only(text) in place is not this file''s version';
   end if;
   if md5(d) = 'c35c7bc3e6fccea14805b970a03dd3b1' then return; end if;   -- already applied

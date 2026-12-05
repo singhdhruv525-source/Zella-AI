@@ -89,8 +89,21 @@ out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_RUNNING* ]] && [ -z "$(q "se
   && ok "the file refuses while an export is running (EXPORT_RUNNING) and changes nothing" || bad "running export: $(grep -m1 ERROR <<< "$out")"
 q "update public.business_export_jobs set status = 'failed', claim_token = null where id = '$RJ'" > /dev/null   # ended (test data only)
 [ "$(jq -r .id <<< "$RC")" = "$RJ" ] || bad "fixture: the running export"
+# a paused export (out of time: back to approved with its progress) keeps the tables it copied under the old rule, and
+# its next claim reads those copies, so the file refuses it too (CodeAnt, PR #283); an approved export that copied
+# nothing yet doesn't stop it
+PJ=$(q "select public.zella_export_request('$O', '${U}1', 'Test export paused')"); q "select public.zella_export_decide('$PJ', '${U}2', true, null)" > /dev/null
+PC=$(q "select public.zella_export_claim()::text"); PT=$(jq -r .token <<< "$PC")
+q "select public.zella_export_rows('$PJ', '$PT', 'call_insights', null, 10)" > /dev/null
+q "select public.zella_export_pause('$PJ', '$PT', '{\"done\": [\"call_insights\"]}'::jsonb)" > /dev/null
+[ "$(q "select status from public.business_export_jobs where id = '$PJ'")" = approved ] || bad "fixture: the paused export"
+out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *EXPORT_RUNNING* ]] && [ -z "$(q "select to_regprocedure('public.zella_export_platform_only(text)')")" ] \
+  && ok "the file refuses while a paused export holds copies taken under the old rule, and changes nothing" || bad "paused export: $(grep -m1 ERROR <<< "$out")"
+q "update public.business_export_jobs set status = 'failed', claim_token = null where id = '$PJ'; delete from public.business_export_tables where job_id = '$PJ'" > /dev/null   # ended (test data only)
+AJ=$(q "select public.zella_export_request('$O', '${U}1', 'Test export approved, not started')"); q "select public.zella_export_decide('$AJ', '${U}2', true, null)" > /dev/null
 apply && ok "applies" || { bad "applies"; "${P[@]}" -f "$F" 2>&1 | grep ERROR | head -3; }
 apply && ok "applies again (idempotent)" || bad "second apply"
+q "update public.business_export_jobs set status = 'failed' where id = '$AJ'" > /dev/null   # the approved export that copied nothing: ended (test data only)
 A1=$(q "select md5(pg_get_functiondef('public.zella_export_rows(uuid,uuid,text,text,integer)'::regprocedure))")
 
 n2=$(export_run after "$B")
@@ -122,11 +135,12 @@ export_run other "$O" > /dev/null
 [ "$(q "select count(*) from public.call_insights where model = '$M'")" = "2" ] && ok "the stored rows keep their model value (only the export leaves it out)" || bad "stored rows changed"
 
 # the rule holds for a table added later: a column named for an AI model or provider is withheld without a new list entry
-q "create table public.znm_future_notes (id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses(id), note text, llm_provider text, ai_model text);
-   insert into public.znm_future_notes (business_id, note, llm_provider, ai_model) values ('$B', 'Future note', 'test-provider-x', '$M')" > /dev/null
+q "create table public.znm_future_notes (id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses(id), note text, llm_provider text, ai_model text, voice_model text, stt_model text, tts_model text, car_model text);
+   insert into public.znm_future_notes (business_id, note, llm_provider, ai_model, voice_model, stt_model, tts_model, car_model) values ('$B', 'Future note', 'test-provider-x', '$M', '$M', '$M', '$M', 'Test Coupe')" > /dev/null
 export_run future "$B" > /dev/null
-[ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and not (r ? 'llm_provider') and not (r ? 'ai_model')")" = "1" ] && [ "$(has_model future)" = "0" ] \
-  && ok "a future table's llm_provider and ai_model columns are withheld by the same rule" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
+# voice_model, stt_model and tts_model too (CodeAnt, PR #283); a business's own model column (a car's) stays
+[ "$(q "select count(*) from znm_test.out where run = 'future' and tbl = 'znm_future_notes' and r ->> 'note' = 'Future note' and r ->> 'car_model' = 'Test Coupe' and not (r ?| array['llm_provider', 'ai_model', 'voice_model', 'stt_model', 'tts_model'])")" = "1" ] && [ "$(has_model future)" = "0" ] \
+  && ok "a future table's llm_provider, ai_model, voice_model, stt_model and tts_model columns are withheld; car_model stays" || bad "future table: $(q "select r::text from znm_test.out where run = 'future' and tbl = 'znm_future_notes'")"
 q "drop table public.znm_future_notes" > /dev/null
 # guard for later changes: every column of an exported table whose name mentions model or llm is withheld (none allowed)
 left=$(q "select string_agg(c.table_name || '.' || c.column_name, ', ') from information_schema.columns c
