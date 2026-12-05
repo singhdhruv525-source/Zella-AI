@@ -1213,7 +1213,8 @@ html:not([data-zella-icons="ready"]) .ba-icon { color: transparent !important; }
   .ba-call-head { align-items: stretch; }
   .ba-call-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .ba-call-actions .ba-btn.sm { justify-content: center; height: auto; min-height: var(--zella-tap-min); }
-  .pn-sheet-foot .ba-call-primary { flex: 1 1 100%; justify-content: center; min-height: var(--zella-tap-primary); font-size: var(--zella-text-base); }
+  /* .ba-btn in the selector: phone-nav.css loads later and sets .pn-sheet-foot .ba-btn to 44px at the same weight */
+  .pn-sheet-foot .ba-btn.ba-call-primary { flex: 1 1 100%; justify-content: center; min-height: var(--zella-tap-primary); font-size: var(--zella-text-base); }
   .ba-check-notice .ba-btn.sm { height: auto; min-height: var(--zella-tap-min); }
 }
 .ba-draft { background: var(--ba-subdued); border: 1px dashed var(--ba-border-strong); border-radius: 10px; padding: 10px 12px; }
