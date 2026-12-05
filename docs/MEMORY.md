@@ -627,6 +627,10 @@ most often needed:
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **Fallback number enforced (D-126, D-131, owner, 5 Dec 2026):** a fallback (forwarding) number is mandatory when a
+  business is created and the database enforces it (`sql/zella_fallback_number_required.sql`, built, not applied): no
+  owner invitation and no going live without a valid one; a live business's number can be replaced, never cleared;
+  checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one.
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
