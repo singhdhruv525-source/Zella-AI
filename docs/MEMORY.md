@@ -569,7 +569,8 @@ most often needed:
 - **Callbacks: at most 2 attempts (owner, 5 Dec 2026, PL2, D-103):** every business, now (`COM-4`). Missed-call and
   new-lead callbacks offer 1 or 2 tries (web, `owner-provision-business`, the database); a 3 from an industry default or
   an older app is saved as 2; `callbacks.max_attempts` defaults to 2 and is kept at 2 or less by a trigger. Saved
-  automations and open callbacks above 2 are set to 2 when the file is applied, recorded for the rollback and audited.
+  automations, open callbacks and the industries' starting choices above 2 are set to 2 when the file is applied,
+  recorded for the rollback (the businesses' changes also audited).
   Built in `sql/zella_call_attempts_cap.sql` (branch `claude/callbacks-at-most-2-attempts`), not applied; read only
   counts in `docs/admin/DEPLOY_ORDER.md`.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
