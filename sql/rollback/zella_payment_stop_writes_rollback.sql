@@ -30,8 +30,12 @@ do $$
 declare r record;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '04fef3c3a55434f1380fed0e8f80ca76' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '74c1b6b0d2a9551254a6517972014ffa' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_guard() is not the version sql/zella_payment_stop_writes.sql installed';
+  end if;
+  if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
+    raise exception 'ROLLBACK_DRIFT: public.zella_owner_set_fallback_number(uuid,text) is not the version sql/zella_payment_stop_writes.sql installed';
   end if;
   -- every table that has the trigger, listed or not (never one left calling a dropped function)
   for r in select t.tgrelid::regclass as rel from pg_trigger t where t.tgname = 'zella_payment_stop_guard' and not t.tgisinternal loop
@@ -39,5 +43,6 @@ begin
   end loop;
 end $$;
 drop function if exists public.zella_payment_stop_guard();
+drop function if exists public.zella_owner_set_fallback_number(uuid, text);
 drop table if exists public.payment_stop_tables;
 commit;
