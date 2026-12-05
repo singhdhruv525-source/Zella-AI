@@ -7,6 +7,8 @@ import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
+import { LimitFacts } from "./OverviewCards";
+import { seatsSummary } from "./limits";
 
 export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
@@ -64,6 +66,8 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         </ActionConfirm>
       )}
       <Card title="Members" description="People with access to this business's workspace.">
+        {/* R5: the seat limit the database enforces; open staff invitations hold a seat too */}
+        {data.limits !== undefined && <LimitFacts rows={[["Seats on the plan", seatsSummary(data.limits)]]} />}
         {data.members.length ? (
           <div className="owner-table-wrap" tabIndex={0}>
             <table className="owner-table">

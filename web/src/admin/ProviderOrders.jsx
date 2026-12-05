@@ -12,7 +12,7 @@ import { isPlatformOwner } from "../lib/platformOwner.js";
 // approving, buying and releasing stay off until both keys are set and an owner switches number orders on, and the
 // database refuses to place an order until then, whatever this page shows.
 
-const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
+export const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
 export default function ProviderOrders({ me, say = () => {}, errors = true }) {
   const data = useLoad(() => callOwnerFunction("provider_overview"), []);
@@ -106,7 +106,7 @@ function ResolveDialog({ order, onClose, onDone }) {
 
 export function OrderDialog({ dialog, onClose, onDone }) {
   const options = useOptions();
-  const [f, setF] = useState({ e164: "", businessId: "", areaCode: "", vapiPhoneNumberId: "" });
+  const [f, setF] = useState({ e164: "", businessId: dialog.businessId ?? "", areaCode: "", vapiPhoneNumberId: "" });   // R5: the business page fills it in
   const [found, setFound] = useState(null);
   const [searching, setSearching] = useState("");
   const buy = dialog.kind === "purchase";

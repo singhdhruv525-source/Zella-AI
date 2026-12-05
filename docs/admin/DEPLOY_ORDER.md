@@ -530,6 +530,19 @@ Rollback: the previous web build, the previous edge function, then
 `sql/rollback/zella_number_order_requests_off_rollback.sql` (before `zella_number_order_approvers_rollback.sql`).
 Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought.
 
+## Limits on the admin business page (#169 rebuild R5)
+
+1. `sql/zella_admin_business_limits.sql`, after `sql/zella_plan_limits_closed.sql` and
+   `sql/zella_extra_number_capacity.sql` (it replaces the latter's `zella_plan_limit_state` and refuses any other version).
+   From then on `sql/rollback/zella_extra_number_capacity_rollback.sql` refuses (`ROLLBACK_DRIFT`) until this file's
+   rollback has run. Approval needed (`NN-4`).
+2. Deploy `owner-provision-business` (`detail.ts`: business_detail reads the limits). Deployed before step 1, the page
+   says "Not known" for the limits.
+3. The web build (Phone tab: numbers on the plan, open requests, "Request a number"; People tab: seats on the plan).
+   "Request a number" needs R1's steps (Number requests while ordering is off) for its words.
+
+Rollback: the previous web build, the previous edge function, then `sql/rollback/zella_admin_business_limits_rollback.sql`.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the

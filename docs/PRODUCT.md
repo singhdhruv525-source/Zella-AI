@@ -635,13 +635,16 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   (BIZ-04).
 - **Overview cards:** what needs attention first: open alerts (with a link to Platform operations), the server's
   readiness ladder and the go live checklist (read only, `businesses.manage`); then verification, business information,
-  phone numbers and business size (BIZ-11, BIZ-12 phase 1). Plan (price with `billing.view`) and usage are on Billing. **People:** last sign in and two step columns with `businesses.manage` (UI-06).
+  phone numbers and business size (BIZ-11, BIZ-12 phase 1). Plan (price with `billing.view`) and usage are on Billing. **People:** last sign in and two step columns with `businesses.manage` (UI-06); the Members card shows the seats on the plan ("4 of 5", open staff invitations included; R5).
   **AI receptionist:** call routing as the Voice page shows it, and what callers get: the settings the last call got
   against the next call's (UI-07, COM-03), and a **Languages** card: the business's plan and what it allows ("This plan
   includes 1 language. Move the business to a plan with Spanish first."), and with `businesses.manage` the main
   language, the other languages and the greeting, saved within the plan and audited (`receptionist.languages_changed`);
   the voice list below reloads after a save (built, not applied: `sql/zella_admin_languages.sql`). **Phone & integrations:** the numbers card with "Assign a number" for
-  `telephony.manage`, the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
+  `telephony.manage`, the plan's number limit ("1 of 2", "Full" at the limit, "No plan is saved, so no number limit is
+  enforced", "Not known" when the read fails, never 0) and open number requests, and "Request a number" (`telephony.manage`:
+  the one "Ask to buy a number" dialog with the business filled in; nothing is bought until an owner approves) (#169
+  rebuild R5, built, not applied: `sql/zella_admin_business_limits.sql`), the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
   wording for the connection records (UI-08). Its **Connections** card reads the one definition (§9.1 Connected,
   answering and live, `zella_business_connections`): business switched on, phone number, voice connection, AI receptionist, answering calls
   (last call answered), calendar, lead sources and connections needing attention, with Live or what is missing; email
