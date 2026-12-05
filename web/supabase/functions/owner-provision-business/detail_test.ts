@@ -312,8 +312,8 @@ Deno.test("business_detail: no caller numbers at all, calls is [] and the count 
 
 // D-72 (owner, 4 Dec 2026): the Activity tab leaves out plan save rows unless the viewer is a Zella Voice owner.
 Deno.test("business_detail: plan save rows are read only for a Zella Voice owner; any other role, or none, leaves them out", async () => {
-  const neq = (qs: { table: string; filters: unknown[][] }[]) =>
-    qs.filter((q) => q.table === "audit_logs").flatMap((q) => q.filters).filter((f) => f[0] === "neq" && f[1] === "action");
+  const neq = (qs: { table: string; select?: string; filters: unknown[][] }[]) =>
+    qs.filter((q) => q.table === "audit_logs" && q.select?.includes("old_data")).flatMap((q) => q.filters).filter((f) => f[0] === "neq" && f[1] === "action");   // the Activity list
   const all = new Set(["businesses.view", "audit.view", "billing.view"]);
   const owner = fakeAdmin(ROWS);
   await businessDetail(owner.client, BIZ, all, { ...deps, viewerRole: "zella_owner" });
@@ -322,5 +322,12 @@ Deno.test("business_detail: plan save rows are read only for a Zella Voice owner
     const other = fakeAdmin(ROWS);
     await businessDetail(other.client, BIZ, all, { ...deps, viewerRole });
     assertEquals(neq(other.queries), [["neq", "action", "billing.plan_saved"]], `role ${viewerRole}`);
+    // the Activity total leaves them out too, so "The newest 30 of N" never counts rows this viewer can't see (CodeAnt)
+    const count = other.queries.filter((q) => q.table === "audit_logs" && q.select === "id" && !q.filters.some((f) => f[0] === "eq" && f[1] === "action"));
+    assertEquals(count.length, 1, "one Activity count query");
+    assert(count[0].filters.some((f) => f[0] === "neq" && f[1] === "action" && f[2] === "billing.plan_saved"), `count for role ${viewerRole}`);
   }
+  const ownerCount = owner.queries.filter((q) => q.table === "audit_logs" && q.select === "id" && !q.filters.some((f) => f[0] === "eq" && f[1] === "action"));
+  assertEquals(ownerCount.length, 1);
+  assertFalse(ownerCount[0].filters.some((f) => f[0] === "neq"), "a Zella Voice owner's total counts every row");
 });
