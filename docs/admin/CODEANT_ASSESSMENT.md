@@ -27,8 +27,8 @@ docs site (docs.codeant.ai) could not be opened from the session that wrote this
 | Data | Receives it? |
 |---|---|
 | The repository's code, docs, tests and history | Yes: through the GitHub app's repository access |
-| Pull request titles, descriptions and comments | Yes |
-| Customer data (callers, customers, messages, transcripts, recordings) | No. The repository holds none: fixtures use fake values (`SEC-4`, `NN-2`) |
+| Pull request titles, descriptions and comments | Yes. Anything typed there reaches CodeAnt AI, so never paste customer details, screenshots of real data or secrets into a pull request (`NN-2`, `PRV-7`) |
+| Customer data (callers, customers, messages, transcripts, recordings) | Not from the repository: it holds none, and fixtures use fake values (`SEC-4`, `NN-2`). Only if a person types it into a pull request's text, which the row above forbids |
 | Secrets (API keys, tokens, passwords) | No. Secrets live only in the secret stores (`SEC-1`); the repository holds none |
 | Production database, edge functions, n8n, Vapi, Telnyx, Stripe | No access |
 
@@ -72,8 +72,9 @@ never used to train models. **Owner to check before relying on it:**
 
 1. Uninstall the CodeAnt AI app in GitHub (Settings, Applications) and cancel the plan.
 2. Ask CodeAnt AI to delete any stored data for the account, and record the answer.
-3. The review rules stay in the repository (`.codeant/review.json`), so moving to another reviewer means translating
-   one file. Update `CLAUDE.md`, `docs/MEMORY.md`, `docs/PRODUCT.md` and `docs/ARCHITECTURE.md` §39 in the same pull
+3. The review rules stay in the repository: `.codeant/review.json` (the rules) and `.codeant/configuration.json` (the
+   files left out of reviews). Moving to another reviewer means translating both files, so the same files stay
+   excluded. Update `CLAUDE.md`, `docs/MEMORY.md`, `docs/PRODUCT.md` and `docs/ARCHITECTURE.md` §39 in the same pull
    request.
 
 ## Status
@@ -81,3 +82,6 @@ never used to train models. **Owner to check before relying on it:**
 - Approved by the owner on 5 Dec 2026 (D-122).
 - Open for the owner: region, the training and retention setting, CodeAnt AI's own sub-processors, the app's GitHub
   permissions.
+- **Secret scan (`SEC-25`), open for the owner:** CodeRabbit ran Gitleaks on every pull request (`.coderabbit.yaml`).
+  CodeAnt AI's rules only ask its reviewer to notice secrets; whether CodeAnt AI runs a dedicated secret scanner is
+  unverified. Until the owner chooses a scanner, no dedicated secret scan runs on pull requests.
