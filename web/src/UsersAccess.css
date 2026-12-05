@@ -49,3 +49,5 @@
 /* A row's actions (Ask to make owner, Remove access, Ask to remove or change): side by side with a gap, wrapping when
    the column is narrow, never running together */
 .us-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--zella-space-2) var(--zella-space-4); }
+/* each action is a 44 px target (UX-19), the text centered in it */
+.us-actions > button { display: inline-flex; align-items: center; min-height: 44px; }
