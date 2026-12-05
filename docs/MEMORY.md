@@ -4,6 +4,8 @@ The running memory of the project: where things stand, what was decided, what is
 way. Read it at the start of every session; update it in the same pull request as the change that makes it out of
 date. No secrets, passwords, keys or customer data ever go here (`NN-2`).
 
+Every owner decision (D-1 onward) is logged in `docs/DECISIONS.md`, the single source for owner decisions.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:225374b8e494f642f3ced945062943e128dd978756436742f4c094cb3e31b3ba -->
@@ -37,9 +39,11 @@ history.
   by commenting `@codeant-ai: review` on the pull request (the form CodeAnt's docs give; confirm it on the first pull
   request). The owner has allowed Claude to merge once the review is clean and the tests pass ("if it needs to be
   merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
-  threads, requests a new review, and merges only when every merge condition holds: the reviewer's check a success on the
-  final head, no new comments, no unresolved threads, a clean merge state. **The last review before a merge covers the
-  final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
+  threads, requests a new review, and merges only when every merge condition holds: CodeAnt's review of the final head
+  (its chat answer to `@codeant-ai: review` counts when it comes after the latest push, D-189) with no issues left,
+  every P1 and P2 fixed or answered with a verified reason (D-194), no new comments, no unresolved threads, a clean
+  merge state. **The last review before a merge covers the final head** (owner, 25 Nov 2026: "make sure coderabbit
+  review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
@@ -504,6 +508,36 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+  `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
+  approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
+  key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
+  with two businesses' mixed records (audit PR coming); "Send again" and "Cancel" wording; a dedicated tenant
+  isolation specialist reviews every change that touches tenant data and keeps the three-business suite complete; business export
+  delivery is built now; main asks CodeAnt to review every changed head; Zella Voice admins set roles up to Manager
+  only and the business owner is told of every role change they make (supersedes D-115 for admins); the R8 v2
+  invitations mock-up is approved; exports need no Zella Voice approval (fresh two step code, owners told), a final
+  export is made on cancelling, and the owner can open it in the CRM (no transcripts or recordings yet, one file per
+  table); a STOP to the shared texting number stops every business; the G4 envelope moves one queue at a time; a
+  failed call report is never dropped; Zella Voice admins can't move a business Admin down; a refused upgrade
+  top-up bill leaves the business on its paid plan, alerted, until it is paid; only the business owner deactivates
+  an Admin; a business's Security log names Zella Voice staff only as "Zella Voice admin"; a business export holds
+  only its own data, from a closed list, with Zella Voice's internal records left out unless counsel says one must
+  be included and a test for unclassified tables (F-18); the model-name check blocks new commits and only warns on
+  older ones, which the owner squashes out when merging; while invitation emails are off, "Send again" extends
+  nothing, changes nothing and says where they are turned on; no backlog feature for invitations saved before launch;
+  CodeAnt's chat answer after the latest push counts as its final review; no refund is ever
+  automatic (retention call first, a Zella Voice owner processes every refund); applied migrations that name an AI
+  model stay as history, new files and live code name none; a staff reschedule of a used-up callback gives the AI
+  2 more calls; the export file purge stays off until go-live (on the go-live switch list); a pull request is done
+  only when CodeAnt's latest answer after the last push finds no issues (every P1 and P2 fixed or answered, no
+  follow-up list); D-103's data change also turns AI calls off on open callbacks that used all their attempts
+  (deploy still needs the owner's approval); a cancelled business's automatic export needs no code, the protected
+  7-day link alone is enough; the D4 final notice email and text stay (day before Stripe's last retry, only with
+  automatic payment on), only D5 is retired; the hand edit of the call intelligence workflow that removed a model
+  name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
+  counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
+  never stops service, only an unpaid plan bill does.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
