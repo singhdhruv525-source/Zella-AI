@@ -72,7 +72,7 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | International cards (27 Nov 2026) | any country, prices in USD | §6.1 | built, off |
 | P9 | packs last 90 days, no rollover | A10, §4 | built, off |
 | Refund policy (4 Dec 2026) | plan fee within 24 hours of payment; setup fee and unused packs within the same 24 hours if no work started; usage never; no 30 day guarantee | A12 | **code still has the old rules (G-08)** |
-| **Refunds are owner-run (5 Dec 2026, answering Q-7)** | "we will call the business and first retention will be done; every refund will be processed from the Zella Voice owner end from the dashboard": **no automatic refunds anywhere.** Every refund is processed by a Zella Voice owner from the admin dashboard, after a retention call. Where a design said "refunded automatically", it now raises an urgent alert and records what is owed back, and a Zella Voice owner decides | A12 | partly built (G-08, G-39) |
+| **D-190: refunds are owner-run (5 Dec 2026, answering Q-7)** | "we will call the business and first retention will be done; every refund will be processed from the Zella Voice owner end from the dashboard": **no automatic refunds anywhere.** Every refund is processed by a Zella Voice owner from the admin dashboard, after a retention call. Where a design said "refunded automatically", it now raises an urgent alert and records what is owed back, and a Zella Voice owner decides | A12 | partly built (G-08, G-39) |
 | D-63 (4 Dec 2026), D-123 | everything stops at once on a failed plan payment and resumes when the current invoice is paid | A8, A9 | in review (#671 to #683) |
 | D-76, D-126 | while stopped, calls forward to the business's own number; with no number the call ends politely and Zella Voice is alerted | A8 | in review (#679) |
 | D-112, D-124, D-132 | while stopped, members can't change business data, with listed exceptions (opt-outs, paying, data requests, removing a team member) | A8 | in review (#676) |
@@ -1614,7 +1614,7 @@ sequenceDiagram
   BO->>DB: close the location / zella_extra_number_release → "ending" at the period end · quantity down, proration none · E12
 ```
 
-**Refunds here are owner-run since 5 Dec 2026 (A12, G-39):** where R2, R5 and R6 below say a late payment is
+**Refunds here are owner-run since 5 Dec 2026 (D-190, A12, G-39):** where R2, R5 and R6 below say a late payment is
 "refunded", the built code refunds it automatically; that is replaced by an urgent alert and a Zella Voice owner's
 refund from the dashboard.
 
