@@ -87,6 +87,9 @@ q "insert into public.billing_email_intents (business_id, code, dedupe_key, data
 # CodeAnt on #699 (22ce45ac): a D5 copy already handed to the platform outbox (queued, or sending) is held too
 PE() { q "insert into public.platform_emails (business_id, code, dedupe_key, to_email, subject, html, text_body, mandatory, status) values ('$BA', '$1', '$2', 'owner@example.com', 'Subject', '<p>x</p>', 'x', true, '$3')" > /dev/null; }
 PE D5 email:D5:pe1:20261201:u1 queued; PE D5 email:D5:pe2:20261201:u1 sending; PE D6 email:D6:pe3:20261201:u1 queued; PE D5 email:D5:pe4:20261201:u1 sent
+# tenant pass on #699 (DB-4): an earlier error on a held row is kept in the marker, so the rollback restores it exactly
+PE D5 email:D5:pe5:20261201:u1 sending; q "update public.platform_emails set last_error = 'provider timeout' where dedupe_key = 'email:D5:pe5:20261201:u1'" > /dev/null
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, error) values ('$BA', 'D5', 'email:D5:old4:20261201', '{}'::jsonb, 'RETRY: timeout')" > /dev/null
 FP0=$(fp)
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
@@ -99,7 +102,9 @@ IST() { q "select status || '/' || coalesce(error, '') from public.billing_email
 PST() { q "select status || '/' || coalesce(last_error, '') from public.platform_emails where dedupe_key = '$1'"; }
 [ "$(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)|$(PST email:D5:pe4:20261201:u1)" = "held/RETIRED:D5 was queued|held/RETIRED:D5 was sending|queued/|sent/" ] \
   && ok "a D5 already in the platform outbox (queued or sending) is held; other codes and sent ones untouched (CodeAnt on #699)" || bad "outbox D5 $(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)|$(PST email:D5:pe4:20261201:u1)"
-q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D6:keep1:20261201')" > /dev/null
+[ "$(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)" = "held/RETIRED:D5|RETRY: timeout|held/RETIRED:D5 was sending|provider timeout" ] \
+  && ok "a held D5 keeps its earlier error inside the marker (DB-4)" || bad "marker keeps error $(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)"
+q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D6:keep1:20261201', 'email:D5:old4:20261201')" > /dev/null
 
 # ---- the sweep (G-07)
 pd "$BA" past_due '6 days'; pd "$BB" past_due '31 days'; pd "$BZ" paused_nonpayment '40 days'
@@ -170,12 +175,14 @@ q "$GATE_DEF" > /dev/null || bad "gate put back"
 reset
 
 # ---- rollback and drift
-q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, error) values ('$BA', 'D5', 'email:D5:old3:20261201', '{}'::jsonb, 'held', 'RETIRED:D5'), ('$BA', 'D5', 'email:D5:other:20261201', '{}'::jsonb, 'held', 'NO_RECIPIENT')" > /dev/null
+q "insert into public.billing_email_intents (business_id, code, dedupe_key, data, status, error) values ('$BA', 'D5', 'email:D5:old3:20261201', '{}'::jsonb, 'held', 'RETIRED:D5'), ('$BA', 'D5', 'email:D5:other:20261201', '{}'::jsonb, 'held', 'NO_RECIPIENT'), ('$BA', 'D5', 'email:D5:old5:20261201', '{}'::jsonb, 'held', 'RETIRED:D5|RETRY: timeout')" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback restores the 5-day step, D5 and the old notice exactly (DB-4)" || bad "rollback $(grep -m1 ERROR <("${P[@]}" -f "$RB" 2>&1))"
 [ "$(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)" = "queued/|sending/|queued/" ] \
   && ok "rollback puts the outbox D5s back exactly as they were (queued, sending)" || bad "rollback outbox $(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)"
 [ "$(IST email:D5:old3:20261201)|$(IST email:D5:other:20261201)" = "pending/|held/NO_RECIPIENT" ] \
   && ok "rollback puts back only the D5s this file held (pending again); a D5 held for another reason stays held" || bad "rollback intents $(IST email:D5:old3:20261201)|$(IST email:D5:other:20261201)"
+[ "$(IST email:D5:old5:20261201)|$(PST email:D5:pe5:20261201:u1)" = "pending/RETRY: timeout|sending/provider timeout" ] \
+  && ok "rollback restores the earlier error of a held D5 exactly (DB-4, tenant pass on #699)" || bad "rollback error $(IST email:D5:old5:20261201)|$(PST email:D5:pe5:20261201:u1)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$FP0" ] && ok "rollback again changes nothing" || bad "rollback twice"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fp)" = "$FP1" ] && ok "applies again after the rollback" || bad "reapply"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_billing_nonpayment_sweep()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null

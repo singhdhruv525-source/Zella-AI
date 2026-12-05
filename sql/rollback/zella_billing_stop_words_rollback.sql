@@ -1,9 +1,10 @@
 -- Rollback of sql/zella_billing_stop_words.sql: zella_billing_nonpayment_sweep (with its 5-day pause),
 -- zella_billing_email_subscription_trg (with D5) and zella_stripe_payment_problem (with the old notice) go back exactly
 -- to the versions before it, from the archive. No subscription or notice row is touched. The D5 intents the file held
--- (error RETIRED:D5) go back to pending: a pending one exactly as before; a stale claim (claimed more than 10 minutes
--- earlier) comes back as pending with no claim, which the worker treats the same way; the outbox copies it held go
--- back to queued or sending, as they were (DB-4). Each function
+-- (error RETIRED:D5) go back to pending with their earlier error: a pending one exactly as before; a stale claim
+-- (claimed more than 10 minutes earlier) comes back as pending with no claim, which the worker treats the same way; the
+-- outbox copies it held go back to queued or sending with their earlier last_error, as they were (DB-4). A copy put
+-- back to "sending" is what it was before: it may have reached the provider (ARC-4). Each function
 -- must be that file's version (or already the earlier one), otherwise ROLLBACK_DRIFT and nothing changes. Safe to run
 -- twice. Read committed only, under the billing chain lock. Verify: tests/billing_stop_words/run.sh.
 begin;
@@ -34,8 +35,12 @@ begin
   delete from public.zella_function_archive where migration = 'zella_billing_stop_words';
 end $$;
 -- the D5s the file held as retired go back to pending (only those: a D5 held for any other reason stays held)
-update public.billing_email_intents set status = 'pending', error = null where code = 'D5' and status = 'held' and error = 'RETIRED:D5';
--- and the outbox copies it held go back to the status they had (queued or sending), exactly
-update public.platform_emails set status = substr(last_error, length('RETIRED:D5 was ') + 1), last_error = null
- where code = 'D5' and status = 'held' and last_error in ('RETIRED:D5 was queued', 'RETIRED:D5 was sending');
+-- with the earlier error kept after the "|" (none when there is no "|")
+update public.billing_email_intents set status = 'pending', error = substring(error from '^RETIRED:D5\|(.*)$')
+ where code = 'D5' and status = 'held' and (error = 'RETIRED:D5' or error like 'RETIRED:D5|%');
+-- and the outbox copies it held go back to the status (queued or sending) and last_error they had, exactly
+update public.platform_emails
+   set status = substring(last_error from '^RETIRED:D5 was (queued|sending)(?:\||$)'),
+       last_error = substring(last_error from '^RETIRED:D5 was (?:queued|sending)\|(.*)$')
+ where code = 'D5' and status = 'held' and last_error ~ '^RETIRED:D5 was (queued|sending)(\||$)';
 commit;

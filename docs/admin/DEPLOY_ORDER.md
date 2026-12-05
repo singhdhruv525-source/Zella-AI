@@ -290,13 +290,14 @@ after (`NN-4`, `DEC-1`). Where two files change the same function, the later one
    (`3c0ff387…` to `07c64fb3…`); before step 1 it refuses with `VERSION_MISMATCH`. Apply it with the payment stop
    (#671 to #691), before payments are switched on. Its rollback goes before step 1's (which refuses while it is applied).
    **It also changes data (DB-5):** every queued D5 intent (pending, or claimed more than 10 minutes ago), across every
-   business, becomes held with error `RETIRED:D5`. Before applying, run this read-only count and show it to the owner
+   business, becomes held with error `RETIRED:D5` (an earlier error is kept after a `|`). Before applying, run this read-only count and show it to the owner
    with the apply request; the owner approves the data change explicitly:
    `select count(*), count(distinct business_id) from public.billing_email_intents where code = 'D5' and (status = 'pending' or (status = 'claimed' and claimed_at < now() - interval '10 minutes'));`
    It also holds every D5 copy already in the platform outbox (queued or sending); count those too:
    `select status, count(*), count(distinct business_id) from public.platform_emails where code = 'D5' and status in ('queued', 'sending') group by status;`
    The rollback puts the intents back to pending (a stale claim comes back as pending, not claimed) and the outbox
-   copies back to the status they had. Expected today: zero of both, because D5 is only made by the 5-day sweep,
+   copies back to the status they had, each with its earlier error. A copy held from `sending` may already have
+   reached the provider (ARC-4): held means it is never sent again, not that it was not sent (NN-11). Expected today: zero of both, because D5 is only made by the 5-day sweep,
    which runs only while payments are live; apply this step before payments go live, while the billing worker job is
    still off, so no claim can be in flight.
 
