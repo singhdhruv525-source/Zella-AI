@@ -630,7 +630,8 @@ and the server key through on purpose, so the R8 functions check the stop themse
 `PAUSED_FOR_PAYMENT` while the stop is enforced (nothing saved, no notice, no limit counted) and record a dry run while
 it isn't. `sql/zella_admin_staff_invite.sql` and `sql/zella_admin_staff_invite_manage.sql` stop with
 `PAYMENT_STOP_MISSING`, changing nothing, until `zella_payment_stop` and `zella_payment_stop_note` exist, so the gate
-can't be skipped.
+can't be skipped. staff-invite's admin path asks `zella_payment_stop_note` again right before Auth and sends nothing
+while the stop is enforced or can't be read.
 
 1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_admin_staff_invite.sql`, then
    `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told

@@ -14,6 +14,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     findUser: async () => null,
     isActiveMember: async () => false,
     protectedMember: async () => false,
+    paymentStopEnforced: async () => false,
     inviteNewUser: async (email) => { calls.push(`invite:${email}`); return { id: "u-new", email }; },
     sendSignInLink: async (email) => { calls.push(`link:${email}`); },
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
@@ -318,4 +319,26 @@ Deno.test("the switch can't be read at the final check: nothing is sent (fails c
   const { deps, calls } = fake({ emailGate: async () => { asks += 1; if (asks === 1) return { live: true }; throw new Error("down"); } });
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals([r.status, r.body.code, calls], [503, "EMAIL_SWITCH_UNKNOWN", []]);
+});
+
+// D-150 at the dispatch boundary (CodeAnt on #705): the admin path asks the failed payment stop right before Auth, so a
+// stop that started after the invitation was saved is honored and no email goes out
+Deno.test("platform admin mode: a business paused for payment gets no email; asked right before Auth, after the second switch check", async () => {
+  const { deps, calls } = fake({ paymentStopEnforced: async (b) => { calls.push(`stop:${b}`); return true; } }, { role: "manager" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code], [409, "PAUSED_FOR_PAYMENT"]);
+  assertEquals(calls, ["gate:u-zella-admin", "gate:u-zella-admin", "stop:b1"]);
+});
+
+Deno.test("platform admin mode: a payment stop that can't be checked sends nothing (fails closed)", async () => {
+  const { deps, calls } = fake({ paymentStopEnforced: async () => { throw new Error("down"); } }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code], [503, "PAYMENT_STOP_UNKNOWN"]);
+  assertEquals(calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c)), []);
+});
+
+Deno.test("business app mode doesn't ask the admin path's payment stop check (the member write guard covers it)", async () => {
+  const { deps, calls } = fake({ paymentStopEnforced: async () => { calls.push("stop"); return true; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, calls.includes("stop")], [200, false]);
 });

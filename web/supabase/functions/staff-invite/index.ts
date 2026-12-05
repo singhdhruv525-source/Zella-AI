@@ -103,6 +103,12 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw error;
       return data?.role === "owner" || data?.role === "admin";
     },
+    async paymentStopEnforced(businessId) {
+      const { data, error } = await admin.rpc("zella_payment_stop_note", { p_business: businessId, p_area: "writes" });
+      if (error) throw error;
+      if (!data || typeof data.enforced !== "boolean") throw new Error("payment stop answer not readable");
+      return data.enforced;
+    },
     async inviteNewUser(email, name) {
       const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: name ?? null }, redirectTo: `${appUrl}/welcome` });
       if (error || !data?.user) throw new Error(error?.message ?? "The invitation email could not be sent");

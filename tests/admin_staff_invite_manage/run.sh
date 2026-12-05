@@ -113,6 +113,14 @@ q "insert into public.subscriptions (business_id, plan_id, status, current_perio
 [ "$(resend "${U}3" "$C" "$CEXP")/$(resend "${U}3" "$C" "$CFAIL")/$(st "$CEXP")/$(st "$CFAIL")" = "TEAM_LIMIT_REACHED/TEAM_LIMIT_REACHED/expired/failed" ] \
   && ok "every seat taken: an expired or failed invitation isn't reopened past the plan's seats, nothing changes" || bad "seats: $(resend "${U}3" "$C" "$CEXP")/$(st "$CEXP")"
 [ "$(resend "${U}3" "$C" "$CSENT")" = pending ] && ok "every seat taken: an open invitation, which already holds its seat, is sent again" || bad "seat held"
+# two reopenings at the same moment can't both take the last seat: Send again holds the business row first (CodeAnt on
+# #705, P2). While another transaction holds that row, Send again waits for it (here, until its lock timeout)
+CEXP2=$(q "select id from public.business_invitations where id = '$CFAIL'")
+"${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$C' for update" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$C', '$CEXP2', '$REASON')" 2>&1)" == *"lock timeout"* ]] \
+  && ok "Send again takes the business row lock before the seat check, so parallel reopenings run one at a time" || bad "seat lock"
+wait "$HOLDER"
 q "update public.business_invitations set status = 'revoked' where id = '$CSENT'" > /dev/null
 [ "$(resend "${U}3" "$C" "$CEXP")" = pending ] && ok "a seat freed: the expired invitation is reopened" || bad "seat freed"
 

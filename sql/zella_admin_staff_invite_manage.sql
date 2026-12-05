@@ -9,7 +9,8 @@
 --     within 10 minutes of an email that went out, and the business's shared counters of 20 an hour and 60 a day
 --     (TOO_MANY_INVITES). While invitation emails are off it is refused (INVITE_EMAILS_OFF, D-187) before any limit or
 --     change: no row change, no audit row, no limit counted. A failed or expired one takes a seat again, so the plan's seats are checked as for a new
---     invitation (TEAM_LIMIT_REACHED; zella_team_capacity_trg checks inserts only). Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
+--     invitation (TEAM_LIMIT_REACHED; zella_team_capacity_trg checks inserts only), with the business row held first
+--     so two reopenings or a reopening and a new invitation take the seats one at a time. Never next to another open invitation for that email (ALREADY_INVITED; the unique index of
 --     sql/zella_admin_staff_invite.sql holds it for requests at the same moment). Audit
 --     staff_invitation.resend_requested (status before and after, role, reason, by platform_admin). Nothing is emailed
 --     here: staff-invite sends next, only through zella_invite_email_gate (R6, D-113: while invitation emails are off it
@@ -43,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "c746e3e05b5be10b3786b4c914ff6b15",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "8f6d508c9ca0f0048cd9a85c2be6a28c",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -72,6 +73,10 @@ declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invita
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
+  -- the business row first, as zella_admin_staff_invite holds it: reopenings and new invitations for one business take
+  -- its seats one at a time, so two at the same moment can't both take the last seat (CodeAnt on #705)
+  perform 1 from public.businesses b where b.id = p_business
+     and exists (select 1 from public.business_invitations bi where bi.id = p_invitation and bi.business_id = p_business) for update of b;
   select * into i from public.business_invitations where id = p_invitation for update;
   -- the business that owns the row, never only the one the page named (TEN-3)
   if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
@@ -139,7 +144,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'c746e3e05b5be10b3786b4c914ff6b15'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '8f6d508c9ca0f0048cd9a85c2be6a28c'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

@@ -20,6 +20,9 @@ export interface Deps {
   isActiveMember(businessId: string, userId: string): Promise<boolean>;
   // #169 rebuild R8 (D-115, D-173): an owner or Admin of the business, whatever their status (admin path only)
   protectedMember(businessId: string, userId: string): Promise<boolean>;
+  // #169 rebuild R8 (D-150): the failed payment stop is enforced for this business (zella_payment_stop_note, #671),
+  // asked by the admin path right before Auth
+  paymentStopEnforced(businessId: string): Promise<boolean>;
   inviteNewUser(email: string, name: string | null): Promise<AuthUser>;      // Supabase invitation email (new or never-confirmed account)
   sendSignInLink(email: string): Promise<void>;                               // email link for an existing account
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
@@ -144,6 +147,14 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
   if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
+  // D-150 at the same boundary (CodeAnt on #705): a business paused for payment gets no invitation email from the admin
+  // path, even when the stop began after the invitation was saved. A stop that can't be checked sends nothing.
+  if (platform) {
+    let stopped: boolean | null = null;
+    try { stopped = await deps.paymentStopEnforced(invitation.business_id); } catch { stopped = null; }
+    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
+    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
+  }
   try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.
