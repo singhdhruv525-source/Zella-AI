@@ -491,6 +491,21 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **D-107, a plain apology instead of technical errors (owner, 5 Dec 2026):** when the AI receptionist can't be
+  served or synced, the business's Receptionist page shows "Sorry, Zella Voice has a technical issue with your
+  receptionist. We're working to fix it as soon as possible." and never the technical reason
+  (`agent_config_versions.sync_error`, `assistant_deliveries.problems`), which can quote AI model settings (D-96). Only
+  Zella Voice admins see the reason (AI and phone pages, through `owner-provision-business` with the server key). The
+  database stops sending it to members (`UX-3`): `sql/zella_receptionist_problem_privacy.sql` (built, not applied)
+  replaces the table wide SELECT on `agent_config_versions` with column grants that leave out `sync_error`, and
+  `zella_assistant_delivery_status` gives members the status flag and when the last problem happened, never the reason.
+  A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
+  should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
+  sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
+  the flag and when, never the reason; staff can't read it, so for them the versions list decides). Recorded in `docs/ARCHITECTURE.md` (D-107,
+  §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
+  been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only.
+
 - **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created

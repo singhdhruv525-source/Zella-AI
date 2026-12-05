@@ -1,0 +1,102 @@
+-- A business never receives the technical reason its AI receptionist couldn't be served or synced (owner decision
+-- 5 Dec 2026, D-107; UX-3, D-96, PRV-7). The reason can quote AI model settings, so only Zella Voice admins see it.
+-- WHY: members could read agent_config_versions.sync_error straight from the table (a table-wide SELECT grant) and get
+-- it, with assistant_deliveries.problems, from zella_assistant_delivery_status. The Receptionist page showed it.
+-- WHAT CHANGES:
+--   1. agent_config_versions: the role authenticated keeps SELECT on every column except sync_error (a column grant
+--      replaces the table grant). Row security is unchanged (members of the business only). sync_status, the status
+--      flag, stays readable. Server code and security definer functions are not affected.
+--   2. zella_assistant_delivery_status(uuid): for a signed-in member, 'version'.'sync_error' and 'last_problem'.'problems'
+--      are null; server code (auth.uid() is null, which zella_has_role only lets through for server roles) still gets
+--      both. The admin pages read them through owner-provision-business with the server key, so they are unchanged.
+-- DEPENDS ON: zella_delivery_evidence.sql (the function's live version) and zella_model_defaults.sql (the archive table).
+-- WHO CAN DO WHAT AFTER: owners, admins and managers read the status flag and when the last problem happened, never the
+-- reason; staff and viewers read version rows without sync_error and are still refused the status; other businesses
+-- see nothing (row security, NOT_ALLOWED); anonymous nothing; server code everything, as before.
+-- VERSION GUARD (DB-3): production's md5 ce9f2dd63654effb69ef7eb8f1a31621 (zella_delivery_evidence), new md5
+-- 2964a23d5e746469b376dcd29cf3f73f; the table's 13 columns are checked by name and order, so a column added later
+-- is never silently left unreadable (COLUMNS_CHANGED: update this file's list first). The table's grants must be the
+-- table wide SELECT (before) or this file's column grants (after); anything else stops it.
+-- LOCK: the project's schema change lock hashtextextended('zella_schema_change', 0), taken before any check, at read
+-- committed only; the rollback takes the same lock. The old definition is kept in zella_function_archive.
+-- NOTE FOR LATER MIGRATIONS: a new column on agent_config_versions needs its own "grant select (col) ... to
+-- authenticated" when members should read it.
+-- VERIFY: select md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'::regprocedure));  -- 2964a23d...
+--         select has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_error', 'select');  -- false
+--         select has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_status', 'select'); -- true
+-- TESTS: tests/security_fixes/receptionist_problem_privacy.sh (isolated Postgres only).
+-- ROLLBACK: sql/rollback/zella_receptionist_problem_privacy_rollback.sql (restores the function and the table grant
+-- exactly; changes no rows).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare
+  sig constant text := 'public.zella_assistant_delivery_status(uuid)';
+  old_md5 constant text := 'ce9f2dd63654effb69ef7eb8f1a31621';
+  new_md5 constant text := '2964a23d5e746469b376dcd29cf3f73f';
+  cols constant text[] := array['id', 'business_id', 'agent_id', 'version', 'config', 'status', 'validation_errors',
+                                'sync_status', 'sync_error', 'created_by', 'published_by', 'published_at', 'created_at'];
+  readable constant text := 'id, business_id, agent_id, version, config, status, validation_errors, sync_status, created_by, published_by, published_at, created_at';
+  current_def text;
+  current_md5 text;
+  archived_md5 text;
+  new_def text;
+  table_select boolean;
+  column_selects text[];
+begin
+  if to_regprocedure(sig) is null or to_regclass('public.zella_function_archive') is null then
+    raise exception 'VERSION_MISMATCH: % or zella_function_archive is missing', sig;
+  end if;
+  if (select array_agg(attname::text order by attnum) from pg_attribute
+       where attrelid = 'public.agent_config_versions'::regclass and attnum > 0 and not attisdropped) is distinct from cols then
+    raise exception 'COLUMNS_CHANGED: agent_config_versions does not have the 13 columns this file was written for; add the new column to its list (readable or not) first';
+  end if;
+  -- the table's grants to authenticated: the table wide SELECT only (before), or this file's column grants (after)
+  select exists (select 1 from aclexplode((select relacl from pg_class where oid = 'public.agent_config_versions'::regclass)) a
+                  where a.grantee = 'authenticated'::regrole and a.privilege_type = 'SELECT')
+    into table_select;
+  select coalesce(array_agg(a.attname::text order by a.attnum), '{}') into column_selects
+    from pg_attribute a, aclexplode(a.attacl) x
+   where a.attrelid = 'public.agent_config_versions'::regclass and a.attnum > 0 and not a.attisdropped
+     and x.grantee = 'authenticated'::regrole and x.privilege_type = 'SELECT';
+  if not ((table_select and column_selects = '{}') or (not table_select and column_selects = array_remove(cols, 'sync_error'))) then
+    raise exception 'VERSION_MISMATCH: agent_config_versions grants to authenticated are not the ones this file was written for';
+  end if;
+  if has_table_privilege('authenticated', 'public.agent_config_versions', 'INSERT, UPDATE, DELETE, TRUNCATE')
+     or has_table_privilege('anon', 'public.agent_config_versions', 'SELECT') then
+    raise exception 'VERSION_MISMATCH: agent_config_versions has grants this file was not written for';
+  end if;
+
+  current_def := pg_get_functiondef(to_regprocedure(sig));
+  current_md5 := md5(current_def);
+  select md5(definition) into archived_md5 from public.zella_function_archive
+   where migration = 'zella_receptionist_problem_privacy' and signature = sig;
+  if archived_md5 = old_md5 and current_md5 = new_md5 then
+    null;   -- already applied: the grants below are set again, which changes nothing
+  elsif archived_md5 is null and current_md5 = old_md5 then
+    new_def := replace(replace(current_def,
+      $a$'sync_status', v.sync_status, 'sync_error', v.sync_error)$a$,
+      $b$'sync_status', v.sync_status, 'sync_error', case when auth.uid() is null then v.sync_error end /* zella_receptionist_problem_privacy (D-107): server code only */)$b$),
+      $a$jsonb_build_object('at', d.created_at, 'problems', d.problems)$a$,
+      $b$jsonb_build_object('at', d.created_at, 'problems', case when auth.uid() is null then d.problems end /* D-107: server code only */)$b$);
+    if md5(new_def) is distinct from new_md5 then
+      raise exception 'VERSION_MISMATCH: % did not patch to the expected version', sig;
+    end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+      values ('zella_receptionist_problem_privacy', sig, current_def, current_md5);
+    execute new_def;
+  elsif archived_md5 is not null then
+    raise exception 'VERSION_MISMATCH: % was replaced after this file archived it (md5 %), so the check is not installed. Ask the owner before clearing the archive row (migration zella_receptionist_problem_privacy)', sig, current_md5;
+  else
+    raise exception 'VERSION_MISMATCH: % is not a supported version (md5 %)', sig, current_md5;
+  end if;
+
+  revoke select on public.agent_config_versions from authenticated;
+  execute format('grant select (%s) on public.agent_config_versions to authenticated', readable);
+end $$;
+commit;
