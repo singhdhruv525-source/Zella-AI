@@ -158,6 +158,28 @@ The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 
 area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
 the previous web build first.
 
+## Calls at the same time from the plan (owner decision PL3, 5 Dec 2026, D-105)
+
+`sql/zella_calls_at_same_time.sql` is built, not applied. It depends only on production (md5 checked) and works before
+or after `sql/zella_pricing_v11.sql`. Until the price list is applied, production's plans are `base` or `pro`, and
+those keep today's rule (the business's own value, else the platform setting `voice_max_concurrent_calls`, 10), so the
+file changes nothing for callers on its own. Each step needs the owner's approval (`NN-4`):
+
+1. Read only, before applying. It lists how many businesses get a different limit, by plan tier, and nothing else:
+   ```sql
+   select p.tier, count(*) from public.businesses b
+     cross join lateral public.zella_billing_plan_at(b.id, now()) p
+    where p.tier in ('core', 'nova', 'apex', 'custom') group by p.tier;
+   ```
+   Today it returns no rows (no plan can be Core, Nova, Apex or Custom before the price list is applied).
+2. Apply `sql/zella_calls_at_same_time.sql`. Verify: the file's VERIFY line.
+3. For each Custom business, a Zella Voice owner sets its contract's number with `zella_admin_set_concurrent_calls`
+   (until then it gets the price list's 20). There is no admin screen for it yet.
+4. After step 2, the admin price list page can drop "Calls at the same time" from its not enforced list
+   (`web/src/admin/priceList.js`, `NOT_ENFORCED`), in its own web change.
+5. Rollback if needed: `sql/rollback/zella_calls_at_same_time_rollback.sql` (refuses on drift). While this file is
+   applied, `sql/rollback/zella_call_limits_rollback.sql` refuses (`ROLLBACK_DRIFT`): roll this one back first.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
