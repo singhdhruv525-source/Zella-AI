@@ -438,7 +438,7 @@ codebase (owner, 4 Dec 2026, D-59 closed).
 
 | Part | What the person does | Status |
 |---|---|---|
-| Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign-in | Planned |
+| Download and sign in | Downloads the Zella Voice app from the App Store or Google Play; signs in with email and password, or with Apple or Google (owner, 4 Dec 2026); "Remember this device", forgot password, two step sign in | Planned |
 | Self sign-up | Creates an account, confirms the email, picks the business type and sets up the phone (a new Zella Voice number, bought at once after payment and the ID check with no separate approval, owner 4 Dec 2026; or forwarding the existing number) | Planned. All 28 industries may sign themselves up when this phase opens (owner, 4 Dec 2026); the regulated six stay closed and are created by the team until their legal review (`BIZ-8`) |
 | Setup | Business profile (can fill in from the business's website), services and answers to common questions, the receptionist's voice and personality, what it may handle and when it hands over, then review | Planned; reuses the setup save functions behind Create Business |
 | Identity, plan and pay | Verifies identity (as in the owner onboarding journey, §8.8), picks Core, Nova or Apex or asks for Custom, then pays, or starts a trial only if an approver gave the business one (a self sign-up never starts a trial on its own, owner 4 Dec 2026). Identity documents are reviewed by hand by the Zella Voice team; an ID service only later, with the owner's approval | Planned; the server side of identity and payment exists (built, not applied) |
