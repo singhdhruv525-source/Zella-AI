@@ -36,6 +36,9 @@
 --   - call automations (missed_call_follow_up, new_lead_callback) saved with max_attempts above 2: set to 2, so every
 --     screen shows what will happen (UX-1);
 --   - callbacks still open (not completed, cancelled, contacted or needs_review) with max_attempts above 2: set to 2.
+--   - open callbacks already at their limit (attempts >= max_attempts) with auto_call on, as one staff reopened before
+--     this file leaves it: auto_call off, staff call (the claim doesn't read max_attempts; COM-4); one whose final
+--     attempt is in progress keeps it. Kept as kind 'callback_ai_off' for the rollback.
 --   An open callback that already had its 2 attempts and waits for a third (its claim doesn't read max_attempts) would
 --     still get it, so the file refuses while one exists (WAITING_FOR_A_THIRD_TRY, nothing changes): staff close those
 --     first (DEPLOY_ORDER step 2). A call already in progress ends as zella_record_callback_attempt decides (its
@@ -190,11 +193,13 @@ alter table public.callbacks alter column max_attempts set default 2;
 
 -- the saved values above the ceiling, kept for the rollback (exact restore, DB-4)
 create table if not exists public.zella_call_attempts_cap_backup (
-  kind text not null check (kind in ('automation', 'callback')),
+  kind text not null check (kind in ('automation', 'callback', 'callback_ai_off')),
   id uuid not null,
   business_id uuid not null,
-  old_max_attempts integer not null,
-  primary key (kind, id)
+  old_max_attempts integer,    -- automation and callback: the value lowered to 2
+  old_auto_call boolean,       -- callback_ai_off: the auto_call turned off (true)
+  primary key (kind, id),
+  check ((kind in ('automation', 'callback') and old_max_attempts is not null) or (kind = 'callback_ai_off' and old_auto_call is not null))
 );
 alter table public.zella_call_attempts_cap_backup enable row level security;
 revoke all on public.zella_call_attempts_cap_backup from public, anon, authenticated, service_role;
@@ -267,14 +272,30 @@ begin
   update public.callbacks c set max_attempts = 2, updated_at = now()
     from public.zella_call_attempts_cap_backup k
    where k.kind = 'callback' and k.id = c.id and c.max_attempts > 2;
+  -- open callbacks already at their limit with auto_call still on (one staff reopened before this file): the claim
+  -- doesn't read max_attempts, so the AI is turned off and staff call it, never a third AI call (COM-4). One whose final
+  -- attempt is in progress keeps it: zella_record_callback_attempt ends it (CodeAnt review, PR #286)
+  with saved as (
+    insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_auto_call)
+    select 'callback_ai_off', c.id, c.business_id, true from public.callbacks c
+     where c.auto_call and c.attempts >= c.max_attempts
+       and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress')
+    on conflict (kind, id) do nothing
+    returning kind, business_id)
+  insert into pg_temp.zella_call_attempts_cap_run select kind, business_id from saved;
+  update public.callbacks c set auto_call = false, updated_at = now()
+    from public.zella_call_attempts_cap_backup k
+   where k.kind = 'callback_ai_off' and k.id = c.id and c.auto_call and c.attempts >= c.max_attempts
+     and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
   -- one audit row per business for what this run lowered (DB-13): a second run lowers nothing and writes none; an
   -- apply after a rollback lowers the values again and records it again
-  for r in select k.business_id, count(*) filter (where k.kind = 'automation') as autos, count(*) filter (where k.kind = 'callback') as cbs
+  for r in select k.business_id, count(*) filter (where k.kind = 'automation') as autos, count(*) filter (where k.kind = 'callback') as cbs,
+                  count(*) filter (where k.kind = 'callback_ai_off') as ai_off
              from pg_temp.zella_call_attempts_cap_run k
             group by k.business_id loop
     insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
     values (r.business_id, null, 'automation.call_attempts_capped', 'business', r.business_id,
-            jsonb_build_object('max_call_attempts_above', 2, 'automations', r.autos, 'open_callbacks', r.cbs),
+            jsonb_build_object('max_call_attempts_above', 2, 'automations', r.autos, 'open_callbacks', r.cbs, 'exhausted_callbacks_ai_off', r.ai_off),
             jsonb_build_object('max_call_attempts', 2, 'rule', 'COM-4', 'decision', 'D-103'));
   end loop;
 end $$;

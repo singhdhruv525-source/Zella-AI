@@ -4,7 +4,8 @@
 -- functions and
 -- zella_call_attempts_ceiling are dropped; callbacks.max_attempts defaults to 3 again. The saved values the migration
 -- lowered come back from zella_call_attempts_cap_backup, each only while it still holds the 2 the migration wrote (a
--- value a person changed since is kept and counted in a notice, never overwritten), and so do the industries' starting
+-- value a person changed since is kept and counted in a notice, never overwritten; auto_call comes back on an open
+-- callback the migration turned off while it is still open and off), and so do the industries' starting
 -- choices; then the backup tables are dropped.
 -- The audit rows stay: they record what happened (DB-13). A callback a staff member started a new sequence on (D-192)
 -- keeps its attempt count; its 'callback.new_sequence' audit row records the count before. Safe to run twice. Run it
@@ -51,9 +52,14 @@ begin
     update public.callbacks c set max_attempts = k.old_max_attempts, updated_at = now()
       from public.zella_call_attempts_cap_backup k
      where k.kind = 'callback' and k.id = c.id and c.max_attempts = 2;
+    update public.callbacks c set auto_call = k.old_auto_call, updated_at = now()
+      from public.zella_call_attempts_cap_backup k
+     where k.kind = 'callback_ai_off' and k.id = c.id and not c.auto_call
+       and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');   -- still as the file left it
     select count(*) into v_kept from public.zella_call_attempts_cap_backup k
      where (k.kind = 'automation' and not exists (select 1 from public.automations a where a.id = k.id and a.trigger_config -> 'max_attempts' = to_jsonb(k.old_max_attempts)))
-        or (k.kind = 'callback' and not exists (select 1 from public.callbacks c where c.id = k.id and c.max_attempts = k.old_max_attempts));
+        or (k.kind = 'callback' and not exists (select 1 from public.callbacks c where c.id = k.id and c.max_attempts = k.old_max_attempts))
+        or (k.kind = 'callback_ai_off' and not exists (select 1 from public.callbacks c where c.id = k.id and c.auto_call = k.old_auto_call));
     if v_kept > 0 then
       raise notice 'zella_call_attempts_cap rollback: % saved values were changed (or removed) since and were kept as they are', v_kept;
     end if;

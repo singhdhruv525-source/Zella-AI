@@ -72,7 +72,7 @@ echo "PASS applies again after the rollback, and the behavior checks pass again"
 # every apply that lowers values writes its own audit row (DB-13): the first, the one after the drift check and the
 # one after the last rollback each lowered the seeded business's automation and open callback again; a second run of
 # the same apply lowers nothing and writes none
-audits=$("${P[@]}" -c "select count(*) || ':' || count(*) filter (where old_data = '{\"automations\": 1, \"open_callbacks\": 1, \"max_call_attempts_above\": 2}')
+audits=$("${P[@]}" -c "select count(*) || ':' || count(*) filter (where old_data = '{\"automations\": 1, \"open_callbacks\": 1, \"max_call_attempts_above\": 2, \"exhausted_callbacks_ai_off\": 1}')
   from public.audit_logs where action = 'automation.call_attempts_capped' and business_id = 'cb500000-0000-0000-0000-000000000010'")
 [ "$audits" = "3:3" ] || { echo "FAIL expected one audit row per apply that lowered values (3:3), got $audits"; exit 1; }
 echo "PASS each apply that lowers values writes its own audit row; a second run writes none"

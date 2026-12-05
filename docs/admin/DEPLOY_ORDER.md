@@ -370,7 +370,7 @@ This approves that data change as part of applying the file. Applying the file i
 
 1. Deploy `owner-provision-business` and the web app from this pull request: they offer 1 or 2 tries for missed-call
    and new-lead callbacks. An older app that still sends 3 keeps working after step 3 (3 is saved as 2).
-2. Read only, before applying. Three counts, nothing else:
+2. Read only, before applying. Four counts, nothing else:
    ```sql
    select count(*) as call_automations_above_2 from public.automations
     where trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(trigger_config -> 'max_attempts') = 'number'
@@ -380,14 +380,20 @@ This approves that data change as part of applying the file. Applying the file i
    select count(*) as waiting_for_a_third_try from public.callbacks
     where max_attempts > 2 and attempts >= 2 and auto_call
       and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
+   select count(*) as at_limit_with_ai_on from public.callbacks
+    where auto_call and attempts >= max_attempts and max_attempts <= 2
+      and status not in ('completed', 'cancelled', 'contacted', 'needs_review', 'in_progress');
    ```
-   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The third
+   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The fourth
+   (callbacks already at their limit with the AI still on, for example one staff reopened) get `auto_call` off in
+   step 3, recorded the same way: staff call them, never a third AI call. The third
    must be zero: those callbacks were already promised a third try, and the claim doesn't read `max_attempts`, so the
    file refuses while any exist (`WAITING_FOR_A_THIRD_TRY`, nothing changes). AI callback calls aren't switched on
    today, so it is expected to be zero; otherwise staff close those first.
-3. Apply `sql/zella_call_attempts_cap.sql`. Verify: the file's VERIFY lines, and the first two counts above read 0.
+3. Apply `sql/zella_call_attempts_cap.sql`. Verify: the file's VERIFY lines, and the first, second and fourth counts above read 0.
 4. Rollback if needed: `sql/rollback/zella_call_attempts_cap_rollback.sql` (refuses on drift, `ROLLBACK_DRIFT`; puts
-   back every lowered value that still reads 2; the audit rows stay).
+   back every lowered value that still reads 2, and `auto_call` on a callback it turned off that is still open and
+   off; the audit rows stay).
 
 Step 3 also sets the industries' starting choice for these two automations to at most 2
 (`industry_configurations.automation_defaults`, seeded with 3 for some industries by `sql/zella_industry_data.sql`, and

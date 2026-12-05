@@ -586,7 +586,8 @@ most often needed:
   AI or a worker never resets them), and a trigger keeps a call automation's saved tries at 2 or less whoever writes
   it. The file refuses while an open callback that already had 2 attempts waits for a third
   (`WAITING_FOR_A_THIRD_TRY`); a second run never raises a value a person lowered since. Saved
-  automations, open callbacks and the industries' starting choices above 2 are set to 2 when the file is applied,
+  automations, open callbacks and the industries' starting choices above 2 are set to 2 when the file is applied, an
+  open callback already at its limit with the AI on gets `auto_call` off (not one whose final attempt is in progress),
   recorded for the rollback (the businesses' changes also audited).
   Built in `sql/zella_call_attempts_cap.sql` (branch `claude/callbacks-at-most-2-attempts`), not applied; read only
   counts in `docs/admin/DEPLOY_ORDER.md`.
