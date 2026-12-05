@@ -258,3 +258,18 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Receptionist problems shown as a plain apology (owner decision D-107, 5 Dec 2026)
+
+`sql/zella_receptionist_problem_privacy.sql` is built, not applied. It needs the owner's approval on its own, with a
+backup before and proof after (`NN-4`, `DEC-1`).
+
+1. Deploy the web app with the new Receptionist page first. It never asks for `sync_error`. The old page asks for it,
+   so after step 2 it would fail to load ("settings didn't load") until the new page is out.
+2. Apply `sql/zella_receptionist_problem_privacy.sql` (read committed, schema change lock). Verify:
+   `select md5(pg_get_functiondef('public.zella_assistant_delivery_status(uuid)'::regprocedure));` gives
+   `2964a23d5e746469b376dcd29cf3f73f`, and
+   `select has_column_privilege('authenticated', 'public.agent_config_versions', 'sync_error', 'select');` gives false.
+
+Rollback: `sql/rollback/zella_receptionist_problem_privacy_rollback.sql` restores the function and the table wide
+SELECT exactly and refuses (`ROLLBACK_DRIFT`) if the function changed since. No rows change either way.

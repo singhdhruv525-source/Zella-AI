@@ -5,6 +5,7 @@ import { Field, Pill } from "./BusinessUI";
 import { Empty, Notice, friendly, orThrow, useLoad } from "./BusinessShared";
 import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
+import { receptionistProblem } from "./receptionistProblem";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -20,7 +21,8 @@ const AFTER_HOURS = [
   ["info_only", "Only answer questions"],
 ];
 // Set when a call fetches the receptionist (sql/zella_assistant_delivery.sql): "live" once a call has used this version,
-// "failed" when the settings couldn't be sent (the reason is shown). Rules the server checks apply from the next call either way.
+// "failed" when the settings couldn't be sent. The business sees a plain apology, never the technical reason, which the
+// database keeps for Zella Voice admins (D-107). Rules the server checks apply from the next call either way.
 const SYNC = { none: ["Not used yet", ""], pending: ["Waiting for the next call", "warning"], live: ["Live on calls", "success"], failed: ["Calls can't use it", "danger"] };
 const STATUS = { draft: "Draft", valid: "Checked", invalid: "Needs fixes", published: "Published", superseded: "Earlier version" };
 const SAY = {
@@ -182,6 +184,7 @@ function Editor({ agent, base, onSaved }) {
 function Versions({ workspace, versions, onRestored }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
+  const apology = receptionistProblem(versions);
   async function restore(v) {
     if (!window.confirm(`Bring back version ${v.version}? It's published as a new version.`)) return;
     setBusy(v.id);
@@ -196,6 +199,7 @@ function Versions({ workspace, versions, onRestored }) {
       <div className="ba-panel-head"><div className="ba-panel-title"><div><h2>Versions</h2><p>Every saved change, newest first.</p></div></div></div>
       <div className="ba-panel-body">
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
+        {apology && <div className="ba-banner" role="status"><span>{apology}</span></div>}
         {!versions.length ? <Empty title="No versions yet">The first change you save appears here.</Empty> : (
           <ul className="ba-list">
             {versions.map((v) => {
@@ -204,7 +208,7 @@ function Versions({ workspace, versions, onRestored }) {
                 <li key={v.id} className="ba-list-row">
                   <div>
                     <strong>Version {v.version}, {STATUS[v.status] ?? v.status}</strong>
-                    <small>{formatDay(v.created_at, workspace.timezone)}, {formatTime(v.created_at, workspace.timezone)}{v.sync_error ? `, ${v.sync_error}` : ""}</small>
+                    <small>{formatDay(v.created_at, workspace.timezone)}, {formatTime(v.created_at, workspace.timezone)}</small>
                   </div>
                   <div className="ba-form-actions">
                     {v.status === "published" && <Pill tone={syncTone}>{syncText}</Pill>}
@@ -227,7 +231,7 @@ export function ReceptionistEditor({ workspace, agent, onNotice, stacked }) {
     if (!agent || !canManage) return null;
     const [current, versions] = await Promise.all([
       supabase.rpc("zella_agent_config_current", { p_agent_id: agent.id }),
-      supabase.from("agent_config_versions").select("id, version, status, sync_status, sync_error, created_at, config")
+      supabase.from("agent_config_versions").select("id, version, status, sync_status, created_at, config")
         .eq("agent_id", agent.id).order("version", { ascending: false }).limit(20),
     ]);
     const list = orThrow(versions);
