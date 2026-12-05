@@ -14,9 +14,9 @@ do $$
 declare s constant text := 'public.zella_ai_tool(text,uuid,text,jsonb,text)'; d text; v_base text; a record;
 begin
   d := md5(pg_get_functiondef(to_regprocedure(s)));
-  if d in ('292cb59edd14074f69b90a74572ac16b', 'fa940bfd90e9e4844e7762950f52de48') then return; end if;   -- already rolled back
+  if d in ('292cb59edd14074f69b90a74572ac16b', '37fffd49bbc55c118fd5afd38aa9d464') then return; end if;   -- already rolled back
   v_base := case d when '21a2b3204066d002304eb282cdccea10' then '292cb59edd14074f69b90a74572ac16b'
-                   when '31d3621fba31cecd27bd811fef29030b' then 'fa940bfd90e9e4844e7762950f52de48' end;
+                   when '6de80e5f1af8537c9192fdf2290735e2' then '37fffd49bbc55c118fd5afd38aa9d464' end;
   if v_base is null then raise exception 'ROLLBACK_DRIFT: % is not this migration''s version', s; end if;
   select definition, definition_md5 into a from public.zella_function_archive
    where migration = 'zella_caller_lead_match_guard' and signature = s;

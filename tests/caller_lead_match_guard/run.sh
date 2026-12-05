@@ -88,10 +88,10 @@ out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after t
 TPS=${ZELLA_TPS:-$REPO/sql/zella_tool_policy_shared.sql}
 if [ -f "$TPS" ]; then
   rollback
-  tps_out=$("${P[@]}" -d "$DB" -f "$TPS" 2>&1); if [ "$(fp)" = "fa940bfd90e9e4844e7762950f52de48" ]; then
-    "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "31d3621fba31cecd27bd811fef29030b" ] && ok "applies on top of PR #235's version" || bad "apply on #235: $(fp)"
+  tps_out=$("${P[@]}" -d "$DB" -f "$TPS" 2>&1); if [ "$(fp)" = "37fffd49bbc55c118fd5afd38aa9d464" ]; then
+    "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "6de80e5f1af8537c9192fdf2290735e2" ] && ok "applies on top of PR #235's version" || bad "apply on #235: $(fp)"
     out=$(behavior); [ $? -eq 0 ] && ok "behavior test passes on top of PR #235's version" || bad "behavior on #235: $(echo "$out" | grep -m1 FAILED)"
-    rollback && [ "$(fp)" = "fa940bfd90e9e4844e7762950f52de48" ] && ok "the rollback restores PR #235's version exactly" || bad "rollback on #235: $(fp)"
+    rollback && [ "$(fp)" = "37fffd49bbc55c118fd5afd38aa9d464" ] && ok "the rollback restores PR #235's version exactly" || bad "rollback on #235: $(fp)"
   else
     bad "PR #235's file did not apply to production's version: now $(fp); $(echo "$tps_out" | grep -m1 -E "ERROR|PATCH_FAILED")"
   fi

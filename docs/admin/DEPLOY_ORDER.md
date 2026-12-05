@@ -315,6 +315,6 @@ Nothing needs deploying with it. Needs the owner's approval (`NN-4`).
   accepts only production's version, so if both go in, apply #235's file first, then this one. Applied the other way
   round, #235's file stops with VERSION_MISMATCH and nothing changes.
 - Verify: `select md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure));` returns
-  `21a2b3204066d002304eb282cdccea10` (on production's version) or `31d3621fba31cecd27bd811fef29030b` (on #235's).
+  `21a2b3204066d002304eb282cdccea10` (on production's version) or `6de80e5f1af8537c9192fdf2290735e2` (on #235's).
 - Rollback if needed: `sql/rollback/zella_caller_lead_match_guard_rollback.sql` through `sql/rollback/run.sh`. Roll it back
   before rolling back #235's file.

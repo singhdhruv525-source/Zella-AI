@@ -15,8 +15,8 @@
 -- WHO CAN DO WHAT AFTER: unchanged grants (service_role).
 -- NEEDS: zella_caller_verification.sql (production).
 -- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (292cb59edd14074f69b90a74572ac16b) or the
--- version of sql/zella_tool_policy_shared.sql (PR #235, built, not applied: fa940bfd90e9e4844e7762950f52de48), or this
--- file's edit of either (21a2b3204066d002304eb282cdccea10, 31d3621fba31cecd27bd811fef29030b); anything else stops with VERSION_MISMATCH. The original is kept in
+-- version of sql/zella_tool_policy_shared.sql (PR #235, built, not applied: 37fffd49bbc55c118fd5afd38aa9d464), or this
+-- file's edit of either (21a2b3204066d002304eb282cdccea10, 6de80e5f1af8537c9192fdf2290735e2); anything else stops with VERSION_MISMATCH. The original is kept in
 -- zella_function_archive. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/caller_lead_match_guard/run.sh on an isolated database; in production the md5 below.
 -- ROLLBACK: sql/rollback/zella_caller_lead_match_guard_rollback.sql (restores the archived definition exactly).
@@ -50,9 +50,9 @@ begin
   end if;
   d := pg_get_functiondef(s::regprocedure);
   -- already applied: this file's edit of production's version, or of PR #235's
-  if md5(d) in ('21a2b3204066d002304eb282cdccea10', '31d3621fba31cecd27bd811fef29030b') then return; end if;
+  if md5(d) in ('21a2b3204066d002304eb282cdccea10', '6de80e5f1af8537c9192fdf2290735e2') then return; end if;
   v_target := case md5(d) when '292cb59edd14074f69b90a74572ac16b' then '21a2b3204066d002304eb282cdccea10'
-                          when 'fa940bfd90e9e4844e7762950f52de48' then '31d3621fba31cecd27bd811fef29030b' end;
+                          when '37fffd49bbc55c118fd5afd38aa9d464' then '6de80e5f1af8537c9192fdf2290735e2' end;
   if v_target is null then
     raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s;
   end if;
