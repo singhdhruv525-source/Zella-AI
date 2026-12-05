@@ -3139,8 +3139,9 @@ flowchart TD
     a3 -- yes --> on1["Switch on, audited"]
   end
   subgraph OFF["Turn a live switch off (AA12)"]
+    own["An owner decides to stop it"] --> b1["An owner alone: typed OFF and a reason"]
     b2["Another admin asks to stop"] --> alert["Urgent platform alert to the owners"]
-    alert --> b1["An owner alone: typed OFF and a reason"]
+    alert --> b1
     b1 --> off1["Switch off at once, audited;<br/>a waiting request to turn it on is cancelled"]
   end
   on1 --> live(["The channel acts in the real world"])
