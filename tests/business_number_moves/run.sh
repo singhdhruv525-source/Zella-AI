@@ -1,0 +1,96 @@
+#!/bin/bash
+# M8 "Stop the move" (owner decision D-93, 4 Dec 2026): an owner OR an admin of the business whose number is moving
+# sees the open move and stops it any time until Zella Voice completes it; a new move then needs the business's new
+# consent (sql/zella_business_number_moves.sql, on sql/zella_number_moves.sql, AA14).
+# Checks: before the file the business has no way to stop a move (the gap); read committed only; apply, again, exact
+# rollback, again, apply; who sees and who stops (owner, admin yes; manager, staff, viewer, the receiving business and
+# another business no: TEN-3, TEN-7, TEN-8, TEN-9); stop while prepared, during the hold and after it; never once
+# completed; stopping twice changes nothing; audited on both businesses without naming the other (DB-13, TEN-8); a
+# platform alert; consent from before the stop is refused for a new move; two step sign in once set up (SEC-17); a
+# different prepare function stops the file (DB-3); the rollback refuses once a stop is recorded.
+# Isolated server only (QA-1); fake businesses, people and numbers (SEC-4).
+#   tests/business_number_moves/run.sh       (template ZPG_TEMPLATE, default zbnm_live)
+set -u
+export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zbnm_live}
+. "$(dirname "$0")/../locations/lib.sh"
+M=zella_business_number_moves
+
+loc_build ${ZT_DB:-zbnm_run}
+loc_people
+q "insert into public.platform_role_permissions (role, permission) values ('platform_operations', 'telephony.manage')" > /dev/null
+BA=$(mkbiz 'Test Acme Salons' 'America/Chicago'); BB=$(mkbiz 'Birchwood Diner' 'America/Denver'); BC=$(mkbiz 'Test Coast Salon' 'America/Los_Angeles')
+member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null; member "$BA" "${U}03" manager > /dev/null
+member "$BA" "${U}04" staff > /dev/null; member "$BA" "${U}05" viewer > /dev/null
+member "$BB" "${U}06" owner > /dev/null; member "$BB" "${U}11" admin > /dev/null
+apply zella_number_moves || { bad "needs zella_number_moves: $(apply_err zella_number_moves)"; loc_done; exit 1; }
+srv "select public.zella_platform_partner_set('${U}07', '${U}10', 'The owner names the partner')" > /dev/null
+num() { q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$1', '$2', 'Main', 'active') returning id" | head -1; }
+NA1=$(num "$BA" +15555550101); NA2=$(num "$BA" +15555550102); NA3=$(num "$BA" +15555550103); NA4=$(num "$BA" +15555550104); NC=$(num "$BC" +15555550105)
+prep() { srv "select public.zella_number_move_prepare('${U}09', '$1', '$2', ${3:-'Owner Pat agreed by email, ticket 1001'}, ${4:-now() - interval '1 hour'}, 'Business changed hands') ->> 'id'"; }
+approve() { srv "select public.zella_number_move_decide('${U}10', '$1', true, 'Consent checked') ->> 'status'" > /dev/null; }
+stop() { as "$1" "select public.zella_business_number_move_stop('$2', ${3:-null}) ->> '${4:-changed}'" "${5:-aal1}"; }
+list() { as "$1" "select public.zella_business_number_moves('$2')::text" "${3:-aal1}"; }
+
+# ---- the gap, before the file: the business has no way to stop a move of its own number
+M0=$(prep "$NA1" "$BB")
+[ "$(as "${U}01" "select public.zella_number_move_cancel('${U}01', '$M0', 'Stop it')" | grep -c 'permission denied')" = 1 ] && ok "before: the owner can't stop a move of its own number (the gap D-93 closes)" || bad "before"
+srv "select public.zella_number_move_cancel('${U}09', '$M0', 'Test set up')" > /dev/null
+
+# ---- read committed only, then the standard cycle
+e=$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$REPO/sql/$M.sql" 2>&1 | grep -m1 -o 'ISOLATION_REQUIRED')
+[ "$e" = ISOLATION_REQUIRED ] && ok "refuses to run at repeatable read" || bad "isolation: $e"
+apply_cycle $M
+
+# ---- who sees the move (D-93, §27), and that the receiving business is never named (TEN-8)
+M1=$(prep "$NA1" "$BB")
+L=$(list "${U}01" "$BA")
+[ "$(jq -r 'length' <<< "$L")/$(jq -r '.[0].status' <<< "$L")/$(jq -r '.[0].number' <<< "$L")" = "1/prepared/+15555550101" ] && ok "the owner sees the open move of its own number" || bad "owner list $L"
+! grep -q "$BB" <<< "$L" && ! grep -qi "birchwood" <<< "$L" && ok "the list never names the receiving business, by name or id" || bad "leak $L"
+[ "$(list "${U}02" "$BA" | jq -r 'length')" = 1 ] && ok "an admin sees it too" || bad "admin list"
+r="$(list "${U}03" "$BA")/$(list "${U}04" "$BA")/$(list "${U}05" "$BA")/$(list "${U}06" "$BA")/$(list "${U}11" "$BA")"
+[ "$r" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] && ok "manager, staff, viewer and the other business's owner and admin can't list A's moves" || bad "list refusals $r"
+[ "$(list "${U}06" "$BB" | jq -r 'length')" = 0 ] && ok "the receiving business sees nothing of the move" || bad "receiver list"
+M2=$(prep "$NA2" "$BB" "'Approved by Birchwood Diner on a call'")
+[ "$(list "${U}01" "$BA" | jq -r --arg m "$M2" '.[] | select(.id == $m) | .consent_note')" = null ] && ok "a consent note that names the receiving business is held back" || bad "note held"
+[ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '.[] | select(.id == $m) | .consent_note')" = "Owner Pat agreed by email, ticket 1001" ] && ok "a consent note that doesn't is shown as recorded" || bad "note shown"
+
+# ---- who may stop it
+r="$(stop "${U}03" "$M1")/$(stop "${U}04" "$M1")/$(stop "${U}05" "$M1")/$(stop "${U}06" "$M1")/$(stop "${U}11" "$M1")"
+[ "$r" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] && ok "manager, staff, viewer and the receiving business's owner and admin can't stop it" || bad "stop refusals $r"
+[ "$(q "select status from public.number_moves where id = '$M1'")" = prepared ] && ok "a refusal changes nothing" || bad "refusal wrote"
+[ "$(stop "${U}02" "$M1" "'We never agreed'")/$(stop "${U}02" "$M1")" = "true/false" ] && ok "an admin stops a move before it is approved; again changes nothing" || bad "admin stop"
+[ "$(q "select status || '/' || (stopped_at is not null) || '/' || stopped_by from public.number_moves where id = '$M1'")" = "cancelled/true/${U}02" ] && ok "the move is cancelled, with when and who stopped it" || bad "row"
+[ "$(q "select count(*) from public.audit_logs where action = 'telephony.number_move_stopped' and entity_id = '$M1' and business_id = '$BA' and user_id = '${U}02' and new_data ->> 'by' = 'admin'")/$(q "select count(*) from public.audit_logs where action = 'telephony.number_move_stopped' and entity_id = '$M1' and business_id = '$BB' and user_id is null")" = "1/1" ] \
+  && ok "audited once on each business; the receiving business's row names no person (DB-13, TEN-8)" || bad "audit"
+! q "select new_data::text from public.audit_logs where action = 'telephony.number_move_stopped' and business_id = '$BB'" | grep -q -e "$BA" -e "${U}02" -e "We never agreed" && ok "the receiving business's audit row doesn't carry the other business, the person or the reason" || bad "audit leak"
+[ "$(q "select count(*) from public.platform_alerts where kind = 'number_move_stopped' and business_id = '$BA' and dedupe_key = 'number_move_stopped:$M1'")" = 1 ] && ok "a platform alert asks Zella Voice to follow up" || bad "alert"
+[ "$(list "${U}01" "$BA" | jq -r --arg m "$M1" '[.[] | select(.id == $m)] | length')" = 0 ] && ok "a stopped move leaves the list" || bad "list after"
+
+approve "$M2"
+[ "$(stop "${U}01" "$M2")" = true ] && [ "$(srv "select public.zella_number_move_complete('${U}07', '$M2')")" = NOT_APPROVED ] && ok "the owner stops it during the 24 hour hold, and it can't be completed" || bad "hold stop"
+M3=$(prep "$NA3" "$BB"); approve "$M3"; q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$M3'" > /dev/null
+[ "$(stop "${U}02" "$M3")" = true ] && ok "after the hold, until Zella Voice completes it, it can still be stopped (D-93)" || bad "after hold"
+M4=$(prep "$NA4" "$BB"); approve "$M4"; q "update public.number_moves set hold_until = now() - interval '1 minute' where id = '$M4'" > /dev/null
+srv "select public.zella_number_move_complete('${U}07', '$M4')" > /dev/null
+[ "$(stop "${U}01" "$M4")" = NOT_STOPPABLE ] && ok "a completed move can't be stopped" || bad "completed"
+[ "$(stop "${U}06" "$M4")" = NOT_ALLOWED ] && ok "nor by the business that now holds the number" || bad "new holder"
+[ "$(as "${U}01" "select public.zella_business_number_move_stop(gen_random_uuid(), null)")" = NOT_FOUND ] && ok "an unknown move is NOT_FOUND" || bad "unknown"
+
+# ---- a new move needs the business's new consent (D-93)
+[ "$(prep "$NA3" "$BB" "'Pat agreed'" "now() - interval '1 hour'")" = CONSENT_BEFORE_STOP ] && ok "consent from before the stop is refused for a new move" || bad "old consent"
+[[ "$(prep "$NA3" "$BB" "'Pat agreed again'" "now()")" =~ ^[0-9a-f-]{36}$ ]] && ok "new consent after the stop is accepted" || bad "new consent"
+[[ "$(prep "$NC" "$BB")" =~ ^[0-9a-f-]{36}$ ]] && ok "another business's number is not affected by A's stops" || bad "other number"
+
+# ---- two step sign in; anonymous
+M5=$(q "select id from public.number_moves where phone_number_id = '$NA3' and status = 'prepared'")
+q "insert into auth.mfa_factors (id, user_id, factor_type, status) values (gen_random_uuid(), '${U}01', 'totp', 'verified')" > /dev/null
+[ "$(stop "${U}01" "$M5" null changed aal1)/$(list "${U}01" "$BA" aal1)/$(stop "${U}01" "$M5" null changed aal2)" = "MFA_REQUIRED/MFA_REQUIRED/true" ] && ok "an owner with two step sign in set up must use it (SEC-17)" || bad "mfa"
+[ "$("${P[@]}" -c "set role anon" -c "select public.zella_business_number_moves('$BA')" 2>&1 | grep -c 'permission denied')" = 1 ] && ok "anonymous callers can't run it" || bad "anon"
+
+# ---- the rollback keeps the record; a different prepare stops the file
+rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a stop is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"
+q "update public.number_moves set stopped_at = null, stopped_by = null" > /dev/null; rollback $M
+q "create or replace function public.zella_number_move_prepare(p_actor uuid, p_number uuid, p_to uuid, p_consent_note text, p_consent_at timestamptz, p_reason text) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
+S0=$(snapshot); apply $M
+grep -q VERSION_MISMATCH "$ZLOG/apply_$M" && [ "$(snapshot)" = "$S0" ] && ok "a prepare function it wasn't written for: VERSION_MISMATCH, nothing changes" || bad "guard: $(apply_err $M)"
+loc_done

@@ -229,3 +229,19 @@ needs the owner's approval (`NN-4`):
 3. Rollback if needed: `sql/rollback/zella_calendar_link_guard_rollback.sql` (refuses if the trigger or its function
    changed since).
 
+
+## Stop a number move: the business (owner decision D-93, 4 Dec 2026)
+
+`sql/zella_business_number_moves.sql` lets an owner or admin of the business stop a move of its own number until
+Zella Voice completes it (M8 "Stop the move"), and makes a new move need consent given after the stop. Each step needs
+the owner's approval (`NN-4`):
+
+1. Needs `sql/zella_platform_approvers.sql`, then `sql/zella_number_moves.sql`, applied first.
+2. Apply `sql/zella_business_number_moves.sql` (read committed; it takes the schema change lock). Verify:
+   `select md5(pg_get_functiondef('public.zella_number_move_prepare(uuid,uuid,uuid,text,timestamp with time zone,text)'::regprocedure));`
+   is `c6352f4ef6aed9337cd197b448ac01e6`, and `select count(*) from public.number_moves where stopped_at is not null;` is 0.
+3. Deploy `owner-provision-business` (the admin's words for `CONSENT_BEFORE_STOP`) and the web app (the move card on
+   Phone numbers).
+4. Rollback if needed: the web app and the function first, then `sql/rollback/zella_business_number_moves_rollback.sql`
+   (exact; refused once a business has stopped a move: roll forward). Roll this file back before
+   `sql/zella_number_moves.sql`.

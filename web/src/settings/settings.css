@@ -301,3 +301,14 @@
 .zs-results-box .zs-results { display: grid; gap: 2px; margin: 0; }
 .zs-results-box .zs-results button { min-height: 44px; }
 @media (max-width: 767px) { .zs-tabs .zt-band .zs-search { flex: 1 1 100%; } }
+
+/* A move of the business's own number (M8 "Stop the move", D-93): steps, then one action; full width on a phone (D-82) */
+.zs-move { display: flex; flex-direction: column; align-items: flex-start; gap: var(--zella-space-3); }
+.zs-move-steps { display: flex; flex-direction: column; gap: var(--zella-space-2); margin: 0; padding-left: var(--zella-space-5); }
+.zs-move-steps li { display: flex; flex-direction: column; gap: 2px; }
+.zs-move-steps strong { font-size: 13.5px; }
+.zs-move-steps span { color: var(--zs-muted); font-size: 13px; overflow-wrap: anywhere; }
+.zs-move-action { min-height: 44px; }
+@media (max-width: 600px) {
+  .zs-move-action { align-self: stretch; width: 100%; }
+}
