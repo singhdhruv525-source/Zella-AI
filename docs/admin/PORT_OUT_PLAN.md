@@ -101,23 +101,68 @@ account default PIN, if Telnyx requires one, is known only to Zella Voice and ne
 1. **The business creates a port-out request in its CRM**, for one number. The business owner does this (owner role,
    `TEN-9`, the same person who alone may see the PIN, D-98).
 2. **The request reaches the Zella Voice admin dashboard** with an alert (section 7.3).
-3. **Zella Voice accepts it.** Only after this acceptance can the number be ported out.
+3. **Zella Voice support calls the business to verify it and to ask the reason** (confirmed by the owner, 5 Dec
+   2026; section 4.1a). **Only then does Zella Voice accept it.** Only after this acceptance can the number be ported
+   out.
 4. The owner then gets the port-out PIN, once (D-98), and gives the details to the new phone company.
 5. The new company sends its request to Telnyx. Telnyx tells us. If it matches an **accepted** CRM request, we approve
    it within 4 business hours (D-99).
 
-**A carrier request with no accepted CRM request is not approved.** We reject it with Telnyx's matching code before
-Telnyx's answer window ends (never left to silence, D-99), and the owners are told: "A phone company asked to move your
+**A carrier request with no accepted CRM request is not approved.** We reject it with Telnyx's matching code **4 hours
+before Telnyx's deadline** (confirmed by the owner, 5 Dec 2026; never left to silence, D-99), and the owners are told
+how to request properly: "A phone company asked to move your
 number, but there's no move request from you in Zella Voice. If it was you, create the request in your CRM and ask your
 new phone company to send theirs again."
 
-Porting out is still the business's right. Acceptance is a check, not a choice (proposed, for the owner to confirm):
-Zella Voice accepts every request from the business's owner for a number the business holds. It never refuses for
-money (D-100) or to keep a customer. A refusal needs a written reason and a second Zella Voice person, and the
-business is told why.
+Porting out is still the business's right. The verification call checks that the business really asked; it is not a
+chance to talk the business out of leaving. Zella Voice accepts every verified request from the business for a number
+it holds. It never refuses for money (D-100) or to keep a customer. A refusal needs a written reason and a second
+Zella Voice person, and the business is told why. The reason the business gives on the call is recorded, never
+required: "Prefer not to say" is a valid answer and never delays acceptance.
 
 The Zella Voice team may create the CRM request for an owner who can't sign in, after a support request and an identity
 check (the REQ-LC-21 check). It then still needs acceptance by a second Zella Voice person, never the one who created it.
+
+### 4.1a The verification call (D-97, confirmed by the owner 5 Dec 2026)
+
+Before Zella Voice accepts a CRM port-out request, Zella Voice support calls the business to verify it and to ask the
+reason. The admin screen has a **Verify by phone** step on the request (section 7.3):
+
+1. **Which number to call.** The screen lists only numbers from the business's own records, chosen by the server:
+   the business owner's phone on their profile and the business's contact phone, masked to the last 4 digits until the
+   person presses Call. **Never a number given in the request**, and never the number being ported (a thief who took
+   it would answer). Staff pick from the list; they can't type a number.
+2. **Record the call.** Who called (from the signed-in session), which record number was called (its source, kept with
+   the last 4 digits), when, the outcome, and the reason the business gave (short text, or "Prefer not to say").
+   Outcomes:
+   - **Verified**: the person who answered is the business owner (or an owner the business names in its records) and
+     confirms the request. The request moves to `accepted`, the PIN can be made (D-98), and the owners get P17.
+   - **Couldn't reach them**: no answer, voicemail, or wrong person. The request stays `verifying` and a retry is
+     scheduled (below).
+   - **They didn't ask**: the business says it made no such request. The request is flagged as possible fraud, an
+     urgent platform alert is raised, and it goes to refusal (a written reason and a second person, as for any
+     refusal).
+   - **Call back later**: the business asks for another time; the retry is scheduled for that time.
+3. **Retries for "couldn't reach them"** (proposed numbers, to confirm): up to 3 attempts, at least 1 business hour
+   apart, only during the business's opening hours in its own time zone (`DB-10`). After the first failed attempt the
+   owners get an email from Zella Voice: "We tried to call you to confirm your request to move <number>. Reply in your
+   CRM with a good time to call." The CRM request page shows the same, with a **Choose a time for our call** button.
+   Each retry is a scheduled work item the database owns (`ARC-4`, `ARC-5`), shown on Today, never a person's memory.
+4. **Every step is audited** (`DB-13`): each call attempt, its outcome, the reason recorded, retries scheduled, the
+   acceptance or refusal, with who and when. The audit row keeps the number's source and last 4 digits only, never the
+   full number (`PRV-7`).
+5. **Who may verify and accept:** an admin with `telephony.manage`. The verifying caller may accept a request the owner
+   made; a request the Zella Voice team created for an owner (section 4.1) still needs a second person to accept.
+
+**The 4-business-hour target and a business we can't reach.** The target stays: verify and accept within 4 business
+hours. A business that doesn't answer may miss it. Proposed, **to confirm**:
+- the target is measured to the first call attempt; time waiting for the business after a failed attempt is shown
+  separately and doesn't count as Zella Voice being late;
+- the request is never accepted without a verified call and never refused for being unreachable; it stays
+  `verifying` for up to 30 days, then expires with an email saying how to start again;
+- if a carrier request arrives while the CRM request is still `verifying`, an urgent alert asks support to try the
+  call again at once; if it still isn't verified 4 hours before Telnyx's deadline, the carrier request is rejected
+  under D-97 and the owners are told the new company can send it again once the call is done.
 
 **Forwarding businesses:** a business that forwards its own number to us keeps that number with its own carrier and
 has nothing to port. The CRM says so and points to turning forwarding off. Its Zella Voice forwarding target can be
@@ -138,7 +183,8 @@ Settings, Phone system, Phone numbers, then the number, then **Move this number 
    - "A move of this number to another Zella Voice business is open. Asking to port out stops that move."
    - Never a balance or a payment message: an unpaid bill doesn't block anything (D-100).
 2. **Send the request.** A second confirmation: type the last 4 digits of the number (`SEC-18`). "Request sent.
-   Zella Voice will accept it, usually within 4 business hours. We'll email you."
+   Zella Voice support will call you at the number in your account to confirm it, usually within 4 business hours.
+   We'll email you."
 3. **Accepted. Get your details.** Owner only, a fresh two step sign in (within the last 5 minutes). The page shows:
    - the account number;
    - the port-out PIN for this number, **shown once** (D-98, section 5);
@@ -165,9 +211,13 @@ Every state is a word plus a color, never color alone (`UX-14`). A failed load i
 stateDiagram-v2
   [*] --> requested: owner sends the CRM request
   [*] --> received_unrequested: carrier request, no accepted CRM request
-  requested --> accepted: Zella Voice accepts
-  requested --> refused: written reason, second person
+  requested --> verifying: support calls the business
+  verifying --> verifying: couldn't reach them, retry scheduled
+  verifying --> accepted: verified on the call
+  verifying --> refused: they didn't ask, or another reason (written, second person)
+  verifying --> expired: 30 days unreachable (to confirm)
   requested --> withdrawn: owner withdraws
+  verifying --> withdrawn: owner withdraws
   accepted --> received: carrier request arrives
   accepted --> withdrawn: owner withdraws, or 90 days pass
   received_unrequested --> rejecting: always, before the window ends
@@ -191,14 +241,16 @@ stateDiagram-v2
   received --> carrier_cancelled: new carrier cancels
   rejected --> [*]
   refused --> [*]
+  expired --> [*]
   completed --> [*]
   withdrawn --> [*]
   carrier_cancelled --> [*]
 ```
 
-- A carrier request that arrives while the CRM request is still `requested` (not yet accepted) raises an urgent alert:
-  accept it now, then it moves to `received`. If it is still not accepted 4 hours before Telnyx's window ends, it is
-  rejected (D-97) and the owner is told the new company can send it again once accepted.
+- A carrier request that arrives while the CRM request is still `requested` or `verifying` raises an urgent alert:
+  make the verification call now; once accepted it moves to `received`. If it is still not accepted 4 hours before
+  Telnyx's deadline, it is rejected (D-97, confirmed by the owner 5 Dec 2026) and the owners are told how to request
+  properly and that the new company can send it again once accepted.
 - `auto_approved` must never happen (D-99). It is its own state so reports never say "we approved" when Telnyx did
   (`NN-11`), and it raises a Sev2 alert.
 - `unknown` follows `ARC-4`: a lost answer is reconciled with `GET /v2/portouts/{id}` before any retry. It is never
@@ -210,7 +262,7 @@ stateDiagram-v2
 | Step | Who | Target |
 |---|---|---|
 | Send the CRM request | business owner, any hour | at once |
-| Accept it | Zella Voice | within 4 business hours (proposed, same as D-99) |
+| Verification call and acceptance | Zella Voice support | within 4 business hours (D-97); a business we can't reach may take longer (section 4.1a) |
 | Get the PIN | business owner | at once after acceptance |
 | New carrier sends its request | new carrier | their timing |
 | Approve a genuine carrier request | Zella Voice | **within 4 business hours** (D-99), always before Telnyx's window ends |
@@ -306,8 +358,8 @@ not a check and has no button.
      no number left to release (D-102).
 - **Not "last":** a business that still holds another number, or adds one before the move completes, is not
   cancelled.
-- Open question for the owner (proposed answer in brackets): does a cancellation by D-101 take effect at the end of
-  the paid period (yes, the same as every cancellation) and is there no refund for the rest of it (yes, REQ-BIL-42)?
+- **Confirmed by the owner (5 Dec 2026):** a cancellation by D-101 ends at the end of the paid period, the same as
+  every cancellation, with no refund for the rest of it (REQ-BIL-42).
 - After the plan ends, the owner keeps access to **Export**, and to a port-out that was already open when the plan
   ended. A new port-out request can't be made after that, because the numbers are released (D-102).
 - **Warning at the point of cancelling (D-102).** Before the owner's cancellation goes through, the **Cancel** step
@@ -345,13 +397,14 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 - **The admin "Release" button must release at Telnyx too.** Today `zella_admin_number_release` only deletes our row,
   so a number "released" in the admin keeps costing money and stays reachable at Telnyx. PR 5 makes it queue the same
   Telnyx release work item, behind the same switch (off by default), so every release path ends at Telnyx.
-- **The hold.** A number whose port-out is `requested`, `accepted`, `received`, `checking`, `authorizing`,
+- **The hold.** A number whose port-out is `requested`, `verifying`, `accepted`, `received`, `checking`, `authorizing`,
   `authorized`, `auto_approved`, `rejected_pending` or `unknown` when the cancellation takes effect is **not
   released**. It stays reachable on the business's number until the port ends:
   - `completed`: nothing to release (the number is no longer ours); the record says "ported out";
   - `withdrawn`, `refused` or `carrier_cancelled`: released at once;
   - `rejected`: the number is kept **7 days** so the business can fix the details (for example a PIN typo), then it is
-    released (confirmed by the owner, 5 Dec 2026). A new carrier request in those 7 days holds it again.
+    released (confirmed by the owner, 5 Dec 2026). **A corrected carrier request in those 7 days holds the number
+    again until that port finishes** (owner decision, 5 Dec 2026).
 - **Reactivation.** A business that comes back (E7) after its numbers were released does not get them back
   automatically: a released number may already be gone at Telnyx. It gets a new number, or asks Zella Voice to buy
   the old one back if it is still free.
@@ -430,6 +483,7 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 |---|---|---|
 | `port_out_requests` | tenant-owned table (`TEN-10`): `business_id` not null; `(business_id, phone_number_id)` composite foreign key (`TEN-5`); row security on, members of that business read their own, writes only by functions | one row per port-out: number (e164 kept for audit, shown masked), location, state, source (`crm`, `admin_for_owner`, `carrier_unrequested`), who requested and accepted and when, Telnyx order id (a reference, never a key, `VEN-5`), FOC date, rejection code and words, fraud flag, `cancels_plan` (set when it was the last number). One open row per number (partial unique index). Indexes on (business_id, state) and (state, updated_at) (`DB-15`) |
 | `port_out_events` | tenant-owned, append-only (`SCL-3`) | every Telnyx event and every step, deduplicated by the provider's event id (unique), stored before acting (`VEN-3`); no PIN, no full phone numbers in free text |
+| `port_out_verifications` | tenant-owned, append-only, row security on, no member reads (support records) | one row per call attempt: request, attempt number, who called, which record number was called (source and last 4 digits), when, outcome (`verified`, `unreachable`, `did_not_ask`, `call_back_later`), the reason the business gave or "prefer not to say", next attempt time. Index on (business_id, request) and (next_attempt_at) for the retry job |
 | `port_out_pins` | tenant-owned, server only | per number: salted hash, set time, set by, Telnyx confirmation state. Never the PIN |
 | `port_out_actions` | work items (`ARC-4`) | authorize, reject, set PIN, fetch status, remove from Vapi: status, due, attempts, claim token and timeout, `unknown` with reconcile |
 | `number_releases` | tenant-owned record, kept as an audit record (`PRV-4`) | one row per released number: number, business, reason (`cancelled`, `admin`), released time, state (`queued`, `held_port_out`, `dry_run`, `released`, `ported_out`, `failed`), Telnyx outcome; the work item for the Telnyx call is in the same table or a linked queue (`ARC-4`) |
@@ -441,7 +495,11 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 |---|---|---|
 | `zella_port_out_request(number, last4)` | business owner (CRM) | business read from the number (`TEN-3`); refuses `MOVE_OPEN`, `NOT_OURS` (forwarded line), `ALREADY_OPEN`; raises the admin alert |
 | `zella_admin_port_out_request_for_owner(number, ticket, reason)` | admin with `telephony.manage` | for an owner who can't sign in; needs acceptance by another person |
-| `zella_admin_port_out_accept(request)` | admin with `telephony.manage`, never the person who created it | accepts; queues "set PIN" |
+| `zella_admin_port_out_call_numbers(request)` | `telephony.manage` | the numbers support may call, from the business's records only (owner profile phone, business contact phone), never the request's or the ported number; masked until Call |
+| `zella_admin_port_out_verify(request, number_source, outcome, reason, call_back_at)` | `telephony.manage` | records one call attempt; `verified` accepts (except a team-created request, which needs a second person); `unreachable` schedules the next attempt; `did_not_ask` flags fraud and alerts; audited |
+| `zella_port_out_verify_due(limit)` | server only, database job created off | puts due retries on Today and sends the "we tried to call you" email once; expires requests unreachable for 30 days (to confirm) |
+| `zella_port_out_call_time(request, at)` | business owner (CRM) | the owner chooses a time for the call, within opening hours |
+| `zella_admin_port_out_accept(request)` | admin with `telephony.manage`, never the person who created it | used only for a team-created request after a verified call; queues "set PIN" |
 | `zella_admin_port_out_refuse(request, reason)` | `telephony.manage` plus a second person | written reason; never a billing reason (D-100) |
 | `zella_port_out_pin_issue(request, last4)` | business owner, fresh two step sign in | returns the PIN once, only after Telnyx confirms (`PIN_PENDING` until then); a second call makes a new PIN |
 | `zella_admin_port_out_pin_renew(request, ticket, reason)` | `telephony.manage`; a second person approves | the PIN goes only to the owner's verified email |
@@ -493,7 +551,8 @@ until `telnyx_events_live` is on, and the reconcile job then catches any the web
 - **Port-outs list** (Numbers): state as a word, number masked to the last 4 digits, business, FOC date, time left,
   fraud flag. Default sort: time left. Pages of 50 (`UX-23`).
 - **Detail:** the timeline, the checks of section 5.5, the unpaid balance marked "information only" (D-100),
-  **Accept**, **Approve**, **Reject** (code from Telnyx's list, words; second person when a CRM request matches),
+  **Verify by phone** (section 4.1a: pick a number from the business's records, record the outcome and the reason,
+  schedule a retry), **Accept**, **Approve**, **Reject** (code from Telnyx's list, words; second person when a CRM request matches),
   **Record a carrier request**, **Record what Telnyx said** (while `port_out_live` is off), **New PIN for the owner**
   (section 5.2).
 - Permissions: read with `telephony.view`, act with `telephony.manage`. No PIN ever.
@@ -515,7 +574,7 @@ Proposed codes in the "Locations and numbers" group of `docs/BUSINESS_EMAILS.md`
 
 | Code | Email | Sent when | To |
 |---|---|---|---|
-| P17 | We got your request to move your number | the owner sends the CRM request, then again when Zella Voice accepts it ("You can now get your details") | owners |
+| P17 | We got your request to move your number | the owner sends the CRM request ("Support will call you to confirm"), after a failed call attempt ("We tried to call you"), and when Zella Voice accepts it ("You can now get your details") | owners |
 | P18 | A phone company asked to move your number | a carrier request arrives; when no accepted request exists it says so and what to do (D-97); button "This wasn't me" | owners and admins |
 | P19 | Your number moves on <date> | approved, or the FOC date changes | owners |
 | P20 | Your number moved | completed; what stopped (receptionist on that number, texts, forwarding); for the last number, that the plan is cancelled and when it ends (D-101) | owners and admins |
@@ -564,8 +623,12 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
 - **Cross-business:** business B can't read, request, withdraw, press "This wasn't me" or see the PIN state of A's
   number; a request body naming B for A's number is ignored; a Telnyx event for A's number never reaches B or matches
   B's accepted request; an event for a number no business owns is quarantined.
-- **D-97:** a carrier request with no accepted CRM request is rejected before the window, never approved; one waiting
-  on acceptance alerts, and is approved once accepted; the admin who created a request for an owner can't accept it.
+- **D-97:** a carrier request with no accepted CRM request is rejected 4 hours before the deadline, never approved;
+  one waiting on acceptance alerts, and is approved once accepted; the admin who created a request for an owner can't
+  accept it; no request is accepted without a `verified` call; the call list never holds the request's number or the
+  ported number, and a typed number is refused; `unreachable` schedules a retry inside opening hours and never refuses;
+  `did_not_ask` alerts and needs a second person to refuse; every attempt writes an audit row with the last 4 digits
+  only; business B's staff and members can't read A's verification rows.
 - **D-98:** only the owner gets the PIN; it is returned once; a second call makes a new PIN; only a hash is stored;
   admin, manager, staff and viewer refused; a staff renewal needs a second person and never shows the PIN.
 - **D-99:** escalation before 4 business hours, in the business's time zone (`DB-10`).
@@ -578,7 +641,7 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   `authorized`.
 - **Idempotency:** the same Telnyx event twice changes nothing; a retried authorize is never sent twice.
 - **D-102:** a cancellation taking effect releases every number without an open port in the same transaction; a
-  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a new carrier request arrives; a ported
+  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a corrected carrier request arrives, which holds it until that port finishes; a ported
   number is not released; a cancellation without the "I understand" tick is refused; with `number_release_live` off,
   a dry run is recorded and Telnyx is never called; the admin button queues a Telnyx release; records survive the
   purge.
@@ -614,12 +677,12 @@ switch is a separate approval by the owner (`NN-4`, `DEC-1`). Suggested switch o
 
 | ID | Was | Decision |
 |---|---|---|
-| D-97 | PO1, and the dashboard alert | A business creates a port-out request from its CRM. It reaches the Zella Voice admin dashboard, and Zella Voice accepts it. Only after that acceptance can the number be ported out. A carrier request with no accepted CRM request is not approved. Every incoming port-out request, including Telnyx's notices, shows in the admin dashboard with an alert, besides the owners' email. The owner turns on Telnyx's port-out email notifications themselves (this was PO11) |
+| D-97 | PO1, and the dashboard alert | A business creates a port-out request from its CRM. It reaches the Zella Voice admin dashboard. Before Zella Voice confirms it, Zella Voice support calls the business to verify it and to ask the reason, from a number in the business's records, never one given in the request; only then does Zella Voice accept it (confirmed 5 Dec 2026; section 4.1a). Only after that acceptance can the number be ported out. A carrier request with no accepted CRM request is not approved. Every incoming port-out request, including Telnyx's notices, shows in the admin dashboard with an alert, besides the owners' email. The owner turns on Telnyx's port-out email notifications themselves (this was PO11). Confirmed 5 Dec 2026: a carrier request with no accepted CRM request is rejected 4 hours before Telnyx's deadline, and the business is told how to request properly; a refusal needs a written reason and a second person, never money; target 4 business hours |
 | D-98 | PO2, PO3 | Only the business owner sees the port-out PIN, once. It is stored only as a hash; a lost PIN means making a new one. One PIN per number, never an account-wide PIN shared across businesses (`NN-1`) |
 | D-99 | PO4 | A genuine request is approved within 4 business hours. Zella Voice never waits for Telnyx to approve on silence |
 | D-100 | PO5 | Unpaid bills never block a port-out. The balance stays owed and is collected separately; the approver sees it as information only |
-| D-101 | PO6 | Porting out a business's last Zella Voice number cancels its Zella Voice plan, through the existing cancellation path, with the owner notified (section 6.1) |
-| D-102 | PO7 | When a business cancels, its numbers are released from our side at once; only the records are kept, visible in our records. Before the cancellation goes through, the business is warned plainly, at the point of cancelling, that it must port its number out first or lose it. A number with a port-out in progress is not released until that port finishes or is withdrawn. Replaces the 30-day release in REQ-BIL-50. Confirmed 5 Dec 2026: "at once" means when the cancellation takes effect, at the end of the paid period, not when Cancel is pressed; a rejected port-out keeps its number 7 days so the business can fix the details, then it is released (section 6.2) |
+| D-101 | PO6 | Porting out a business's last Zella Voice number cancels its Zella Voice plan, through the existing cancellation path, with the owner notified (section 6.1). Confirmed 5 Dec 2026: it ends at the end of the paid period, with no refund |
+| D-102 | PO7 | When a business cancels, its numbers are released from our side at once; only the records are kept, visible in our records. Before the cancellation goes through, the business is warned plainly, at the point of cancelling, that it must port its number out first or lose it. A number with a port-out in progress is not released until that port finishes or is withdrawn. Replaces the 30-day release in REQ-BIL-50. Confirmed 5 Dec 2026: "at once" means when the cancellation takes effect, at the end of the paid period, not when Cancel is pressed; a rejected port-out keeps its number 7 days so the business can fix the details, then it is released, and a corrected carrier request in those 7 days holds the number again until it finishes (section 6.2) |
 
 ### 13.2 Still open
 
@@ -633,18 +696,31 @@ workflow. Recommended: A (`ARC-7`, `ARC-10`).
 **PO10. What name and address does Telnyx hold for our numbers?** A: Zella Voice's own for every number. B: each
 business's own. Recommended: ask Telnyx first; it decides what the owner screen shows.
 
-**Proposed with D-97, for the owner to confirm:**
-- Acceptance is a check, not a choice: every request from the business's owner for a number it holds is accepted; a
-  refusal needs a written reason and a second person, never money.
-- Acceptance target: 4 business hours, the same as D-99.
-- A carrier request still waiting on acceptance 4 hours before Telnyx's window ends is rejected, and the owner is told
-  to have the new company send it again once accepted.
-- A D-101 cancellation takes effect at the end of the paid period, with no refund for the rest (REQ-BIL-42), like
-  every cancellation.
+**Confirmed by the owner (5 Dec 2026), part of D-97:**
+- Before Zella Voice confirms a CRM port-out request, support calls the business, from a number in the business's
+  records, to verify it and to ask the reason. Only then is it accepted (section 4.1a: who called, which record number,
+  when, the outcome, the reason; "couldn't reach them" with retries; every step audited).
+- A refusal needs a written reason and a second person, and is never about money (D-100).
+- The target is 4 business hours.
+- A carrier request with no accepted CRM request is rejected 4 hours before Telnyx's deadline, and the business is told
+  how to request properly.
+
+**Confirmed by the owner (5 Dec 2026), part of D-101:**
+- A D-101 cancellation ends at the end of the paid period, with no refund for the rest (REQ-BIL-42).
 
 **Confirmed by the owner (5 Dec 2026), part of D-102:**
 - D-102's "at once" means when the cancellation takes effect, at the end of the paid period, not when Cancel is pressed.
 - A rejected port-out keeps its number for 7 days so the business can fix the details, then it is released.
+- During those 7 days, a corrected carrier request holds the number again until that port finishes.
+
+**Flag: a business we can't reach may miss the 4-business-hour target.** Proposed, **to confirm** (section 4.1a):
+- up to 3 call attempts, at least 1 business hour apart, inside the business's opening hours, with an email after the
+  first failed attempt and a "Choose a time for our call" button in the CRM;
+- the target is measured to the first call attempt; waiting for the business after that is shown separately;
+- an unreachable request is never accepted and never refused for being unreachable; it expires after 30 days with an
+  email saying how to start again;
+- a carrier request that arrives while the call is still not done is rejected 4 hours before Telnyx's deadline (the
+  confirmed rule above), and the owners are told the new company can send it again once the call is done.
 
 ### 13.3 Documents updated for D-102 in this pull request
 
