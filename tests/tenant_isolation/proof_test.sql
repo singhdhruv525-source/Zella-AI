@@ -115,9 +115,21 @@ exception when others then insert into zti_result values ('F-06', public.zti_is_
 -- F-07: an inbound text is bound to the business named by the caller of the function, not to the number it reached.
 -- Behavior, not a signature: a STOP from A's customer, handed to the keyword handler as Business B's, with no receiving
 -- number. Today B records the opt-out (KNOWN FAIL). The fix binds the text to the number it reached; a fix that takes
--- the handler away from the server role passes only when the refusal names this handler. A missing or changed handler
--- is a failure until this case is updated to its new form (never a pass by name alone).
-do $$ declare r jsonb; begin
+-- the handler away from the server role passes only when the refusal names this handler AND the replacement entry
+-- point bound to the receiving number works: zella_receive_inbound_sms records a STOP sent to A's number for A, and a
+-- STOP to a number no business owns is recorded for no business. A missing or changed handler is a failure until this
+-- case is updated to its new form (never a pass by name alone).
+do $$ declare r jsonb; v_safe boolean := false; begin
+  -- the replacement path, checked first (its writes stay in this rolled back transaction)
+  begin
+    if to_regprocedure('public.zella_receive_inbound_sms(text,text,text,text)') is not null then
+      execute 'select public.zella_receive_inbound_sms($1, $2, $3, $4)' using '+15555550110', '+15555550177', 'STOP', 'zti-f07-own';
+      execute 'select public.zella_receive_inbound_sms($1, $2, $3, $4)' using '+15555550999', '+15555550178', 'STOP', 'zti-f07-unowned';
+      v_safe := exists (select 1 from public.contact_consents where business_id = '7a000000-0000-4000-8000-00000000000a'
+                          and channel = 'sms' and status = 'opted_out' and phone_digits like '%5555550177')
+            and not exists (select 1 from public.contact_consents where phone_digits like '%5555550178');
+    end if;
+  exception when others then v_safe := false; end;
   if to_regprocedure('public.zella_handle_inbound_sms_keyword(uuid,text,text)') is null then
     insert into zti_result values ('F-07', false, 'zella_handle_inbound_sms_keyword(uuid,text,text) is missing or changed: update this case to its new form (case not exercised)');
   else
@@ -128,7 +140,8 @@ do $$ declare r jsonb; begin
     else insert into zti_result values ('F-07', false, 'answered without an explicit refusal (nothing recorded for B, but the STOP was not refused): ' || r::text); end if;
   end if;
 exception when others then insert into zti_result values ('F-07',
-  public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'), sqlstate || ' ' || sqlerrm); end $$;
+  public.zti_is_refusal(sqlstate, sqlerrm, v_safe and sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'),
+  sqlstate || ' ' || sqlerrm || case when not v_safe then ' (the replacement inbound path zella_receive_inbound_sms is missing or did not bind a STOP to the number it reached)' else '' end); end $$;
 do $$ declare r jsonb; begin
   r := public.zella_ingest_event('7a000000-0000-4000-8000-00000000000b', 'message.received', 'telnyx', 'zti-forged-event-1',
          jsonb_build_object('channel', 'sms', 'from', '+15555550102', 'to', '+15555550110', 'body', 'STOP'), null, null, null);
