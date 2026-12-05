@@ -162,6 +162,11 @@ Not found (no record anywhere).
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
 | [D-142](#d-142) | 5 Dec 2026 | Decided | Service keeps running during Stripe's charge window | not built; payments PR |
 | [D-143](#d-143) | 5 Dec 2026 | Decided | Plan change inside the 7 days before renewal | not built; payments PR |
+| [D-144](#d-144) | 5 Dec 2026 | Decided | Upgrade after the next bill was paid early | not built; payments PR |
+| [D-145](#d-145) | n/a | Reserved (answer pending) | Business invitation switch | none yet |
+| [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
+| [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
+| [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
 
 ## Each decision
 
@@ -647,7 +652,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-121
 
-**A checkout that never reached Stripe releases the plan.** A "preparing" checkout that is refused or stops is released; a sweep releases ones older than an hour that sent nothing to Stripe; anything that may have reached Stripe keeps the hold. _(5 Dec 2026; Decided; rules: BIL-3, ARC-4; [#604](https://github.com/singhdhruv525-source/Zella-AI/pull/604) (open))_
+**A checkout that never reached Stripe releases the plan.** A "preparing" checkout that is refused or stops is released; a sweep releases ones older than an hour that sent nothing to Stripe; anything that may have reached Stripe keeps the hold. The release time (1 hour) was delegated by the owner to the payments team, which chose 1 hour. _(5 Dec 2026; Decided; rules: BIL-3, ARC-4; [#604](https://github.com/singhdhruv525-source/Zella-AI/pull/604) (open))_
 
 ### D-122
 
@@ -737,6 +742,26 @@ This number was never given to a decision. _(Not used; none)_
 
 **Plan change inside the 7 days before renewal.** With automatic payment off, a plan change inside the 7 days before renewal voids the early bill and issues a new one for the new plan. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8; not built; payments PR)_
 
+### D-144
+
+**Upgrade after the next bill was paid early.** With automatic payment off and the next period's bill already paid early (D-138), an upgrade or an extra line before renewal is allowed at once, prorated. The difference for the rest of the period is paid at the same time as the change. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8; not built; payments PR)_ Owner's words: "build prorate for that, the amount will be calculated on that and the rest of the amount he will pay at the same time" (5 Dec 2026).
+
+### D-145
+
+**Business invitation switch.** Reserved by the main session for the owner's answer on the business invitation switch. Not decided yet. _(Reserved (answer pending); rules: ARC-8; none yet)_
+
+### D-146
+
+**Zella Voice admin invitations always send.** Invitations to Zella Voice's own admins always send and are never behind the business invitation switch (see D-113 and D-145). _(5 Dec 2026; Decided; rules: ARC-8, SEC-17; not built yet)_
+
+### D-147
+
+**Zella Voice admins may change a business's AI model.** The Zella Voice admin dashboard has the authority to change the AI model for a business. The model name stays visible to Zella Voice admins only (D-96) and comes from settings. _(5 Dec 2026; Decided; rules: AI-15, AI-19, SEC-18; not built yet)_ Owner's words: "Admin dashboard should have the authority to change the model as well for that buisness" (5 Dec 2026).
+
+### D-148
+
+**Admin dashboard first, then the CRM redesign.** Finish the Zella Voice admin dashboard first; the business CRM gets a full redesign after that. Until then CRM screens get functional and truthfulness fixes only, no visual polish. _(5 Dec 2026; Decided; rules: UX-1, BIZ-1; working plan (agents' conduct notes); no PR)_ Owner's words: "ohk keep like that once we are complete with the admin dashbord we will move to crf redesign" (5 Dec 2026).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -746,6 +771,7 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-37 and D-55: not used in any document on main or any remote branch (checked 5 Dec 2026). Either skipped or
   lost; mark them "not used" or recover them.
 - D-130: never used (confirmed by the main session).
+- D-145: reserved for the owner's answer on the business invitation switch; not decided yet.
 
 **Conflicts or open overlaps between decisions**
 
@@ -765,11 +791,8 @@ These are for the main session to settle. Nothing here was given a number by thi
 
 **Owner answers with no D-number**
 
-- Zella Voice admins may change the AI model for a business: "Admin dashboard should have the authority to change
-  the model as well for that buisness" (5 Dec 2026). Not found as a decision on any branch.
-- Finish the Zella Voice admin dashboard first; the business CRM gets a full redesign after that, with only
-  functional and truthfulness fixes until then: "once we are complete with the admin dashbord we will move to crf
-  redesign" (5 Dec 2026). Recorded only in the agents' working notes.
+The model change by admins and the admin-dashboard-first order were given D-147 and D-148 on 5 Dec 2026.
+
 - Teach CodeAnt that applied migration files are history and must not be "fixed": "yes make that pr and teach
   codeant" (5 Dec 2026); fix the secret-scan findings ("fix them") and close the 333 false findings ("OK to close
   the 333 issues") (5 Dec 2026). Working decisions about the review tool.
@@ -793,10 +816,10 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 
 | Rule | Decisions | Proposed wording |
 |---|---|---|
-| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-143 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed). Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
+| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed). Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
 | `COM-4` | D-103, D-104 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: one per customer per business until the owner sets the ceiling." |
 | `BIL-8` | D-105, D-106 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited." |
-| `AI-19` | D-96 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers." |
+| `AI-19` | D-96, D-147 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`)." |
 | `TEN-9` | D-86, D-91, D-94 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit." |
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
 | `PRV-5` | D-139, D-135 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept." |
