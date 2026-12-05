@@ -40,6 +40,7 @@ function world(status: string, opts: { sendFails?: boolean; extra?: Partial<Fini
     release: (_id, _r) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = "failed"; return Promise.resolve(); },
     recordSent: (_id, uid) => { st.inv.auth_user_id = uid; return Promise.resolve(null); },
     activate: () => { st.activated++; return Promise.resolve(); },
+    emailGate: () => Promise.resolve({ live: true }),
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...opts.extra,
   };
@@ -157,4 +158,60 @@ Deno.test("finish: suspended while the invitation was going out leaves the works
   assertEquals(warning.includes("suspended"), true);
   const ok = await finishSetupWith(world("accepted").deps);
   assertEquals(ok.completed, true);
+});
+
+// #169 rebuild R6 (D-113, D-145): the owner's invitation asks the live switch auth_invite_emails_live first (NN-3, ARC-8).
+// While it is off, Finish setup still finishes and turns the business on; the invitation stays saved as it was (never
+// marked sent), the gate records the dry run, and the answer says it wasn't emailed.
+import { EMAIL_SWITCH_UNKNOWN, askEmailGate } from "./owner_invite.ts";
+
+Deno.test("D-145: emails off: finished and active, nothing claimed or sent, the invitation stays pending", async () => {
+  const asked: string[] = [];
+  let claimed = 0;
+  const w = world("pending", { appUrl: false, extra: {
+    emailGate: (id) => { asked.push(id); return Promise.resolve({ live: false }); },
+    claim: () => { claimed++; return Promise.resolve(true); },
+  } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, (r as { emailsOff?: boolean }).emailsOff], [true, "pending", true]);
+  assertEquals([asked, claimed, w.st.emails, w.st.activated, w.st.inv.status], [["i1"], 0, 0, 1, "pending"]);
+  // a failed invitation stays failed, never shown as sent
+  const f = world("failed", { extra: { emailGate: () => Promise.resolve({ live: false }) } });
+  const rf = await finishSetupWith(f.deps);
+  assertEquals([rf.completed, rf.invitationStatus, f.st.emails, f.st.inv.status], [true, "failed", 0, "failed"]);
+});
+
+Deno.test("D-145: a switch that can't be read sends nothing and changes nothing (fails closed)", async () => {
+  for (const gate of [() => Promise.reject(new Error("function missing")), () => Promise.resolve({ live: "yes" }), () => Promise.resolve(null)]) {
+    const w = world("pending", { extra: { emailGate: gate as FinishDeps["emailGate"] } });
+    const e = await rejects(finishSetupWith(w.deps));
+    assertEquals([e?.status, e?.message], [503, EMAIL_SWITCH_UNKNOWN]);
+    assertEquals([w.st.emails, w.st.activated, w.st.inv.status], [0, 0, "pending"]);
+  }
+});
+
+Deno.test("D-145: emails on: the gate is asked once, before the claim, and the email goes out as before", async () => {
+  const order: string[] = [];
+  const w = world("pending", { extra: {
+    emailGate: () => { order.push("gate"); return Promise.resolve({ live: true }); },
+    claim: () => { order.push("claim"); w.st.inv.status = "sent"; return Promise.resolve(true); },
+  } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, w.st.emails, order], [true, "sent", 1, ["gate", "claim"]]);
+});
+
+Deno.test("D-145: nothing to send (sent or accepted): the switch isn't asked", async () => {
+  for (const status of ["sent", "accepted"]) {
+    let asked = 0;
+    const w = world(status, { extra: { emailGate: () => { asked++; return Promise.resolve({ live: false }); } } });
+    assertEquals([(await finishSetupWith(w.deps)).completed, asked], [true, 0]);
+  }
+});
+
+Deno.test("askEmailGate: only a boolean live answer counts", async () => {
+  assertEquals(await askEmailGate(() => Promise.resolve({ live: true })), "live");
+  assertEquals(await askEmailGate(() => Promise.resolve({ live: false })), "off");
+  for (const v of [null, {}, { live: "true" }, { live: 1 }, "live"]) assertEquals(await askEmailGate(() => Promise.resolve(v)), "unknown");
+  assertEquals(await askEmailGate(() => Promise.reject(new Error("x"))), "unknown");
+  assertEquals(await askEmailGate(() => { throw new Error("sync"); }), "unknown");
 });

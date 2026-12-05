@@ -5,6 +5,7 @@ import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, LoadState, Needs, Pill, Table, useAsync, words } from "../SettingsKit";
 import { retryAction, since } from "../../businessLifecycle";
 import { mayDeleteDraft } from "../../lib/platformOwner.js";
+import { ownerResendOutcome } from "../../copy/inviteOutcome";
 
 // Settings > Business onboarding (Lane B): businesses still in setup, what each has in place, and for a Zella Voice
 // owner or super admin, Delete draft for a business that never finished setup (BIZ-13a). The server and the database
@@ -38,7 +39,12 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
     } catch (err) { setNotice({ text: "", error: err.message }); }
   });
   const resend = (id) => once(id, "resend", async () => {
-    try { await call("invitation_resend", { businessId: id }); setNotice({ text: "Invitation sent again.", error: "" }); state.reload(); }
+    // UX-2, D-145: says what the server reports (sent, saved and not emailed, or not sent), never "sent" on its own
+    try {
+      const r = await call("invitation_resend", { businessId: id });
+      setNotice(r?.emailsOff === true || r?.invitationStatus === "sent" ? { text: ownerResendOutcome(r), error: "" } : { text: "", error: ownerResendOutcome(r) });
+      state.reload();
+    }
     catch (err) { setNotice({ text: "", error: err.message }); }
   });
   async function remove(b, reason) {

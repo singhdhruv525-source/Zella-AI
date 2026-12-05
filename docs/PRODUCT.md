@@ -355,7 +355,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 |---|---|---|
 | **Team and staff** | The staff list (named by the industry, and the page is titled with that word, for example "Restaurant staff"), skills, time off, handovers. | Built |
 | **Scorecards** | Per-staff results with nudges. | Built |
-| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins). Resending follows the same rule as inviting: only the business owner resends an admin's invitation, and a business owner's own invitation is never resent from Team access (a Zella Voice platform admin with permission to manage businesses resends it, from the admin's Businesses page; this resend rule is built, not applied: `sql/zella_invitation_resend_authorization.sql`). | Built |
+| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins).While invitation emails are switched off (`auth_invite_emails_live`, D-113, D-145), an invitation is saved, not emailed, and the page says "Saved, not emailed: invitation emails are switched off. Use Send again once they are on."  Resending follows the same rule as inviting: only the business owner resends an admin's invitation, and a business owner's own invitation is never resent from Team access (a Zella Voice platform admin with permission to manage businesses resends it, from the admin's Businesses page; this resend rule is built, not applied: `sql/zella_invitation_resend_authorization.sql`). | Built |
 | **Approvals** | Two-person approval for risky actions (exports, erasure, role changes). | Built |
 | **Security log** | Who did what in this business. | Built |
 | **Integrations** | Calendar (Google, Outlook), Shopify, Google leads, Meta, website. | Built (each provider stays off until approved) |
@@ -671,6 +671,12 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   the link stops working, the invited seat is removed (so the same person can be invited again) and the audit row
   keeps the before and after status. If the email went out but the owner's seat couldn't be created, Resend says so
   and records it on the invitation (BIZ-21, BIZ-02; built, needs the owner's approval to deploy).
+- **Invitation emails switched off (D-145, D-146; owner, 5 Dec 2026; #169 rebuild R6, built, not applied):** until
+  launch the owner's invitation is behind the live switch `auth_invite_emails_live`. While it is off, Finish setup still
+  finishes and switches the business on; the invitation is saved as pending and never marked sent, a dry run is recorded
+  in the business's activity, and the page says "Saved, not emailed: invitation emails are switched off. Use Resend
+  invitation once they are on." Resend invitation (business page and Settings, Business onboarding) works the same way.
+  Zella Voice's own admin invitations always send.
 - **Member access:** an admin with `businesses.manage` can deactivate or reactivate one member's access to the
   business, with a reason; the business's only active owner can't be deactivated; the audit row keeps the status
   before and after (UI-06; built, needs the owner's approval to deploy).

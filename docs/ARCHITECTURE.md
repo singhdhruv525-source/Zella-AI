@@ -2815,6 +2815,18 @@ access request list (`access_requests_list`) and deciding a live switch (`live_s
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
+**Invitation emails switch** (#169 rebuild R6; owner decisions D-113, D-145, D-146 of 5 Dec 2026; `NN-3`, `ARC-8`):
+`auth_invite_emails_live` is a normal live switch in the list above (two owners on, one off), added switched off by
+`sql/zella_invite_email_gate.sql` (built, not applied). Every business invitation email asks
+`zella_invite_email_gate(invitation, actor)` (server only) right before it would call Supabase Auth: `staff-invite` (the
+business app's team invitations) and `owner-provision-business` (the owner's invitation at Finish setup and Resend
+invitation). While the switch is off the gate records `invitation.email_dry_run` on the invitation's business (who, the
+role, never the address, `PRV-7`) and the sender sends nothing: the invitation stays saved as it was, never marked sent,
+Finish setup still finishes and turns the business on, and the screen says "Saved, not emailed: invitation emails are
+switched off. Use Resend invitation once they are on." (staff: Send again). A gate that can't be asked sends nothing
+(fails closed). The switch stays off only until launch, when the owner turns it on once (D-145). Zella Voice's own admin
+invitations (`admin_invite`) never ask it and always send (D-146).
+
 **Message only and contact hours together** (messaging safety order, owner approval 4 Dec 2026; `COM-1`, `COM-3`,
 `ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
 `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
@@ -3381,6 +3393,8 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
+| D-145 | ~~Owner invitations while invitation emails are off~~ **Decided 5 Dec 2026:** business invitation emails (owner and staff) stay behind `auth_invite_emails_live` (D-113) only until launch. While it is off, Finish setup still finishes and switches the business on; the invitation is saved as pending, never marked sent, a dry run is recorded, and the page says "Saved, not emailed: invitation emails are switched off. Use Resend invitation once they are on." Resend and staff invitations work the same. At launch the owner turns the switch on once (#169 rebuild R6) | owner, closed |
+| D-146 | ~~Are Zella Voice's own admin invitations behind the switch?~~ **Decided 5 Dec 2026:** no. Invitations to Zella Voice's own admins (`admin_invite`) always send and never ask `auth_invite_emails_live` (#169 rebuild R6, tested in `invite_gate_test.ts`) | owner, closed |
 
 ### 23.1d Decided by the owner (24 to 27 Nov 2026)
 
@@ -3494,6 +3508,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
+| Invitation emails until launch (D-145, D-146, 5 Dec 2026) | While `auth_invite_emails_live` is off, business invitations (owner and staff) are saved, never marked sent, with a dry run recorded and "Saved, not emailed" on screen; Finish setup still finishes and switches the business on; the owner turns the switch on once at launch. Zella Voice's own admin invitations always send | `NN-3`, `ARC-8`, `UX-2`, R6 |
 
 ### 23.3 Rulebook alignment
 

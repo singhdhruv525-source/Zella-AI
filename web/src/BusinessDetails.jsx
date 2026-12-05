@@ -32,6 +32,7 @@ import "./business/businessDetail.css";
 import { CloseButton, Popup, Saving } from "./ui/Popup";
 import { Alert, BeforeAfter, Field, Tag, What } from "./ui/PopupParts";
 import TopTabs from "./ui/TopTabs";
+import { ownerResendOutcome } from "./copy/inviteOutcome";
 
 const TAB_COMPONENTS = {
   overview: OverviewTab, billing: BillingTab, support: SupportTab, configuration: ConfigurationTab, people: PeopleTab, receptionist: ReceptionistTab,
@@ -194,13 +195,10 @@ export default function BusinessDetails({ businessId, onBack, onOpenSetup, can =
     },
     resend: {
       title: "Resend the owner invitation?",
-      body: `A new invitation email goes to ${invitation?.email ?? "the owner"}.`,
+      // D-145: while invitation emails are switched off the server saves it and says so; nothing here promises an email
+      body: `A new invitation email goes to ${invitation?.email ?? "the owner"} if invitation emails are switched on.`,
       button: "Resend invitation",
-      run: () => runAction("invitation_resend", (r) =>
-        r.invitationStatus === "sent"
-          ? (r.existingAccount ? `${r.email} already has a Zella Voice account, so a sign in link was sent instead. Signing in through it adds this business.` : `Invitation resent to ${r.email}.`)
-          : `The invitation wasn't sent. ${r.invitationError ?? "Try again."}`
-      ),
+      run: () => runAction("invitation_resend", ownerResendOutcome),
     },
   };
   const action = pending ? ACTIONS[pending] : null;

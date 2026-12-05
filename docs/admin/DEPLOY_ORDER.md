@@ -512,6 +512,24 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
+
+1. `sql/zella_live_switches.sql` first (Admin safety step 2), then `sql/zella_invite_email_gate.sql`. Approval needed
+   (`NN-4`). The switch `auth_invite_emails_live` is added off; the senders still in production keep emailing until
+   step 2.
+2. Deploy `staff-invite` and `owner-provision-business` together. From then on no business invitation is emailed while
+   the switch is off: Finish setup still switches the business on, the invitation is saved, not emailed, and a dry run
+   is recorded (D-145). Deployed before step 1, every business invitation answers that the switch couldn't be checked
+   and sends nothing. Zella Voice admin invitations are not affected (D-146).
+3. The web build (the "Saved, not emailed" words on the Team page, Create business, the business page and Settings,
+   Business onboarding).
+4. The switch stays off until launch (D-145): production may be sending owner invitations today, and from step 2 they
+   are saved, not emailed. At launch the owner turns it on once (two owners, Live switches), its own approval.
+
+Verify: `select value from platform_settings where key = 'auth_invite_emails_live';` (false). Rollback: the previous
+`staff-invite` and `owner-provision-business` first, then `sql/rollback/zella_invite_email_gate_rollback.sql` (refuses
+while the switch is on or a request waits; keeps the dry run records).
+
 ## Inbound email sender (pull request replacing #209)
 
 `sql/zella_inbound_email_sender.sql` is built, not applied. It changes only how `zella_receive_inbound_email` reads

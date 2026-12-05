@@ -58,7 +58,8 @@ export function setupProblems(f: SetupFacts): string[] {
 }
 
 // Finishing setup, with its effects injected so retries and double submits can be tested (owner_invite_test.ts).
-// Order: required setup from SAVED data -> the owner's invitation decides -> a pending/failed invitation is claimed
+// Order: required setup from SAVED data -> the owner's invitation decides -> the invitation emails switch (D-145: while
+// off, nothing is claimed or sent and the workspace is still turned on) -> a pending/failed invitation is claimed
 // atomically before the email (a second request can't send too) -> the workspace becomes active only after the
 // owner's invitation went out (or was already sent / accepted). A failed email gives the claim back for Retry.
 export interface FinishDeps {
@@ -77,10 +78,27 @@ export interface FinishDeps {
   recordSent(invitationId: string, userId: string): Promise<null | "closed" | string>;
   // false when the business could not be activated because it was suspended or cancelled meanwhile
   activate(): Promise<boolean | void>;
+  // #169 rebuild R6 (D-113, D-145): asks zella_invite_email_gate (the live switch auth_invite_emails_live) for this
+  // invitation; the gate records the dry run on the business while the switch is off
+  emailGate(invitationId: string): Promise<unknown>;
   now(): Date;
 }
 export const SUSPENDED_FINISH = "This business is suspended. Reactivate it on the business page before finishing setup.";
 export const SUSPENDED_DURING_FINISH = "The business was suspended or cancelled while setup was being finished, so its workspace was not turned on. Check the business page.";
+
+// #169 rebuild R6 (D-113, D-145, NN-3, ARC-8): what the invitation emails switch answered. Only a boolean live counts;
+// anything else, or no answer, is "unknown" and nothing is sent (fails closed). Admin invitations (admin_invite) never
+// ask it (D-146).
+export type EmailGate = "live" | "off" | "unknown";
+export async function askEmailGate(ask: () => Promise<unknown>): Promise<EmailGate> {
+  try {
+    const live = ((await ask()) as { live?: unknown } | null)?.live;
+    return live === true ? "live" : live === false ? "off" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+export const EMAIL_SWITCH_UNKNOWN = "It couldn't be checked whether invitation emails are switched on, so no email was sent and nothing was changed. Try again in a moment.";
 export class FinishError extends Error { constructor(message: string, public status: number) { super(message); } }
 
 export async function finishSetupWith(d: FinishDeps) {
@@ -100,7 +118,16 @@ export async function finishSetupWith(d: FinishDeps) {
   let invitationStatus: string = plan.kind;
   let warning: string | undefined;
   let existingAccount = false;
+  let emailsOff = false;
   if (plan.kind === "send") {
+    // D-145: the switch first, before the claim. While it is off the business is still finished and turned on, the
+    // invitation stays as it was (never marked sent) and the gate has recorded the dry run; Resend invitation sends it
+    // once the switch is on. A switch that can't be read stops here, with nothing changed.
+    const gate = await askEmailGate(() => d.emailGate(inv!.id));
+    if (gate === "unknown") throw new FinishError(EMAIL_SWITCH_UNKNOWN, 503);
+    if (gate === "off") { emailsOff = true; invitationStatus = inv!.status; }
+  }
+  if (plan.kind === "send" && !emailsOff) {
     // before the claim, so a refusal leaves the invitation exactly as it was
     if (!d.appUrlSet()) throw new FinishError(APP_URL_MISSING, 503);
     if (!(await d.claim(inv!.id))) throw new FinishError("Setup is already being finished in another window. Reload the page to see the result.", 409);
@@ -123,7 +150,8 @@ export async function finishSetupWith(d: FinishDeps) {
   }
   if ((await d.activate()) === false) {
     // suspended or cancelled while the invitation was going out: the suspension wins and the workspace stays off
-    return { completed: false, invitationStatus, warning: SUSPENDED_DURING_FINISH, ...(existingAccount ? { existingAccount: true } : {}) };
+    return { completed: false, invitationStatus, warning: SUSPENDED_DURING_FINISH, ...(existingAccount ? { existingAccount: true } : {}),
+      ...(emailsOff ? { emailsOff: true } : {}) };
   }
-  return { completed: true, invitationStatus, warning, ...(existingAccount ? { existingAccount: true } : {}) };
+  return { completed: true, invitationStatus, warning, ...(existingAccount ? { existingAccount: true } : {}), ...(emailsOff ? { emailsOff: true } : {}) };
 }

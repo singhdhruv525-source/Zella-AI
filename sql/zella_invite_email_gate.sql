@@ -17,9 +17,10 @@
 -- Dependencies: sql/zella_live_switches.sql (built, not applied: apply it first).
 -- Version guard (DB-3): the gate absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing changes.
 -- Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
--- Deploy: this file, then staff-invite and owner-provision-business (each refuses to send while the gate can't be
--- asked). Production may be sending owner invitations today, so switching it on is a separate owner approval right
--- after the apply (D-113, docs/admin/DEPLOY_ORDER.md). Verify: tests/invite_emails_switch/run.sh;
+-- Deploy: this file, then staff-invite and owner-provision-business (each sends nothing while the gate can't be
+-- asked). The switch stays off until launch; at launch the owner turns it on once, its own approval (D-113, D-145,
+-- docs/admin/DEPLOY_ORDER.md). While it is off Finish setup still switches the business on and the owner's invitation
+-- is saved, not emailed (D-145). Zella Voice's own admin invitations never ask the gate and always send (D-146). Verify: tests/invite_emails_switch/run.sh;
 -- select value from platform_settings where key = 'auth_invite_emails_live'; (false).
 -- Rollback: sql/rollback/zella_invite_email_gate_rollback.sql (refuses while the switch is on or a request waits; keeps
 -- the dry run records). Needs the owner's approval before production (NN-4).
