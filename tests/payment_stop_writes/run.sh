@@ -30,7 +30,7 @@ writes() { q "select coalesce((select (counts #>> '{$1,writes}') from public.pay
 # every table in a list (guarded true or false): one attempted write each as a member of business $2; prints the
 # tables whose answer was (want=refused) not PAYMENT_REQUIRED, or (want=allowed) PAYMENT_REQUIRED. Nothing is kept.
 sweep() { "${P[@]}" -c "set client_min_messages = warning" -c "$(claims "$3")" -c "do \$\$
-declare t text; e text; bad text[] := '{}';
+declare t text; e text; bad text[] := '{}'; wrong boolean;
 begin
   for t in select table_name from public.payment_stop_tables where guarded = $1 order by 1 loop
     begin
@@ -38,10 +38,18 @@ begin
       else execute format('insert into public.%I (business_id) values (%L)', t, '$2'); end if;
       raise exception 'WROTE';
     exception when others then e := sqlerrm; end;
-    if ('$4' = 'refused') <> (e = 'PAYMENT_REQUIRED') then bad := bad || (t || '=' || left(e, 40)); end if;
+    -- refused: PAYMENT_REQUIRED, or for the four tables whose own earlier check refuses this bare row first (the
+    -- tenant mismatch triggers, an empty knowledge title) that refusal, never a write; allowed: never PAYMENT_REQUIRED
+    wrong := case when '$4' = 'refused' then e = 'WROTE' or (e <> 'PAYMENT_REQUIRED'
+              and not (t in ('ai_agent_configs', 'conversation_messages', 'integration_secrets') and e like 'TENANT_MISMATCH%')
+              and not (t = 'knowledge_items' and e = 'KNOWLEDGE_TITLE_EMPTY'))
+            else e = 'PAYMENT_REQUIRED' end;
+    if wrong then bad := bad || (t || '=' || left(e, 40)); end if;
   end loop;
-  raise notice 'BAD:%', array_to_string(bad, ',');
-end \$\$" 2>&1 | grep -o 'BAD:.*' | sed 's/^BAD://'; }
+  -- a warning, so client_min_messages = warning above still shows it (a notice was hidden, so every sweep read as
+  -- empty and passed whatever happened: found in the tenant pass on #676); OK: marks a sweep that ran to the end
+  raise warning 'BAD:%', coalesce(nullif(array_to_string(bad, ','), ''), 'OK');
+end \$\$" 2>&1 | grep -o 'BAD:.*' | sed 's/^BAD://' | sed 's/^OK$//' | { read -r l || l='SWEEP_DID_NOT_RUN'; echo "$l"; }; }
 CU=ca000000-0000-0000-0000-0000000002a1; BT=ca000000-0000-0000-0000-0000000002a2
 q "insert into public.customers (id, business_id, first_name, phone) values ('$CU', '$A', 'Pat', '+15125550301');
    insert into public.blocked_times (id, business_id, title, start_time, end_time) values ('$BT', '$A', 'Lunch', now() + interval '1 day', now() + interval '1 day 1 hour')" > /dev/null || bad "seed"
@@ -70,6 +78,14 @@ R=$(sweep true "$A" "$MA" refused); [ "$R" = "" ] && ok "while on: each of the 8
 R=$(sweep false "$A" "$MA" allowed); [ "$R" = "" ] && ok "no table outside the list refuses (opt-outs, billing, notices, duties, records)" || bad "exempt refused: $R"
 R=$(sweep true "$B" "$MB" allowed); [ "$R" = "" ] && ok "another business's member is never refused (other businesses untouched)" || bad "B refused: $R"
 [ "$(app "$MA" "update public.customers set notes = 'on' where id = '$CU'")" = PAYMENT_REQUIRED ] && ok "through row security: a customer change is refused" || bad "app customer"
+# tenant isolation pass on #676 (TEN-3, NN-1, SEC-14): a member of another business who names the stopped business's id
+# gets row security's refusal, never PAYMENT_REQUIRED, so the guard can't tell anyone whether a business is stopped; the
+# stopped business's record is not touched. Every guarded table is tried, directly and through row security.
+W0=$(q "select coalesce((select counts::text from public.payment_stop_events where business_id = '$A'), '')")
+R=$(sweep true "$A" "$MB" allowed); [ "$R" = "" ] && ok "a non-member naming the stopped business is never answered PAYMENT_REQUIRED, on any guarded table" || bad "oracle (direct): $R"
+R=$(app "$MB" "insert into public.customers (business_id, first_name, phone) values ('$A', 'Probe', '+15125550399')")
+[[ "$R" != *PAYMENT_REQUIRED* && "$R" == *row-level\ security* ]] && [ "$(q "select coalesce((select counts::text from public.payment_stop_events where business_id = '$A'), '')")" = "$W0" ] \
+  && ok "through row security: the non-member gets the row security refusal and the stopped business's record is unchanged" || bad "oracle (app): $R"
 [ "$(app "$MA" "insert into public.appointments (business_id, customer_id, start_time, end_time) values ('$A', '$CU', now() + interval '2 days', now() + interval '2 days 1 hour')")" = PAYMENT_REQUIRED ] && ok "a new appointment is refused" || bad "app appointment"
 [ "$(app "$MA" "delete from public.blocked_times where id = '$BT'")" = PAYMENT_REQUIRED ] && [ "$(q "select count(*) from public.blocked_times where id = '$BT'")" = 1 ] && ok "a delete is refused, the row kept" || bad "app delete"
 [ "$(q "select notes from public.customers where id = '$CU'")" = off ] && ok "nothing refused was saved" || bad "saved"
