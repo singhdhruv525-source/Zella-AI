@@ -49,6 +49,9 @@ export const RETENTION_PERMISSIONS: Record<string, string> = {
   business_purge_request: "security.manage",
   business_purge_execute: "security.manage",
   business_purge_files_retry: "security.manage",
+  // owner decision D-118: a stuck Vapi deletion is put back in the queue only by a Zella Voice owner (the owner or the
+  // partner, D-80; the database decides), with a fresh code (mfa_gate.ts)
+  provider_deletion_retry: "security.manage",
 };
 
 // The buckets a business purge may remove files from; anything else in a path list is ignored.
@@ -99,6 +102,9 @@ export const REFUSALS: Record<string, [string, number]> = {
   BILLING_RECORDS_KEPT: ["This business has payment or billing records. How long those are kept after deletion hasn't been decided, so it can't be purged yet.", 409],
   OFFER_HISTORY_KEPT: ["This business has offer history, which is kept.", 409],
   NUMBERS_STILL_ASSIGNED: ["Release this business's phone numbers on Voice & numbers first.", 409],
+  // sql/zella_legal_hold_deletions.sql: a stuck call deletion
+  LEGAL_HOLD: ["This business is on a legal hold, so its call deletions stay stopped. Nothing was changed.", 409],
+  NOT_RETRYABLE: ["Only a call deletion that stopped after 10 tries, or one a legal hold left waiting, can be sent again. Nothing was changed.", 409],
 };
 
 // A database call; known refusals become messages with their status, anything else stays an error (500).
@@ -167,6 +173,10 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
     ownerOnly();
     return await rpc("zella_legal_hold_release", { p_actor: userId, p_hold: kit.requireId(fields.id, "hold"), p_reason: text(fields.reason, 300) });
   };
+
+  // D-118: the database checks the owner (or partner), the hold and the row, and audits it; nothing is decided here
+  const provider_deletion_retry = async () =>
+    await rpc("zella_provider_deletion_retry", { p_actor: userId, p_id: kit.requireId(fields.id, "deletion"), p_reason: text(fields.reason, 300) });
 
   const runId = () => kit.requireId(fields.id, "run");
   const retention_runs = () => rpc("zella_retention_runs", { p_actor: userId, p_limit: 50 });
@@ -244,6 +254,7 @@ export function retentionHandlers(admin: SupabaseClient, fields: Json, kit: Plat
     retention_runs, retention_run_request, retention_run_approve, retention_run_execute, retention_run_cancel, retention_run_files_retry,
     recording_policy_get, recording_policy_set, recording_legal_set,
     retention_overview, retention_preview, retention_policy_set, retention_switch_set, legal_hold_place, legal_hold_release,
+    provider_deletion_retry,
   };
   const audited: Record<string, (r: Json) => Json> = {};
   return { handlers, audited };
