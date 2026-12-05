@@ -9,7 +9,8 @@
 # the receptionist's booking and change tools are refused, texts and emails are refused with reason message_only, a due
 # automatic callback goes to a person, a due follow up call is skipped, other businesses are untouched, and back to
 # full service needs two people; grants; the rollback refuses while a business is in message only or a request waits,
-# then restores the five functions exactly.
+# then restores the five functions exactly. In deploy order (docs/admin/deploy-order.txt) it also applies on
+# zella_prepare_email as sql/zella_email_action_buttons.sql leaves it, and its rollback gives that version back exactly.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
@@ -224,5 +225,22 @@ q "do \$\$ begin execute replace((select d from public._ls_keep), 'AS \$function
 [ "$("${P[@]}" -f "$RB" 2>&1 | grep -c 'ROLLBACK_DRIFT: public.zella_prepare_sms')" = "1" ] && ok "rollback refuses a function that matches neither known version" || bad "unknown version"
 q "do \$\$ begin execute (select d from public._ls_keep); end \$\$; drop table public._ls_keep" > /dev/null
 [ "$(fp)" = "$orig" ] && "${P[@]}" -f "$RB" > /dev/null 2>&1 && ok "restored, the rollback runs again" || bad "restore after unknown version"
+
+# in deploy order: zella_prepare_email as sql/zella_business_email_send.sql and sql/zella_email_action_buttons.sql
+# leave it (ee7dbc4c...) gets the same message only check (4e9eeb46...); the rollback gives it back exactly
+DB2=${DB}_mail
+"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || exit 1
+P2=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1 -d "$DB2")
+PE=public.zella_prepare_email\(uuid,uuid,text,jsonb,text\)
+pe() { "${P2[@]}" -c "select md5(pg_get_functiondef('$PE'::regprocedure))"; }
+for f in zella_admin_access_safety zella_business_email zella_business_email_send zella_email_action_buttons; do
+  "${P2[@]}" -c "set client_min_messages = warning" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || bad "email order: $f"
+done
+[ "$(pe)" = ee7dbc4c20c663f4d72c8abfaecca8de ] || bad "email order: zella_prepare_email is not the email buttons' version"
+for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$F" > /dev/null 2>&1 || bad "email order: apply $i: $("${P2[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; done
+[ "$(pe)" = 4e9eeb46d66f80238c3f1c20481fc066 ] && ok "applies twice on the email buttons' zella_prepare_email (deploy order)" || bad "email order: version $(pe)"
+for i in 1 2; do "${P2[@]}" -c "set client_min_messages = warning" -f "$RB" > /dev/null 2>&1 || bad "email order: rollback $i"; done
+[ "$(pe)" = ee7dbc4c20c663f4d72c8abfaecca8de ] && ok "and its rollback (twice) gives that version back exactly" || bad "email order: rollback version $(pe)"
+[ -n "${KEEP:-}" ] || psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists $DB2" > /dev/null
 
 echo "$fails failed"; [ "$fails" = 0 ]

@@ -19,8 +19,8 @@
 --      place of the "Need a new time?" sentence, keeping the confirmation code. Without an app address
 --      (app_base_url) there is no link, so no buttons: never a dead button.
 --   3. zella_prepare_email merges the buttons into its answer, after the sender (sql/zella_business_email_send.sql).
--- zella_prepare_email is changed in place by one exact edit, archived first, and must be one of
--- sql/zella_business_email_send.sql's two versions (5477af97... on production's, f6804f2e... on caller verification's),
+-- zella_prepare_email is changed in place by one exact edit, archived first, and must be
+-- sql/zella_business_email_send.sql's version on production's (d24d05b9..., rebuilt on 5 Dec 2026 on 4e6e89a8...),
 -- otherwise VERSION_MISMATCH and nothing changes. The two new functions must not exist in another version. Safe to run
 -- twice. Rollback: sql/rollback/zella_email_action_buttons_rollback.sql
 begin;
@@ -114,8 +114,7 @@ declare
   sig constant text := 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)';
   -- base md5 -> this file's md5 on that base
   bases constant jsonb := jsonb_build_object(
-    '5477af97583514bab9f3c3d6cffa98be', '80a0d034234f64a6384a6dd729d9681e',      -- sql/zella_business_email_send.sql on production's
-    'f6804f2eb7e698454e56669b0e5e31a4', '48f63edd50fd20e6dfb921cc22c1b3ca');   -- the same on caller verification's
+    'd24d05b94e095496c55d20f6df6f28c6', 'ee7dbc4c20c663f4d72c8abfaecca8de');   -- sql/zella_business_email_send.sql on production's
   anchor constant text := $a$|| public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$a$;
   edit constant text := $w$|| public.zella_business_email_sender(p_business_id)   /* zella_business_email_send: domain, mailbox or fallback */
     || public.zella_email_action_buttons(p_vars, v_body, v_html);   /* zella_email_action_buttons: Confirm, Reschedule, Cancel */$w$;

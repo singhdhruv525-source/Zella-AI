@@ -28,7 +28,9 @@
 -- The five functions changed in place (zella_setup_disabled_tools, zella_prepare_sms, zella_prepare_email,
 -- zella_claim_callbacks, zella_claim_followup_calls) get one added check each; nothing else in them changes. Each is
 -- archived first (zella_function_archive) and must be production's version (md5 read from the isolated copy of
--- production on 2 Dec 2026) or already this file's, otherwise VERSION_MISMATCH. No switch changes when this file runs.
+-- production on 2 Dec 2026) or already this file's, otherwise VERSION_MISMATCH. zella_prepare_email may also be the
+-- version sql/zella_email_action_buttons.sql leaves (ee7dbc4c..., before this file in docs/admin/deploy-order.txt;
+-- added 5 Dec 2026): the same check goes in, on a line those files don't change. No switch changes when this file runs.
 -- Needs sql/zella_admin_access_safety.sql (zella_actor_is_approver). Verify: tests/live_switches/run.sh.
 -- Rollback: sql/rollback/zella_live_switches_rollback.sql. Safe to run twice.
 begin;
@@ -303,42 +305,47 @@ do $$
 declare f record; d text; n integer;
 begin
   for f in select * from (values
-      ('public.zella_setup_disabled_tools(uuid)', '6db5d471c7e40da81df91ba87cbc1996', 'df490dd97f8bd4259f861f43e55602ff',
+      ('public.zella_setup_disabled_tools(uuid)', '{"6db5d471c7e40da81df91ba87cbc1996": "df490dd97f8bd4259f861f43e55602ff"}',
        $a$    union all select 'cancel_appointment' where r.j ->> 'can_cancel' = 'false') x;$a$,
        $b$    union all select 'cancel_appointment' where r.j ->> 'can_cancel' = 'false'
     union select m from (values ('check_availability'), ('book_appointment'), ('reschedule_appointment'), ('cancel_appointment'), ('update_caller'), ('request_follow_up')) v(m)
      where public.zella_message_only(p_business_id)) x;   /* zella_live_switches: message only */$b$),
-      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1',
+      ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)', '{"8d7704f5f3400e7242fe00caede48b90": "d4d29b8c4ae326b01873024e20180de1"}',
        $a$  if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'sms', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)', '4e6e89a857b1e3ce073808b3dc4cab32', '7e84a439c90b9ef1733638854c756d6f',
+      ('public.zella_prepare_email(uuid,uuid,text,jsonb,text)',
+       -- production's; and as sql/zella_email_action_buttons.sql leaves it, which comes first in docs/admin/deploy-order.txt
+       '{"4e6e89a857b1e3ce073808b3dc4cab32": "7e84a439c90b9ef1733638854c756d6f", "ee7dbc4c20c663f4d72c8abfaecca8de": "4e9eeb46d66f80238c3f1c20481fc066"}',
        $a$  if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$a$,
        $b$  if public.zella_message_only(p_business_id) then return jsonb_build_object('allowed', false, 'reason', 'message_only', 'live', v_live); end if;   /* zella_live_switches */
   if not (public.zella_message_gate(p_business_id, 'email', p_template_key) ->> 'allow')::boolean then$b$),
-      ('public.zella_claim_callbacks(integer)', 'f461b104451734eb97ab673d9dcce9e0', '0852ba59a692af5bcaf267f21e2655ed',
+      ('public.zella_claim_callbacks(integer)', '{"f461b104451734eb97ab673d9dcce9e0": "0852ba59a692af5bcaf267f21e2655ed"}',
        $a$    v_next := public.zella_next_call_time(now(), v_biz.tz);$a$,
        $b$    if public.zella_message_only(v_cb.business_id) then   /* zella_live_switches: a person calls back (after do not call) */
       update public.callbacks set status = 'needs_review', outcome = 'message_only', updated_at = now() where id = v_cb.id; continue;
     end if;
     v_next := public.zella_next_call_time(now(), v_biz.tz);$b$),
-      ('public.zella_claim_followup_calls(integer,text[])', 'd9c7b21d02cc49765aadeea1a54a2a4d', '7fb3dfcf27bb757119632a36cc8a5a4e',
+      ('public.zella_claim_followup_calls(integer,text[])', '{"d9c7b21d02cc49765aadeea1a54a2a4d": "7fb3dfcf27bb757119632a36cc8a5a4e"}',
        $a$    if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose)$a$,
        $b$    if public.zella_message_only(v_task.business_id) then   /* zella_live_switches */
       update public.followup_tasks set status = 'skipped', outcome = 'message_only', completed_at = now(), updated_at = now() where id = v_task.id;
       continue;
     end if;
     if v_cust.id is null or not public.zella_can_contact(v_task.business_id, v_task.customer_id, 'call', v_purpose)$b$)
-    ) x(sig, md5_before, md5_after, anchor, replacement) loop
+    ) x(sig, bases, anchor, replacement) loop   -- bases: the md5 found -> the md5 this file makes of it
     if to_regprocedure(f.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', f.sig; end if;
     d := pg_get_functiondef(f.sig::regprocedure);
-    if md5(d) = f.md5_after then continue; end if;   -- already this file's version
-    if md5(d) <> f.md5_before then raise exception 'VERSION_MISMATCH: % is not the version this file was written for', f.sig; end if;
+    if exists (select 1 from jsonb_each_text(f.bases::jsonb) b where b.value = md5(d)) then continue; end if;   -- already this file's version
+    if not f.bases::jsonb ? md5(d) then raise exception 'VERSION_MISMATCH: % is not the version this file was written for', f.sig; end if;
     n := (length(d) - length(replace(d, f.anchor, ''))) / length(f.anchor);
     if n <> 1 then raise exception 'VERSION_MISMATCH: % has its anchor % times, expected once', f.sig, n; end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_live_switches', f.sig, d, md5(d)) on conflict (migration, signature) do nothing;
     execute replace(d, f.anchor, f.replacement);
+    if md5(pg_get_functiondef(f.sig::regprocedure)) <> f.bases::jsonb ->> md5(d) then
+      raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', f.sig;
+    end if;
   end loop;
 end $$;
 

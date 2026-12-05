@@ -1,7 +1,7 @@
 -- Undoes sql/zella_business_email_send.sql exactly: the one edit it made to each of zella_prepare_email and
--- zella_log_outbound_email is taken out again, which gives back the exact version it found (for zella_prepare_email
--- whichever of its two it was: production's, or production's with sql/zella_caller_verification.sql applied). Each
--- function must be exactly one of this file's versions first, otherwise ROLLBACK_DRIFT and nothing changes; the result
+-- zella_log_outbound_email is taken out again, which gives back the exact version it found (production's: 4e6e89a8...
+-- for zella_prepare_email since sql/zella_message_gate_no_plan.sql, d524ef78... for zella_log_outbound_email). Each
+-- function must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing changes; the result
 -- is checked against the version it maps to. Refuses (IN_USE) while sql/zella_email_action_buttons.sql is applied
 -- (roll that back first). Customer emails then use the fallback sender again. Safe to run twice.
 begin;
@@ -12,8 +12,7 @@ declare
     jsonb_build_object('sig', 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)',
       -- this file's md5 -> the md5 it was applied to
       'mine', jsonb_build_object(
-        '5477af97583514bab9f3c3d6cffa98be', '169dc4af51e2bff9f527bcb3fd9e7d84',
-        'f6804f2eb7e698454e56669b0e5e31a4', 'd0d67a384b0e6a3e270e613ca4af923c'),
+        'd24d05b94e095496c55d20f6df6f28c6', '4e6e89a857b1e3ce073808b3dc4cab32'),
       'anchor', $a$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose);$a$,
       'edit', $w$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose)
     || public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$w$),

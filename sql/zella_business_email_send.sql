@@ -12,10 +12,10 @@
 --      mailbox refusal goes out through the fallback), the row now records what is sent this time (from, to, subject,
 --      bodies, and the new details such as the transport), so the record is true and today's mailbox count stays right.
 -- Both are changed in place by one exact edit each, archived first. zella_prepare_email must be production's version
--- (169dc4af..., 18 Nov 2026) or that version with sql/zella_caller_verification.sql applied (d0d67a38...); the edit
--- does not overlap caller verification's. (Caller verification checks for those two versions only, so it is applied
--- before this file, or its guard is given this file's version first.) zella_log_outbound_email must be production's
--- (d524ef78..., sql/zella_email_sender.sql). Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- (4e6e89a8..., since sql/zella_message_gate_no_plan.sql; caller verification is in it too). Rebuilt on it on
+-- 5 Dec 2026: the edit is the same one, the older versions (169dc4af..., d0d67a38...) are no longer production's and
+-- are refused. zella_log_outbound_email must be production's (d524ef78..., sql/zella_email_sender.sql). Otherwise
+-- VERSION_MISMATCH and nothing changes. Safe to run twice.
 -- Rollback: sql/rollback/zella_business_email_send_rollback.sql
 begin;
 
@@ -45,8 +45,7 @@ declare
     jsonb_build_object('sig', 'public.zella_prepare_email(uuid,uuid,text,jsonb,text)',
       -- base md5 -> this file's md5 on that base
       'bases', jsonb_build_object(
-        '169dc4af51e2bff9f527bcb3fd9e7d84', '5477af97583514bab9f3c3d6cffa98be',        -- production (zella_usage_enforcement applied)
-        'd0d67a384b0e6a3e270e613ca4af923c', 'f6804f2eb7e698454e56669b0e5e31a4'),     -- production with zella_caller_verification applied
+        '4e6e89a857b1e3ce073808b3dc4cab32', 'd24d05b94e095496c55d20f6df6f28c6'),     -- production (zella_message_gate_no_plan applied)
       'anchor', $a$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose);$a$,
       'edit', $w$'template_id', t.id, 'template_version', t.version, 'purpose', v_purpose)
     || public.zella_business_email_sender(p_business_id);   /* zella_business_email_send: domain, mailbox or fallback */$w$),
