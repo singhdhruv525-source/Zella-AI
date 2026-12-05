@@ -845,7 +845,7 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
     const result = await finishSetupWith({
       business: () => Promise.resolve(business),
       async ownerInvitation() {
-        const { data, error } = await latestOwnerInvitation(admin, businessId, "id, email, owner_name, status, expires_at, auth_user_id");
+        const { data, error } = await latestOwnerInvitation(admin, businessId, "id, email, owner_name, status, expires_at, auth_user_id, last_error, updated_at");
         if (error) throw error;
         return data;
       },
@@ -878,10 +878,10 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
         await admin.from("business_invitations").update({ status: "failed", last_error: reason, updated_at: iso() })
           .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
       },
-      async unclaim(id, status) {
-        // CodeAnt on #704: only our own claim (still 'sent', no account yet) goes back to the status it had, when the
-        // switch went off between the first check and the email
-        await admin.from("business_invitations").update({ status, updated_at: iso() })
+      async unclaim(id, before) {
+        // CodeAnt on #704: only our own claim (still 'sent', no account yet) goes back exactly as it was (status,
+        // last_error, updated_at), when the switch went off between the first check and the email
+        await admin.from("business_invitations").update(before)
           .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
       },
       async recordSent(id, userId) {

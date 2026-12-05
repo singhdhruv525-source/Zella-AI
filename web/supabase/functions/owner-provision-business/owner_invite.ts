@@ -4,6 +4,7 @@
 export type OwnerInvitation = {
   id: string; email: string; owner_name: string | null; status: string; role?: string | null;
   expires_at?: string | null; created_at?: string | null; auth_user_id?: string | null;
+  last_error?: string | null; updated_at?: string | null;
 };
 
 export type FinishPlan =
@@ -74,8 +75,9 @@ export interface FinishDeps {
   // a new account gets an invitation; an existing account gets a sign in link (existingAccount: true)
   sendInvite(email: string, name: string | null): Promise<{ userId: string; existingAccount?: boolean } | { error: string }>;
   release(invitationId: string, reason: string): Promise<void>;        // sent (unsent, ours) -> failed
-  // CodeAnt on #704: sent (unsent, ours) -> the status it had before the claim, when the switch went off meanwhile
-  unclaim(invitationId: string, status: string): Promise<void>;
+  // CodeAnt on #704: sent (unsent, ours) -> exactly as it was before the claim (status, last_error, updated_at), when
+  // the switch went off meanwhile
+  unclaim(invitationId: string, before: { status: string; last_error: string | null; updated_at: string | null }): Promise<void>;
   // links the account; "closed" when the invitation was cancelled meanwhile, or a bookkeeping error message
   recordSent(invitationId: string, userId: string): Promise<null | "closed" | string>;
   // false when the business could not be activated because it was suspended or cancelled meanwhile
@@ -138,7 +140,7 @@ export async function finishSetupWith(d: FinishDeps) {
     // unreadable: the claim is given back and nothing is sent. Off after this point can't recall an email Auth has.
     const last = await askEmailGate(() => d.emailGate(inv!.id));
     if (last !== "live") {
-      await d.unclaim(inv!.id, inv!.status);
+      await d.unclaim(inv!.id, { status: inv!.status, last_error: inv!.last_error ?? null, updated_at: inv!.updated_at ?? null });
       if (last === "unknown") throw new FinishError(EMAIL_SWITCH_UNKNOWN, 503);
       emailsOff = true; invitationStatus = inv!.status;
     }
