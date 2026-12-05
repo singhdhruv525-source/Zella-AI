@@ -192,4 +192,22 @@ Deno.test("the fake refuses an owner-paid invoice with no due date and leaves no
   assertEquals(count(), before);
 });
 
+// Stripe's create-invoice contract (stripe-node 23.2.0 InvoiceCreateParams, OpenAPI v2602): due_date and days_until_due
+// are "Valid only for invoices where collection_method=send_invoice", and collection_method defaults to
+// charge_automatically (CodeAnt round 11 on #703)
+Deno.test("the fake refuses due_date or days_until_due without send_invoice and leaves no invoice behind", async () => {
+  const count = () => [...fake.objects.values()].filter((o) => o.object === "invoice" && o.customer === A.customer).length;
+  const before = count();
+  const due = String(Math.floor(Date.now() / 1000) + 86400);
+  for (const [key, body] of [["fake-400-due-auto", { customer: A.customer, collection_method: "charge_automatically", due_date: due }],
+                             ["fake-400-due-default", { customer: A.customer, due_date: due }],
+                             ["fake-400-days-auto", { customer: A.customer, collection_method: "charge_automatically", days_until_due: "3" }]] as const) {
+    const res = await fetch(`${fake.url}/v1/invoices`, { method: "POST", headers: { authorization: "Bearer sk_test_prepaid_bills", "content-type": "application/x-www-form-urlencoded", "idempotency-key": key },
+      body: new URLSearchParams(body as Record<string, string>) });
+    await res.body?.cancel();
+    assertEquals([key, res.status], [key, 400]);
+  }
+  assertEquals(count(), before);
+});
+
 Deno.test({ name: "cleanup", sanitizeOps: false, sanitizeResources: false, fn: async () => { await fake.stop(); } });
