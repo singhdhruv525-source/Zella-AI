@@ -664,7 +664,7 @@ most often needed:
 - **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
   live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
   is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
-  business, a dry run while off). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
+  business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **R12b (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_writes.sql` guards 89 tables from one list
   (`payment_stop_tables`, 178 tables decided); a member's own write is refused with `PAYMENT_REQUIRED` only while
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
