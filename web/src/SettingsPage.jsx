@@ -12,6 +12,7 @@ import * as P from "./settings/AdminPanels";
 import { AdminCallingUsage } from "./settings/CallingUsagePanels";
 import { friendlyError } from "./admin/adminOps";
 import { movedTo } from "./settings/moved";
+import { adminRoleLabel } from "./lib/platformOwner.js";
 
 // Admin Settings: one Settings item in the main sidebar opens this workspace,
 // with 17 categories and their pages at /settings/<category>/<page>.
@@ -140,7 +141,7 @@ export default function SettingsPage({ section, sub, ...handlers }) {
   if (!me) return <section className="owner-page"><Loading /></section>;
   return (
     <SettingsWorkspace
-      description={`Signed in as ${me.roleLabel}${me.mfa ? ", with two step sign in" : ""}`}
+      description={`Signed in as ${adminRoleLabel(me)}${me.mfa ? ", with two step sign in" : ""}`}
       registry={REGISTRY} category={section} item={sub} base="/settings" go={navigate} Icon={Glyph} context={context} layout="tabs" />
   );
 }
