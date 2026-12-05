@@ -3599,6 +3599,10 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-203 | Revoking supabase_admin's default function grants from anon and authenticated (with the grants added to the version fingerprint) joins the small pull request queue; applying it needs its own approval. | §20, `SEC-6` |
 | D-204 | The entry-point authentication sweep's gaps are fixed as small pull requests after the payment-stop series. | §20, `SEC-11` |
 | D-205 | Held: outbound calls use one shared Vapi assistant and number today (G-45); the owner's plan is one personal Vapi assistant per business, scope held until the current work is done. | §13, `COM-11` |
+| D-206 | While paused for non-payment, Buy for add-on packs is hidden, with a line saying it comes back once paid. | §17, `BIL-6` |
+| D-207 | A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment"; it is the main action for an uncollectible bill. | §17 |
+| D-208 | CRM pages not yet updated for the payment stop are swept in a follow-up pull request; the payment-stop switch stays off until every page is swept, and meanwhile they show a plain refusal ("Nothing was saved"). | §17, `ARC-8` |
+| D-209 | While paused for non-payment, Zella Voice refuses every customer-facing text and email, a manual "Send again" included; only what keeps opt-outs and consent right still goes (`NN-8`). A business that forwards its own number can still call or text from its own phone, outside Zella Voice. | §9, `BIL-6` |
 
 ### 23.3 Rulebook alignment
 
