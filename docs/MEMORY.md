@@ -587,6 +587,12 @@ most often needed:
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
   a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
   (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped.
+- **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
+  applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
+  automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
+  renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
+  bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per

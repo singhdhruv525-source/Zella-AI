@@ -2407,6 +2407,14 @@ owner and the partner only (O3).
 | REQ-BIL-36 | **Taxes:** Zella Voice is a **Wyoming LLC** selling to US customers. The treatment (US state sales tax on software, where it applies; Stripe Tax can calculate and collect it) is **open** for an accountant's advice (D-50); no tax logic is built until then. Every total shown to a business carries the line "Plus applicable sales tax" (owner, 4 Dec 2026). |
 | REQ-BIL-37 | **Disputes:** the customer contacts support first. A chargeback suspends the account until it is resolved. |
 
+**The stop on the renewal date with automatic payment off (D-137, G-01; `sql/zella_payment_stop_renewal.sql`, built,
+not applied).** The one check `zella_payment_stop` also answers stopped, reason `renewal_unpaid`, from the renewal
+moment, for a Stripe subscription with automatic payment off (`collection_method` `send_invoice`) whose
+`current_period_end` has passed: only a paid plan bill moves the period, so this is the new bill being unpaid. Paying
+moves the period and ends the stop at once (D-136). Automatic payment on stops only when the charge fails (D-142). The
+notice says the bill is unpaid, never that a payment failed, and `zella_payment_stop_state` gives the reason to the
+banner. The 7-day early bill (D-138, G-03) extends this check when it is built.
+
 ### 17.9 Refunds and cancellation
 
 | ID | Requirement |

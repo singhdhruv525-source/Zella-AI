@@ -523,9 +523,15 @@ turns the stop on.
    `select cron.alter_job(jobid, active := true) from cron.job where jobname = 'zella_payment_stop_notify';`) is its own
    owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
+5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
+   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `813673f0…`), `zella_payment_stop_notify_due` (`490bb602…` to
+   `5104596d…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
+   and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
+   Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
+Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). It refuses while the switch is on or
 a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
