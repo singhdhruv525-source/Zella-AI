@@ -123,12 +123,16 @@ Deno.test("member_set_role refuses Admin before the database, even with the chec
   const { c, calls } = client({ data: {} });
   const e = await assertRejects(() => run(c, { role: "admin", expected: "staff", raiseChecked: true }), InputError);
   assertEquals([e.message, (e as InputError).status], MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
-  assertEquals(e.message, "Only the business owner can make someone an Admin. Nothing was changed.");
   assertEquals(calls, []);
 });
 
-Deno.test("an Admin can still be moved down from here", async () => {
-  const { c, calls } = client({ data: { user_id: "m1", role: "manager", before: "admin", status: "active" } });
-  await run(c, { role: "manager", expected: "admin", raiseChecked: undefined });
-  assertEquals(calls.length, 1);
+// owner, 5 Dec 2026: only the business owner changes an Admin's role, down included
+Deno.test("member_set_role refuses moving an Admin down, before the database", async () => {
+  for (const role of ["manager", "staff", "viewer"]) {
+    const { c, calls } = client({ data: {} });
+    const e = await assertRejects(() => run(c, { role, expected: "admin", raiseChecked: undefined }), InputError);
+    assertEquals([e.message, (e as InputError).status], MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
+    assertEquals(calls, []);
+  }
+  assertEquals(MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY[0], "Only the business owner can make someone an Admin or change an Admin's role. Nothing was changed.");
 });

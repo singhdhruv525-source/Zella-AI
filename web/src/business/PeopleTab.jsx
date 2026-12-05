@@ -44,7 +44,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
   const [raiseChecked, setRaiseChecked] = useState(false);
   const roleDialog = (m) => ({
     title: `Change ${m.name || "this member"}'s role?`,
-    body: `Their role now: ${roleLabel(m.role)}. The new role decides what they can see and do in this business's workspace. Only the business owner can make someone an Admin. An owner can only be made or changed through an ownership transfer.`,
+    body: `Their role now: ${roleLabel(m.role)}. The new role decides what they can see and do in this business's workspace. Only the business owner can make someone an Admin or change an Admin's role. An owner can only be made or changed through an ownership transfer.`,
     button: "Change role", reason: { min: 10, max: 300 }, needsRole: m,
     // called from the pop-up with the role and check box shown now (see onRun below)
     run: (reason, role, checked) => callOwnerFunction("member_set_role", {
@@ -122,6 +122,7 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                       // destructive action is last. An owner has no Change role (ownership transfer, D-115); the only
                       // active owner has no Deactivate either (the database refuses it, LAST_OWNER), so it says why.
                       <td className="col-actions">
+                        {m.role === "admin" && <span className="op-muted" title="Only the business owner can change an Admin's role.">Set by the owner</span>}
                         {roleChoices(m).length > 0 && <button type="button" className="owner-secondary-button sm" onClick={() => openRole(m)}>Change role</button>}
                         {onlyActiveOwner(data.members, m) && <span className="op-muted" title="A business always keeps one active owner. An owner can only be changed through an ownership transfer.">Only owner</span>}
                         <ManageMenu icon id={`bd-member-menu-${m.user_id}`} label={`More for ${m.name || "this member"}`} items={memberMenu(m)} />

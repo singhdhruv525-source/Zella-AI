@@ -13,11 +13,12 @@ export function resendAt(invitedAt, now) {
 
 // #169 rebuild R7 (D-115): the roles an admin may give a member here. Owners are made and changed only by ownership
 // transfer, so an owner has no choices. L2 (owner, 5 Dec 2026): at most Manager; only the business owner makes an Admin
-// (REQ-LC-06), so Admin is never offered, though an Admin can be moved down. The database checks it again (sql/zella_admin_member_role.sql).
+// (REQ-LC-06), so Admin is never offered, and an Admin's role is changed only by them, down included. The database checks it again (sql/zella_admin_member_role.sql).
 export const ROLE_CHOICES = MEMBER_ROLES.map((r) => [r.value, r.label]);
 export const roleLabel = (role) => (role === "owner" ? "Owner" : ROLE_CHOICES.find(([v]) => v === role)?.[1] ?? String(role ?? ""));
 export function roleChoices(member) {
-  if (!member || member.role === "owner") return [];
+  // only the business owner changes an Admin's role, down included (owner, 5 Dec 2026)
+  if (!member || member.role === "owner" || member.role === "admin") return [];
   return ROLE_CHOICES.filter(([v]) => v !== member.role && v !== "admin");
 }
 

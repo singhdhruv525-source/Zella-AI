@@ -18,7 +18,8 @@ test("role choices: admin, manager, staff and viewer, never owner, never the rol
   assert.deepEqual(ROLE_CHOICES.map(([v]) => v), ["admin", "manager", "staff", "viewer"]);
   // L2 (owner, 5 Dec 2026): the admin path makes at most a Manager; only the business owner makes an Admin (REQ-LC-06)
   assert.deepEqual(roleChoices({ role: "staff", status: "active" }).map(([v]) => v), ["manager", "viewer"]);
-  assert.deepEqual(roleChoices({ role: "admin", status: "active" }).map(([v]) => v), ["manager", "staff", "viewer"]);
+  // and only the business owner changes an Admin's role, down included (owner, 5 Dec 2026)
+  assert.deepEqual(roleChoices({ role: "admin", status: "active" }), []);
   assert.deepEqual(roleChoices({ role: "owner", status: "active" }), []);   // owners change only by ownership transfer
   assert.deepEqual(roleChoices({ role: "viewer", status: "suspended" }).map(([v]) => v), ["manager", "staff"]);
   assert.deepEqual(roleChoices(null), []);
@@ -78,7 +79,7 @@ test("the role pop-up: picker, a check box only when raising, and the words the 
   const t = src("business/PeopleTab.jsx");
   assert.match(t, /<RolePicker /);
   assert.doesNotMatch(t, /<option value="">Choose a role<\/option>/);
-  assert.match(t, /Their role now: \$\{roleLabel\(m\.role\)\}\. The new role decides what they can see and do in this business's workspace\. Only the business owner can make someone an Admin\. An owner can only be made or changed through an ownership transfer\./);
+  assert.match(t, /Their role now: \$\{roleLabel\(m\.role\)\}\. The new role decides what they can see and do in this business's workspace\. Only the business owner can make someone an Admin or change an Admin's role\. An owner can only be made or changed through an ownership transfer\./);
   assert.match(t, /raising && \(/);
   assert.match(t, /I checked the business owner asked for this\./);
   // the pop-up sends the role and check box shown when Change role is pressed; only a ticked box counts
@@ -121,4 +122,10 @@ test("Members states are DotText (a dot and a word), never coloured pills (DESIG
   assert.match(t, /<td data-label="Status"><DotText tone=\{m\.status === "active" \? "success" : "neutral"\}>\{humanize\(m\.status\)\}<\/DotText><\/td>/);
   assert.match(t, /m\.two_step === true \? <DotText tone="success">On<\/DotText> : m\.two_step === false \? <DotText tone="neutral">Off<\/DotText> : <span className="op-muted">Not known<\/span>/);
   assert.doesNotMatch(t, /<Pill tone=\{m\.status/);
+});
+
+test("an Admin row has no Change role and says why (only the business owner changes an Admin)", () => {
+  const t = src("business/PeopleTab.jsx");
+  assert.match(t, /m\.role === "admin" && <span className="op-muted" title="Only the business owner can change an Admin's role\.">Set by the owner<\/span>/);
+  assert.match(t, /Only the business owner can make someone an Admin or change an Admin's role\./);
 });

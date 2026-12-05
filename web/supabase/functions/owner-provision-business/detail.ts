@@ -89,7 +89,7 @@ export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
   OWNER_NOT_HERE: ["An owner can't be made or changed here. That needs an ownership transfer. Nothing was changed.", 409],
   BAD_ROLE: ["Choose Admin, Manager, Staff or Viewer.", 400],
   // L2 (owner, 5 Dec 2026, replaces D-115 for this path): only the business owner makes someone an Admin (REQ-LC-06)
-  ADMIN_OWNER_ONLY: ["Only the business owner can make someone an Admin. Nothing was changed.", 403],
+  ADMIN_OWNER_ONLY: ["Only the business owner can make someone an Admin or change an Admin's role. Nothing was changed.", 403],
   REASON_REQUIRED: ["Give a reason of 10 to 300 characters.", 400],
   STALE: ["This member's role changed meanwhile. Reload the page to see it. Nothing was changed.", 409],
   NO_CHANGE: ["This member already has that role. Nothing was changed.", 409],
@@ -267,7 +267,8 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       const reason = k.text(fields.reason, 1201);
       if (next === "owner") throw new k.InputError(...MEMBER_ROLE_ERRORS.OWNER_NOT_HERE);
       if (!(MEMBER_ROLES as readonly string[]).includes(next)) throw new k.InputError(...MEMBER_ROLE_ERRORS.BAD_ROLE);
-      if (next === "admin") throw new k.InputError(...MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
+      // and only they change an Admin's role, down included (owner, 5 Dec 2026); the database checks the real role again
+      if (next === "admin" || expected === "admin") throw new k.InputError(...MEMBER_ROLE_ERRORS.ADMIN_OWNER_ONLY);
       // 10 to 300 characters as the database counts them (code points: an emoji is one, not two), CodeAnt nitpick
       const chars = [...reason].length;
       if (chars < 10 || chars > 300) throw new k.InputError(...MEMBER_ROLE_ERRORS.REASON_REQUIRED);

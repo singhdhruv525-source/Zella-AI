@@ -4,7 +4,7 @@
 -- (sql/zella_business_member_admin.sql), but not change their role.
 --   zella_admin_member_set_role(actor, business, member, role, expected role, reason): server only (the edge action
 --   member_set_role, which checked the admin's session and two step sign in; the database checks the admin again:
---   businesses.manage, NOT_ALLOWED). Manager, staff and viewer as the new role (and Admins moved down): nobody is made an owner and an owner is never
+--   businesses.manage, NOT_ALLOWED). Manager, staff and viewer as the new role, never from or to Admin: nobody is made an owner and an owner is never
 --   changed here (D-115: that waits for ownership transfer, G4), OWNER_NOT_HERE. A reason of 10 to 300 characters
 --   (REASON_REQUIRED). One change to the business's members at a time (the business row is held), only from the role
 --   the page showed (STALE), never to the same role (NO_CHANGE). A member of another business is NOT_MEMBER (TEN-7).
@@ -13,7 +13,8 @@
 --   The member's status is kept (a deactivated member stays deactivated). Audit member.role_changed on that business
 --   (role before and after, the reason) in the same transaction. Codes: NOT_ALLOWED, BAD_ROLE, OWNER_NOT_HERE,
 --   ADMIN_OWNER_ONLY (L2, owner 5 Dec 2026: from here a member is made at most a Manager; only the business owner makes
---   an Admin, REQ-LC-06; an existing Admin can still be moved down), REASON_REQUIRED, NOT_FOUND, NOT_MEMBER, STALE, NO_CHANGE, OPEN_INVITATION (a member who isn't active has an open
+--   an Admin, REQ-LC-06; and only they change an Admin's role, down included, owner 5 Dec 2026), REASON_REQUIRED,
+--   NOT_FOUND, NOT_MEMBER, STALE, NO_CHANGE, OPEN_INVITATION (a member who isn't active has an open
 --   invitation to this business: accepting it would give them its role back, so it is closed first). Answer { user_id, role, before, status }.
 -- Who can do what after it: admins with businesses.manage change admin, manager, staff and viewer roles through the
 -- edge; signed in and signed out callers can't run it (SEC-7). The business app's own team page is unchanged.
@@ -36,7 +37,7 @@ do $$ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing (sql/zella_number_orders.sql)';
   end if;
   if to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '2c1ba7b4ebfc1a844f45221f28d5ab2e' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'd79e603a578b7ab3e75e7f496a3155dc' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_member_set_role already exists';
   end if;
 end $$;
@@ -58,6 +59,8 @@ begin
   select user_id, role, status into m from public.business_members where business_id = p_business and user_id = p_user for update;
   if not found then raise exception 'NOT_MEMBER'; end if;
   if m.role = 'owner' then raise exception 'OWNER_NOT_HERE'; end if;
+  -- owner, 5 Dec 2026: only the business owner changes an Admin's role, down included
+  if m.role = 'admin' then raise exception 'ADMIN_OWNER_ONLY'; end if;
   -- only from what the page showed
   if m.role is distinct from p_expected then raise exception 'STALE'; end if;
   if m.role = p_role then raise exception 'NO_CHANGE'; end if;
@@ -87,7 +90,7 @@ revoke all on function public.zella_admin_member_set_role(uuid, uuid, uuid, text
 grant execute on function public.zella_admin_member_set_role(uuid, uuid, uuid, text, text, text) to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> '2c1ba7b4ebfc1a844f45221f28d5ab2e' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_member_set_role(uuid,uuid,uuid,text,text,text)'))) <> 'd79e603a578b7ab3e75e7f496a3155dc' then
     raise exception 'VERSION_MISMATCH: zella_admin_member_set_role after the change is not this file''s version';
   end if;
 end $$;
