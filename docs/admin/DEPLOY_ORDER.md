@@ -525,6 +525,24 @@ Nothing needs deploying with it. Needs the owner's approval (`NN-4`).
 - Rollback if needed: `sql/rollback/zella_caller_lead_match_guard_rollback.sql` through `sql/rollback/run.sh`. Roll it back
   before rolling back #235's file.
 
+## Private record access (CodeRabbit Deep Scan, high; branch `claude/private-record-assignment`, replaces #229)
+
+One migration, its own approval (`NN-4`): `sql/zella_private_record_access.sql`. It needs nothing else. From the moment
+it is applied, staff can't assign, claim, reassign or unassign any record (owner decision D-91), or re-date, re-link or
+reopen work that gives access to private details; owners, admins and managers do. Deploy the web app with it or right
+after: until then a staff member who opens a record still sees the Assigned to picker, and a save that changes it is
+refused with a general error (nothing is saved). The new web app shows staff the assignee as text and says why.
+
+1. Read only, before applying: how many staff assignments reach private details now (each may be an assignment a
+   staff member gave themselves). It counts records assigned to staff that hold private details, and open records
+   assigned to staff that link to one (the read rule lets the assignee of an open job read what it links to). It
+   returns one count and changes nothing:
+   `select count(*) from public.crm_records r join public.business_members m on m.business_id = r.business_id and m.user_id = r.assigned_to and m.role = 'staff' where r.archived_at is null and exists (select 1 from public.crm_records p where p.business_id = r.business_id and (p.id = r.id or (r.closed_at is null and p.id::text in (select r.data ->> (f ->> 'key') from public.crm_record_types t cross join lateral jsonb_array_elements(coalesce(t.fields, '[]'::jsonb)) f where t.business_id = r.business_id and t.key = r.type_key and f ->> 'type' = 'record'))) and (exists (select 1 from public.crm_record_secrets s where s.record_id = p.id) or exists (select 1 from public.crm_record_files x where x.record_id = p.id and x.private and x.status not in ('removed', 'rejected'))));`
+   Above zero, a manager of each business reviews those assignments; the count alone is not proof of misuse.
+2. Apply. Verify: `select tgname from pg_trigger where tgname = 'zella_private_record_access';`
+3. Rollback if needed: `sql/rollback/zella_private_record_access_rollback.sql` (refuses if the trigger or a function
+   changed since; reopens the gap).
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
