@@ -119,7 +119,7 @@ function HeadPills({ version }) {
   return (
     <span className="pr-head-pills">
       <span>Price list{version ? ` ${version}` : ""}</span>
-      <span title="Only the Zella Voice owner sets prices."><Pill tone="neutral">Read only<span className="pp-sr-only">. Only the Zella Voice owner sets prices.</span></Pill></span>
+      <span title="Only a Zella Voice owner sets prices."><Pill tone="neutral">Read only<span className="pp-sr-only">. Only a Zella Voice owner sets prices.</span></Pill></span>
       <Pill tone="neutral">US dollars</Pill>
     </span>
   );

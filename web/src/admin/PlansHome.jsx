@@ -111,7 +111,7 @@ export default function PlansHome({ me, isOwner, onEditPriceList, editLabel, onO
   }
   return (
     <div className="po-stack">
-      <AreaTop title="Plans" sub={catalog?.catalog_version ? `Price list ${catalog.catalog_version}. Only the owner changes prices.` : "Only the owner changes prices."}>
+      <AreaTop title="Plans" sub={catalog?.catalog_version ? `Price list ${catalog.catalog_version}. Only a Zella Voice owner changes prices.` : "Only a Zella Voice owner changes prices."}>
         {isOwner && <button type="button" className="owner-secondary-button" onClick={() => onEditPriceList(catalog, totals?.by_tier)} disabled={!catalog}>{editLabel || "Edit price list"}</button>}
       </AreaTop>
       {error && (

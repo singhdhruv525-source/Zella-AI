@@ -229,7 +229,7 @@ export function approversRefresher() {
 export function approverRows(list) {
   const stale = list?.stale === true, checking = list?.checking === true;
   return (list?.admins ?? []).filter((a) => a.is_active !== false).map((a) => {
-    const owner = a.role === "zella_owner";
+    const owner = a.platform_owner === true;   // either Zella Voice owner, the server's flag (D-80)
     const known = typeof a.approver === "boolean";
     return {
       id: a.user_id, email: a.email || "An admin", you: a.isYou === true, owner,

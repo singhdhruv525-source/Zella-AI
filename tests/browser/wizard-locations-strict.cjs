@@ -63,7 +63,7 @@ async function lostSave(b, requestsFail) {
   const checking = await box.locator("text=Checking requests waiting for approval…").waitFor({ timeout: 5000 }).then(() => true, () => false);
   const tag = requestsFail ? "requests read fails" : "requests read answers";
   check(`${tag}: the step says it is checking while the read runs`, checking);
-  const answer = requestsFail ? box.locator("text=The requests waiting for approval couldn't be loaded.") : box.locator("text=Eastside, an extra location sent to the Zella Voice owner or partner for approval.");
+  const answer = requestsFail ? box.locator("text=The requests waiting for approval couldn't be loaded.") : box.locator("text=Eastside, an extra location sent to the Zella Voice owners for approval.");
   check(`${tag}: then shows the answer`, await answer.waitFor({ timeout: 8000 }).then(() => true, () => false));
   check(`${tag}: the form stays`, (await p.locator(".lc-wform:not(.is-saved)").count()) === 1);
   check(`${tag}: no page errors`, errors.length === 0, errors.slice(0, 2).join(" | "));

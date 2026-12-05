@@ -421,7 +421,8 @@ tick box rows. The page sends **pack codes only**; nothing about a price comes f
   recorded price, through the Price we made for it, and that price is still the catalogue's for the same pack. Then, in
   the same transaction as the plan's grant, `zella_billing_checkout_addons_grant` adds each as a granted pack
   (`pack_purchases.source` `checkout_addon`, key `addon-<add on id>`, unique per business) with its balance until the
-  first period ends. A replayed event finds them and adds nothing. **Any mismatch** (an unknown or inactive pack, a
+  first period ends; with `sql/zella_onboarding_pack_90_days.sql` (built, not applied) until 90 days after its purchase,
+  never rolled over (owner decision P9). A replayed event finds them and adds nothing. **Any mismatch** (an unknown or inactive pack, a
   price that differs from ours or the catalogue's, a line missing or twice, other session metadata) raises BINDING:
   quarantined with an urgent alert, nothing granted, never guessed (three exact text changes of
   `zella_stripe_grant_subscription_create`, archived first). Renewals can never carry an add on:

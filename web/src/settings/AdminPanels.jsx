@@ -144,7 +144,7 @@ export function Localization() {
 
 export function Maintenance({ me }) {
   const state = useAsync(() => call("platform_profile_get"), []);
-  const allowed = ["zella_owner", "super_admin"].includes(me?.role);
+  const allowed = isPlatformOwner(me) || me?.role === "super_admin";
   return <LoadState state={state}>{(d) => <MaintenanceForm initial={d.maintenance} allowed={allowed} reload={state.reload} />}</LoadState>;
 }
 
@@ -283,6 +283,7 @@ export { default as DataLifecycle } from "./panels/DataLifecycle";
 
 // SettingNumber lives in its own module so panels/DataLifecycle can use it without importing this file back.
 import { SettingNumber } from "./SettingNumber";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 export { SettingNumber };
 
 /* ---------------- 3. Users and access ---------------- */
@@ -358,11 +359,11 @@ function RoleMatrix({ data, reload, canEdit }) {
               }
               done.push(r);
             }
-            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until another owner or an approving admin approves it.`);
+            setAsked(`Asked for ${done.map((r) => r.label).join(", ")}. Nothing changes until the other Zella Voice owner approves it.`);
             form.rebase(initial);
             reload();
           }}>
-          <p>Changes for {changed.map((r) => r.label).join(", ")}. Another owner or an approving admin approves them; you can&apos;t approve your own request.</p>
+          <p>Changes for {changed.map((r) => r.label).join(", ")}. The other Zella Voice owner approves them; you can&apos;t approve your own request.</p>
         </GuardConfirm>
       )}
     </Card>
@@ -602,7 +603,7 @@ const settingText = (value) => (typeof value === "string" ? value : Array.isArra
 
 function SettingText({ me, row, hint = "Checked by the provider on first use." }) {
   const form = useForm({ value: settingText(row.value) });
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   const label = row.label ?? settingLabel(row.key);
   return (
     <Card>
@@ -618,7 +619,7 @@ function SettingText({ me, row, hint = "Checked by the provider on first use." }
 // A group of settings in one card, with one save bar for the whole group. Saving sends each changed setting.
 function SettingGroup({ me, title, rows }) {
   const form = useForm(Object.fromEntries(rows.map(({ row }) => [row.key, settingText(row.value)])));
-  const owner = me?.role === "zella_owner";
+  const owner = isPlatformOwner(me);
   // Each setting saves on its own; if one fails, the ones already stored are reported back so they stop showing as
   // unsaved and Discard only reverts the rest.
   const save = () => form.save(async (v) => {
