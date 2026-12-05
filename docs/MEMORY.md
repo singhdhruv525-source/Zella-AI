@@ -599,7 +599,9 @@ most often needed:
   for that order: a finalize that Stripe refuses or that is lost makes the bill `failed` (urgent alert), deletes the
   credit (`prepay_credit_delete:<item>`) and the draft (a void if Stripe did finalize it), and Stripe's normal
   owner-paid renewal invoice becomes the bill; a renewal that used the credit first raises the urgent alert "A renewal
-  was covered by a credit with no bill". The renewal grant opens
+  was covered by a credit with no bill". A failed bill paid before its void (lead review): paid again, its credit kept
+  or re-created (`credit_r1`) so the renewal is $0; paid after the renewal moment: an urgent alert to refund or void
+  the full renewal invoice. The renewal grant opens
   a period only when the prepaid bill is paid; the manual grant opens it at once for a late payment. The stop is not
   applied in the gap when the bill is paid. Withdrawn on auto pay on, cancel, or the subscription ending. Open for
   go-live: G-23 (D-143 reissue and D-144 changes while a credit waits) and the email follow-up (3-day reminder, "Paid in

@@ -2425,8 +2425,10 @@ finalize, each with its key `prepay:<subscription>:<period>:v1:<step>`. If Strip
 lost past Stripe's idempotency window (the outbox holds it and the sweep finds it), the bill is `failed` with an urgent
 alert: its credit is deleted (`prepay_credit_delete:<item>`) and its draft deleted (or voided when Stripe did finalize
 it), and Stripe's normal owner-paid renewal invoice becomes the bill. If the renewal used the credit first, an urgent
-alert says "A renewal was covered by a credit with no bill"; a failed bill paid before its void keeps the payment and
-raises an urgent alert. Stripe's renewal is then $0; it opens the new
+alert says "A renewal was covered by a credit with no bill". A failed bill paid before its void keeps the payment and
+is paid again: a credit delete not sent yet is cancelled, otherwise the credit is re-created (`...:v1:credit_r1`) while
+the renewal is ahead, so the renewal is $0; after the renewal moment an urgent alert asks a person to refund or void the
+full renewal invoice (G-08 automates the refund). Stripe's renewal is then $0; it opens the new
 period only when the bill is paid, and a bill paid after the renewal opens it at once (`zella_stripe_grant_manual`).
 `zella_payment_stop` is not stopped in the gap before Stripe's $0 renewal when the bill is paid. Automatic payment
 turned on or a cancel withdraws an unpaid bill (void, credit deleted); a paid bill keeps its credit when auto pay is

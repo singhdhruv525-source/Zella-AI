@@ -25,7 +25,9 @@
 --      sweep finds it), the bill is failed with an urgent alert: the credit is deleted (prepay_credit_delete:<item>),
 --      the draft deleted (or voided when Stripe did finalize it), and Stripe's normal owner-paid renewal invoice is
 --      the bill. A renewal that used the credit first raises the urgent alert "A renewal was covered by a credit with
---      no bill"; a failed bill paid before its void keeps the payment and raises an urgent alert.
+--      no bill". A failed bill paid before its void keeps the payment and is paid again: a credit delete not sent yet
+--      is cancelled, otherwise the credit is re-created (key ...:v<n>:credit_r1) while the renewal is ahead; after the
+--      renewal moment an urgent alert asks a person to refund or void the full renewal invoice (G-08 automates it).
 --   4. The grants. zella_stripe_grant_subscription_cycle (one exact text change, archived first): a renewal that
 --      carries our prepaid credit opens the new period ONLY when that period's bill is paid; otherwise its period is
 --      kept on the bill and nothing opens, so the stop holds (D-137). New zella_stripe_grant_manual: our early bill
@@ -241,6 +243,19 @@ begin
       return 'void';
     end if;
     return 'withdrawing';
+  elsif b.status = 'paid' and b.paid_at is not null and b.void_reason is null and b.credit_status = 'deleted' then
+    -- a failed bill paid after its credit was deleted (lead review): the credit is re-created for the paid amount while
+    -- the renewal is still ahead; once the renewal moment has passed, Stripe's renewal invoice bills the full price,
+    -- so a person refunds or voids it (G-08 automates the refund)
+    if now() < b.period_start then
+      perform public.zella_billing_outbox_add(b.business_id, 'prepay_credit_r', public.zella_prepaid_key(b, 'credit_r1'), 'POST', '/v1/invoiceitems',
+        jsonb_build_object('customer', b.stripe_customer_id, 'subscription', b.stripe_subscription_id, 'amount', -b.amount_minor, 'currency', 'usd',
+          'description', 'Paid in advance', 'metadata', v_meta || jsonb_build_object('kind', 'prepaid_credit')), 'prepaid_bill', b.id);
+      return 'credit_r';
+    end if;
+    perform public.zella_platform_alert('prepaid_paid_full_renewal', 'Paid early bill, full renewal invoice: refund or void the renewal invoice',
+      'the early bill was paid after its credit was removed', 'urgent', b.business_id, 'prepaid_paid_full_renewal:' || b.id);
+    return 'too_late';
   end if;
   return 'none';
 end $$;
@@ -376,6 +391,19 @@ begin
   perform public.zella_prepaid_bill_advance(b.id);
 end $$;
 
+-- The credit re-created for a paid bill (key ...:credit_r1): it replaces the deleted one; a repeat changes nothing.
+create or replace function public.zella_stripe_after_prepay_credit_r(r public.billing_outbox) returns void
+language plpgsql security definer set search_path = public as $$
+declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
+begin
+  if (r.response ->> 'amount')::bigint is distinct from -b.amount_minor or r.response ->> 'subscription' is distinct from b.stripe_subscription_id
+     or r.response ->> 'invoice' is not null then
+    raise exception 'BINDING: Stripe''s re-created prepaid credit differs';
+  end if;
+  perform public.zella_stripe_link_add(r.stripe_id, 'invoice_item', b.business_id, (r.response ->> 'livemode')::boolean, 'prepaid_credit', b.id, -b.amount_minor);
+  update public.prepaid_bills set stripe_credit_item_id = r.stripe_id, credit_status = 'placed', updated_at = now() where id = b.id and credit_status = 'deleted';
+end $$;
+
 create or replace function public.zella_stripe_after_prepay_finalize(r public.billing_outbox) returns void
 language plpgsql security definer set search_path = public as $$
 declare b public.prepaid_bills := public.zella_prepaid_bill_for(r);
@@ -455,6 +483,9 @@ begin
     if b.status = 'failed' then perform public.zella_prepaid_credit_no_bill(b); end if;
   elsif r.kind = 'prepay_finalize' then
     perform public.zella_prepaid_fail(b.id, 'finalize_refused');
+  elsif r.kind = 'prepay_credit_r' then   -- the paid bill has no credit: the renewal would bill the full price
+    perform public.zella_platform_alert('prepaid_paid_full_renewal', 'Paid early bill, full renewal invoice: refund or void the renewal invoice',
+      'the credit could not be re-created', 'urgent', b.business_id, 'prepaid_paid_full_renewal:' || b.id);
   elsif r.kind = 'prepay_draft_delete' then
     if b.status = 'failed' and b.invoice_state = 'draft' then
       update public.prepaid_bills set invoice_state = 'open', updated_at = now() where id = b.id;
@@ -469,6 +500,7 @@ create or replace function public.zella_stripe_failed_prepay_item(r public.billi
 create or replace function public.zella_stripe_failed_prepay_credit(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
 create or replace function public.zella_stripe_failed_prepay_finalize(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
 create or replace function public.zella_stripe_failed_prepay_credit_delete(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
+create or replace function public.zella_stripe_failed_prepay_credit_r(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
 create or replace function public.zella_stripe_failed_prepay_draft_delete(r public.billing_outbox) returns void language sql security definer set search_path = public as $$ select public.zella_prepaid_failed(r); $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -593,14 +625,26 @@ begin
   if p.id is null or p.stripe_invoice_id is distinct from o ->> 'id' then raise exception 'BINDING: not our early bill'; end if;
   if (o ->> 'amount_paid')::bigint is distinct from p.amount_minor then raise exception 'BINDING: early bill paid at another amount'; end if;
   if p.paid_at is not null then return; end if;   -- already recorded (a second event for the same payment)
-  update public.prepaid_bills set paid_at = now(), status = case when status in ('void', 'failed') then status else 'paid' end, updated_at = now() where id = p.id;
-  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
-  values (v_biz, 'billing.prepaid_bill_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.amount_minor, 'status_before', p.status));
-  if p.status = 'failed' then   -- a failed bill Stripe finalized after all, paid before our void: the void is not sent
+  if p.status = 'failed' then
+    -- a failed bill Stripe finalized after all, paid before our void (lead review): the payment is kept and the bill is
+    -- paid again; the void is not sent; a credit delete not sent yet is cancelled (the credit stays), otherwise the
+    -- credit is re-created (zella_prepaid_bill_advance), so the renewal is $0 and never a second charge
     update public.billing_outbox set status = 'cancelled', updated_at = now()
      where local_kind = 'prepaid_bill' and local_id = p.id and status in ('pending', 'retry_wait') and kind in ('prepay_void', 'prepay_draft_delete');
+    update public.billing_outbox set status = 'cancelled', updated_at = now()
+     where local_kind = 'prepaid_bill' and local_id = p.id and status in ('pending', 'retry_wait') and kind = 'prepay_credit_delete';
+    if found then update public.prepaid_bills set credit_status = 'placed' where id = p.id and credit_status = 'deleting'; end if;
+    update public.prepaid_bills set paid_at = now(), status = 'paid', invoice_state = 'open', updated_at = now() where id = p.id;
+    insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+    values (v_biz, 'billing.prepaid_bill_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.amount_minor, 'status_before', 'failed'));
+    perform public.zella_prepaid_bill_advance(p.id);
+    perform public.zella_prepaid_open_held(p.id);   -- the renewal already used the old credit: the period opens now
+    return;
   end if;
-  if p.status in ('void', 'failed') or (p.status = 'voiding' and p.credit_status in ('deleting', 'deleted')) then
+  update public.prepaid_bills set paid_at = now(), status = case when status = 'void' then status else 'paid' end, updated_at = now() where id = p.id;
+  insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
+  values (v_biz, 'billing.prepaid_bill_paid', 'prepaid_bill', p.id, jsonb_build_object('invoice', o ->> 'id', 'amount_minor', p.amount_minor, 'status_before', p.status));
+  if p.status = 'void' or (p.status = 'voiding' and p.credit_status in ('deleting', 'deleted')) then
     -- paid while being withdrawn and its credit already going: the money is kept, nothing is guessed; a person refunds
     -- or puts the credit back (G-23 automates the refund)
     perform public.zella_platform_alert('prepaid_paid_while_withdrawn', 'An early plan bill was paid while it was being withdrawn',
@@ -700,6 +744,7 @@ do $$ declare f text; begin
     'zella_stripe_after_prepay_credit_delete(billing_outbox)', 'zella_prepaid_failed(billing_outbox)', 'zella_stripe_failed_prepay_invoice(billing_outbox)',
     'zella_stripe_failed_prepay_item(billing_outbox)', 'zella_stripe_failed_prepay_credit(billing_outbox)', 'zella_stripe_failed_prepay_finalize(billing_outbox)',
     'zella_stripe_failed_prepay_credit_delete(billing_outbox)', 'zella_stripe_failed_prepay_draft_delete(billing_outbox)', 'zella_prepaid_fail(uuid,text)',
+    'zella_stripe_after_prepay_credit_r(billing_outbox)', 'zella_stripe_failed_prepay_credit_r(billing_outbox)',
     'zella_prepaid_credit_no_bill(prepaid_bills)', 'zella_prepaid_bill_withdraw(uuid,text)', 'zella_prepaid_subscription_trg()',
     'zella_prepaid_open_held(uuid)', 'zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)',
     'zella_stripe_grant_manual(jsonb,jsonb)', 'zella_prepaid_bill_paid(uuid,timestamp with time zone)', 'zella_prepaid_email_skip(billing_invoices)',

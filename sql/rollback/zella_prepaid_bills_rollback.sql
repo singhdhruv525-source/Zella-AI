@@ -66,6 +66,8 @@ drop function if exists public.zella_stripe_failed_prepay_credit(public.billing_
 drop function if exists public.zella_stripe_failed_prepay_finalize(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_prepay_credit_delete(public.billing_outbox);
 drop function if exists public.zella_stripe_failed_prepay_draft_delete(public.billing_outbox);
+drop function if exists public.zella_stripe_failed_prepay_credit_r(public.billing_outbox);
+drop function if exists public.zella_stripe_after_prepay_credit_r(public.billing_outbox);
 drop function if exists public.zella_prepaid_failed(public.billing_outbox);
 drop function if exists public.zella_prepaid_fail(uuid, text);
 drop function if exists public.zella_stripe_after_prepay_invoice(public.billing_outbox);
