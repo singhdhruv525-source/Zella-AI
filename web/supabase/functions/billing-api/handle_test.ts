@@ -750,6 +750,14 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   const stopped = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-003" }));
   assertEquals(stopped.status, 500);
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+  // CodeAnt on #604: the browser key missing or in the other mode stops the start before Stripe: released too
+  db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", "pk_live_handle0001");
+  calls.length = 0;
+  const closed = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-004" }));
+  Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
+  assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
 });
 
 

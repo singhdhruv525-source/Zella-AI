@@ -7,9 +7,10 @@
 --   1. zella_billing_checkout_release(checkout, reason): server only. Under the business row lock (the lock a checkout
 --      start takes), a "preparing" checkout with no Stripe session (no stripe_session_id, and no checkout_session or
 --      checkout_expire command that was tried: sending, sent, held, an attempt or a first send) becomes "failed"; its
---      commands still queued (pending, retry_wait) are cancelled; a billing.checkout_released audit row keeps the
---      reason (consent_mismatch, interrupted or stale). Setup commands already sent (customer, product, prices) are
---      kept as they are: they bill no one and the next checkout reuses them. Answers released, kept or not_found.
+--      own session commands still queued are cancelled; a billing.checkout_released audit row keeps the reason
+--      (consent_mismatch, interrupted or stale). Setup commands (customer, product, prices), sent or queued, are kept
+--      as they are: they bill no one, their keys are the business's, and the next checkout reuses those rows. Its
+--      commands are locked first, so a worker's claim and a release never cross. Answers released, kept or not_found.
 --   2. zella_billing_checkout_sweep_preparing(limit): server only. Releases (reason stale) "preparing" checkouts
 --      untouched for over an hour, oldest first, at most the batch (1 to 200, default 50). The billing worker runs it
 --      each time (web/supabase/functions/_shared/billingWorker.ts), so the database-scheduled worker job does it (ARC-5).
@@ -33,7 +34,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "6e704df88c6e441deb940145eee8ac44",
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
                             "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
@@ -57,14 +58,19 @@ begin
   perform 1 from public.businesses where id = v_biz for update;
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
+  -- its commands locked too: a worker's claim (FOR UPDATE SKIP LOCKED) either finished first, and is seen below, or
+  -- skips them until this commits; never a session sent after the check (CodeAnt on #604)
+  perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = c.id for update;
   -- a session command that was tried may have made a session at Stripe: the hold stays (fails closed)
   if exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = c.id
                and o.kind in ('checkout_session', 'checkout_expire')
                and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)) then
     return 'kept';
   end if;
+  -- only this checkout's own session commands are cancelled; the business's setup commands (customer, product, prices)
+  -- keep their keys and stay sendable, since the next checkout gets those very rows back (zella_billing_outbox_add)
   update public.billing_outbox set status = 'cancelled', updated_at = now()
-   where local_kind = 'checkout' and local_id = c.id and status in ('pending', 'retry_wait');
+   where local_kind = 'checkout' and local_id = c.id and kind in ('checkout_session', 'checkout_expire') and status in ('pending', 'retry_wait');
   update public.billing_checkouts set status = 'failed', updated_at = now() where id = c.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (c.business_id, null, 'billing.checkout_released', 'billing_checkout', c.id, jsonb_build_object('status', 'preparing'),
@@ -90,7 +96,7 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "6e704df88c6e441deb940145eee8ac44",
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
                            "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
 begin
   for s in select jsonb_object_keys(made) loop

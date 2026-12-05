@@ -14,7 +14,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "6e704df88c6e441deb940145eee8ac44",
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
                            "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
 begin
   for s in select jsonb_object_keys(made) loop

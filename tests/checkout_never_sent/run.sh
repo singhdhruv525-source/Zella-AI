@@ -63,10 +63,16 @@ cmd() {   # <checkout> <kind> <status> <attempts>
 st() { q "select status from public.billing_checkouts where id = '$1'"; }
 rel() { q "select public.zella_billing_checkout_release('$1', '$2')"; }
 
-# a consent mismatch before anything was sent: released, its queued commands cancelled, audited, plan free
-C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0
-[ "$(rel "$C1" consent_mismatch)/$(st "$C1")" = "released/failed" ] && [ "$(q "select string_agg(status, ',') from public.billing_outbox where local_id = '$C1'")" = cancelled ] \
-  && ok "a checkout refused before Stripe is released: failed, its queued command cancelled" || bad "release: $(st "$C1")"
+# a consent mismatch before anything was sent: released, its own queued session command cancelled, audited, plan free.
+# A queued setup command (the business's customer) is left pending: its key is the business's, and the next checkout
+# reuses that very row (zella_billing_outbox_add returns it); cancelled, it would leave the next checkout nothing to send
+# (CodeAnt on #604)
+C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0; cmd "$C1" checkout_session pending 0
+[ "$(rel "$C1" consent_mismatch)/$(st "$C1")" = "released/failed" ] \
+  && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C1'")" = "checkout_session:cancelled,customer:pending" ] \
+  && ok "a checkout refused before Stripe is released: failed, its own session command cancelled, the business's setup command kept for the next checkout" || bad "release: $(st "$C1") $(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C1'")"
+[ "$(q "select (public.zella_billing_outbox_add(b.business_id, 'customer', 'nsent:' || '$C1' || ':customer', 'POST', '/v1/customers', '{}'::jsonb, 'checkout', gen_random_uuid())).status from (select business_id from public.billing_checkouts where id = '$C1') b")" = pending ] \
+  && ok "the next checkout gets that setup command back still sendable (pending), never a cancelled one" || bad "setup command reuse"
 [ "$(q "select new_data ->> 'reason' || ',' || (old_data ->> 'status') || ',' || (new_data ->> 'status') from public.audit_logs where action = 'billing.checkout_released' and entity_id = '$C1'")" = "consent_mismatch,preparing,failed" ] \
   && ok "the release is audited with its reason (DB-13)" || bad "audit row"
 [ "$(q "select count(*) from public.billing_checkouts where business_id = (select business_id from public.billing_checkouts where id = '$C1') and status in ('preparing', 'open', 'expiring', 'completed')")" = 0 ] \
@@ -74,7 +80,7 @@ C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0
 [ "$(rel "$C1" consent_mismatch)" = kept ] && ok "a second release changes nothing (kept)" || bad "second release"
 # a setup command already tried (a customer at Stripe) never bills anyone: the checkout is still released
 C2=$(mk two preparing '1 minute'); cmd "$C2" customer sent 1; cmd "$C2" product pending 0
-[ "$(rel "$C2" interrupted)/$(st "$C2")" = "released/failed" ] && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C2'")" = "customer:sent,product:cancelled" ] \
+[ "$(rel "$C2" interrupted)/$(st "$C2")" = "released/failed" ] && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C2'")" = "customer:sent,product:pending" ] \
   && ok "only setup commands reached Stripe (no session): released, the sent one kept as it was" || bad "setup sent: $(st "$C2")"
 # anything that may have reached Stripe as a session keeps the hold
 for s in "sending 1" "sent 1" "held 1" "retry_wait 1" "pending 1"; do
@@ -82,6 +88,14 @@ for s in "sending 1" "sent 1" "held 1" "retry_wait 1" "pending 1"; do
   [ "$(rel "$C" stale)/$(st "$C")" = "kept/preparing" ] || bad "a session command ($s) was released"
 done
 ok "a session command that was tried (sending, sent, held, or waiting to retry) keeps the hold"
+# a worker claiming the session command at the same moment (it locks the row, SKIP LOCKED, then marks it sending): the
+# release waits for that claim and then keeps the hold, never cancels a command already being sent (CodeAnt on #604)
+CR=$(mk race preparing '1 minute'); cmd "$CR" checkout_session pending 0
+"${P[@]}" -c "begin; select 1 from public.billing_outbox where local_id = '$CR' for update; select pg_sleep(2);
+  update public.billing_outbox set status = 'sending', attempts = 1, first_sent_at = now() where local_id = '$CR'; commit;" > /dev/null &
+sleep 0.7; RR=$(rel "$CR" consent_mismatch); wait
+[ "$RR/$(st "$CR")/$(q "select status from public.billing_outbox where local_id = '$CR'")" = "kept/preparing/sending" ] \
+  && ok "a release racing a worker's claim waits for it and keeps the hold (the command being sent is untouched)" || bad "race: $RR/$(st "$CR")"
 C3=$(mk session-id preparing '2 hours'); q "update public.billing_checkouts set stripe_session_id = 'cs_test_fake' where id = '$C3'" > /dev/null
 [ "$(rel "$C3" stale)/$(st "$C3")" = "kept/preparing" ] && ok "a checkout with a Stripe session id keeps the hold" || bad "session id released"
 for s in open expiring completed paid expired failed; do C=$(mk "st-$s" $s '2 hours'); [ "$(rel "$C" stale)/$(st "$C")" = "kept/$s" ] || bad "status $s changed"; done
