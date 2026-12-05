@@ -353,10 +353,15 @@ Rules that make it safe:
   says the item is already on an invoice (renewal already happened), the change waits for the next period.
 - **Auto pay turned on in the window**: an unpaid early bill is voided and its credit deleted (Stripe charges at
   renewal, D-136); a paid one stays, with its credit. **Turned off in the window**: the early bill is issued at once.
-- **Cancel at period end in the window**: void the early bill and delete its credit. A paid one is for a period
-  that never starts. **Owner, 5 Dec 2026 (Q-7):** the business gets a retention call first, and any refund is processed
-  by a Zella Voice owner from the admin dashboard. So: an urgent alert with the amount, and nothing is refunded
-  automatically (G-08).
+- **Cancel at period end in the window**, two cases:
+  - **Unpaid early bill:** void it (`prepay_void:{invoice}`) and delete its pending credit
+    (`prepay_credit_delete:{item}`). Nothing was paid, so nothing is owed back.
+  - **Paid early bill:** Stripe won't void a paid invoice, so it stays as it is, paid. Its pending credit is deleted
+    (it would otherwise land on the final pay-as-you-go invoice after the cancel, §6.9). The payment is for a period
+    that never starts, so a refund obligation is recorded: a `billing_refunds` row in status `requested` (kind
+    `plan_prepay`, the amount paid, the reason) and an urgent alert. **Owner, 5 Dec 2026 (Q-7):** the business gets a
+    retention call first, and a Zella Voice owner decides and processes any refund from the admin dashboard (A12).
+    Nothing is refunded automatically (G-08).
 - **Emails.** The early bill uses the invoice email (C1) with owner-paid words; reminders at 3 days and 1 day before
   ("Pay by {date} to keep your service on"); "Paid in advance, thank you" on payment; on the renewal date, if unpaid,
   "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice. Dates on the
