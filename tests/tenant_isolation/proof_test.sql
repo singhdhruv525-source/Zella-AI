@@ -396,5 +396,45 @@ do $$ declare b int; m int; c int; a jsonb; e text; begin
   end if;
 end $$;
 
+-- F-23 (Sev2, TEN-9, D-115, D-173): a business-app invitation must never change an existing owner's or Admin's role.
+-- An admin of A invites a suspended second owner of A as a viewer; the owner accepts by email link. Passes only on an
+-- explicit refusal (at invite or at acceptance, with a stable code) AND the owner's role unchanged; today the
+-- acceptance replaces the owner role.
+insert into auth.users (id, email, email_confirmed_at) values
+ ('7a000000-0000-4000-8000-0000000000f5', 'owner2-a@example.com', now()), ('7a000000-0000-4000-8000-0000000000f6', 'admin-a@example.com', now());
+insert into auth.identities (id, user_id, provider, email, identity_data) values
+ ('7a000000-0000-4000-8000-0000000000f7', '7a000000-0000-4000-8000-0000000000f5', 'email', 'owner2-a@example.com', '{"email":"owner2-a@example.com","email_verified":true}');
+insert into auth.sessions (id, user_id, created_at, updated_at) values ('7a000000-0000-4000-8000-0000000000f8', '7a000000-0000-4000-8000-0000000000f5', now(), now());
+insert into public.business_members (business_id, user_id, role, status) values
+ ('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000f5', 'owner', 'suspended'),
+ ('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000f6', 'admin', 'active');
+create temp table zti_f23 (step text primary key, note text) on commit drop;
+grant all on zti_f23 to authenticated;
+set local role authenticated;
+do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000f6","role":"authenticated","aal":"aal2"}', true); end $$;
+do $$ begin
+  perform public.zella_invite_staff('7a000000-0000-4000-8000-00000000000a', 'owner2-a@example.com', 'Owner two', 'viewer');
+  insert into zti_f23 values ('invite', 'saved');
+exception when others then insert into zti_f23 values ('invite', 'refused ' || sqlerrm); end $$;
+reset role;
+-- the staff-invite edge function ties a saved invitation to the account it emailed (as zella_staff_invite_finalize does)
+update public.business_invitations set status = 'sent', auth_user_id = '7a000000-0000-4000-8000-0000000000f5'
+ where business_id = '7a000000-0000-4000-8000-00000000000a' and lower(email) = 'owner2-a@example.com';
+set local role authenticated;
+do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000f5","role":"authenticated","email":"owner2-a@example.com","session_id":"7a000000-0000-4000-8000-0000000000f8","amr":[{"method":"magiclink"}]}', true); end $$;
+do $$ begin
+  insert into zti_f23 values ('accept', public.zella_accept_staff_invitations_v2()::text);
+exception when others then insert into zti_f23 values ('accept', 'refused ' || sqlerrm); end $$;
+reset role;
+do $$ declare v_role text; v_inv text; v_acc text; v_refused boolean; begin
+  select role into v_role from public.business_members where business_id = '7a000000-0000-4000-8000-00000000000a' and user_id = '7a000000-0000-4000-8000-0000000000f5';
+  select note into v_inv from zti_f23 where step = 'invite'; select note into v_acc from zti_f23 where step = 'accept';
+  v_refused := v_inv ~ '^refused (MEMBER_ROLE_PROTECTED|ALREADY_A_MEMBER)' or v_acc ~ 'MEMBER_ROLE_PROTECTED';
+  insert into zti_result values ('F-23', v_refused and v_role = 'owner',
+    case when v_role is distinct from 'owner' then 'the suspended owner''s acceptance of a viewer invitation made them ' || coalesce(v_role, 'no member') || ' (invite: ' || v_inv || ')'
+         when not v_refused then 'the owner kept the role, but no step refused the invitation (invite: ' || v_inv || '; accept: ' || coalesce(v_acc, 'none') || ')'
+         else 'refused and the owner keeps the role' end);
+end $$;
+
 select case when passed then 'PASS ' else 'KNOWN FAIL ' end || finding || ': ' || detail from zti_result order by finding;
 rollback;

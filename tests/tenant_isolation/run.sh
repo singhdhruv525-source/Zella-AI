@@ -19,7 +19,7 @@ psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop databa
 echo "$out" | grep -E '^(PASS|KNOWN FAIL)|ERROR'
 [ $code -ne 0 ] && { echo "FAIL the proof file stopped"; exit 1; }
 # every case must report: the exact inventory of findings (F-07 and F-18 have two checks), so a case that stops reporting fails
-want="F-01 F-02 F-03 F-04 F-05 F-06 F-07 F-07 F-08 F-09 F-10 F-11 F-15 F-16 F-18 F-18 F-19 F-20"
+want="F-01 F-02 F-03 F-04 F-05 F-06 F-07 F-07 F-08 F-09 F-10 F-11 F-15 F-16 F-18 F-18 F-19 F-20 F-23"
 got=$(echo "$out" | sed -nE 's/^(PASS|KNOWN FAIL) (F-[0-9]+):.*/\2/p' | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$got" = "$want" ] || { echo "FAIL the proof cases that reported ($got) are not the expected set ($want)"; exit 1; }
 open=$(echo "$out" | grep -c '^KNOWN FAIL'); echo "$(echo "$out" | grep -c '^PASS') passed, $open known failures"
