@@ -217,7 +217,12 @@ approver grants, Custom requests, catalog versions, price notices, a code turned
 ## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)
 
 `sql/zella_call_attempts_cap.sql` is built, not applied. It depends only on production (md5 checked). Each step needs
-the owner's approval (`NN-4`):
+the owner's approval (`NN-4`).
+
+**Data change approved (owner, 5 Dec 2026, `DB-5`):** on apply, saved callback settings, open callbacks and industry
+defaults above 2 are set to 2, with the old values backed up for an exact rollback and one audit row per business.
+This approves that data change as part of applying the file. Applying the file itself still needs its own approval
+(step 3).
 
 1. Deploy `owner-provision-business` and the web app from this pull request: they offer 1 or 2 tries for missed-call
    and new-lead callbacks. An older app that still sends 3 keeps working after step 3 (3 is saved as 2).
