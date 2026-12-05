@@ -39,9 +39,9 @@ history.
   by commenting `@codeant-ai: review` on the pull request (the form CodeAnt's docs give; confirm it on the first pull
   request). The owner has allowed Claude to merge once the review is clean and the tests pass ("if it needs to be
   merged you can merge"; `NN-5`). **Claude fixes every review finding itself** (owner, 25 Nov 2026), resolves the fixed
-  threads, requests a new review, and merges only when every merge condition holds: the reviewer's check a success on the
-  final head, no new comments, no unresolved threads, a clean merge state. **The last review before a merge covers the
-  final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
+  threads, requests a new review, and merges only when every merge condition holds: CodeAnt's review of the final head
+  (its chat answer to `@codeant-ai: review` counts when it comes after the latest push, D-189), no new comments, no
+  unresolved threads, a clean merge state. **The last review before a merge covers the final head** (owner, 25 Nov 2026: "make sure coderabbit review everything", which now applies to CodeAnt AI).
 - **Keep the owner posted:** while waiting on reviews or agents, check about every 10 minutes and give the owner an
   update (owner, 17 Nov 2026).
 - **Write the owner's decisions down** (`AGT-9`, owner, 24 Nov 2026): a rule or decision given in chat goes into
@@ -495,7 +495,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 Dec 2026, D-164 to D-188 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 Dec 2026, D-164 to D-189 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, not built yet); tenant isolation in every request, automation, job and webhook, tested
@@ -512,7 +512,7 @@ most often needed:
   only its own data, from a closed list, with a test for unclassified tables (F-18); the model-name check blocks new
   commits and only warns on older ones, which the owner squashes out when merging; while invitation emails are
   off, "Send again" changes nothing and says where they are turned on; no backlog feature for invitations saved
-  before launch.
+  before launch; CodeAnt's chat answer after the latest push counts as its final review.
 - **Code review moves to CodeAnt AI (owner, 5 Dec 2026, D-122):** the owner deleted the CodeRabbit organization and
   bought CodeAnt AI as the pull request reviewer. The rules from `.coderabbit.yaml` (path instructions, the
   `BACKEND_SCHEMA.md` rule, the test-database exception for live flags from #237, the legal-hold guarantees D-111 and

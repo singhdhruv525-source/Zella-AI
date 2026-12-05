@@ -3508,16 +3508,11 @@ Knowledge, Automations, Reports, Team, Settings.
 
 ### 23.1g Decided by the owner (5 Dec 2026)
 
-| ID | Decision | Applied in |
-|---|---|---|
-| D-122 | **Code review by CodeAnt AI.** The owner deleted the CodeRabbit organization and bought CodeAnt AI (a GitHub app) as the pull request reviewer. Its review rules live in the repository (`.codeant/review.json`, carried over from `.coderabbit.yaml`, which stays unused until the owner asks to remove it). CodeAnt AI receives repository code and pull request text only, never customer data or secrets; it is listed in §39 and assessed in `docs/admin/CODEANT_ASSESSMENT.md` | `VEN-6`, `PRV-8`, `PRV-10`, `NN-5`, §39 |
-
-### 23.1g Decided by the owner (5 Dec 2026, recorded with the decision log)
-
 The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
 |---|---|---|
+| D-122 | **Code review by CodeAnt AI.** The owner deleted the CodeRabbit organization and bought CodeAnt AI (a GitHub app) as the pull request reviewer. Its review rules live in the repository (`.codeant/review.json`, carried over from `.coderabbit.yaml`, which stays unused until the owner asks to remove it). CodeAnt AI receives repository code and pull request text only, never customer data or secrets; it is listed in §39 and assessed in `docs/admin/CODEANT_ASSESSMENT.md` | `VEN-6`, `PRV-8`, `PRV-10`, `NN-5`, §39 |
 | D-164 | The design rule is the current `docs/DESIGN_SYSTEM.md`. Mock-ups are built from the app's real components and shell, never hand-made layouts. | `docs/DESIGN_SYSTEM.md` |
 | D-165 | The business CRM is designed per industry through configuration (`BIZ-4`, `BIZ-10`), each industry's look following the design system; the owner approves 28 mock-ups, one per industry; all 28 industries; after the admin dashboard (D-148). | §22 |
 | D-166 | A callback can't link to another business's call: a composite foreign key on (business_id, call_id) plus a check in the function that writes callbacks (`TEN-5`). Not built yet; its own migration. | §6.4 |
@@ -3543,6 +3538,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-186 | The model-name check (#279) blocks every new commit that contains an AI model name; commits dated before the cutoff, which can't be rewritten, get only a warning, and the owner squash-merges and removes the old line so it never reaches main (`REL-11`). | §21 |
 | D-187 | While invitation emails are off, "Send again" extends and changes nothing; it shows a pop-up saying emails are off and where Zella Voice turns them on (never automatically). Refines D-145; built in #704. | REQ-LC-06, `ARC-8` |
 | D-188 | No backlog feature for invitations saved before launch; the owner turns everything on once production is complete. | REQ-LC-06 |
+| D-189 | CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push; its findings are fixed or answered like review findings. | process |
 
 ### 23.3 Rulebook alignment
 

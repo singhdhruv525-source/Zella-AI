@@ -90,77 +90,77 @@ Not found (no record anywhere).
 | [D-69](#d-69) | 4 Dec 2026 | Decided | Nova automation cap | main (merged), ARCHITECTURE §17.3 |
 | [D-70](#d-70) | 4 Dec 2026 | Decided | Industry packs | main (merged), ARCHITECTURE §17.3 |
 | [D-71](#d-71) | 4 Dec 2026 | Decided | Add-on costs in the margin view | main (merged), ARCHITECTURE §17.3 |
-| [D-72](#d-72) | 4 Dec 2026 | Decided | Who sees costs | main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (open) |
+| [D-72](#d-72) | 4 Dec 2026 | Decided | Who sees costs | main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (merged) |
 | [D-73](#d-73) | 4 Dec 2026 | Open | Bills | open question (ARCHITECTURE §23.2) |
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
-| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
+| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
 | [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
 | [D-80](#d-80) | 4 Dec 2026 | Decided | Two Zella Voice owners | main (merged); code [#247](https://github.com/singhdhruv525-source/Zella-AI/pull/247) (merged) |
 | [D-81](#d-81) | 4 Dec 2026 | Decided | Emergency when passing calls to a person is off | main (merged); email [#248](https://github.com/singhdhruv525-source/Zella-AI/pull/248) (merged) |
 | [D-82](#d-82) | 4 Dec 2026 | Decided | Phone designs start from UXKIN | main (merged), ARCHITECTURE REQ-MOB-18 |
-| [D-83](#d-83) | 4 Dec 2026 | Decided | Emergency outside transfer hours with passing calls on | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-84](#d-84) | 4 Dec 2026 | Decided | Business data exports | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-85](#d-85) | 4 Dec 2026 | Decided | Plan costs in admin | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-86](#d-86) | 4 Dec 2026 | Decided | Billing history inside a business | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-87](#d-87) | 4 Dec 2026 | Decided | Google Business Profile sign-in | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
-| [D-88](#d-88) | 4 Dec 2026 | Decided (approval step superseded by D-175) | Who receives a business export | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-89](#d-89) | 4 Dec 2026 | Decided | Reusing a released phone number | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
-| [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
-| [D-91](#d-91) | 4 Dec 2026 | Decided | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-93](#d-93) | 4 Dec 2026 | Decided | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open, draft); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
-| [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) |
-| [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open, draft) |
-| [D-96](#d-96) | 5 Dec 2026 | Decided | Where the AI model name may be shown | [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open, draft) |
-| [D-97](#d-97) | 5 Dec 2026 | Decided | How a port-out starts (PO1) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-98](#d-98) | 5 Dec 2026 | Decided | Port-out PIN (PO2, PO3) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-99](#d-99) | 5 Dec 2026 | Decided | Port-out response time (PO4) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-100](#d-100) | 5 Dec 2026 | Decided | Unpaid bills never block a port-out (PO5) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-101](#d-101) | 5 Dec 2026 | Decided | Porting out the last number (PO6) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-102](#d-102) | 5 Dec 2026 | Decided | Numbers after cancellation (PO7) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft) |
-| [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open, draft) |
-| [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open, draft) |
-| [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open, draft) |
-| [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open, draft) |
+| [D-83](#d-83) | 4 Dec 2026 | Decided | Emergency outside transfer hours with passing calls on | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-84](#d-84) | 4 Dec 2026 | Decided | Business data exports | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-85](#d-85) | 4 Dec 2026 | Decided | Plan costs in admin | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-86](#d-86) | 4 Dec 2026 | Decided | Billing history inside a business | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-87](#d-87) | 4 Dec 2026 | Decided | Google Business Profile sign-in | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
+| [D-88](#d-88) | 4 Dec 2026 | Decided (approval step superseded by D-175) | Who receives a business export | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-89](#d-89) | 4 Dec 2026 | Decided | Reusing a released phone number | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
+| [D-90](#d-90) | 4 Dec 2026 | Decided | Google sign-in details | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open) |
+| [D-91](#d-91) | 4 Dec 2026 | Decided | Who assigns work | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-92](#d-92) | 4 Dec 2026 | Decided (extended by D-176, D-177) | Export download link | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-93](#d-93) | 4 Dec 2026 | Decided | Actions promised in emails | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
+| [D-94](#d-94) | 5 Dec 2026 | Decided | Costs hidden from businesses | [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open) |
+| [D-95](#d-95) | 5 Dec 2026 | Decided | One callback per failed transfer | [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open) |
+| [D-96](#d-96) | 5 Dec 2026 | Decided | Where the AI model name may be shown | [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open) |
+| [D-97](#d-97) | 5 Dec 2026 | Decided | How a port-out starts (PO1) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-98](#d-98) | 5 Dec 2026 | Decided | Port-out PIN (PO2, PO3) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-99](#d-99) | 5 Dec 2026 | Decided | Port-out response time (PO4) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-100](#d-100) | 5 Dec 2026 | Decided | Unpaid bills never block a port-out (PO5) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-101](#d-101) | 5 Dec 2026 | Decided | Porting out the last number (PO6) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-102](#d-102) | 5 Dec 2026 | Decided | Numbers after cancellation (PO7) | [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open) |
+| [D-103](#d-103) | 5 Dec 2026 | Decided | At most 2 call attempts per sequence (PL2) | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
+| [D-104](#d-104) | 5 Dec 2026 | Decided | At most 1 check-in per visit (PL7) | [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open) |
+| [D-105](#d-105) | 5 Dec 2026 | Decided | Calls at the same time come from the plan (PL3) | [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open) |
+| [D-106](#d-106) | 5 Dec 2026 | Decided | Auto-reload cap comes from the plan (PL4) | [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open) |
 | [D-107](#d-107) | 5 Dec 2026 | Decided | Plain apology when the receptionist can't be synced | [#291](https://github.com/singhdhruv525-source/Zella-AI/pull/291) (open) |
-| [D-108](#d-108) | 5 Dec 2026 | Decided | The one callback when an emergency transfer fails late | [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open, draft) |
-| [D-109](#d-109) | 5 Dec 2026 | Decided | Background work verifies the business from the stored record | [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open, draft) |
+| [D-108](#d-108) | 5 Dec 2026 | Decided | The one callback when an emergency transfer fails late | [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open) |
+| [D-109](#d-109) | 5 Dec 2026 | Decided | Background work verifies the business from the stored record | [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open) |
 | [D-110](#d-110) | 5 Dec 2026 | Decided | Emergency email queued while email was off | [#288](https://github.com/singhdhruv525-source/Zella-AI/pull/288) (open) |
-| [D-111](#d-111) | 5 Dec 2026 | Decided | Legal hold and a Vapi deletion already in flight | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open) |
-| [D-112](#d-112) | 5 Dec 2026 | Decided | No read-only stage for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (plan; built as R12) |
-| [D-113](#d-113) | 5 Dec 2026 | Decided | Invitation emails switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-114](#d-114) | 5 Dec 2026 | Decided | When a number release request expires | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-115](#d-115) | 5 Dec 2026 | Decided (admin path superseded by D-173) | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-116](#d-116) | 5 Dec 2026 | Decided | Changing plan from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-117](#d-117) | 5 Dec 2026 | Decided (narrowed by D-163) | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-118](#d-118) | 5 Dec 2026 | Decided | Who retries a stuck call deletion | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open) |
+| [D-111](#d-111) | 5 Dec 2026 | Decided | Legal hold and a Vapi deletion already in flight | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged) |
+| [D-112](#d-112) | 5 Dec 2026 | Decided | No read-only stage for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (plan; built as R12) |
+| [D-113](#d-113) | 5 Dec 2026 | Decided | Invitation emails switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-114](#d-114) | 5 Dec 2026 | Decided | When a number release request expires | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-115](#d-115) | 5 Dec 2026 | Decided (admin path superseded by D-173) | Role changes from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-116](#d-116) | 5 Dec 2026 | Decided | Changing plan from the admin business page | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-117](#d-117) | 5 Dec 2026 | Decided (narrowed by D-163) | Overlapping closed days | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-118](#d-118) | 5 Dec 2026 | Decided | Who retries a stuck call deletion | [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged) |
 | [D-119](#d-119) | 5 Dec 2026 | Decided | Rollback of a security rule needs an owner's approval | [#358](https://github.com/singhdhruv525-source/Zella-AI/pull/358) (open), [#491](https://github.com/singhdhruv525-source/Zella-AI/pull/491) (open) |
 | [D-120](#d-120) | 5 Dec 2026 | Decided | Calendar sync verifies an event before changing it | [#605](https://github.com/singhdhruv525-source/Zella-AI/pull/605) (open) |
 | [D-121](#d-121) | 5 Dec 2026 | Decided | A checkout that never reached Stripe releases the plan | [#604](https://github.com/singhdhruv525-source/Zella-AI/pull/604) (open) |
-| [D-122](#d-122) | 5 Dec 2026 | Decided | CodeAnt AI replaces CodeRabbit | [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (open) |
-| [D-123](#d-123) | 5 Dec 2026 | Decided | How a failed payment stops service | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12) |
-| [D-124](#d-124) | 5 Dec 2026 | Decided | Writes refused while unpaid | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12) |
-| [D-125](#d-125) | 5 Dec 2026 | Decided | Payment stop behind a live switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12) |
-| [D-126](#d-126) | 5 Dec 2026 | Decided | Fallback number is mandatory | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12c) |
+| [D-122](#d-122) | 5 Dec 2026 | Decided | CodeAnt AI replaces CodeRabbit | [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (merged) |
+| [D-123](#d-123) | 5 Dec 2026 | Decided | How a failed payment stops service | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-124](#d-124) | 5 Dec 2026 | Decided | Writes refused while unpaid | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-125](#d-125) | 5 Dec 2026 | Decided | Payment stop behind a live switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
+| [D-126](#d-126) | 5 Dec 2026 | Decided | Fallback number is mandatory | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c) |
 | [D-127](#d-127) | 5 Dec 2026 | Decided | Returning a released number at the plan's number limit | [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
-| [D-128](#d-128) | 5 Dec 2026 | Decided | Linking a message from an unrecognized caller | [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (open) (records it; build is its own PR) |
+| [D-128](#d-128) | 5 Dec 2026 | Decided | Linking a message from an unrecognized caller | [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (merged) (records it; build is its own PR) |
 | [D-129](#d-129) | 5 Dec 2026 | Decided | Reminder emails and texts retry like follow-ups | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (open) |
 | [D-130](#d-130) | n/a | Not used | Never used | none |
-| [D-131](#d-131) | 5 Dec 2026 | Decided | Fallback number enforced by the database | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
-| [D-132](#d-132) | 5 Dec 2026 | Decided | What stays allowed while stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12b) |
+| [D-131](#d-131) | 5 Dec 2026 | Decided | Fallback number enforced by the database | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-132](#d-132) | 5 Dec 2026 | Decided | What stays allowed while stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12b) |
 | [D-133](#d-133) | 5 Dec 2026 | Decided | Ending support access and reads in flight | [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
 | [D-134](#d-134) | 5 Dec 2026 | Decided (being recorded) | Sample data in the release rehearsal | branch stacked on [#284](https://github.com/singhdhruv525-source/Zella-AI/pull/284) (open), being recorded by another agent |
 | [D-135](#d-135) | 5 Dec 2026 | Decided | Erasing a customer clears the "why they left" note | being built on top of [#680](https://github.com/singhdhruv525-source/Zella-AI/pull/680) (open) |
-| [D-136](#d-136) | 5 Dec 2026 | Decided | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
+| [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
 | [D-137](#d-137) | 5 Dec 2026 | Decided | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
 | [D-138](#d-138) | 5 Dec 2026 | Decided | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
 | [D-139](#d-139) | 5 Dec 2026 | Decided | Erasing a customer removes everything | not built yet |
 | [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
-| [D-142](#d-142) | 5 Dec 2026 | Decided | Service keeps running during Stripe's charge window | not built; payments PR |
+| [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
 | [D-143](#d-143) | 5 Dec 2026 | Decided | Plan change inside the 7 days before renewal | not built; payments PR |
 | [D-144](#d-144) | 5 Dec 2026 | Decided | Upgrade after the next bill was paid early | not built; payments PR |
 | [D-145](#d-145) | 5 Dec 2026 | Decided | Business invitation switch until launch | not built yet |
@@ -168,20 +168,20 @@ Not found (no record anywhere).
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
 | [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
-| [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
-| [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
+| [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
+| [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-152](#d-152) | 5 Dec 2026 | Decided | What staff see while a business is paused for payment | not built yet |
 | [D-153](#d-153) | 5 Dec 2026 | Decided | Turning automatic payment back on while paused | not built; payments PR |
 | [D-154](#d-154) | 5 Dec 2026 | Decided | Goodwill grace period for a paused business | not built yet |
 | [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
 | [D-156](#d-156) | 5 Dec 2026 | Decided | Number purchase approval shows cost and plan room | plan room in [#688](https://github.com/singhdhruv525-source/Zella-AI/pull/688) (open); cost in a follow-up PR, not built |
-| [D-157](#d-157) | 5 Dec 2026 | Decided | Closed days overlap rule | not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
+| [D-157](#d-157) | 5 Dec 2026 | Decided | Closed days overlap rule | not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-158](#d-158) | 5 Dec 2026 | Superseded | Owner told when a Zella Voice admin changes closed days | not built yet |
 | [D-159](#d-159) | 5 Dec 2026 | Decided (refined by D-161) | Admin-started upgrade confirmed by the business owner | not built yet |
 | [D-160](#d-160) | 5 Dec 2026 | Decided | Downgrades only by the business owner, from the next period | not built yet |
 | [D-161](#d-161) | 5 Dec 2026 | Decided | Admin-started upgrades only on the business's request, paid at once | not built yet |
 | [D-162](#d-162) | 5 Dec 2026 | Decided | Downgrade over the new plan's limits | not built yet |
-| [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) |
+| [D-163](#d-163) | 5 Dec 2026 | Decided | Closed days are set only by the business owner | not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-164](#d-164) | 5 Dec 2026 | Decided | The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components | working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open) |
 | [D-165](#d-165) | 5 Dec 2026 | Decided | Industry-based CRM design, 28 mock-ups | not started (after the admin dashboard) |
 | [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | not built yet; its own migration PR |
@@ -192,7 +192,7 @@ Not found (no record anywhere).
 | [D-171](#d-171) | 5 Dec 2026 | Decided | Main asks CodeAnt to review every changed head | working process |
 | [D-172](#d-172) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin changes a member's role | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
 | [D-173](#d-173) | 5 Dec 2026 | Decided | Zella Voice admins set roles up to Manager only | [#697](https://github.com/singhdhruv525-source/Zella-AI/pull/697) (open) |
-| [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)), being built |
+| [D-174](#d-174) | 5 Dec 2026 | Decided | R8 v2 staff invitations mock-up approved | R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built |
 | [D-175](#d-175) | 5 Dec 2026 | Decided | Exports need no Zella Voice approval | being built (D-170) |
 | [D-176](#d-176) | 5 Dec 2026 | Decided | Final export prepared on cancelling | being built (D-170) |
 | [D-177](#d-177) | 5 Dec 2026 | Decided | Opening an export in the CRM; what it holds | being built (D-170) |
@@ -207,6 +207,7 @@ Not found (no record anywhere).
 | [D-186](#d-186) | 5 Dec 2026 | Decided | The model-name check blocks new commits only | [#279](https://github.com/singhdhruv525-source/Zella-AI/pull/279) (open) |
 | [D-187](#d-187) | 5 Dec 2026 | Decided | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
+| [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
 
 ## Each decision
 
@@ -496,7 +497,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-72
 
-**Who sees costs.** Only the two Zella Voice owners, everywhere, never delegated approvers. Extended by D-85 and D-94. _(4 Dec 2026; Decided; main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (open))_
+**Who sees costs.** Only the two Zella Voice owners, everywhere, never delegated approvers. Extended by D-85 and D-94. _(4 Dec 2026; Decided; main (merged) (records it); code on [#227](https://github.com/singhdhruv525-source/Zella-AI/pull/227) (merged))_
 
 ### D-73
 
@@ -512,7 +513,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-76
 
-**What callers hear while service is stopped for non-payment.** The call is forwarded to the business's own number, through the path the call gate already has (R12). Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**What callers hear while service is stopped for non-payment.** The call is forwarded to the business's own number, through the path the call gate already has (R12). Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-77
 
@@ -540,99 +541,99 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-83
 
-**Emergency outside transfer hours with passing calls on.** The AI still tries the on-call person. If nobody answers, the business gets the emergency alert email, the pop-up and one callback. With passing calls off, D-81 applies. _(4 Dec 2026; Decided; rules: AI-4, AI-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Emergency outside transfer hours with passing calls on.** The AI still tries the on-call person. If nobody answers, the business gets the emergency alert email, the pop-up and one callback. With passing calls off, D-81 applies. _(4 Dec 2026; Decided; rules: AI-4, AI-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-84
 
-**Business data exports.** A business's own export includes everything, in sensitive industries too: call summaries and notes always, transcripts and recordings when its plan includes them. Zella Voice staff can never open it. Every export is audited. The export worker still needs a code change. _(4 Dec 2026; Decided; rules: PRV-3, PRV-5; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Business data exports.** A business's own export includes everything, in sensitive industries too: call summaries and notes always, transcripts and recordings when its plan includes them. Zella Voice staff can never open it. Every export is audited. The export worker still needs a code change. _(4 Dec 2026; Decided; rules: PRV-3, PRV-5; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-85
 
-**Plan costs in admin.** Plan-save records holding prices and Zella Voice costs are visible on the admin side only to the two Zella Voice owners. Extends D-72. _(4 Dec 2026; Decided; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Plan costs in admin.** Plan-save records holding prices and Zella Voice costs are visible on the admin side only to the two Zella Voice owners. Extends D-72. _(4 Dec 2026; Decided; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-86
 
-**Billing history inside a business.** Billing audit records (refunds, disputes, plan changes) are hidden from a business's staff and viewers; owners, admins and managers see them. _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Billing history inside a business.** Billing audit records (refunds, disputes, plan changes) are hidden from a business's staff and viewers; owners, admins and managers see them. _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-87
 
-**Google Business Profile sign-in.** Build the Google sign-in now, as its own pull request with a plan first for the owner's approval (plan approved 4 Dec 2026). A business's Google Business Profile is linked only by the business owner signing in to Google; the location comes from Google's list; one business per location; the refresh token only in Vault; the shared Zella Voice Google login is retired. Reviews stay off until it is done. #259 records the first part and #267 the second, as two different D-87 rows. _(4 Dec 2026; Decided; rules: NN-1, TEN-4, TEN-11, SEC-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
+**Google Business Profile sign-in.** Build the Google sign-in now, as its own pull request with a plan first for the owner's approval (plan approved 4 Dec 2026). A business's Google Business Profile is linked only by the business owner signing in to Google; the location comes from Google's list; one business per location; the refresh token only in Vault; the shared Zella Voice Google login is retired. Reviews stay off until it is done. #259 records the first part and #267 the second, as two different D-87 rows. _(4 Dec 2026; Decided; rules: NN-1, TEN-4, TEN-11, SEC-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open), [#268](https://github.com/singhdhruv525-source/Zella-AI/pull/268) (open), [#270](https://github.com/singhdhruv525-source/Zella-AI/pull/270) (open), [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
 
 ### D-88
 
-**Who receives a business export.** A Zella Voice owner may approve that an export runs but never opens or downloads it. Only the business owner who asked gets it, by a secure expiring email link, then sees "Your export has been mailed." Only the business owner can ask for an export. Not built yet. D-175 removes the Zella Voice approval step; D-176 and D-177 add the cancellation export and opening it in the CRM. _(4 Dec 2026; Decided (approval step superseded by D-175); rules: PRV-3, SEC-18, TEN-6; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Who receives a business export.** A Zella Voice owner may approve that an export runs but never opens or downloads it. Only the business owner who asked gets it, by a secure expiring email link, then sees "Your export has been mailed." Only the business owner can ask for an export. Not built yet. D-175 removes the Zella Voice approval step; D-176 and D-177 add the cancellation export and opening it in the CRM. _(4 Dec 2026; Decided (approval step superseded by D-175); rules: PRV-3, SEC-18, TEN-6; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-89
 
-**Reusing a released phone number.** A released number goes to a different business only with a Zella Voice owner's approval, through the number move (consent, approval, 24 hour hold). Back to the same business needs no approval. _(4 Dec 2026; Decided; rules: COM-11, NN-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open))_
+**Reusing a released phone number.** A released number goes to a different business only with a Zella Voice owner's approval, through the number move (consent, approval, 24 hour hold). Back to the same business needs no approval. _(4 Dec 2026; Decided; rules: COM-11, NN-1; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open))_
 
 ### D-90
 
-**Google sign-in details.** Only the business owner connects, changes or disconnects Google; the Google user must manage a verified profile; one profile per business (per location later); approved but unposted replies wait while disconnected, post only to the same profile, and after 7 days show "Not posted: Google was disconnected". The broader permission is accepted, used only to read and post approved replies. _(4 Dec 2026; Decided; rules: TEN-9, AI-18; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
+**Google sign-in details.** Only the business owner connects, changes or disconnects Google; the Google user must manage a verified profile; one profile per business (per location later); approved but unposted replies wait while disconnected, post only to the same profile, and after 7 days show "Not posted: Google was disconnected". The broader permission is accepted, used only to read and post approved replies. _(4 Dec 2026; Decided; rules: TEN-9, AI-18; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); built in [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) to [#271](https://github.com/singhdhruv525-source/Zella-AI/pull/271) (open))_
 
 ### D-91
 
-**Who assigns work.** Staff can never assign or claim any record or job. Only managers, admins and owners assign work; staff still work on and close what is assigned to them. _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_
+**Who assigns work.** Staff can never assign or claim any record or job. Only managers, admins and owners assign work; staff still work on and close what is assigned to them. _(4 Dec 2026; Decided; rules: TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_
 
 ### D-92
 
-**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_ Owner's words: "No extra signin" (4 Dec 2026).
+**Export download link.** One-click link with no extra sign-in, opening a Zella Voice page with one "Download your export" button (so mail scanners can't download it); valid 7 days, one business and one export, stored only as a hash; removed from the stored copy of the email; each download audited. _(4 Dec 2026; Decided (extended by D-176, D-177); rules: SEC-16, SEC-20; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "No extra signin" (4 Dec 2026).
 
 ### D-93
 
-**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. _(4 Dec 2026; Decided; rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open, draft); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
+**Actions promised in emails.** The business owner and admins may end a Zella Voice support access grant, stop a number move until Zella Voice completes it (new consent to try again), and ask for a failed texting registration to be resubmitted (by hand). Impersonation is not built now. _(4 Dec 2026; Decided; rules: SUP-2, COM-10; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open); plan [#273](https://github.com/singhdhruv525-source/Zella-AI/pull/273) (open); support access [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open))_
 
 ### D-94
 
-**Costs hidden from businesses.** Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business; owners see their own plan and price in Billing. _(5 Dec 2026; Decided; rules: NN-1, TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft))_ Owner's words: "Why buisness owner will see zella voice cost and profit on their plan" (5 Dec 2026).
+**Costs hidden from businesses.** Business owners never see Zella Voice's costs or profit. Plan-save records holding them are hidden from every member of the business; owners see their own plan and price in Billing. _(5 Dec 2026; Decided; rules: NN-1, TEN-9; [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open))_ Owner's words: "Why buisness owner will see zella voice cost and profit on their plan" (5 Dec 2026).
 
 ### D-95
 
-**One callback per failed transfer.** A refused or failed transfer creates exactly one callback for that call, never two: urgent, keeping an emergency's words, with the other reason added to its note. _(5 Dec 2026; Decided; rules: AI-20; [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open, draft))_ Owner's words: "It should only create 1" (5 Dec 2026).
+**One callback per failed transfer.** A refused or failed transfer creates exactly one callback for that call, never two: urgent, keeping an emergency's words, with the other reason added to its note. _(5 Dec 2026; Decided; rules: AI-20; [#278](https://github.com/singhdhruv525-source/Zella-AI/pull/278) (open))_ Owner's words: "It should only create 1" (5 Dec 2026).
 
 ### D-96
 
-**Where the AI model name may be shown.** Only to Zella Voice platform admins (AI and phone > Receptionists; Security and abuse). Never in the business CRM, the business app, or to callers and customers. _(5 Dec 2026; Decided; rules: AI-19, REL-11; [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open, draft))_ Owner's words: "Admin cab see that not buisness crm and app" (5 Dec 2026).
+**Where the AI model name may be shown.** Only to Zella Voice platform admins (AI and phone > Receptionists; Security and abuse). Never in the business CRM, the business app, or to callers and customers. _(5 Dec 2026; Decided; rules: AI-19, REL-11; [#281](https://github.com/singhdhruv525-source/Zella-AI/pull/281) (open))_ Owner's words: "Admin cab see that not buisness crm and app" (5 Dec 2026).
 
 ### D-97
 
-**How a port-out starts (PO1).** The business requests a port-out in its CRM; it reaches the admin dashboard; Zella Voice support calls the business from a number in its records to verify and ask the reason, or emails the owner a signed one-time link (Confirm or "This wasn't me"); only then is it accepted. A carrier request with no accepted request is rejected 4 hours before Telnyx's deadline. Every step audited. _(5 Dec 2026; Decided; rules: COM-11, SEC-18, SEC-20; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_ Owner's words: "From admin dashboard if any buisness ask to port out that number that has been built or not" (5 Dec 2026).
+**How a port-out starts (PO1).** The business requests a port-out in its CRM; it reaches the admin dashboard; Zella Voice support calls the business from a number in its records to verify and ask the reason, or emails the owner a signed one-time link (Confirm or "This wasn't me"); only then is it accepted. A carrier request with no accepted request is rejected 4 hours before Telnyx's deadline. Every step audited. _(5 Dec 2026; Decided; rules: COM-11, SEC-18, SEC-20; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_ Owner's words: "From admin dashboard if any buisness ask to port out that number that has been built or not" (5 Dec 2026).
 
 ### D-98
 
-**Port-out PIN (PO2, PO3).** Only the business owner sees the PIN, once; stored only as a hash; a lost PIN means a new one; one PIN per number, never shared across businesses. _(5 Dec 2026; Decided; rules: NN-1, SEC-1; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_
+**Port-out PIN (PO2, PO3).** Only the business owner sees the PIN, once; stored only as a hash; a lost PIN means a new one; one PIN per number, never shared across businesses. _(5 Dec 2026; Decided; rules: NN-1, SEC-1; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-99
 
-**Port-out response time (PO4).** A genuine request is approved within 4 business hours; Zella Voice never waits for Telnyx to approve on silence. _(5 Dec 2026; Decided; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_
+**Port-out response time (PO4).** A genuine request is approved within 4 business hours; Zella Voice never waits for Telnyx to approve on silence. _(5 Dec 2026; Decided; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-100
 
-**Unpaid bills never block a port-out (PO5).** The balance stays owed and is collected separately; the approver sees it as information only. _(5 Dec 2026; Decided; rules: BIL-6; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_
+**Unpaid bills never block a port-out (PO5).** The balance stays owed and is collected separately; the approver sees it as information only. _(5 Dec 2026; Decided; rules: BIL-6; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-101
 
-**Porting out the last number (PO6).** It cancels the Zella Voice plan through the normal cancellation path, at the end of the paid period, with no refund; the owner is notified. _(5 Dec 2026; Decided; rules: SUP-5; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_
+**Porting out the last number (PO6).** It cancels the Zella Voice plan through the normal cancellation path, at the end of the paid period, with no refund; the owner is notified. _(5 Dec 2026; Decided; rules: SUP-5; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-102
 
-**Numbers after cancellation (PO7).** When the cancellation takes effect (end of the paid period), the numbers are released at once and only records are kept. The business is warned to port out first. A port-out in progress holds the number; a rejected port-out keeps it 7 days. Replaces the 30-day release (REQ-BIL-50). _(5 Dec 2026; Decided; rules: PRV-4, COM-11; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft))_
+**Numbers after cancellation (PO7).** When the cancellation takes effect (end of the paid period), the numbers are released at once and only records are kept. The business is warned to port out first. A port-out in progress holds the number; a rejected port-out keeps it 7 days. Replaces the 30-day release (REQ-BIL-50). _(5 Dec 2026; Decided; rules: PRV-4, COM-11; [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open))_
 
 ### D-103
 
-**At most 2 call attempts per sequence (PL2).** For every business, now. The choice of 3 tries is removed; saved values above 2 become 2, backed up, with an audit row per business (data change approved). _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open, draft))_ Owner's words: "Callbacks allow 3 attempts; your rule says at most 2" (owner relaying the conflict, 5 Dec 2026).
+**At most 2 call attempts per sequence (PL2).** For every business, now. The choice of 3 tries is removed; saved values above 2 become 2, backed up, with an audit row per business (data change approved). _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open))_ Owner's words: "Callbacks allow 3 attempts; your rule says at most 2" (owner relaying the conflict, 5 Dec 2026).
 
 ### D-104
 
-**At most 1 check-in per visit (PL7).** For every business; the "after every visit" choice is removed. A saved value stays but has no effect. _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open, draft))_
+**At most 1 check-in per visit (PL7).** For every business; the "after every visit" choice is removed. A saved value stays but has no effect. _(5 Dec 2026; Decided; rules: COM-4, DB-5; [#285](https://github.com/singhdhruv525-source/Zella-AI/pull/285) (open))_
 
 ### D-105
 
-**Calls at the same time come from the plan (PL3).** Core 2, Nova 5, Apex 10; Custom set per business (20 until a Zella Voice owner sets it). Businesses without one of these tiers keep 10 until the price list v11 is applied. _(5 Dec 2026; Decided; rules: BIL-8; [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open, draft))_
+**Calls at the same time come from the plan (PL3).** Core 2, Nova 5, Apex 10; Custom set per business (20 until a Zella Voice owner sets it). Businesses without one of these tiers keep 10 until the price list v11 is applied. _(5 Dec 2026; Decided; rules: BIL-8; [#287](https://github.com/singhdhruv525-source/Zella-AI/pull/287) (open))_
 
 ### D-106
 
-**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open, draft))_
+**Auto-reload cap comes from the plan (PL4).** $100 Core, $300 Nova, $600 Apex; only a Zella Voice owner raises it for one business, audited. Saved higher limits are not rewritten. _(5 Dec 2026; Decided; rules: BIL-5, BIL-8; [#289](https://github.com/singhdhruv525-source/Zella-AI/pull/289) (open))_
 
 ### D-107
 
@@ -640,11 +641,11 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-108
 
-**The one callback when an emergency transfer fails late.** The one open callback keeps "EMERGENCY" words and urgent priority, in either order of events. _(5 Dec 2026; Decided; rules: AI-20; [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open, draft))_
+**The one callback when an emergency transfer fails late.** The one open callback keeps "EMERGENCY" words and urgent priority, in either order of events. _(5 Dec 2026; Decided; rules: AI-20; [#292](https://github.com/singhdhruv525-source/Zella-AI/pull/292) (open))_
 
 ### D-109
 
-**Background work verifies the business from the stored record.** Every automation, workflow, scheduled job, webhook and background task takes the business from the trusted stored record, never the payload; every record it touches and every external action must belong to that business; mismatches are refused, recorded, alerted and never guessed. _(5 Dec 2026; Decided; rules: NN-1, TEN-3, TEN-12, TEN-13; [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open, draft))_ Owner's words: "make sure all the zella voice iautomation workflow scheduled and job and webhooks and background tasks verify tge buisness associated with every event using the trusted record ... reject mismatched or unverfiable business data" (5 Dec 2026).
+**Background work verifies the business from the stored record.** Every automation, workflow, scheduled job, webhook and background task takes the business from the trusted stored record, never the payload; every record it touches and every external action must belong to that business; mismatches are refused, recorded, alerted and never guessed. _(5 Dec 2026; Decided; rules: NN-1, TEN-3, TEN-12, TEN-13; [#290](https://github.com/singhdhruv525-source/Zella-AI/pull/290) (open))_ Owner's words: "make sure all the zella voice iautomation workflow scheduled and job and webhooks and background tasks verify tge buisness associated with every event using the trusted record ... reject mismatched or unverfiable business data" (5 Dec 2026).
 
 ### D-110
 
@@ -652,35 +653,35 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-111
 
-**Legal hold and a Vapi deletion already in flight.** The owner accepts the gap: no lock is held across the call to Vapi; the hold alerts at once that a deletion "may have been sent", a person follows up, and nothing cancelled by a hold is retried after release. _(5 Dec 2026; Decided; rules: PRV-4, NN-11; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open))_ Owner's words: "yes do both, accept the gap with alert" (5 Dec 2026).
+**Legal hold and a Vapi deletion already in flight.** The owner accepts the gap: no lock is held across the call to Vapi; the hold alerts at once that a deletion "may have been sent", a person follows up, and nothing cancelled by a hold is retried after release. _(5 Dec 2026; Decided; rules: PRV-4, NN-11; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged))_ Owner's words: "yes do both, accept the gap with alert" (5 Dec 2026).
 
 ### D-112
 
-**No read-only stage for non-payment.** When a plan payment fails, automations and the receptionist stop at once (D-63). The business can sign in, see its data and pay, and sees a clear alert; it can't add or change anything until it pays. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (plan; built as R12))_
+**No read-only stage for non-payment.** When a plan payment fails, automations and the receptionist stop at once (D-63). The business can sign in, see its data and pay, and sees a clear alert; it can't add or change anything until it pays. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (plan; built as R12))_
 
 ### D-113
 
-**Invitation emails switch.** auth_invite_emails_live is a normal live switch (two people to turn on, one to turn off), covers every invitation email, and is added off; turning it on is a separate owner approval right after the apply. _(5 Dec 2026; Decided; rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Invitation emails switch.** auth_invite_emails_live is a normal live switch (two people to turn on, one to turn off), covers every invitation email, and is added off; turning it on is a separate owner approval right after the apply. _(5 Dec 2026; Decided; rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-114
 
-**When a number release request expires.** On its own only while number_orders_enabled is off; while it is on, a person decides. _(5 Dec 2026; Decided; rules: ARC-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**When a number release request expires.** On its own only while number_orders_enabled is off; while it is on, a person decides. _(5 Dec 2026; Decided; rules: ARC-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-115
 
-**Role changes from the admin business page.** Admin, manager, staff and viewer only; making or removing a business owner waits for the ownership transfer feature. For Zella Voice admins this is superseded by D-173: they set roles up to Manager only, and only the business owner makes someone an Admin. _(5 Dec 2026; Decided (admin path superseded by D-173); rules: TEN-9, SEC-18; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Role changes from the admin business page.** Admin, manager, staff and viewer only; making or removing a business owner waits for the ownership transfer feature. For Zella Voice admins this is superseded by D-173: they set roles up to Manager only, and only the business owner makes someone an Admin. _(5 Dec 2026; Decided (admin path superseded by D-173); rules: TEN-9, SEC-18; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-116
 
-**Changing plan from the admin business page.** Included in the #169 rebuild as its own small pull request (R11): Stripe businesses pick Core, Nova or Apex; a hand-set price only through a Custom request. _(5 Dec 2026; Decided; rules: BIL-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Changing plan from the admin business page.** Included in the #169 rebuild as its own small pull request (R11): Stripe businesses pick Core, Nova or Apex; a hand-set price only through a Custom request. _(5 Dec 2026; Decided; rules: BIL-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-117
 
-**Overlapping closed days.** Refused everywhere (admin page and business app) by one shared database rule. Narrowed by D-157 (the exact overlap rule) and D-163 (only the business owner sets closed days, in the app). _(5 Dec 2026; Decided (narrowed by D-163); rules: NN-6, ARC-7; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Overlapping closed days.** Refused everywhere (admin page and business app) by one shared database rule. Narrowed by D-157 (the exact overlap rule) and D-163 (only the business owner sets closed days, in the app). _(5 Dec 2026; Decided (narrowed by D-163); rules: NN-6, ARC-7; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-118
 
-**Who retries a stuck call deletion.** Only the two Zella Voice owners, with a fresh two-step code, never during a legal hold, audited. _(5 Dec 2026; Decided; rules: ARC-4, AUT-5, SEC-18; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (open))_
+**Who retries a stuck call deletion.** Only the two Zella Voice owners, with a fresh two-step code, never during a legal hold, audited. _(5 Dec 2026; Decided; rules: ARC-4, AUT-5, SEC-18; [#232](https://github.com/singhdhruv525-source/Zella-AI/pull/232) (merged))_
 
 ### D-119
 
@@ -696,23 +697,23 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-122
 
-**CodeAnt AI replaces CodeRabbit.** CodeAnt AI reviews pull requests, with its rules in .codeant/review.json. It receives code and pull request text only, never customer data or secrets. _(5 Dec 2026; Decided; rules: VEN-6, PRV-8, NN-5; [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (open))_ Owner's words: "i have deleted organisation on coderabbit"; "codeant?" (5 Dec 2026).
+**CodeAnt AI replaces CodeRabbit.** CodeAnt AI reviews pull requests, with its rules in .codeant/review.json. It receives code and pull request text only, never customer data or secrets. _(5 Dec 2026; Decided; rules: VEN-6, PRV-8, NN-5; [#297](https://github.com/singhdhruv525-source/Zella-AI/pull/297) (merged))_ Owner's words: "i have deleted organisation on coderabbit"; "codeant?" (5 Dec 2026).
 
 ### D-123
 
-**How a failed payment stops service.** At once: a past_due plan subscription counts as stopped straight away, through one database check used by the call gate, automation claims and the write guard. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12))_
+**How a failed payment stops service.** At once: a past_due plan subscription counts as stopped straight away, through one database check used by the call gate, automation claims and the write guard. _(5 Dec 2026; Decided; rules: BIL-6; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
 
 ### D-124
 
-**Writes refused while unpaid.** Members' writes to business data are refused; opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed. _(5 Dec 2026; Decided; rules: BIL-6, NN-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12))_
+**Writes refused while unpaid.** Members' writes to business data are refused; opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed. _(5 Dec 2026; Decided; rules: BIL-6, NN-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
 
 ### D-125
 
-**Payment stop behind a live switch.** payment_stop_live, off by default; while off it only records what it would have stopped. _(5 Dec 2026; Decided; rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12))_
+**Payment stop behind a live switch.** payment_stop_live, off by default; while off it only records what it would have stopped. _(5 Dec 2026; Decided; rules: ARC-8, NN-3; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12))_
 
 ### D-126
 
-**Fallback number is mandatory.** Every business gets a fallback (forwarding) number when it is created. If one is missing anyway, the call gate ends the call politely and raises a platform alert. _(5 Dec 2026; Decided; rules: BIL-6, OBS-2; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12c))_
+**Fallback number is mandatory.** Every business gets a fallback (forwarding) number when it is created. If one is missing anyway, the call gate ends the call politely and raises a platform alert. _(5 Dec 2026; Decided; rules: BIL-6, OBS-2; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c))_
 
 ### D-127
 
@@ -720,7 +721,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-128
 
-**Linking a message from an unrecognized caller.** It links to an existing customer only when the caller gives that customer's number and one more matching detail (full name, booking confirmation code, or a booking's date, time or service). The AI never reads details out; the database checks the match. Otherwise it becomes a new contact for staff to link. _(5 Dec 2026; Decided; rules: AI-5, SEC-21, NN-6, TEN-11; [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (open) (records it; build is its own PR))_ Owner's words: "she needs to confirm the number and the booking confirmation or her number her full name any thing realted to that booking" (5 Dec 2026).
+**Linking a message from an unrecognized caller.** It links to an existing customer only when the caller gives that customer's number and one more matching detail (full name, booking confirmation code, or a booking's date, time or service). The AI never reads details out; the database checks the match. Otherwise it becomes a new contact for staff to link. _(5 Dec 2026; Decided; rules: AI-5, SEC-21, NN-6, TEN-11; [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (merged) (records it; build is its own PR))_ Owner's words: "she needs to confirm the number and the booking confirmation or her number her full name any thing realted to that booking" (5 Dec 2026).
 
 ### D-129
 
@@ -732,11 +733,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-131
 
-**Fallback number enforced by the database.** A live business always has a valid fallback number; it can be replaced but never cleared; business creation refuses a business without one; checked on write. _(5 Dec 2026; Decided; rules: NN-6, DB-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_
+**Fallback number enforced by the database.** A live business always has a valid fallback number; it can be replaced but never cleared; business creation refuses a business without one; checked on write. _(5 Dec 2026; Decided; rules: NN-6, DB-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-132
 
-**What stays allowed while stopped for non-payment.** Marking notifications read, support tickets, customer data requests, exports, cancel and delete requests stay allowed; team invitations are refused, except removing or deactivating a member. _(5 Dec 2026; Decided; rules: BIL-6, PRV-5; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft) (R12b))_
+**What stays allowed while stopped for non-payment.** Marking notifications read, support tickets, customer data requests, exports, cancel and delete requests stay allowed; team invitations are refused, except removing or deactivating a member. _(5 Dec 2026; Decided; rules: BIL-6, PRV-5; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12b))_
 
 ### D-133
 
@@ -752,7 +753,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-136
 
-**Stripe charges only when automatic payment is on.** With automatic payment on, Stripe charges and retries; with it off, Stripe doesn't charge. Either way service is stopped while the current plan invoice is unpaid and back as soon as it is paid. The automatic payment setting exists today and only the business owner changes it. _(5 Dec 2026; Decided; rules: BIL-6, NN-9; not built; a payments review is checking the code)_ Owner's words: "Stripe tries to charge only if auto charge is on. If it's not, it will not do anything, and in the meantime Zella Voice services won't work. Once the payment goes through, the service will be live again." (5 Dec 2026).
+**Stripe charges only when automatic payment is on.** With automatic payment on, Stripe charges and retries; with it off, Stripe doesn't charge. Either way service is stopped while the current plan invoice is unpaid and back as soon as it is paid. The automatic payment setting exists today and only the business owner changes it. Refined by D-142: with automatic payment on, an unpaid renewal invoice stops service only when Stripe's charge fails, not during the charge window. _(5 Dec 2026; Decided (refined by D-142); rules: BIL-6, NN-9; not built; a payments review is checking the code)_ Owner's words: "Stripe tries to charge only if auto charge is on. If it's not, it will not do anything, and in the meantime Zella Voice services won't work. Once the payment goes through, the service will be live again." (5 Dec 2026).
 
 ### D-137
 
@@ -776,7 +777,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-142
 
-**Service keeps running during Stripe's charge window.** With automatic payment on, service keeps running during Stripe's charge window (about 1 hour after renewal) and stops at once only if the charge fails. _(5 Dec 2026; Decided; rules: BIL-6, P1; not built; payments PR)_
+**Service keeps running during Stripe's charge window.** With automatic payment on, service keeps running during Stripe's charge window (about 1 hour after renewal) and stops at once only if the charge fails. This refines D-136 (service stopped while the plan invoice is unpaid): during the charge window the invoice is unpaid but service stays on. _(5 Dec 2026; Decided (refines D-136); rules: BIL-6, P1; not built; payments PR)_
 
 ### D-143
 
@@ -808,11 +809,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-150
 
-**No admin invitations to a business stopped for non-payment.** Zella Voice admins can't invite staff to a business that is stopped for non-payment: the same rule as for the business's own members (D-132). _(5 Dec 2026; Decided; rules: BIL-6, TEN-6; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
+**No admin invitations to a business stopped for non-payment.** Zella Voice admins can't invite staff to a business that is stopped for non-payment: the same rule as for the business's own members (D-132). _(5 Dec 2026; Decided; rules: BIL-6, TEN-6; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
 
 ### D-151
 
-**Owner told when a Zella Voice admin invites someone.** The business owner is always notified when a Zella Voice admin invites someone to their business. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, SEC-18; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
+**Owner told when a Zella Voice admin invites someone.** The business owner is always notified when a Zella Voice admin invites someone to their business. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, SEC-18; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
 
 ### D-152
 
@@ -836,7 +837,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-157
 
-**Closed days overlap rule.** A full closed day can't overlap any other entry on that date. Several separate special-hours ranges on one date are allowed; overlapping or identical ranges are refused. Refines D-117 (one shared database rule for the admin page and the business app). _(5 Dec 2026; Decided; rules: NN-6, DB-8; not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
+**Closed days overlap rule.** A full closed day can't overlap any other entry on that date. Several separate special-hours ranges on one date are allowed; overlapping or identical ranges are refused. Refines D-117 (one shared database rule for the admin page and the business app). _(5 Dec 2026; Decided; rules: NN-6, DB-8; not built yet (refines D-117, [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)))_
 
 ### D-158
 
@@ -860,7 +861,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-163
 
-**Closed days are set only by the business owner.** Closed days are set only by the business owner, in their own app, never by Zella Voice admins. Narrows D-117 (no admin page for closed days) and supersedes D-158. _(5 Dec 2026; Decided; rules: TEN-9, TEN-6; not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft))_ Owner's words: "why would we mark the buisness owner willl decide when he have the holiday" (5 Dec 2026).
+**Closed days are set only by the business owner.** Closed days are set only by the business owner, in their own app, never by Zella Voice admins. Narrows D-117 (no admin page for closed days) and supersedes D-158. _(5 Dec 2026; Decided; rules: TEN-9, TEN-6; not built yet; changes the admin closed-days part of [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_ Owner's words: "why would we mark the buisness owner willl decide when he have the holiday" (5 Dec 2026).
 
 ### D-164
 
@@ -904,7 +905,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-174
 
-**R8 v2 staff invitations mock-up approved.** The owner approved the R8 v2 staff invitations mock-up; it is built exactly as approved (D-149). _(5 Dec 2026; Decided; rules: UX-1, AGT-7; R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)), being built)_
+**R8 v2 staff invitations mock-up approved.** The owner approved the R8 v2 staff invitations mock-up; it is built exactly as approved (D-149). _(5 Dec 2026; Decided; rules: UX-1, AGT-7; R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)), being built)_
 
 ### D-175
 
@@ -962,6 +963,10 @@ This number was never given to a decision. _(Not used; none)_
 
 **No backlog feature for invitations saved before launch.** No special feature is built for invitations saved before launch. The owner turns everything on once production is complete (D-145). _(5 Dec 2026; Decided; rules: ARC-8, NN-3, AGT-3; nothing to build)_ Owner's words: "we will turn on everything once the production is completed" (5 Dec 2026).
 
+### D-189
+
+**CodeAnt's chat answer counts as its final review.** CodeAnt's chat answer to the main session's `@codeant-ai: review` request counts as its final review when it comes after the pull request's latest push. Its findings are fixed or answered like review findings. Goes with D-122 and D-171. _(5 Dec 2026; Decided; rules: REL-4, NN-5, QA-4; working process)_ Owner's words: "Chat answer counts" (5 Dec 2026).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -980,7 +985,11 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-63 and D-142: D-63 says service stops immediately when a plan payment fails; D-142 keeps service on during
   Stripe's charge window (about 1 hour after renewal) and stops only when the charge fails. Read together, nothing
   conflicts, but `BIL-6` needs the window written in (see the proposals below).
-- D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft). If #296 closes
+- D-136 and D-142: D-136 says service is stopped while the current plan invoice is unpaid; D-142 (same day) keeps
+  service on during Stripe's charge window when automatic payment is on. D-142 refines D-136: with automatic
+  payment on, an unpaid renewal invoice stops service only when Stripe's charge fails (about 1 hour after
+  renewal at most); with it off, it stops service on the renewal date (D-137, D-138).
+- D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open). If #296 closes
   unmerged, main keeps it open.
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
 - D-160 and D-78: D-160 makes every downgrade take effect from the next billing period; D-78 (when web CRM access ends
@@ -1042,7 +1051,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 | `TEN-13` | D-109, D-120 | Add: "This covers every automation, workflow, scheduled job, webhook and background task: the business comes from the trusted stored record, never the payload, and every external change (for example a calendar event) is checked with the provider to belong to that business before it is made. Mismatched or unverifiable data is refused, recorded with a reason and alerted, never guessed." |
 | `PRV-5` | D-139, D-135 | Add: "Deleting a business's customer erases everything about them within 30 days (notes, messages, call and appointment notes, addresses, every free-text field). Only the opt-out list (`NN-8`), a short record that the deletion was done, and payment amounts needed for taxes, with names and descriptions removed, are kept." |
 | `PRV-3` | D-84, D-88, D-92, D-175 to D-177 | Add: "A business's own export includes its sensitive data (transcripts and recordings only when its plan includes them). Only the business owner asks for it, confirming with a fresh two step code, and only they receive it, by an expiring link or in the CRM; the Zella Voice owners are told, and Zella Voice staff never open it. A cancelled business's final export is prepared automatically." |
-| `PRV-4 / COM-11` | D-102, D-97 to D-101 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number) and only records are kept." |
+| `PRV-4 / COM-11` | D-102, D-97 to D-101 | Add to `COM-11`: "A port-out is accepted only after Zella Voice verifies it with the business through a number or email already on record; unpaid bills never block it; porting the last number cancels the plan at the end of the paid period. When a cancellation takes effect, the business's numbers are released at once (a port-out in progress holds its number, and a rejected port-out keeps it 7 days so the business can fix the details, a corrected carrier request in those days holding it again) and only records are kept." |
 | `SEC-14 / UX-10` | D-107 | Add to `SEC-14`: "A business sees a plain apology when its receptionist can't be served or synced; the technical reason stays with Zella Voice admins." |
 | `DB-4` | D-119 | Add: "A rollback that undoes a security rule runs only after a Zella Voice owner approved that specific rollback with a fresh two-step code and a reason; the approval is used once and expires in 24 hours." |
 | `AI-4 / AI-20` | D-81, D-83 | Add to `AI-20`: "An emergency is never transferred when the business has switched off passing calls to a person; with passing calls on, an emergency outside transfer hours still tries the on-call person. Either way the business gets the emergency alert email and the in-app pop-up, never a text." |
