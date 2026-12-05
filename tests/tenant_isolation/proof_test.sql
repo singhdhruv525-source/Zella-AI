@@ -10,14 +10,14 @@ begin;
 create temp table zti_result (finding text, passed boolean, detail text) on commit drop;
 grant all on zti_result to authenticated, service_role;
 -- A case passes only on a real tenant refusal: a check that names the mismatch (23514 or P0001 with a stable code such
--- as TENANT_MISMATCH), a composite business foreign key (23503 on a constraint named <table>_business_<link>_fkey), or,
+-- as TENANT_MISMATCH; never a generic NOT_ALLOWED, which any setup or role failure also raises), a composite business foreign key (23503 on a constraint named <table>_business_<link>_fkey), or,
 -- only for a case whose fix is a revoke and whose own control proves the error comes from the protected column or
 -- function (p_privilege_ok: F-03 and F-15 first write another column, F-20 checks the function named), a permission
 -- error (42501). Any other error (a lost grant, an unrelated check or key, a missing function, a bug in this file) is a
 -- failure.
 create function public.zti_is_refusal(p_state text, p_msg text, p_privilege_ok boolean default false) returns boolean language sql immutable as $f$
   select (p_state in ('23514', 'P0001')
-          and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|NOT_ALLOWED|NOT_VALID|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS|BAD_RECORD)')
+          and p_msg ~ '^(TENANT_MISMATCH|DESTINATION_MISMATCH|CLAIM_LOST|CLAIM_TOKEN_REQUIRED|INTEGRATION_BUSINESS_MISMATCH|UNKNOWN_BUSINESS|BAD_RECORD)')
       or (p_state = '23503' and p_msg ~ 'foreign key constraint "[a-z0-9_]+_business_[a-z0-9_]+_fkey"' and p_msg !~ '_business_id_fkey"')
       or (p_state = '42501' and p_privilege_ok)
 $f$;
@@ -25,6 +25,7 @@ $f$;
 -- the helper itself: errors that are not a tenant refusal never pass a case (CodeAnt on #709)
 do $$ begin
   assert not public.zti_is_refusal('42501', 'permission denied for function zella_create_callback'), 'a lost grant is not a refusal';
+  assert not public.zti_is_refusal('P0001', 'NOT_ALLOWED'), 'a generic denial is not a tenant refusal';
   assert not public.zti_is_refusal('23514', 'new row for relation "callbacks" violates check constraint "callbacks_status_check"'), 'an unrelated check is not a refusal';
   assert not public.zti_is_refusal('23503', 'insert or update on table "callbacks" violates foreign key constraint "callbacks_user_id_fkey"'), 'an unrelated key is not a refusal';
   assert public.zti_is_refusal('23514', 'TENANT_MISMATCH: call_id is not a call of this business'), 'a tenant check is a refusal';
@@ -117,9 +118,10 @@ do $$ declare r jsonb; begin
     insert into zti_result values ('F-07', false, 'zella_handle_inbound_sms_keyword(uuid,text,text) is missing or changed: update this case to its new form (case not exercised)');
   else
     r := public.zella_handle_inbound_sms_keyword('7a000000-0000-4000-8000-00000000000b', '+15555550101', 'STOP');
+    -- an answer is never a pass: the target is an explicit refusal (a stable tenant code, below), not a STOP dropped quietly
     if exists (select 1 from public.contact_consents where business_id = '7a000000-0000-4000-8000-00000000000b' and channel = 'sms' and status = 'opted_out') then
       insert into zti_result values ('F-07', false, 'a STOP handed over as Business B''s was recorded for B, with no receiving number to verify: ' || r::text);
-    else insert into zti_result values ('F-07', true, 'nothing recorded for B: ' || r::text); end if;
+    else insert into zti_result values ('F-07', false, 'answered without an explicit refusal (nothing recorded for B, but the STOP was not refused): ' || r::text); end if;
   end if;
 exception when others then insert into zti_result values ('F-07',
   public.zti_is_refusal(sqlstate, sqlerrm, sqlerrm like 'permission denied for function zella_handle_inbound_sms_keyword%'), sqlstate || ' ' || sqlerrm); end $$;
@@ -171,8 +173,14 @@ do $$ declare j jsonb; v_rows int; v_saved uuid; v_control boolean := false; beg
   end if;
 exception when others then insert into zti_result values ('F-03', public.zti_is_refusal(sqlstate, sqlerrm, v_control), sqlstate || ' ' || sqlerrm); end $$;
 
--- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident.
+-- F-09 (Sev3): a manager of A links A's spam list entry and timeline row to B's incident. Runs as A's manager (signed
+-- in role and claims set here again, so the case stands on its own) and checks it before acting.
+set local role authenticated;
+do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000a2","role":"authenticated","aal":"aal2"}', true); end $$;
 do $$ declare v uuid; begin
+  if current_user <> 'authenticated' or auth.uid() is distinct from '7a000000-0000-4000-8000-0000000000a2'::uuid then
+    raise exception 'F-09 set up: not running as A''s manager (%, %)', current_user, auth.uid();
+  end if;
   v := public.zella_spam_list_add('7a000000-0000-4000-8000-00000000000a', 'block', 'call', '+15555550199', 'zti', null, '7a000000-0000-4000-8000-0000000004cb');
   insert into zti_result values ('F-09', false, 'A''s spam entry and incident event saved against B''s incident');
 exception when others then insert into zti_result values ('F-09', public.zti_is_refusal(sqlstate, sqlerrm), sqlstate || ' ' || sqlerrm); end $$;
@@ -268,12 +276,16 @@ end $$;
 -- it (fail open). Probe: a new table with business_id and other_business_id columns (rolled back).
 create table public.zti_export_probe (id uuid primary key, business_id uuid, other_business_id uuid);
 do $$ begin
-  insert into zti_result values ('F-18', not ('zti_export_probe' = any (public.zella_export_tables())),
+  -- both must hold: the new probe table stays out (closed by default) and none of the platform only tables the audit
+  -- names is exported (an explicit list could still name them)
+  insert into zti_result values ('F-18',
+    not ('zti_export_probe' = any (public.zella_export_tables()))
+      and not exists (select 1 from unnest(public.zella_export_tables()) t
+                       where t in ('legal_holds', 'billing_quarantine', 'platform_alerts', 'provisioning_steps', 'platform_emails')),
     case when 'zti_export_probe' = any (public.zella_export_tables())
-         then 'a new table naming another business joins the export by default; platform tables in the export today: '
-              || (select string_agg(t, ', ' order by t) from unnest(public.zella_export_tables()) t
-                   where t in ('legal_holds', 'billing_quarantine', 'platform_alerts', 'provisioning_steps', 'platform_emails'))
-         else 'export tables are an explicit list' end);
+         then 'a new table naming another business joins the export by default; ' else 'the probe table stays out; ' end
+    || 'platform tables in the export: ' || coalesce((select string_agg(t, ', ' order by t) from unnest(public.zella_export_tables()) t
+                   where t in ('legal_holds', 'billing_quarantine', 'platform_alerts', 'provisioning_steps', 'platform_emails')), 'none'));
 end $$;
 
 -- F-19 (TEN-6, SUP-1, PRV-7): the platform admin message monitor shows an inbound customer's full email address, and
