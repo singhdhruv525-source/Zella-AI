@@ -182,12 +182,29 @@ check the md5s again, and record what is there.
 ## Texting sender (owner decisions D1 and D8, separate from the steps above)
 
 Four migrations, each its own approval (`NN-4`), in this order: `sql/zella_texting_registration.sql`,
-`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql`. Each refuses to
+`sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`, `sql/zella_texting_inbound.sql` (which needs
+`sql/zella_shared_number_stop.sql` first: see the next section, "STOP to the shared texting number"). Each refuses to
 run before the one it needs (`VERSION_MISMATCH`). The sender file needs `sql/zella_live_switches.sql` and then
 `sql/zella_contact_window.sql` first (Messaging safety order, above). Before step 2, record the registration of every business that may
 text (`zella_admin_set_texting_registration`): from step 2 on, a business without an own active number and an
 approved registration has its customer texts skipped with the reason. Rollback newest first; the rollbacks refuse out
 of order. Details: `docs/admin/TEXTING_SENDER.md`.
+
+## STOP to the shared texting number (owner decision D-178, 5 Dec 2026)
+
+One migration and one workflow change, each its own approval (`NN-4`), in this order:
+
+1. `sql/zella_shared_number_stop.sql`. Before: `select to_regprocedure('public.zella_route_inbound_sms_event(uuid)')`
+   is null (nothing to check against customer data; it adds functions and an empty table). After: the same query
+   returns the function, and the five md5s match the file's guard.
+2. The n8n Event Router (`n8n/workflows/zella-event-router.json`, built from `n8n/src/router-route.js`): inbound texts
+   go to `zella_route_inbound_sms_event` with the event id only. Deploy only after step 1, or every inbound text
+   dead-letters.
+
+`sql/zella_texting_inbound.sql` calls the rule, so in the texting sender order below it needs step 1 first
+(`VERSION_MISMATCH` otherwise). Rollback, newest first: the router back to its previous version, then
+`sql/rollback/zella_texting_inbound_rollback.sql` if applied, then `sql/rollback/zella_shared_number_stop_rollback.sql`
+(refuses with `IN_USE` while another function calls the rule). Opt-outs it recorded stay recorded (`NN-8`).
 
 ## Team text alerts (owner decisions, 4 Dec 2026; branch `claude/staff-sms-dry-run`)
 
@@ -512,6 +529,19 @@ same window as these files. One person runs these changes, one at a time, from b
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
 
+## Caller lead match guard (CodeRabbit finding, PR #241; 4 Dec 2026)
+
+`sql/zella_caller_lead_match_guard.sql` changes one block of `zella_ai_tool` (the phone assistant's `update_caller`).
+Nothing needs deploying with it. Needs the owner's approval (`NN-4`).
+
+- It applies to production's `zella_ai_tool` or to PR #235's version (`sql/zella_tool_policy_shared.sql`). #235's file
+  accepts only production's version, so if both go in, apply #235's file first, then this one. Applied the other way
+  round, #235's file stops with VERSION_MISMATCH and nothing changes.
+- Verify: `select md5(pg_get_functiondef('public.zella_ai_tool(text,uuid,text,jsonb,text)'::regprocedure));` returns
+  `21a2b3204066d002304eb282cdccea10` (on production's version) or `6de80e5f1af8537c9192fdf2290735e2` (on #235's).
+- Rollback if needed: `sql/rollback/zella_caller_lead_match_guard_rollback.sql` through `sql/rollback/run.sh`. Roll it back
+  before rolling back #235's file.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
@@ -554,6 +584,39 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Work envelope: reminders (tenant isolation F-06, queue 1)
+
+`sql/zella_envelope_reminders.sql` is built, not applied. The database change and the two workflow imports go
+together: after the file, the old SMS Sender and Email Sender can no longer claim or finish a reminder. Each step needs
+the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
+
+1. Switch off (deactivate) the n8n workflows `Zella Voice - SMS Sender` and `Zella Voice - Email Sender`, then wait
+   5 minutes (their run time limit is 300 seconds), so no run is in the middle of a reminder.
+2. Read only, before applying. Each must hold, otherwise stop and report:
+   - `select count(*) from public.appointment_reminders where status = 'sending';` returns 0 (a reminder a run left in
+     sending can't be finished after the change; a person checks whether it was sent first);
+   - `select md5(pg_get_functiondef('public.zella_complete_reminder(uuid,boolean,text)'::regprocedure)),
+     md5(pg_get_functiondef('public.zella_skip_reminder(uuid,text)'::regprocedure));` returns
+     `d94c4eaa8b17c5d9320d98a8711efd98` and `1145a569071c989b66c511dbd0593016`.
+3. Apply `sql/zella_envelope_reminders.sql` (read committed; it takes the schema change lock). Verify:
+   `select to_regprocedure('public.zella_claim_reminders_enveloped(integer,text)') is not null,
+   has_function_privilege('service_role', 'public.zella_claim_reminders(integer,text)', 'execute');` returns `t`, `f`.
+4. Import the rebuilt `n8n/workflows/zella-sms-sender.json` and `n8n/workflows/zella-email-sender.json`, keeping each
+   workflow's credentials and webhook IDs (`AUT-7`), then switch both on again. Verify with one run while `sms_live` and
+   `email_live` stay off (dry run): its last node, Check finish, reports `outcome: ok`.
+5. Rollback, if needed, in this order:
+   1. Switch both workflows off and wait 5 minutes (their run time limit is 300 seconds).
+   2. Run `sql/rollback/zella_envelope_reminders_rollback.sql`.
+   3. Only if it succeeded: import the previous versions of the two workflows and switch them on.
+   4. If it refused with `ROWS_CLAIMED`: the envelope is still installed, so never switch the previous workflows on
+      (their claim and finish calls are refused). A reminder still in `sending` after the 5 minutes was left by a run
+      that stopped. Stop and report it: a person checks whether it was sent (its message log entry
+      `reminder:<id>`), and finishing it is a production data change for the owner to approve. Then run step 2
+      again. Until then, switch the rebuilt workflows back on if reminders must keep going.
+
+`sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
+enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).
 
 ## Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169)
 
