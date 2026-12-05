@@ -4,6 +4,8 @@
 #   team seats (invitations), phone numbers (activation and moving a number to another business) and languages (which
 #   ones, not only how many). A business with no saved plan has no plan-based seat or number limit (BIL-8) and is held
 #   to English and Spanish (E2); zella_plan_limit_state says so (no_plan, limit null).
+# Deploy order (docs/admin/deploy-order.txt): it applies after sql/zella_usage_month.sql (refused on production's own
+#   zella_entitlement_allows), and a business without a subscription counts its usage in its own calendar month.
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -17,6 +19,10 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 F="$REPO/sql/zella_plan_limits_closed.sql"; RB="$REPO/sql/rollback/zella_plan_limits_closed_rollback.sql"
 SIGS="'public.zella_entitlement_allows(uuid,text,numeric)','public.zella_phone_capacity_trg()','public.zella_language_plan_info(uuid)','public.zella_language_allowance(uuid)','public.zella_business_language_plan(uuid)'"
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(s::regprocedure)), ',' order by s)) || ':' || (select pg_get_triggerdef(oid) from pg_trigger where tgname = 'zella_phone_capacity_trg') || ':' || (to_regprocedure('public.zella_plan_limit_state(uuid)') is not null) from unnest(array[$SIGS]) s"; }
+PROD=$(fp)
+out=$("${P[@]}" -f "$F" 2>&1); [[ "$out" == *VERSION_MISMATCH*zella_usage_month* ]] && [ "$(fp)" = "$PROD" ] \
+  && ok "refused before sql/zella_usage_month.sql (production's own zella_entitlement_allows), nothing changed" || bad "applied without usage month: $out"
+"${P[@]}" -f "$REPO/sql/zella_usage_month.sql" > /dev/null || { bad "sql/zella_usage_month.sql"; echo "$fails failed"; exit 1; }
 ORIG=$(fp)
 
 # apply, again, roll back (exactly what was there), again, apply again
@@ -68,6 +74,21 @@ num() { e "insert into public.business_phone_numbers (business_id, e164, status)
   && ok "cross-tenant: moving A's active number to C (at its limit) is refused (was a bypass)" || bad "move number: $(e "update public.business_phone_numbers set business_id = '$BC' where e164 = '+15555550101' returning 'ok'")"
 [ "$(q "select business_id from public.business_phone_numbers where e164 = '+15555550101'")" = "$BA" ] && ok "the refused move changed nothing" || bad "move changed"
 [ "$(e "update public.business_phone_numbers set label = 'Front desk' where e164 = '+15555550101' returning 'ok'")" = ok ] && ok "numbers: editing a label is never refused" || bad "label edit"
+
+# ---- usage month (sql/zella_usage_month.sql): A has no subscription, so its usage counts in its own calendar month
+# (Los Angeles), not the server's. 10 minutes recorded at a time inside the server's month but outside A's month
+q "update public.businesses set timezone = 'America/Los_Angeles' where id = '$BA'" > /dev/null
+q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
+   select '$BA', 'ai_call', 10, 'minutes', t, t, t, 'recorded', 'test-call-1', 600, 600, '{}' from (
+     select case when u0 < m.month_start then u0 else m.month_end end as t
+       from public.zella_business_month('$BA', now()) m, (select date_trunc('month', now() at time zone 'UTC') at time zone 'UTC' as u0) x) y" > /dev/null \
+  || bad "usage month: test data"
+[ "$(q "select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = t ] \
+  && ok "usage month: minutes outside A's own month are not counted against its plan (10 of 10 would refuse one more)" || bad "usage month: $(q "select public.zella_usage_counts('$BA', m.month_start, m.month_end) from public.zella_business_month('$BA', now()) m")"
+# one call, so the record and the check read the same now() (the transaction's start): never a month apart
+[ "$(q "insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, occurred_at, status, provider_call_id, duration_seconds, billable_seconds, policy)
+   values ('$BA', 'ai_call', 10, 'minutes', now(), now(), now(), 'recorded', 'test-call-2', 600, 600, '{}');
+   select public.zella_entitlement_allows('$BA', 'voice_minutes', 1)")" = f ] && ok "usage month: 10 minutes inside it reach the plan's 10 (fails closed past it)" || bad "usage month: in-month usage not counted"
 
 # ---- languages: which ones, not only how many
 ref() { q "select coalesce(public.zella_language_plan_refusal('$1', '$2', $3), 'ok')"; }

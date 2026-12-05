@@ -12,6 +12,8 @@
 --   zella_plan_limit_state(business): the phone number limit shown is the same sum (never a number that isn't enforced).
 -- No price, limit or ceiling is added or changed (BIZ-7). Each replaced function must be sql/zella_plan_limits_closed.sql's
 -- version (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Safe to run twice.
+-- zella_entitlement_allows is that file's version rebuilt on sql/zella_usage_month.sql (a205b26b..., 5 Dec 2026): the
+-- usage month without a subscription stays the business's own (owner decision T5); only the R8 line is added here.
 -- Dependencies: sql/zella_plan_limits_closed.sql, sql/zella_location_number_billing.sql (both built, not applied).
 -- Rollback: sql/rollback/zella_extra_number_capacity_rollback.sql (exact; no row is touched).
 -- Tests: tests/extra_line_money_rules/run.sh (R8). Needs the owner's approval before production (NN-4).
@@ -20,7 +22,7 @@ begin;
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": ["bc8c784d985dce043ad09aae75063518", "652abf0414775b3a84c42e6f6ab226f1"],
+    "public.zella_entitlement_allows(uuid,text,numeric)": ["a205b26bbf20bd19a315aa75773114dc", "14ce759609e94c688c5bc799a94a0794"],
     "public.zella_plan_limit_state(uuid)": ["66bd323578005c04d362f121ad1f7dca", "c7049449cbf85097b4f79cf5530d8c99"]
   }';
   owned constant jsonb := '{
@@ -60,7 +62,7 @@ create or replace function public.zella_entitlement_allows(p_business_id uuid, p
  stable security definer
  set search_path to 'public'
 as $function$
-declare b public.business_plans; s public.subscriptions; v_raw text; v_limit numeric; v_used numeric;
+declare b public.business_plans; s public.subscriptions; v_raw text; v_limit numeric; v_used numeric; m record;
 begin
   b := public.zella_billing_plan_current(p_business_id);
   s := public.zella_current_subscription(p_business_id);
@@ -76,8 +78,9 @@ begin
   v_limit := v_raw::numeric;
   -- each paid extra number gives one more number on top of the plan's (owner decision R8) /* zella_extra_number_capacity */
   if p_key = 'phone_numbers' then v_limit := v_limit + public.zella_extra_numbers_paid(p_business_id); end if;
-  v_used := coalesce((public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
-                       coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month')) ->> p_key)::numeric, 0);
+  m := public.zella_business_month(p_business_id, now());   /* zella_usage_month */
+  v_used := coalesce((public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, m.month_start),
+                       coalesce(s.current_period_end, m.month_end)) ->> p_key)::numeric, 0);
   return v_used + coalesce(p_add, 0) <= v_limit;
 end $function$;
 
@@ -108,7 +111,7 @@ end $$;
 -- the replaced functions must now be exactly this file's
 do $$
 declare s text; known constant jsonb := '{
-    "public.zella_entitlement_allows(uuid,text,numeric)": "652abf0414775b3a84c42e6f6ab226f1",
+    "public.zella_entitlement_allows(uuid,text,numeric)": "14ce759609e94c688c5bc799a94a0794",
     "public.zella_plan_limit_state(uuid)": "c7049449cbf85097b4f79cf5530d8c99",
     "public.zella_extra_numbers_paid(uuid)": "9a58a11c1970357ca7f85024b42e5a0f"
   }';

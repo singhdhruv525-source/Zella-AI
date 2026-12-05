@@ -1,11 +1,18 @@
--- Rollback of sql/zella_live_switches.sql: puts the five changed functions back exactly as production had them (from
--- zella_function_archive), and removes the guard, the new functions and the switch list. live_switch_requests and every
+-- Rollback of sql/zella_live_switches.sql: puts the five changed functions back exactly as they were before it (from
+-- zella_function_archive: production's, or for zella_prepare_email the version sql/zella_email_action_buttons.sql left), and removes the guard, the new functions and the switch list. live_switch_requests and every
 -- request in it are kept (a rollback never deletes data; it stays server only, and applying the file again uses it).
 -- Refuses (ROLLBACK_DRIFT) while a business is in message only (rolling back would put it back to full service without
--- the second person R2 asks for), while a request is waiting, or if any function is neither production's version nor
--- that file's (each restore is checked against production's md5 first).
+-- the second person R2 asks for), while a request is waiting, or if any function is neither a version it applies to nor
+-- that file's (each restore is checked against the md5 of the version it was applied to first).
 -- No platform switch changes. The audit trail stays in audit_logs. Safe to run twice.
 begin;
+-- one schema change at a time: read committed, then the project's schema change lock, before the version check
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare
@@ -20,15 +27,17 @@ declare
     "public.zella_live_switches(uuid)": "3c816a7b46f8f6ded74516cff2f16c92",
     "public.zella_live_switch_lock(text,uuid)": "8da0771cd24d5246589e3ffaf56e6176"
   }';
-  -- each function's md5 before the file (production's) and after it; anything else is drift
+  -- each function's md5 after the file -> before it (production's; for zella_prepare_email also the version
+  -- sql/zella_email_action_buttons.sql leaves); anything else is drift
   patched constant jsonb := '{
-    "public.zella_setup_disabled_tools(uuid)": ["6db5d471c7e40da81df91ba87cbc1996", "df490dd97f8bd4259f861f43e55602ff"],
-    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": ["8d7704f5f3400e7242fe00caede48b90", "d4d29b8c4ae326b01873024e20180de1"],
-    "public.zella_prepare_email(uuid,uuid,text,jsonb,text)": ["4e6e89a857b1e3ce073808b3dc4cab32", "7e84a439c90b9ef1733638854c756d6f"],
-    "public.zella_claim_callbacks(integer)": ["f461b104451734eb97ab673d9dcce9e0", "0852ba59a692af5bcaf267f21e2655ed"],
-    "public.zella_claim_followup_calls(integer,text[])": ["d9c7b21d02cc49765aadeea1a54a2a4d", "7fb3dfcf27bb757119632a36cc8a5a4e"]
+    "public.zella_setup_disabled_tools(uuid)": {"df490dd97f8bd4259f861f43e55602ff": "6db5d471c7e40da81df91ba87cbc1996"},
+    "public.zella_prepare_sms(uuid,uuid,text,jsonb,text)": {"d4d29b8c4ae326b01873024e20180de1": "8d7704f5f3400e7242fe00caede48b90"},
+    "public.zella_prepare_email(uuid,uuid,text,jsonb,text)": {"7e84a439c90b9ef1733638854c756d6f": "4e6e89a857b1e3ce073808b3dc4cab32",
+                                                             "4e9eeb46d66f80238c3f1c20481fc066": "ee7dbc4c20c663f4d72c8abfaecca8de"},
+    "public.zella_claim_callbacks(integer)": {"0852ba59a692af5bcaf267f21e2655ed": "f461b104451734eb97ab673d9dcce9e0"},
+    "public.zella_claim_followup_calls(integer,text[])": {"7fb3dfcf27bb757119632a36cc8a5a4e": "d9c7b21d02cc49765aadeea1a54a2a4d"}
   }';
-  v_busy boolean := false;
+  v_busy boolean := false; v_before text;
 begin
   if to_regclass('public.business_message_only') is not null then
     execute 'lock table public.business_message_only in share row exclusive mode';
@@ -48,15 +57,16 @@ begin
     end if;
   end loop;
   -- every check first, then the restores: a refusal changes nothing
-  for f in select key as sig, value ->> 0 as before, value ->> 1 as after from jsonb_each(patched) loop
+  for f in select key as sig, value as map from jsonb_each(patched) loop
     d := pg_get_functiondef(f.sig::regprocedure);
-    if md5(d) = f.before then continue; end if;   -- already the original
-    if md5(d) <> f.after then raise exception 'ROLLBACK_DRIFT: % has changed since zella_live_switches.sql', f.sig; end if;
+    if exists (select 1 from jsonb_each_text(f.map) b where b.value = md5(d)) then continue; end if;   -- already the original
+    if not f.map ? md5(d) then raise exception 'ROLLBACK_DRIFT: % has changed since zella_live_switches.sql', f.sig; end if;
+    v_before := f.map ->> md5(d);
     select a.definition into d from public.zella_function_archive a where a.migration = 'zella_live_switches' and a.signature = f.sig;
-    if d is null or md5(d) <> f.before then raise exception 'ROLLBACK_DRIFT: no archived definition of % with production''s version', f.sig; end if;
+    if d is null or md5(d) <> v_before then raise exception 'ROLLBACK_DRIFT: no archived definition of % with the version it was applied to', f.sig; end if;
   end loop;
-  for f in select key as sig, value ->> 1 as after from jsonb_each(patched) loop
-    if md5(pg_get_functiondef(f.sig::regprocedure)) = f.after then
+  for f in select key as sig, value as map from jsonb_each(patched) loop
+    if f.map ? md5(pg_get_functiondef(f.sig::regprocedure)) then
       execute (select a.definition from public.zella_function_archive a where a.migration = 'zella_live_switches' and a.signature = f.sig);
     end if;
   end loop;

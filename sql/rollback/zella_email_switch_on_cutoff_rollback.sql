@@ -1,15 +1,19 @@
--- Rollback of sql/zella_email_switch_on_cutoff.sql: the claim comes back exactly from the archive (the applied
--- version of sql/zella_email_delivery.sql), the trigger and its function go, and so does the email_live_on_at setting
+-- Rollback of sql/zella_email_switch_on_cutoff.sql: the claim comes back exactly from the archive (the version it was
+-- applied to: sql/zella_email_delivery.sql's, or sql/zella_email_emergency_ack.sql's, D-110), the trigger and its function go, and so does the email_live_on_at setting
 -- it wrote. Emails it already finished as dry runs stay finished (a dry run is final). Refuses (ROLLBACK_DRIFT) if a
 -- function that file made has changed since, or the archived claim is missing or not the version it replaced. Safe to
 -- run twice.
 begin;
 
 do $$
-declare a text;
+declare a text; v_base text;
+  -- this file's claim -> the claim it was applied to
+  mine constant jsonb := '{"f05db377b15f10778136364372000f61": "37785b054c46bffc72ff418e90846f39",
+                           "ff128efe6db708f2ed3c0f55aea486b4": "7d8b8b82c46c970be4c654fcb7903d3b"}';
 begin
   if not exists (select 1 from public.zella_function_archive where migration = 'zella_email_switch_on_cutoff') then return; end if;   -- already rolled back
-  if md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure)) <> 'f05db377b15f10778136364372000f61' then
+  v_base := mine ->> md5(pg_get_functiondef('public.zella_claim_platform_emails(integer)'::regprocedure));
+  if v_base is null then
     raise exception 'ROLLBACK_DRIFT: public.zella_claim_platform_emails(integer) has changed since zella_email_switch_on_cutoff.sql';
   end if;
   if to_regprocedure('public.zella_email_live_on_at_trg()') is not null then   -- nested: the definition is read only once it exists
@@ -19,7 +23,7 @@ begin
   end if;
   select definition into a from public.zella_function_archive
    where migration = 'zella_email_switch_on_cutoff' and signature = 'public.zella_claim_platform_emails(integer)'
-     and definition_md5 = '37785b054c46bffc72ff418e90846f39' and md5(definition) = '37785b054c46bffc72ff418e90846f39';
+     and definition_md5 = v_base and md5(definition) = v_base;
   if a is null then raise exception 'ROLLBACK_DRIFT: the archived claim is missing or not the version zella_email_switch_on_cutoff.sql replaced'; end if;
   drop trigger if exists zella_email_live_on_at on public.platform_settings;
   drop function if exists public.zella_email_live_on_at_trg();

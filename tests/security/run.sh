@@ -31,7 +31,7 @@ for t in "$HERE"/*_test.sql; do
     for m in "${extra[@]}"; do out=$({ echo "set check_function_bodies = off;"; cat "$m"; } | $PSQL -d "$db" -f - 2>&1) || fail "second run of $(basename "$m"): $(echo "$out" | grep -m1 ERROR)"; done
   fi
   out=$($PSQL -d "$db" -f "$t" 2>&1); code=$?
-  echo "$out" | grep -o 'PASS .*'
+  echo "$out" | grep -o -E '(PASS|SKIP) .*'
   [ $code -ne 0 ] && fail "$name: $(echo "$out" | grep -m1 -A2 -E 'ERROR|Assert')"
   [ -x "$HERE/${name}_concurrency.sh" ] && { "$HERE/${name}_concurrency.sh" "$db" || fail "$name concurrency"; }
   [ -n "$FROM" ] && $PSQL -d postgres -c "drop database if exists \"$db\"" > /dev/null 2>&1

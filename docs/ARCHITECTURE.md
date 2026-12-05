@@ -2640,7 +2640,9 @@ applied.
   the caller gets the message-taking fallback. `zella_normalize_e164` is unchanged: inbound number matching, number
   registration and on call phones keep it (on call policy is a follow up for the owner).
 - *Closed days* (`sql/zella_closures_local_day.sql`, DB-10): the receptionist's closures come from
-  `zella_brain_closures(business, at)`, in the business's own date.
+  `zella_brain_closures(business, at)`, in the business's own date. In deploy order `sql/zella_business_clock.sql` comes
+  first and already reads them from the business's own date (`zella_business_today`); this file then keeps that
+  version and only adds the helper.
 - *Honest numbers* (`sql/zella_honest_numbers.sql`, NN-11): no answer rate before a completed inbound call; Missing
   routing reports how many receptionists it checked; Messaging's Sent counts provider accepted messages; the bell's
   count is a count query, not the length of its 40 row list.
@@ -3320,6 +3322,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
+| D-110 | **Decided 5 Dec 2026 (owner):** an emergency email (M6) queued while email was off, whose call was acknowledged afterwards, ends **withdrawn** ("the emergency call was acknowledged") once email is switched on: never sent as a stale alert and not recorded as a dry run. Every other email queued before the switch still finishes as a dry run ("Don't send old ones", 4 Dec 2026). `sql/zella_email_switch_on_cutoff.sql` is rebuilt on `sql/zella_email_emergency_ack.sql`'s claim, whose withdrawal step runs first (§14.4, §23.1f, `docs/admin/DEPLOY_ORDER.md`) | owner, closed |
 
 ### 23.1d Decided by the owner (24 to 27 Nov 2026)
 
@@ -3433,6 +3436,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
+| Emergency email after email is switched on (5 Dec 2026, D-110) | An emergency email (M6) queued while email was off whose call was acknowledged afterwards is withdrawn when email is switched on, never sent late and never recorded as a dry run; other emails queued before the switch are still finished as dry runs | `sql/zella_email_switch_on_cutoff.sql` on `sql/zella_email_emergency_ack.sql`, `tests/waiting_emails/run.sh` |
 
 ### 23.3 Rulebook alignment
 

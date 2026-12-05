@@ -3,6 +3,7 @@
 # NN-7). Before: zella_brain_context listed closures from the UTC date, so from 19:00 Eastern a closure ending that
 # day vanished from the receptionist's instructions and it said a closed business was open.
 #   BEFORE=1 tests/closures_local_day/run.sh   the same checks on today's state, without the migration (they fail)
+# Part 5: in deploy order sql/zella_business_clock.sql comes first; this file then keeps its zella_brain_context.
 # Isolated server only (tests/lib/build_live.sh); never production (QA-1). Fake data only (SEC-4).
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,10 +25,18 @@ if [ -z "${BEFORE:-}" ]; then
     && ok "rollback restores production's zella_brain_context exactly and removes the helper" || bad "rollback: $(md5)"
   "${P[@]}" -f "$RB" > /dev/null && [ "$(md5)" = "$LIVE" ] && ok "rollback runs twice" || bad "second rollback"
   "${P[@]}" -f "$F" > /dev/null && [ "$(md5)" = "$AFTER" ] && ok "applies again after the rollback" || bad "re-apply"
+  # one schema change at a time: both files run only at read committed and take the schema change lock first
+  for f in "$F" "$RB"; do
+    out=$(PGOPTIONS='-c default_transaction_isolation=repeatable\ read' "${P[@]}" -f "$f" 2>&1)
+    [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(md5)" = "$AFTER" ] && grep -qF "select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));" "$f" \
+      && ok "$(basename "$f") refuses outside read committed, changes nothing, and takes the schema change lock" || bad "$(basename "$f"): no isolation check or lock: $out"
+  done
   # a different zella_brain_context is refused, nothing changes
   "${P[@]}" -f "$RB" > /dev/null
   q "create or replace function public.zella_brain_context(p_business_id uuid) returns jsonb language sql as \$\$ select '{}'::jsonb \$\$" > /dev/null
-  [ "$(q "$(cat "$F")")" = VERSION_MISMATCH ] && ok "refuses a zella_brain_context it wasn't written for" || bad "no version guard"
+  other=$(md5)
+  "${P[@]}" -f "$F" 2>&1 | grep -q 'ERROR: *VERSION_MISMATCH' && [ "$(md5)" = "$other" ] \
+    && ok "refuses a zella_brain_context it wasn't written for, and changes nothing" || bad "no version guard"
   "${P[@]}" -c "drop function public.zella_brain_context(uuid)" > /dev/null
   "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
   "${P[@]}" -f "$F" > /dev/null || { bad "apply on a fresh copy"; exit 1; }
@@ -89,5 +98,33 @@ closure "$NZ" 2027-01-15 2027-01-15 'Fallback zone'
   && ok "the helper is not callable by signed in people or the public" || bad "helper grants"
 [ "$(q "select prosecdef::text || coalesce(array_to_string(proconfig, ','), '') from pg_proc where oid = 'public.zella_brain_closures(uuid,timestamptz)'::regprocedure")" = 'falsesearch_path=public' ] \
   && ok "the helper runs as its caller with a pinned search path" || bad "helper definition"
+
+# 5) in deploy order, sql/zella_business_clock.sql comes first (seven date files build on it; docs/admin/deploy-order.txt).
+# Its zella_brain_context (bbbffb62) already lists closures from the business's own date (zella_business_today), so
+# this file keeps it as it is and only adds its helper; its rollback then removes only the helper, and business
+# clock's own rollback still gives production's version back.
+if [ -z "${BEFORE:-}" ]; then
+  "$REPO/tests/lib/build_live.sh" "$DB" || exit 1
+  for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches zella_contact_window zella_business_clock; do
+    "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "business clock first: could not apply sql/$f.sql"; echo "$fails failed"; exit 1; }
+  done
+  CLOCK=$(md5)
+  [ "$CLOCK" = bbbffb620a5a6a4ea953412f290f267b ] || bad "business clock first: its zella_brain_context is not bbbffb62 ($CLOCK)"
+  if out=$("${P[@]}" -f "$F" 2>&1) && "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md5)" = "$CLOCK" ] \
+     && [ "$(q "select to_regprocedure('public.zella_brain_closures(uuid,timestamptz)') is not null")" = t ]; then
+    ok "business clock first: this file applies (twice), keeps business clock's zella_brain_context and adds its helper"
+  else bad "business clock first: $(echo "$out" | grep -m1 ERROR) (md5 $(md5))"; fi
+  if [ -n "$WEST" ]; then
+    B=$(biz 'West Clinic 2' "$WEST")
+    closure "$B" "$(q "select (now() at time zone '$WEST')::date")" "$(q "select (now() at time zone '$WEST')::date")" 'Closed today'
+    [ "$(labels "$B")" = 'Closed today' ] && ok "business clock first: the receptionist still lists today's closure on the business's own date ($WEST)" \
+      || bad "business clock first: today's closure missing: '$(labels "$B")'"
+  fi
+  "${P[@]}" -f "$RB" > /dev/null && "${P[@]}" -f "$RB" > /dev/null && [ "$(md5)" = "$CLOCK" ] \
+    && [ "$(q "select to_regprocedure('public.zella_brain_closures(uuid,timestamptz)') is null")" = t ] \
+    && ok "business clock first: the rollback (twice) removes only the helper; business clock's zella_brain_context stays" || bad "business clock first: rollback (md5 $(md5))"
+  "${P[@]}" -f "$REPO/sql/rollback/zella_business_clock_rollback.sql" > /dev/null 2>&1 && [ "$(md5)" = "$LIVE" ] \
+    && ok "business clock first: then business clock's rollback gives production's zella_brain_context back" || bad "business clock rollback after it (md5 $(md5))"
+fi
 
 echo "$fails failed"; [ $fails -eq 0 ]

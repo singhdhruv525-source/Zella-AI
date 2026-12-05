@@ -14,11 +14,20 @@
 -- Who can do what after it: unchanged. zella_brain_context keeps its grants; the helper is server only (no grant to
 -- anon or authenticated; it runs inside zella_brain_context).
 -- One function changed by exact text replacement of production's version (md5 checked first, archived in
--- zella_function_archive for the rollback), one helper added. Safe to run twice. Needs the owner's approval before it
+-- zella_function_archive for the rollback), one helper added. Deploy order puts sql/zella_business_clock.sql first
+-- (docs/admin/deploy-order.txt): its zella_brain_context (bbbffb62) already lists closures from the business's own date
+-- through zella_business_today, so this file keeps it unchanged and only adds the helper (both files' behavior kept). Safe to run twice. Needs the owner's approval before it
 -- is applied to production (NN-4).
 -- Verify: select public.zella_brain_closures('<business id>', now()); the md5 of zella_brain_context is this file's.
 -- Rollback: sql/rollback/zella_closures_local_day_rollback.sql. Tests: tests/closures_local_day/run.sh.
 begin;
+-- one schema change at a time: read committed, then the project's schema change lock, before the version check
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 create or replace function public.zella_brain_closures(p_business_id uuid, p_at timestamptz)
 returns jsonb language sql stable set search_path = public as $$
@@ -38,10 +47,14 @@ declare s text; d text; r jsonb;
       ["  select coalesce(jsonb_agg(jsonb_build_object(''from'', x.starts_on, ''to'', x.ends_on, ''label'', x.label) order by x.starts_on), ''[]''::jsonb) into v_closures\n    from public.business_closures x where x.business_id = p_business_id and x.ends_on >= current_date and x.starts_on <= current_date + 60;",
        "  v_closures := public.zella_brain_closures(p_business_id, now());   -- zella_closures_local_day: the business''s own date (DB-10)"]]
   }';
+  -- sql/zella_business_clock.sql's version (it comes first in deploy order): it already lists closures from the
+  -- business's own date (zella_business_today), so it is kept as it is; only the helper above is added
+  kept constant jsonb := '{"public.zella_brain_context(uuid)": "bbbffb620a5a6a4ea953412f290f267b"}';
 begin
   for s in select jsonb_object_keys(known) loop
     d := pg_get_functiondef(s::regprocedure);
     if md5(d) = known -> s ->> 1 then continue; end if;   -- already this file's version
+    if md5(d) = kept ->> s then continue; end if;          -- business clock's: the business's own date already
     if md5(d) <> known -> s ->> 0 then raise exception 'VERSION_MISMATCH: % is not a version this file was written for', s; end if;
     insert into public.zella_function_archive (migration, signature, definition, definition_md5)
     values ('zella_closures_local_day', s, d, md5(d)) on conflict (migration, signature) do nothing;

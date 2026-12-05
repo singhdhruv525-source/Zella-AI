@@ -21,3 +21,16 @@ zella_require_isolated() {
   [ "$data" = "$want" ] && return 0
   echo "REFUSED: the server at $host:$port keeps its data in '$data', not in the isolated test cluster ($want)" >&2; return 1
 }
+# A suite never drops or changes the template tests/lib/build_live.sh copies from (ZPG_TEMPLATE, default zlive): other
+# suites copy it at the same time. Call it with every database name the suite drops, creates or migrates, before any of
+# them is touched.
+zella_require_not_template() {
+  local tpl=${ZPG_TEMPLATE:-zlive} d
+  for d in "$@"; do
+    if [ "$d" = "$tpl" ]; then
+      echo "REFUSED: '$d' is the template tests/lib/build_live.sh copies from (ZPG_TEMPLATE=$tpl); this suite never drops or changes it" >&2
+      return 1
+    fi
+  done
+  return 0
+}

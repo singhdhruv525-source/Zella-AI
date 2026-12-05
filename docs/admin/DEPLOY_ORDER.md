@@ -103,8 +103,9 @@ Rollback, newest first, each refusing (`ROLLBACK_DRIFT`) and changing nothing wh
 `sql/zella_contact_window.sql`, `sql/zella_texting_sender.sql` and their rollbacks follow "One schema change at a time"
 (read committed, then the `zella_schema_change` lock, before their version checks). So contact window's rollback and
 the sender's apply, run at the same moment, go one after the other, and the second refuses on what the first committed;
-contact window is never rolled back under an applied sender. `sql/zella_live_switches.sql` and its rollback do not take
-the lock yet (they are being changed in pull requests #240 and #247).
+contact window is never rolled back under an applied sender. `sql/zella_live_switches.sql` and its rollback take the
+lock too (read committed only), so a live switches rollback never overwrites a version contact window or texting
+sender committed meanwhile (CodeAnt review of #288).
 
 Tests: `tests/messaging_safety_order/run.sh` (all three files, and both orders of that race),
 `tests/messaging_safety_order/target_guard_test.sh` (the test uses only a database it creates), `tests/texting_sender/run.sh`
@@ -529,12 +530,20 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   security suite that exits without running any test is a failure of its own.
 - The texting files follow the order above: registration, sender, range guard, inbound (the sender after contact
   window).
-- Where two pending files change the same production function and neither accepts the other's version, one of them
-  must be rebuilt on the other. Until then the order puts first the file more others build on: `zella_usage_month` before
-  `zella_plan_limits_closed` (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard`
-  (`zella_admin_plan_save`), `zella_closures_local_day` before `zella_business_clock` (`zella_brain_context`).
-  `zella_texting_sender` (`zella_prepare_sms`) is built on `zella_live_switches` then `zella_contact_window` (#237) and
-  comes right after contact window. Which one is rebuilt is the owner's decision.
+- Where two pending files change the same production function, the order puts first the file more others build on,
+  and the second accepts the first's version (rebuilt on it, pull request "Pending migrations apply in deploy order",
+  5 Dec 2026): `zella_usage_month` before `zella_plan_limits_closed` and then `zella_extra_number_capacity`
+  (`zella_entitlement_allows`), `zella_plan_catalog_lock` before `zella_stripe_plan_guard` (`zella_admin_plan_save`,
+  `zella_admin_plan_get`), `zella_email_action_buttons` before `zella_live_switches` (`zella_prepare_email`), and
+  `zella_email_emergency_ack` before `zella_email_switch_on_cutoff` (`zella_claim_platform_emails`, owner decision D-110
+  below). Each keeps both files' behavior. `zella_texting_sender` (`zella_prepare_sms`) goes on top of
+  `zella_live_switches` and `zella_contact_window`, as main builds it (messaging safety order, pull request #237), so it
+  comes right after `zella_contact_window`. `zella_business_clock` before `zella_closures_local_day`
+  (`zella_brain_context`; seven date files build on business clock): business clock's version already lists closures
+  from the business's own date, so closures local day keeps it and only adds its helper. `zella_ai_dates` before
+  `zella_no_card_details` (`zella_brain_prompt`; five date files build on ai dates): no card details inserts its PAYMENT
+  DETAILS section before the function's last `return t;`, so ai dates' TODAY section stays and the payment rule is
+  still last.
 
 **Result on origin/main (9156f3f7, 5 Dec 2026, `--keep-going`): FAILED** (424 checks passed, 21 failed). 105 of 123
 files apply, run twice, roll back exactly (with the 11 declared keeps), and apply again to the same state; the schema
@@ -560,6 +569,50 @@ account that has never signed in; printed as SEED every run), because the copy h
 | `zella_email_read_only` | apply | needs `sql/zella_billing_read_only.sql` (branch `claude/business-manage-backend`), which is not on main |
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
+
+**Result on `claude/pending-migration-conflicts` with #284 and main 9156f3f7 (5 Dec 2026, `--keep-going`): FAILED, 118 of
+123 files apply** (477 checks passed, 5 failed), run twice, roll back exactly (with the 11 declared keeps; the
+rehearsal adds its fake owner admin before the rollbacks, as on main above) and apply again to the same state; the
+schema after every rollback equals the start; no security test that passes on production fails after the pending files
+(the same 10 fail on production's own state). 5 files still fail at apply (table below). Fixed there, each with its own
+tests:
+
+- `zella_business_email_send` and `zella_email_action_buttons`: rebuilt on production's `zella_prepare_email`
+  (4e6e89a8…); `zella_live_switches` then also accepts the buttons' version (ee7dbc4c…), which now comes before it.
+- Two of the pairs above (`zella_plan_limits_closed`, `zella_stripe_plan_guard`): the second file accepts the first's
+  version; `zella_extra_number_capacity` applies after them. The third, `zella_texting_sender`, is main's version on
+  top of `zella_contact_window` (#237), so it and `zella_texting_range_guard` now come right after contact window.
+- `zella_email_emergency_ack`: guards main's reviewed `zella_emergency_ack_check` (b09662f7…), not the first draft
+  (45126269…); the draft's difference was not intended (PRs #180 and #181 review fixes).
+- `zella_business_clock` and `zella_closures_local_day` (`zella_brain_context`): business clock comes first (seven date
+  files build on it) and closures local day keeps its version, which already lists closures from the business's own
+  date, adding only its helper; `tests/closures_local_day/run.sh` 24 passed.
+- `zella_ai_dates` and `zella_no_card_details` (`zella_brain_prompt`): ai dates comes first (five date files build on
+  it); no card details now inserts its PAYMENT DETAILS section as exact text before the function's last `return t;`
+  (archived for an exact rollback), so both the TODAY section and the payment rule (still last) are kept;
+  `tests/no_card_details/run.sh` 29 passed. Both files also gained the read committed check and the schema change lock.
+- `zella_industry_launch_gate`: the three security tests' fixtures launch the industries their businesses use (where
+  the gate's column exists), and each test also checks that a business in an industry that is not launched is
+  refused (`INDUSTRY_NOT_LAUNCHED`). `call_privacy`, `caller_and_courtesy` and `record_files` also stop at
+  `INDUSTRY_NOT_LAUNCHED` after the gate, but they already fail on production's own state.
+
+- `zella_email_switch_on_cutoff` (owner decision **D-110**, 5 Dec 2026): it now makes two exact edits to
+  `zella_claim_platform_emails`, on production's claim (37785b05…, giving f05db377…, the same as before) or on
+  `zella_email_emergency_ack`'s (7d8b8b82…, giving ff128efe…). The emergency file's withdrawal runs first, so an
+  emergency email (M6) queued while email was off whose call was acknowledged afterwards ends withdrawn ("the
+  emergency call was acknowledged") once email is switched on: never sent as a stale alert, never a dry run. Every
+  other email queued before the switch still finishes as a dry run. An M6 whose call is acknowledged between the
+  withdrawal step and the cutoff is left queued by the cutoff and withdrawn by the next run (CodeAnt review of #288).
+  Checked in `tests/waiting_emails/run.sh`.
+
+Still failing at apply (5), each waiting for its own pull request:
+
+| File | Cause |
+|---|---|
+| `zella_money_dates` | it replaces `zella_billing_email_sweep` and the other billing functions from production's versions, so it refuses after the billing chain (section "Billing chain": it must be rebuilt on their versions, left for later) |
+| `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
+| `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
+| `zella_email_texting_registration` | fixed in pull request #277, not merged |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
 production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending
