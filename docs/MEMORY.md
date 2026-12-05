@@ -1251,6 +1251,18 @@ most often needed:
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
   owner can change.
 
+- **AI model name kept out of business exports (D-96, 5 Dec 2026; the export gap listed in draft PR #281):** fixed by
+  `sql/zella_export_no_model.sql` (pull request "Keep the AI model name out of business exports"; built, not applied,
+  needs the owner's approval). `zella_export_platform_only(table)` is the one place that names the platform only
+  columns an export withholds: `call_insights.model`, and the platform diagnostics that quote the model settings,
+  `assistant_deliveries.problems` and `agent_config_versions.sync_error`; and for tables added later, any column named
+  model, ai_model, ai_provider, `*_ai_model`, `*_ai_provider`, voice_model, stt_model, tts_model or with llm as a word
+  (a business's own model column, such as car_model, stays). The stored rows don't change. The file refuses while an
+  export is running or paused with copies taken under the old rule (`EXPORT_RUNNING`).
+  Still open for D-96 (not fixed here): members can read `agent_config_versions.sync_error` (the table) and, through
+  `zella_assistant_delivery_status`, `assistant_deliveries.problems`; that text can quote the voice model setting when the
+  receptionist can't be served. Closed by `sql/zella_receptionist_problem_privacy.sql` (D-107, pull request #291).
+
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
   so a large business takes as many runs as it needs; only failures and runs that stop answering count toward the 3.
