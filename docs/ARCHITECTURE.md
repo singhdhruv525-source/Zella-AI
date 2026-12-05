@@ -2018,6 +2018,7 @@ industry pays the same price; English and Spanish are included on every plan at 
 | Support | email, within 2 business days | chat and email, next business day | priority, within 4 business hours, named manager | priority within 2 business hours, named account manager, review every 3 months |
 | Texts sent per day | 100 | 300 | 750 | in the contract |
 | Default spend cap on extra usage | $100/month | $300/month | $600/month | in the contract |
+| Highest auto reload limit (D-106) | $100/month | $300/month | $600/month | set by a Zella Voice owner (the contract's); until then $100,000 |
 | Minute packs | up to 2 a month (500 extra minutes) | no limit (1,500 extra minutes) | no limit (3,000 extra minutes) | in the contract |
 | Overage | $0.40 a minute, $0.05 a text, $0.003 an email | same | same | $0.30 a minute |
 | Rollover | minutes only: up to 20% of plan minutes for one month, monthly and yearly plans (P7). **Texts and emails never roll over** (owner, 4 Dec 2026) | same | same | same |
@@ -3348,6 +3349,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-47 | ~~Founding customers and the 12-month price hold~~ **Decided 4 Dec 2026 (round 6):** plan prices keep the 12-month hold, then 30 days' notice; add-ons have no hold, 30 days' notice at any time (REQ-BIL-35) | owner, closed |
 | D-64 | ~~Downgrade and a lost paid add-on~~ **Decided 4 Dec 2026:** it stops at the change unless the owner ticks "Keep as a paid add-on" (§17.3) | owner, closed |
 | D-65 | ~~Spend cap and fixed add-on fees~~ **Decided 4 Dec 2026:** the cap counts only extra usage (§17.3) | owner, closed |
+| D-106 | ~~The plan's highest monthly spending limit (auto reload)~~ **Decided 5 Dec 2026 (PL4):** the plan's cap from the price list ($100 Core, $300 Nova, $600 Apex); only a Zella Voice owner raises it for one business, audited. Saved limits above it are not rewritten (`DB-5`); what happens to them is proposed in `docs/admin/DEPLOY_ORDER.md`. Built in `sql/zella_auto_reload_cap_max.sql`, not applied (§17.0) | owner, closed |
 | D-66 | ~~Who can buy add-ons in the CRM~~ **Decided 4 Dec 2026:** the business owner role only, paying first (§17.3) | owner, closed |
 | D-67 | ~~Skipping the add-ons step~~ **Decided 4 Dec 2026:** yes, "Continue without add-ons" (§17.3) | owner, closed |
 | D-69 | ~~Nova single-automation cap~~ **Decided 4 Dec 2026:** no cap on Nova; Core keeps 2 packs or 4 singles (§17.3) | owner, closed |
@@ -3450,6 +3452,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Custom minimum | At least 10 users **and** (4 or more locations **or** 3,000 or more minutes a month), checked against the business's real size, never the allowances typed; a written "Why Custom" is required | §17.0 |
 | Refunds | 24 hours from payment for the plan fee; the setup fee and unused packs too if onboarding work hasn't started; usage is never refunded (replaces the 30-day guarantee and the 48 hours) | REQ-BIL-38 to 42, `BIL-10` |
 | Rollover | Minutes only (P7), up to 20% of the plan's minutes for one month; texts and emails never roll over | REQ-BIL-19 |
+| Auto reload limit (5 Dec, D-106) | The highest monthly auto reload limit a business may set is its plan's cap from the price list (Core $100, Nova $300, Apex $600); only a Zella Voice owner raises it for one business, with a reason, audited. Saved limits above it are kept, not rewritten | REQ-BIL-23, §17.0 |
 | Add-ons | Add-ons v3: automation add-ons, service add-ons and usage packs, one price on every plan, no setup fee; the 8 most popular marked | §17.3 |
 | Add-ons at launch | **Superseded in part by "Add-ons not sold until enforced" and "Add-ons, round 1" below:** extra call lines, synced calendars and CRM contacts are hidden until their limits are built. As first decided: only add-ons that work today are offered. Each other add-on has its own sellable switch, off by default, turned on by the owner once proven. At launch: extra users, numbers, call lines, synced calendars, CRM contacts; automation packs (once dispatch is tested); advanced spam protection; daily owner summary; detailed reports. Hidden until switched on: Facebook and Instagram leads, call intelligence, custom brand voice, toll-free number, online store, auto knowledge refresh, website and Google leads if not proven, inbound email assistant | §17.3, `ARC-8` |
 | Call recordings on Core | ~~The $19 a month add-on can be bought, but billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
