@@ -1,22 +1,731 @@
-# Zella Voice: payments, billing and scale architecture
+# Zella Voice: payments architecture (v2)
 
-> **Status: DRAFT for the owner's review (12 Nov 2026).** Nothing here is built, applied or switched on. It designs how
-> the commercial policy in `docs/ARCHITECTURE.md` §17 is implemented. When the owner approves it, the parts that change
-> the required design move into `ARCHITECTURE.md` and this file becomes the detailed reference. Real charges, refunds
-> and auto-reloads need the owner's explicit approval before they go live (`NN-3`, `NN-9`, `BIL-10`).
+> **Status: v2, for the owner's approval (5 Dec 2026).** This replaces the 12 Nov 2026 draft. Nothing in it is switched
+> on: payments stay off (`payments_live` false, the webhook secret unset) until the owner approves each step (`NN-3`,
+> `NN-4`). Real charges, refunds and auto reloads need the owner's explicit approval before they go live.
 >
-> **Provider: Stripe (D-34, changed 13 Nov 2026).** Zella Voice is registered as a Wyoming LLC, so payments go through
-> Stripe instead of Razorpay. §16 is the Stripe integration reference, written from Stripe's current documentation
-> (13 Nov 2026). Stripe charges a saved card later for any USD amount, so auto-reload and pay as you go are charged
-> automatically (D-54 is closed), and a cancellation stays reversible until the period ends.
+> **How it is organized.** Part A (sections A1 to A18) is the owner-readable design: the overview, the owner's
+> decisions, one diagram per money flow, the trust boundaries, idempotency end to end, the payment page, the audit of
+> the built code (5 Dec 2026) and the gap list. Part B (sections 1 to 17) is the detailed reference from the first
+> draft, kept with its section numbers because code comments point to them (for example §6.0a, §8.1, §16.8). Where
+> Part B and Part A disagree, Part A and the owner decisions in A2 win, and the disagreement is listed in A17.
+>
+> **Provider: Stripe (D-34).** Zella Voice is a Wyoming LLC; prices are in US dollars.
 
-Contents: [1 Goals](#1-goals-and-non-negotiables) · [2 Context](#2-system-context) · [3 Components](#3-components-and-trust-boundaries)
-· [4 Data model](#4-data-model) · [5 Money rules](#5-money-rules) · [6 Flows](#6-flows) · [7 State machines](#7-state-machines)
-· [8 Idempotency](#8-idempotency-and-safe-retries) · [9 Security](#9-security) · [10 Reconciliation](#10-reconciliation-and-audit)
-· [11 Scale](#11-scalable-architecture-1-to-10000-people) · [12 Failure modes](#12-failure-modes) · [13 Testing](#13-testing)
-· [14 Rollout](#14-rollout-and-gates) · [15 Open points](#15-open-points) · [16 Stripe reference](#16-stripe-integration-reference) · [17 Conformance](#17-does-the-built-code-follow-this-design-checked-13-nov-2026)
+**Status words used in this document**
+
+| Word | Meaning |
+|---|---|
+| **Built, off** | Code and tests are on `main`, not applied to production or deployed, and switched off. |
+| **In review** | The code is in an open pull request, not merged. |
+| **Proposed** | A design waiting for the owner's answer. Nothing is built. |
+| **Not built** | Designed here; no code yet. |
+
+Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner decisions](#a2-the-owners-decisions-this-design-keeps)
+· [A3 Money map](#a3-the-money-map) · [A4 Trust boundaries](#a4-trust-boundaries) · [A5 First payment](#a5-first-payment)
+· [A6 Trial](#a6-trial) · [A7 Renewal](#a7-renewal-automatic-payment-on-and-off) · [A8 Failed payment](#a8-failed-payment-and-the-payment-stop)
+· [A9 Resume](#a9-resume-on-payment) · [A10 Packs](#a10-packs-and-auto-reload) · [A11 Plan changes](#a11-upgrade-and-downgrade)
+· [A12 Refunds](#a12-refunds) · [A13 Disputes](#a13-disputes) · [A14 Idempotency](#a14-the-webhook-inbox-the-outbox-and-idempotency-end-to-end)
+· [A15 Payment page](#a15-the-payment-page-secure-frontend-and-our-design) · [A16 Audit](#a16-audit-of-the-built-code-5-dec-2026)
+· [A17 Gaps](#a17-gaps-and-risks-with-proposed-fixes) · [A18 Not verified](#a18-what-could-not-be-verified)
 
 ---
+
+## A1. The overview in plain words
+
+- **Card numbers never touch Zella Voice** (`NN-9`). The owner types the card into Stripe's own card fields, which sit
+  inside Stripe's frames on our payment page. Our page can't read them. We keep only Stripe's ids and, for notices,
+  the card brand and last 4 digits.
+- **Our database decides every amount** (`NN-6`, `ARC-2`). The browser says *what* the owner wants (pay this bill,
+  buy this pack), never *how much*. Prices come from the owner's plan and the pack catalog.
+- **Only our billing worker talks to Stripe**, from a queue of commands (the outbox). Each command is stored with its
+  exact body and an idempotency key before it is sent, so a retry can never charge twice.
+- **Only Stripe's verified word grants anything.** Stripe's signed webhook is stored once (the inbox). The worker then
+  fetches the real object from Stripe and the database checks it is ours, for this business, at our amount, before it
+  marks anything paid. A page saying "payment done" never grants anything (`NN-11`).
+- **Service follows the plan bill** (D-63, D-123, D-136, D-137, D-138). Automatic payment on: Stripe charges the card on
+  the renewal date and retries. Automatic payment off: the plan bill is issued 7 days before the renewal date and the
+  owner pays it. Either way, while the current plan bill is unpaid on or after the renewal date, service stops, and it
+  comes back as soon as it is paid. A live call is never cut (`BIL-5`).
+- **Everything can be repeated safely**: a double click, a second tab, a lost reply, a crashed worker, a webhook sent
+  twice or out of order. Section A14 shows the key that stops each one.
+
+---
+
+## A2. The owner's decisions this design keeps
+
+| Decision | What it says | Where in this design | State |
+|---|---|---|---|
+| D-34 (13 Nov 2026) | Stripe, US LLC, USD | all | decided |
+| Card fields in our page (27 Nov 2026, review M4) | Stripe Elements card fields and Address Element in our Zella Voice look (Checkout Sessions, `ui_mode: custom`); approved on the condition of an **enforcing CSP** on those pages, a go live gate | A15, §6.1, §14 | built, off |
+| Hosted fallback (27 Nov 2026, review M3) | Stripe's own page only when our page can't load Stripe.js, or by the `onboarding_checkout_mode` setting | A5, §6.1 | built, off |
+| "I agree" box (27 Nov 2026) | required, unticked, words rebuilt by the server; stored with its sha256 | A15, §6.12 | built, off |
+| Auto pay on by default (27 Nov 2026) | the owner (only the business owner) turns it on or off; Stripe's `collection_method` | A7, §6.11 | built, off |
+| R59 (27 Nov 2026) | only brand and last 4 of the card are stored | §9 | built, off |
+| International cards (27 Nov 2026) | any country, prices in USD | §6.1 | built, off |
+| P9 | packs last 90 days, no rollover | A10, §4 | built, off |
+| Refund policy (4 Dec 2026) | plan fee within 24 hours of payment; setup fee and unused packs within the same 24 hours if no work started; usage never; no 30 day guarantee | A12 | **code still has the old rules (G-08)** |
+| D-63 (4 Dec 2026), D-123 | everything stops at once on a failed plan payment and resumes when the current invoice is paid | A8, A9 | in review (#671 to #683) |
+| D-76, D-126 | while stopped, calls forward to the business's own number; with no number the call ends politely and Zella Voice is alerted | A8 | in review (#679) |
+| D-112, D-124, D-132 | while stopped, members can't change business data, with listed exceptions (opt-outs, paying, data requests, removing a team member) | A8 | in review (#676) |
+| D-125 | the stop has its own live switch `payment_stop_live`, off; off means dry run only | A8 | in review (#671) |
+| D-121 (proposed, PR #604) | a checkout stuck "preparing" that never reached Stripe is released after 1 hour | A5 | proposed; owner's answer pending |
+| D-122 | CodeAnt reviews every pull request | process | decided |
+| **D-136 (5 Dec 2026)** | automatic payment ON: Stripe charges and retries. OFF: Stripe charges nothing; the business pays the bill itself. Either way service is off while the current plan bill is unpaid and back on as soon as it is paid | A7, A8 | partly built (G-01 to G-05) |
+| **D-137 (5 Dec 2026)** | automatic payment OFF: service stops **on the renewal date** if the new plan bill is unpaid, and comes back as soon as it is paid | A7, A8 | not built (G-01, G-02) |
+| **D-138 (5 Dec 2026)** | "It's a prepaid service." Automatic payment OFF: the next period's plan bill is issued **7 days before the renewal date**, with the email and reminders, and can be paid then. Paid by the renewal date means no break. This replaces the 27 Nov "no paying early" rule **for the plan's renewal bill** | A7 | proposed design (A7.2), not built (G-03) |
+
+The 27 Nov 2026 rule "no paying before Stripe has made the renewal invoice" still holds for everything else (packs are
+bought when wanted; there is no "pay ahead" for usage).
+
+---
+
+## A3. The money map
+
+Every way money moves, who starts it, and who decides.
+
+```mermaid
+flowchart LR
+  subgraph Owner["Business owner (browser, untrusted)"]
+    o1[Pay the first bill<br/>or start a trial]
+    o2[Pay a plan bill<br/>Pay now]
+    o3[Buy a pack]
+    o4[Auto pay on or off]
+    o5[Ask for a refund]
+    o6[Update card<br/>Stripe's page]
+  end
+  subgraph ZA["Zella Voice admin"]
+    a1[Plan change<br/>upgrade or downgrade]
+    a2[Approve a refund<br/>Zella Voice owner only]
+  end
+  subgraph ZV["Zella Voice (trusted)"]
+    api[billing-api<br/>who is asking, what they want]
+    db[(Postgres rules engine<br/>prices · binding · ledger ·<br/>inbox · outbox · payment stop)]
+    wk[billing-worker<br/>sends the outbox, applies the inbox]
+    wh[billing-webhook<br/>signature, store once]
+    use[Usage<br/>calls · texts · emails]
+  end
+  subgraph ST["Stripe"]
+    cs[Checkout Session<br/>first payment]
+    sub[Subscription<br/>renewals · retries]
+    inv[Invoices<br/>plan bills · prepaid bills]
+    pi[PaymentIntents<br/>packs · auto reload]
+    rf[Refunds]
+    dp[Disputes]
+    portal[Customer Portal<br/>card update only]
+  end
+  o1 & o2 & o3 & o4 & o5 --> api --> db
+  o6 --> portal
+  a1 & a2 --> db
+  use --> db
+  db --> wk
+  wk -->|stored body + key| cs & sub & inv & pi & rf
+  cs & sub & inv & pi & rf & dp & portal -->|signed events| wh --> db
+```
+
+Three rules on every path: **the browser never sends an amount**; **only the worker sends money commands to Stripe**
+(billing-api only sends the outbox row the database just queued, through the same code); **only a verified, fetched
+and bound Stripe object grants anything** (§6.0a, §6.0b).
+
+---
+
+## A4. Trust boundaries
+
+```mermaid
+flowchart LR
+  subgraph B["1 · Browser: untrusted"]
+    page[Our payment page<br/>Zella Voice look]
+    frames[Stripe's card and address fields<br/>Stripe's iframes · js.stripe.com]
+  end
+  subgraph E["2 · Edge functions: thin adapters"]
+    api[billing-api<br/>size limit · rate limit · sign in ·<br/>owner check in the database first]
+    wh[billing-webhook<br/>size limit · HMAC over raw bytes ·<br/>5 minute window · mode check]
+    wk[billing-worker<br/>secret header · restricted key]
+  end
+  subgraph D["3 · Database: decides everything"]
+    fn[security definer functions<br/>pinned search_path · role check first]
+    tb[(tables · row security on ·<br/>no client policies on money tables)]
+  end
+  subgraph S["4 · Stripe"]
+    sapi[Stripe API]
+  end
+  page -- "session token, WHAT not how much" --> api
+  page -. "card typed only here" .-> frames
+  frames -- "card data, tokenized" --> sapi
+  api --> fn --> tb
+  sapi -- "signed webhook" --> wh --> fn
+  wk -- "claim SKIP LOCKED" --> fn
+  wk -- "restricted key · Idempotency-Key · 10 s timeout" --> sapi
+  api -- "client_secret: checked ours, passed through, never stored" --> page
+```
+
+| Boundary | What crosses | What protects it | Built? |
+|---|---|---|---|
+| Browser → billing-api | the action, our ids, the consent hash, an idempotency key | 4 KB body limit, per-person rate limit, the owner's own sign in checked by the database function first (`TEN-3`, `TEN-4`) | built, off (G-10, G-11) |
+| billing-api → browser | the client secret of a session or PaymentIntent we checked is ours, the publishable key | binding checks before any secret leaves; never stored or logged | built, off |
+| Browser → Stripe | the card, typed into Stripe's frames | Stripe.js only from `js.stripe.com/clover`, enforcing CSP on the pay pages | built, off (G-13, G-14) |
+| Stripe → billing-webhook | signed events | HMAC SHA-256 over the raw body, every `v1`, constant time, 5 minute window, 500 KB limit, mode check | built, off (G-12) |
+| billing-worker → Stripe | stored commands | restricted key, `Idempotency-Key` on every POST, 10 s timeout, stored body resent unchanged | built, off |
+| Edge → database | RPC | money tables: row security on, no client policies, server-only functions revoked from `anon` and `authenticated` | built, off |
+
+---
+
+## A5. First payment
+
+The owner pays on the onboarding Pay step, in our page, with Stripe's card fields (a Checkout Session, `ui_mode:
+custom`). Built, off.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor BO as Business owner
+  participant PG as Our Pay page
+  participant API as billing-api
+  participant DB as Postgres
+  participant ST as Stripe
+  participant WH as billing-webhook
+  participant WK as billing-worker
+  BO->>PG: tick "I agree", press Pay
+  PG->>API: checkout_start (business, page key, packs, auto pay, consent hash)
+  API->>DB: zella_owner_billing_checkout_start AS THE OWNER (owner check, plan, price, consent words rebuilt)
+  DB-->>API: checkout (one open per business; same key and selection = same checkout)
+  API->>DB: queue customer, product, prices, session (each its own key)
+  API->>ST: send each stored command (Idempotency-Key = its key)
+  API->>ST: GET the session: ours? this business? open? custom? amount = ours? same mode?
+  API-->>PG: client_secret + publishable key (memory only)
+  PG->>ST: Stripe.js mounts card fields; createPaymentMethod (no charge); confirm
+  Note over PG,ST: 3-D Secure opens in Stripe's own frame
+  PG->>PG: "Confirming your payment" (never "paid")
+  ST->>WH: checkout.session.completed, invoice.paid (signed)
+  WH->>DB: store once (unique event id), answer 200
+  WK->>ST: fetch the invoice
+  WK->>DB: binding check → paid amount = our amount, lines = our prices → active, period, allowances, ledger
+  PG->>API: checkout_return (polling with backoff)
+  API-->>PG: confirmed → "Payment received"
+```
+
+**A checkout stuck "preparing"** (D-121, proposed, PR #604): if billing-api stops after reserving the checkout but
+before anything reached Stripe, the row would hold the plan. The proposal releases it after 1 hour (or at once on a
+consent mismatch), only when no session command was ever tried. Owner's answer pending.
+
+---
+
+## A6. Trial
+
+A trial is turned on per business by an approver with `billing.manage` (D-79). The card is saved at the start and
+nothing is charged for 5 days; the setup fee and the first plan payment are charged at the trial's end. Built, off.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor BO as Business owner
+  participant DB as Postgres
+  participant ST as Stripe
+  participant WK as billing-worker
+  BO->>DB: Pay step with a trial: amount today $0, consent recorded
+  WK->>ST: Checkout Session, mode subscription, trial_end = now + 5 days
+  BO->>ST: card saved in Stripe's fields (3-D Secure if asked)
+  ST-->>DB: checkout.session.completed + the $0 first invoice (fetched, bound)
+  DB->>DB: subscription "trial", trial allowances
+  DB->>ST: setup fee as a pending invoice item (key setupfee:<checkout>)
+  ST-->>DB: customer.subscription.trial_will_end (2 days before) → reminder
+  alt owner cancels in the trial
+    DB->>ST: DELETE the subscription (key cancelnow:<subscription>:<version>), nothing charged
+  else trial ends, charge succeeds
+    ST-->>DB: invoice.paid (plan + setup fee) → active, first period
+  else charge fails
+    ST-->>DB: invoice.payment_failed → past due → the payment stop (A8)
+  end
+```
+
+---
+
+## A7. Renewal: automatic payment on and off
+
+### A7.1 The two modes (D-136, D-137, D-138)
+
+| | Automatic payment ON (default) | Automatic payment OFF |
+|---|---|---|
+| Stripe setting | `collection_method: charge_automatically` | `collection_method: send_invoice` |
+| When the plan bill exists | Stripe makes it on the renewal date | **7 days before the renewal date** (D-138, A7.2) |
+| Who pays | Stripe charges the saved card, then retries (days 2, 3 and 4) | the owner, with Pay now in the email or the CRM |
+| Paid by the renewal date | (charged on it) | no break in service |
+| Unpaid on the renewal date | service stops when Stripe's charge fails (about an hour after renewal, G-04) | **service stops on the renewal date** (D-137) |
+| Comes back | as soon as the current plan bill is paid | as soon as the current plan bill is paid |
+
+```mermaid
+flowchart TD
+  r([Renewal coming]) --> m{Automatic payment?}
+  m -- ON --> on1[Renewal date: Stripe makes the bill<br/>and charges the saved card]
+  on1 --> on2{Charge succeeded?}
+  on2 -- yes --> ok([Service continues<br/>new period, new allowances])
+  on2 -- no --> stop
+  m -- OFF --> off1[7 days before: our prepaid bill<br/>issued, email + in-app notice]
+  off1 --> off2[Reminders: 3 days before, 1 day before]
+  off2 --> off3{Paid by the renewal date?}
+  off3 -- yes --> ok
+  off3 -- no --> stop[Service stops on the renewal date<br/>calls forward · automations pause ·<br/>members read only · paying always works]
+  stop --> pay{Owner pays the current plan bill}
+  pay --> back([Service back on at once])
+```
+
+### A7.2 The prepaid bill 7 days early (D-138): proposed design, not built
+
+Stripe makes a subscription's renewal invoice only on the renewal date, so a bill 7 days earlier is ours to create.
+Three ways were weighed:
+
+| Option | How | Double billing avoided by | Weak points |
+|---|---|---|---|
+| **A, recommended: prepaid bill + credit on the renewal invoice** | 7 days before renewal our worker creates a one-off invoice for the next period's plan price (`send_invoice`, due on the renewal date). At renewal Stripe makes its usual subscription invoice as a draft; the worker adds one negative invoice item "Paid in advance" for exactly what the prepaid bill collected, so the renewal invoice nets to $0 plus any pay-as-you-go | one credit per renewal invoice, keyed; the prepaid bill is voided when it is still unpaid at renewal, so only one bill can ever be paid | the worker must act while the renewal draft is open (about an hour); a fallback is needed when it was finalized first (below) |
+| B: pause collection + our own bill | the subscription's own invoices are voided by Stripe (`pause_collection: void`); every plan bill is ours | Stripe never collects its own invoices | upgrades and extras invoices would also be voided; pay-as-you-go moves to our bill; Smart Retries lost |
+| C: shift Stripe's billing date 7 days earlier | Stripe's period runs 7 days ahead of the service period | one subscription invoice per period | turning auto pay on or off must move Stripe's billing anchor (trial tricks, proration); service and Stripe periods differ |
+
+**Option A in steps** (all keys deterministic; `<sub>` is the Stripe subscription id, `<period>` our next billing
+period's start as Unix seconds):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant DB as Postgres (scheduler)
+  participant WK as billing-worker
+  participant ST as Stripe
+  actor BO as Business owner
+  Note over DB: 7 days before the renewal date, auto pay OFF, no prepaid bill for this period yet
+  DB->>DB: one prepaid_bills row (unique business + period) · outbox commands
+  WK->>ST: POST /v1/invoiceitems (plan price, metadata period) · key prepay:<sub>:<period>:item
+  WK->>ST: POST /v1/invoices (send_invoice, due_date = renewal, pending items: this one only) · key prepay:<sub>:<period>:invoice
+  WK->>ST: POST /v1/invoices/:id/finalize · key prepay:<sub>:<period>:finalize
+  ST-->>DB: invoice.finalized → our "Your plan bill" email (§6.11), in-app notice
+  Note over DB: reminders 3 days and 1 day before the renewal date, while unpaid (email keys email:prepay:<bill>:d3, :d1)
+  BO->>ST: Pay now (the bill's own PaymentIntent, our page)
+  ST-->>DB: invoice.paid (fetched, bound to the prepaid_bills row) → "paid in advance", receipt
+  Note over ST: renewal date: Stripe makes the subscription invoice as a draft
+  ST-->>DB: invoice.created (draft, billing_reason subscription_cycle)
+  alt prepaid bill paid
+    WK->>ST: POST /v1/invoiceitems (minus the amount paid, invoice = the draft) · key prepaid_credit:<renewal invoice>
+    ST-->>DB: renewal invoice finalized at $0 (plus pay-as-you-go) → paid → new period, no break
+  else prepaid bill still unpaid
+    WK->>ST: POST /v1/invoices/:id/void (the prepaid bill) · key prepay_void:<prepaid invoice>
+    Note over DB: the renewal invoice is now the one bill; service stops (D-137) until it is paid
+  end
+```
+
+Rules that make it safe:
+- **One bill can be paid, never two.** The prepaid bill and the renewal invoice are tied by our `prepaid_bills` row
+  (unique business + period). Pay now refuses the prepaid bill once the renewal draft exists. A void that Stripe refuses
+  because the bill was paid that second follows the paid path (credit), never a second charge.
+- **Draft finalized before the credit was added** (the worker was late): the renewal invoice is open for the full
+  amount while the prepaid bill is paid. The worker voids that renewal invoice (`renewal_void:<renewal invoice>`); if
+  Stripe already took a payment for it (auto pay switched on meanwhile), the second payment is refunded at once as an
+  error refund (`refund:<id>`, kind `error`) with an urgent alert. Sandbox proof needed (A18).
+- **The binding check** accepts the credit line only as our own invoice item at its stored negative amount
+  (`zella_stripe_bind_lines` already compares signed amounts).
+- **Plan changes in the 7 days**: an upgrade's own prorated invoice is unchanged. If the plan price changed after the
+  prepaid bill was issued, the renewal invoice nets to the difference. Owner question Q-4 (A17): refuse plan changes in
+  the window, or reissue the prepaid bill.
+- **Auto pay turned on in the window**: an unpaid prepaid bill is voided at once (Stripe charges at renewal); a paid one
+  stays and still becomes the credit. **Turned off in the window**: the prepaid bill is issued at once, due on the
+  renewal date.
+- **Auto pay ON is unchanged**: no prepaid bill; Stripe charges at renewal.
+- **Emails**: the prepaid bill uses the invoice email (C1) with owner-paid words, then reminders at 3 days and 1 day
+  before ("Pay by <date> to keep your service on"), "Paid in advance, thank you" on payment, and on the renewal date,
+  if unpaid, "Your service is paused until your bill is paid". Every email names the renewal date on the business's
+  own clock (`DB-10`).
+
+---
+
+## A8. Failed payment and the payment stop
+
+```mermaid
+stateDiagram-v2
+  [*] --> active
+  active --> stopped: auto pay ON · charge failed (invoice.payment_failed)
+  active --> stopped: auto pay OFF · renewal date passed, current plan bill unpaid (D-137)
+  stopped --> active: the current plan bill paid (invoice.paid, bound)
+  stopped --> stopped: Stripe retries fail · reminders
+  stopped --> alert_30: 30 days unpaid
+  alert_30: alert for a person · nothing cancelled or deleted automatically
+  note right of stopped
+    one check: zella_payment_stop(business) (#671)
+    calls forward to the business's own number (#679)
+    automations pause, nothing dropped (#682)
+    members read only, exceptions D-124 and D-132 (#676)
+    banner, notice, Pay now (#683)
+    a live call is never cut (BIL-5)
+    switch payment_stop_live off = dry run only (D-125)
+  end note
+```
+
+Built today on `main` (off): `zella_billing_nonpayment_sweep` pauses only after **5 days** past due
+(`sql/zella_stripe_renewals.sql:164-181`), which D-63 replaced. The payment-stop pull requests #671 to #683 (in review)
+build the stop at once for `past_due` and `paused_nonpayment`. For automatic payment OFF, D-137 needs the same check
+to treat an open current-period plan bill as stopped from the renewal date (G-01), and the legacy daily
+`zella_check_renewals` must stop marking Stripe subscriptions past due on its own 2-day rule (G-02).
+
+What callers hear while stopped is D-76: calls go to the business's own number.
+
+---
+
+## A9. Resume on payment
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor BO as Business owner
+  participant PG as Pay page
+  participant ST as Stripe
+  participant WH as billing-webhook
+  participant DB as Postgres
+  BO->>PG: Pay now on the open plan bill (banner, email, or the CRM)
+  PG->>ST: confirm the bill's own PaymentIntent (one per invoice: never a second charge)
+  ST->>WH: invoice.paid
+  WH->>DB: store once
+  DB->>DB: fetch, bind → subscription active, past_due_since cleared, new period opened
+  DB->>DB: zella_payment_stop answers "not stopped": calls, automations, writes back at once
+  DB-->>BO: "Payment received. Your service is fully back on." (notice; email when email is live)
+```
+
+Only the **current** period's plan bill resumes service. An older period's bill, paid late, is recorded only
+(`sql/zella_stripe_renewals.sql:87`). Updating the card on Stripe's page does not resume service by itself; the next
+Stripe retry or Pay now does.
+
+---
+
+## A10. Packs and auto reload
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Usage entry
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  alt owner buys a pack
+    DB->>DB: zella_owner_pack_buy (owner, key, consent) → one pending purchase per key
+  else balance at the owner's threshold, auto reload on
+    U->>DB: zella_billing_maybe_reload: settings row lock + advisory lock + one pending reload index + monthly cap
+  end
+  DB->>DB: outbox PaymentIntent (saved card, off_session) · key pack:<purchase> or reload:<purchase>
+  WK->>ST: POST /v1/payment_intents
+  alt succeeded
+    ST-->>DB: payment_intent.succeeded → bound (ours, amount, customer) → pack granted once, ledger
+  else card declined or bank asks to confirm
+    ST-->>DB: purchase failed, nothing added · owner can finish it on the pack page (same PaymentIntent)
+  end
+```
+
+Built, off (`sql/zella_stripe_packs.sql`, `sql/zella_stripe_owner_pay.sql`). Owner question Q-2 (A17): auto reload
+charges the saved card automatically; should it run when automatic payment is OFF (D-136 says Stripe charges nothing)?
+
+---
+
+## A11. Upgrade and downgrade
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor ZA as Zella Voice admin
+  actor BO as Business owner
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  ZA->>DB: zella_admin_plan_change_start (new plan version)
+  alt upgrade
+    WK->>ST: POST /v1/invoices/create_preview (proration_date T) · key preview:<change>:<T>
+    ST-->>DB: prorated amount, valid 15 minutes
+    BO->>DB: zella_owner_plan_change_confirm (sees the exact amount)
+    WK->>ST: POST /v1/subscriptions/:id (new Price, always_invoice, proration_date T, pending_if_incomplete) · key upgrade:<change>
+    ST-->>DB: invoice.paid (subscription_update) = the preview → new plan now, prorated extra allowance
+    Note over ST: unpaid: Stripe drops the pending update; the plan stays
+  else downgrade
+    WK->>ST: POST /v1/subscription_schedules (next phase lower Price) · key downgrade:<change>
+    Note over DB: the lower plan starts at the period end; no refund now
+  end
+```
+
+Built, off (`sql/zella_stripe_plan_change.sql`). The owner's confirm screen in the CRM is not built. Monthly to yearly
+is refused (`INTERVAL_CHANGE_NOT_BUILT`).
+
+---
+
+## A12. Refunds
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor BO as Business owner
+  participant DB as Postgres
+  actor ZO as Zella Voice owner
+  participant WK as billing-worker
+  participant ST as Stripe
+  BO->>DB: zella_owner_refund_request (key, second confirmation) → eligibility re-checked, amount reserved
+  ZO->>DB: zella_admin_refund_decide (reason) → eligibility checked again
+  DB->>DB: outbox POST /v1/refunds · key refund:<refund id>
+  WK->>ST: send
+  ST-->>DB: refund.created / refund.updated → settled once, ledger refund:<stripe id>
+  Note over ST,DB: a refund made in Stripe's Dashboard is recorded, audited and raises an urgent alert
+```
+
+Reserved amounts (requested, approved, sending, uncertain) count against the payment, so two requests can never refund
+more than was paid. **Gap G-08:** the code still has the 30 day guarantee, a 48 hour setup fee window and a 14 day
+pack window (`sql/zella_stripe_refunds.sql:92-110`); the owner's 4 Dec 2026 policy is 24 hours. Not built: the owner's
+Refund button and the admin approval screen.
+
+---
+
+## A13. Disputes
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: charge.dispute.created (fetched)
+  open --> open: dispute.updated · funds_withdrawn (ledger dispute:<id>:withdrawn)
+  open --> won: dispute.closed won → funds_reinstated
+  open --> lost: dispute.closed lost → loss posted
+  won --> [*]: restore the saved state if no other dispute is open
+  lost --> [*]: stays suspended until settled
+  note right of open
+    subscription suspended_dispute
+    the state before it is saved once
+    payments during the dispute move the saved state
+    evidence: a person, in Stripe
+  end note
+```
+
+Built, off (`sql/zella_stripe_disputes.sql`).
+
+---
+
+## A14. The webhook inbox, the outbox, and idempotency end to end
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    k1["page key (one per Pay page)<br/>add-on keys (sessionStorage)<br/>button locked while sending"]
+  end
+  subgraph billing-api
+    k2["owner check first ·<br/>passes the key on"]
+  end
+  subgraph DB["Postgres"]
+    k3["the operation's own row:<br/>checkout selection key k&lt;md5&gt;-n ·<br/>pack purchase key · refund key ·<br/>auto pay version"]
+    ob[("billing_outbox<br/>unique idempotency_key ·<br/>stored body · lease 2 min")]
+    ib[("billing_events (inbox)<br/>unique provider + event id")]
+    gr["grant: binding check ·<br/>ledger_operation_keys ·<br/>unique payment per Stripe id"]
+  end
+  subgraph Stripe
+    s1["Idempotency-Key = the outbox key<br/>(same key + same body = same result)"]
+    s2["signed event, at least once,<br/>any order"]
+  end
+  k1 --> k2 --> k3 --> ob --> s1
+  s2 --> ib --> gr
+```
+
+| What could happen | What stops a second effect | Where |
+|---|---|---|
+| Double click on Pay | a ref guard and the disabled button; the same checkout or PaymentIntent anyway | `web/src/billing/GlassCheckout.jsx:165-186` |
+| Two tabs | one open checkout per business (business row lock); one PaymentIntent per invoice; one pending owner purchase per pack | `sql/zella_stripe_owner_pay.sql:1000`, §8.1a |
+| Lost reply, then retry | the same key reaches the same row; Stripe replays the first answer for the same key and body | `sql/zella_stripe_pipeline.sql:543-556` |
+| Worker crash mid-send | the lease lapses after 2 minutes; the same stored body and key are sent again within 23 hours; after that the row is held for a person | `sql/zella_stripe_pipeline.sql:563-580` |
+| A late answer from an earlier claim | each result names its attempt number; a stale one changes nothing | `sql/zella_stripe_pipeline.sql:592` |
+| Same key, different body (a bug) | `IDEMPOTENCY_CONFLICT` locally, Stripe `idempotency_error` → held and alerted | `sql/zella_stripe_pipeline.sql:552`, `_shared/stripe.ts:29` |
+| Webhook delivered twice | unique `(provider, external_event_id)` | `sql/zella_stripe_pipeline.sql:319` |
+| Two events for one payment | grants keyed on the Stripe object: unique payment per Stripe id, ledger keys `invoice:` and `payment:` | `sql/zella_stripe_pipeline.sql:617-647`, `:443-457` |
+| Events out of order | the oldest waiting event per subscription first; WAITING for a parent; state moves forward only | `sql/zella_stripe_pipeline.sql:326-344`, `:461-470` |
+| Two workers on the same event | `FOR UPDATE SKIP LOCKED` on claim, row lock and status check on apply | `sql/zella_stripe_pipeline.sql:340`, `:385-390` |
+| Two usage entries cross the reload threshold | settings row lock, advisory lock, one pending reload per resource | `sql/zella_stripe_packs.sql:133-167` |
+
+**The key map of §8.1 was checked against the code on 5 Dec 2026.** It matches, with three corrections now made in
+§8.1: the checkout key is `checkout:<checkout id>` (not the outbox id), the trial's setup fee item is
+`setupfee:<checkout id>`, and a trial cancel is `cancelnow:<subscription>:<cancel version>`. Keys for the prepaid
+bill (A7.2) are added as "not built".
+
+---
+
+## A15. The payment page: secure frontend, and our design
+
+**Secure frontend (built, off):**
+- No secret in the bundle. The browser only ever gets the publishable key, from billing-api, after the owner check;
+  the page checks its mode matches the server's before mounting (`web/src/billing/stripeEmbedded.js:53-58`).
+- Stripe.js is loaded once, only after Pay with payments live, only from `https://js.stripe.com/clover/stripe.js`
+  (`stripeEmbedded.js:25-50`). Stripe requires loading it from its own address, so there is no Subresource Integrity.
+- The client secret lives in a React ref and is dropped once Stripe's fields are mounted (`GlassCheckout.jsx:88`,
+  `:204`). It is never in the address, storage or logs. Stripe's return parameters are removed from the address at
+  once and never trusted (`BillingPayRoute.jsx:20-26`).
+- "Paid" shows only after our server confirms from Stripe's verified event (`GlassCheckout.jsx:227-246`, `UX-2`,
+  `NN-11`). When Stripe doesn't answer, the page says "Checking your payment" and never "nothing was charged".
+- An enforcing CSP is on `/welcome/setup`, `/app/settings/billing/pay/*` and `/app/settings/billing/pack/*`
+  (`web/public/_headers`); those pages are opened as full page loads so the header applies (`BillingPanels.jsx:137`).
+- 3-D Secure opens in Stripe's frame (`confirmCardPayment`, or `checkout.confirm` with `redirect: "if_required"` and a
+  `return_url`).
+
+**Our design (owner, 27 Nov 2026):** the glass checkout: the card illustration (filled only from Stripe's events), the
+Payment details panel with Stripe's fields styled from our tokens, and the receipt. Every state has its own words:
+
+| State | What the owner sees |
+|---|---|
+| Loading | "Opening the secure payment form" |
+| Ready | Stripe's fields, the "I agree" box, Pay |
+| Card error (before paying) | Stripe's own words under the field; Pay stays disabled |
+| Declined | the bank's reason in our words, "Try another card" (same PaymentIntent) |
+| 3-D Secure | "Waiting for your bank to confirm" |
+| Processing / confirming | "Confirming your payment", then "Still confirming" (never paid, never failed) |
+| Paid | "Payment received", the card's brand and last 4 from Stripe |
+| Failed | "The payment didn't go through. You weren't charged." only when Stripe's answer is definite |
+| Expired | "This payment form expired. You weren't charged. Start again." |
+| Payments off | "Payment opens here soon" |
+
+Screenshots for this review were taken from the real app with its stylesheets, with the stand-in billing API (no
+Stripe, no money); see A16.
+
+---
+
+## A16. Audit of the built code (5 Dec 2026)
+
+Read only, against `main` at `9156f3f7`. OK = follows the design and best practice; GAP = missing or different from an
+owner decision; RISK = works but could fail or mislead in a case named. G numbers point to A17.
+
+### (a) Idempotency
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| a1 | Every Stripe POST needs an Idempotency-Key; printable, at most 255 | OK | `web/supabase/functions/_shared/stripe.ts:108` |
+| a2 | Outbox stores body and key before sending; same key + other body refused | OK | `sql/zella_stripe_pipeline.sql:543-556` |
+| a3 | Lost reply: resend the same bytes within 23 h, then hold | OK | `sql/zella_stripe_pipeline.sql:563-580` |
+| a4 | Retry only on 429, 5xx, timeout, `idempotency_key_in_use` | OK | `_shared/stripe.ts:27` |
+| a5 | Inbox unique per event id; duplicate answers 200 | OK | `sql/zella_stripe_pipeline.sql:319`, `billing-webhook/index.ts:37-41` |
+| a6 | Fetch before grant; object id and mode must match the stored event | OK | `_shared/billingWorker.ts:73-93`, `sql/zella_stripe_pipeline.sql:388-392` |
+| a7 | Ledger posts once per operation key, balanced, integers | OK | `sql/zella_stripe_pipeline.sql:443-457` |
+| a8 | Checkout: one open per business; key = page key + sorted selection | OK | `sql/zella_stripe_owner_pay.sql:1000-1060` |
+| a9 | Pack buy and refund request: same key returns the first answer; other body = conflict | OK | `sql/zella_stripe_packs.sql:102-130`, `sql/zella_stripe_refunds.sql:131-143` |
+| a10 | First-payment grant has no "already granted" guard: a second distinct event for the first invoice would run it again, and could move a later `past_due` back to `active` | RISK (G-06) | `sql/zella_stripe_checkout.sql:389-396` |
+| a11 | Generic `idempotency_keys` table of §4 not built; each operation keeps its own key instead | OK (different, equivalent) | §4 vs a8, a9 |
+| a12 | Daily reconciliation reads only the first 100 invoices, refunds and disputes of the week | RISK (G-09) | `_shared/billingWorker.ts:142-147` |
+
+### (b) Backend security
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| b1 | Webhook: raw body, every `v1`, constant time, 5 minute window, 500 KB, size before signature | OK | `_shared/stripe.ts:163-179`, `billing-webhook/index.ts:15-54` |
+| b2 | Webhook: sandbox/live mode must match the key | OK | `sql/zella_stripe_pipeline.sql:306-308` |
+| b3 | Webhook: Stripe account id not checked (the design's `provider_accounts` table is not built) | GAP, low (G-12) | `sql/zella_stripe_pipeline.sql:298-321` |
+| b4 | Webhook not rate limited | RISK, low (G-12) | `billing-webhook/index.ts:43-69` |
+| b5 | Restricted secret key only in edge secrets; live key refuses the fake Stripe base URL | OK | `billing-worker/index.ts:93-94`, `billing-api/index.ts:183` |
+| b6 | Amounts computed by the database; the browser sends pack codes and our ids only | OK | `billing-api/index.ts:236-237`, `sql/zella_stripe_owner_pay.sql:1011-1017` |
+| b7 | Binding: our links, our customer, USD, fully paid, mode; lines are our prices; total = sum of lines | OK | `sql/zella_stripe_pipeline.sql:517-539`, `sql/zella_stripe_renewals.sql:45-73` |
+| b8 | billing-api checks the session, invoice and PaymentIntent are ours and the amount equals our record before giving a client secret | OK | `billing-api/index.ts:129-138`, `:290-295`, `:395-407`, `:492-493` |
+| b9 | `checkout_start` calls a server-key function before the owner check | GAP, low (G-10) | `billing-api/index.ts:242` before `:251` |
+| b10 | Rate-limit key comes from the token's `sub` before the token is verified | RISK, low (G-11) | `billing-api/index.ts:93`, `:176-181` |
+| b11 | `next_bill_preview` has no per-person limit (the database caches 15 minutes) | GAP, low (G-11) | `billing-api/index.ts:91-92` |
+| b12 | Owner RPCs (pack buy, invoice pay start) are callable directly, outside billing-api's rate limits; the database still checks owner, consent and one pending purchase | RISK, low (G-11) | `sql/zella_stripe_owner_pay.sql:1216-1222` |
+| b13 | Errors to the browser are stable codes with our words; no SQL, ids or Stripe text | OK | `billing-api/index.ts:140`, `:146-157` |
+| b14 | `client_secret` removed before the outbox stores a response (top level only) | OK, low RISK (G-15) | `sql/zella_stripe_pipeline.sql:588` |
+| b15 | Money tables: row security on, no client grants; server functions revoked from `anon`, `authenticated` | OK | `sql/zella_stripe_pipeline.sql:193-199`, `:714-722` |
+| b16 | Tenant isolation: owner functions authorize THIS business (`zella_onboarding_authorize`); invoice actions derive the business from the invoice | OK | `sql/zella_stripe_owner_pay.sql:994`, `billing-api/index.ts:169-173` |
+| b17 | Refund amounts reserved; only the Zella Voice owner approves; Dashboard refunds alerted | OK | `sql/zella_stripe_refunds.sql:126-154`, `sql/zella_stripe_pipeline.sql:694-712` |
+| b18 | Refund rules are still 30 days, 48 hours and 14 days | GAP (G-08) | `sql/zella_stripe_refunds.sql:92-110` |
+| b19 | The "guarantee" refund amount is the first payment minus the setup fee, so it includes onboarding add-ons | GAP, medium (G-08) | `sql/zella_stripe_refunds.sql:89` |
+| b20 | Audit records: checkout, pack, refund, auto pay, pause, first payment | OK | `sql/zella_stripe_owner_pay.sql:1060-1062`, `sql/zella_stripe_renewals.sql:175-176` |
+| b21 | No card data, client secret or keys in logs; logs carry step names and short messages | OK | `_shared/billingWorker.ts:42-43`, `billing-api/index.ts:554` |
+| b22 | Auto reload's monthly cap counts from the 1st of the month in UTC, not the business's time zone | GAP, low (G-16) | `sql/zella_stripe_packs.sql:151` |
+
+### (c) Frontend security
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| c1 | No secret key in the web bundle; only the publishable key at run time | OK | `grep` of `web/src` for `sk_`, `rk_`, `pk_`: none |
+| c2 | Publishable key mode checked in the server and the page | OK | `billing-api/index.ts:187-199`, `stripeEmbedded.js:53-58` |
+| c3 | Stripe.js only from `js.stripe.com/clover`, loaded on demand, once | OK | `stripeEmbedded.js:25-50` |
+| c4 | Enforcing CSP on the pay pages; report-only elsewhere | OK | `web/public/_headers` |
+| c5 | The CSP has no `report-to`: violations reach no one; `api.vapi.ai` is allowed on the pay pages though unused there | GAP, low (G-13) | `web/public/_headers` |
+| c6 | The Address Element's autocomplete host is not in the CSP and was never proven | RISK (G-14) | `web/public/_headers`, §16.10 |
+| c7 | Client secret in memory only; Stripe return parameters stripped and never trusted | OK | `GlassCheckout.jsx:88`, `BillingPayRoute.jsx:20-26` |
+| c8 | Paid only after the server confirms | OK | `GlassCheckout.jsx:227-246` |
+| c9 | Double submit locked (ref + disabled) | OK | `GlassCheckout.jsx:165-186` |
+| c10 | 3-D Secure and `return_url` handled | OK | `stripeEmbedded.js:199-215` |
+| c11 | Session swap: the server binds the session to our record and this business before handing out the secret | OK | `billing-api/index.ts:129-138` |
+| c12 | Wrong words about the stop: the auto-pay-off dialog says "pauses your AI receptionist 5 days after it's due" | GAP (G-05) | `web/src/billing/PaymentsPanel.jsx:160` |
+
+### (d) The payment page design
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| d1 | Our look, from tokens, the existing buttons and states | OK | `web/src/billing/glassCheckout.css`, `GlassCheckout.jsx` |
+| d2 | Every state has its own words (A15) | OK | `web/src/billing/checkoutMachine.js` |
+| d3 | Stripe's field styles use tokens with raw fallbacks; the Address Element's radius is a fixed 10px | GAP, low (G-17) | `stripeEmbedded.js:61-78` |
+| d4 | 360 px and 1280 px, no sideways scroll, axe, contrast | see the screenshot report in the pull request | `tests/browser/crm-payments.cjs` run at 1280 and 360 |
+| d5 | UXKIN references for the phone layout | not re-run for this review (A18) | D-82 |
+
+### D-136 and D-137 checks (forwarded review, verified 5 Dec 2026)
+
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| e1 | Auto pay switch built, owner only; off = `send_invoice`, due in 3 days | OK | `sql/zella_stripe_owner_pay.sql:498-533` |
+| e2 | Docs said "owner (or billing admin)" | GAP, fixed in this pull request | §6.11, `docs/BILLING_EMAILS.md` |
+| e3 | Auto pay OFF: the stop starts only at the due date (renewal + 3 days), not the renewal date (D-137) | GAP (G-01) | #671 `zella_payment_stop` |
+| e4 | The legacy daily `zella_check_renewals` marks subscriptions past due 2 days after the period end, a second rule | GAP (G-02) | `sql/baseline/05_functions_2.sql:161-164` |
+| e5 | Auto pay ON: service runs about an hour after renewal until Stripe's charge fails | RISK (G-04) | Stripe's draft hour, §6.3 |
+| e6 | Emails C1, B1, A3 say "Automatic payment is on, we'll charge your Visa" even when it is off: the triggers never pass `autoPayOn` | GAP (G-05) | `web/supabase/functions/_shared/businessEmails.js:680`, `:701`; `sql/zella_billing_email_fixes.sql:164`, `:215`, `:222` |
+| e7 | In-app notice "so your receptionist is not paused"; D1 "keeps answering calls"; D3 to D5 and the 5-day sweep | GAP (G-05) | `sql/zella_stripe_renewals.sql:131`, `web/supabase/functions/_shared/businessEmails.js:736` |
+| e8 | Stripe Dashboard setting for owner-paid invoices past due missing from §16.6 | GAP, fixed in this pull request | §16.6: "leave past due, never cancel" |
+
+---
+
+## A17. Gaps and risks, with proposed fixes
+
+Nothing here is fixed in this pull request except the document lines marked "doc". Each fix is a small pull request
+after the owner's OK. Severity: **High** = could charge wrongly, stop a paying business, or tell an owner something
+untrue about money or service; **Medium** = wrong in an edge case or against an owner decision; **Low** = hardening.
+
+| # | Severity | In plain words | Proposed fix |
+|---|---|---|---|
+| G-01 | High | With automatic payment off, service keeps running for 3 days after the renewal date while the bill is unpaid. The owner decided it stops on the renewal date (D-137). | In the one stop check (`zella_payment_stop`, #671): also stopped when the subscription is `send_invoice` and the current period's plan bill is open or unpaid from the renewal moment. Tests for on, off, paid early, paid late. |
+| G-02 | High | An old daily job marks a business past due 2 days after its period ends, separately from Stripe. Two rules can disagree (`ARC-7`, `NN-6`). | Remove Stripe subscriptions from the second loop of `zella_check_renewals` (`provider = 'stripe'` excluded); keep it for any non-Stripe rows. |
+| G-03 | High | The 7-day prepaid bill (D-138) is not built. Without it an auto-off business is stopped at every renewal. | Build A7.2 option A: `prepaid_bills` table, scheduler 7 days before each renewal, outbox commands with the keys in §8.1, the credit on the renewal draft, the void and the late-finalize fallback, the emails and reminders. Sandbox proofs first (A18). |
+| G-04 | Medium | With automatic payment on, a card that fails is only known about an hour after renewal; service runs meanwhile. | Accept (Stripe's behavior; D-136 says service stops when the charge fails) or stop at renewal until paid. Owner question Q-3. |
+| G-05 | High | Emails and screens say untrue things: "we'll charge your Visa" when auto pay is off; "your receptionist is not paused"; "keeps answering calls"; "pauses 5 days after it's due"; "due in 3 days". | One pass over every billing email (A3, B1, C1, D1, D3 to D5, H1), the in-app notices in `sql/zella_stripe_renewals.sql`, the auto pay dialog and its words: "Service stops on your renewal date until the bill is paid" (D-137), and the 7-day bill (D-138). Pass `autoPayOn` from the triggers. |
+| G-06 | Medium | If Stripe ever sent a second, different event for the first invoice, the first-payment grant would run again and could switch a business that is now past due back to active without payment. | In `zella_stripe_grant_subscription_create`: return at once when the checkout is already `paid`. Test with a replayed first invoice after a failed renewal. |
+| G-07 | High | The built pause still waits 5 days (`zella_billing_nonpayment_sweep`), against D-63. | Merged with the payment stop (#671 to #683): the stop is at once; the sweep's 5-day pause is retired in the same chain. |
+| G-08 | High | Refund rules are the old ones (30 days, 48 hours, 14 days), not the owner's 24 hours; the plan-fee refund also includes add-ons bought at onboarding. | Rewrite `zella_refund_options` to the 4 Dec 2026 policy; the plan amount from the plan price, not the payment minus the setup fee. |
+| G-09 | Medium | The daily reconciliation reads only the first 100 Stripe invoices, refunds and disputes of the week; with more, some are never checked. | Page through every list (`starting_after`, `has_more`), with a page cap and an alert when cut short, as the event scan already does. |
+| G-10 | Low | `checkout_start` asks the database a server-key question before checking who is asking (`SEC-11`). | Move the migration check after the owner check, or make it a startup check. |
+| G-11 | Low | Rate limits count by a user id read from an unverified token; one action has no limit; the owner functions can be called directly. | Verify the token first (`auth.getUser`) and limit by the verified id and by business; add `next_bill_preview`; add database-side limits to `zella_owner_pack_buy` and `zella_owner_invoice_pay_start`. |
+| G-12 | Low | The webhook doesn't check the Stripe account id and has no rate limit. | Store the account id at go live and compare it when present; add a per-IP rate limit after the size check. |
+| G-13 | Low | The enforcing CSP reports violations nowhere, and allows a voice host the pay pages don't use. | Add `report-to` with a reporting endpoint; drop `api.vapi.ai` from the pay-page policy. |
+| G-14 | Medium | The Address Element's autocomplete may need hosts our enforcing CSP blocks; not proven. | Sandbox proof with the enforcing CSP; add only the hosts Stripe documents. |
+| G-15 | Low | The outbox drops `client_secret` only at the top level of a stored answer. | Strip it at every depth (`confirmation_secret`, `latest_invoice.payment_intent`). |
+| G-16 | Low | Auto reload's monthly cap resets on the 1st in UTC. | Use the business's time zone (`DB-10`). |
+| G-17 | Low | Stripe field styles carry raw fallback values and a fixed radius. | Read the radius and font from tokens; keep fallbacks only for a missing token. |
+| G-18 | Medium | An event that keeps failing holds every later event for the same subscription (including the payment that would resume service) for up to 7 days; an alert fires after 5 attempts. | Keep the order rule; page a person at once for a held money event and add a runbook line. |
+| G-19 | Medium | A renewal paid at Stripe but quarantined (for example a coupon or tax line we didn't create) leaves a paying business stopped. | Keep quarantining, but alert urgently with "paid but held" and let an admin release it after checking. |
+| G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
+
+**Owner questions (for the main session to ask):**
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| Q-1 | Should onboarding recommend automatic payment ON, so businesses avoid a stop at each renewal? | (a) keep the switch on by default and add one line saying why; (b) also ask for a reason when turning it off; (c) no change | (a) |
+| Q-2 | Auto reload charges the saved card automatically. With automatic payment OFF, should it still run? | (a) off while auto pay is off; (b) allowed, with its own consent; (c) no change | (a), to match D-136 |
+| Q-3 | With automatic payment ON, should service stop at the renewal moment until Stripe's charge succeeds (about an hour), or only once it fails? | (a) only once it fails (today); (b) at renewal | (a) |
+| Q-4 | Plan change inside the 7 days before renewal, with auto pay off and a prepaid bill issued: | (a) refuse until renewal; (b) reissue the prepaid bill | (a) |
+| Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | (a) yes; (b) longer; (c) never | (a) |
+
+---
+
+## A18. What could not be verified
+
+- **Stripe's behavior**: `docs.stripe.com` could not be reached from this session. Everything Stripe does in A7.2 (a
+  negative invoice item on a subscription draft, voiding an unpaid one-off invoice, how long a draft stays open, the
+  Dashboard setting for owner-paid invoices past due) needs a sandbox proof with the owner's test keys (§16.8).
+- **The CSP on real pages** with Stripe.js and the Address Element: only the stand-in was used.
+- **Contrast at 2x**: the repository's pixel contrast check assumes a 1x screenshot, so the 2x screenshots were checked
+  by eye; the contrast numbers come from a 1x run of the same harness.
+- **UXKIN** phone references (D-82) were not looked up again for this review; the page design is the approved one of
+  27 Nov 2026.
+- **The payment-stop pull requests** (#671 to #683) were read from their descriptions, not their code, for this
+  document.
+
+---
+
+# Part B: detailed reference (from the 12 Nov 2026 draft, kept with its section numbers)
 
 ## 1. Goals and non-negotiables
 
@@ -515,6 +1224,10 @@ card-derived identifier is used** (not even a fingerprint), because full card nu
 is offered a paid plan instead.
 
 ### 6.3 Renewal and failed payment (`REQ-BIL-33`)
+
+> **Replaced in part (5 Dec 2026):** the 5-day pause below is replaced by the payment stop at once (D-63, D-123,
+> #671 to #683, in review) and, for auto-debit off, by D-137 and D-138 (A7, A8). The text is kept as the record of
+> what is built today.
 
 **Stripe retries a failed renewal itself** (Smart Retries, on by default). We set a **custom retry schedule** in the
 Dashboard to match `REQ-BIL-33` (days 2, 3 and 4 after the due date), and "after all retries fail" to **leave the
@@ -1036,13 +1749,14 @@ address), not only by Stripe. Nobody has to press a button.
 **Auto-debit on or off (the owner's choice).** By default a payment on the saved card is attempted
 automatically after the trial ends or the plan renews (`collection_method: charge_automatically`). Stripe can
 attempt it about an hour after renewal, so no charge date is promised, and a payment can fail, so nothing calls it
-charged until Stripe confirms it. An owner (or billing admin) can switch auto-debit off in
+charged until Stripe confirms it. The business owner (only the owner: `zella_owner_autopay_set` refuses anyone else) can switch auto-debit off in
 Settings › Billing › Payment method (audited, confirmed by email): the subscription is then updated to
 `collection_method: send_invoice` with `days_until_due: 3`, and each invoice is paid by the owner, either by the
 **Pay now** link in our email or in the app (Settings › Billing and subscription › Invoices and payments). Both open
 the owner's own Zella Voice page for that one invoice (owner, 27 Nov 2026; below), which confirms the invoice's one
-PaymentIntent, so it can never be paid twice. Stripe's hosted invoice page is an error fallback only (owner, 27 Nov 2026; below). An invoice still unpaid at its due date follows the failed-payment path
-(§6.3): reminders, final notice, pause on day 5. Switching back on needs a working saved card.
+PaymentIntent, so it can never be paid twice. Stripe's hosted invoice page is an error fallback only (owner, 27 Nov 2026; below). **Changed 5 Dec 2026 (D-137, D-138; A7):** with auto-debit off, the plan bill is issued 7 days before the renewal
+date and service stops on the renewal date while it is unpaid, until it is paid. The "due in 3 days" and "pause on
+day 5" rules here are replaced; the build is G-01 to G-03 in A17. Switching back on needs a working saved card.
 
 **Auto pay switch, on by default (owner decision, 27 Nov 2026). Built switched off, not applied**
 (`sql/zella_stripe_owner_pay.sql` extended, since it is not applied yet; `billing-api` `autopay_set`;
@@ -1103,7 +1817,8 @@ same glass checkout (`GlassCheckout.jsx`) and its motion; "paid" shows only when
   now only redirect there (`location.replace`); Stripe's card update page returns to
   `/app/settings/billing/invoices?card=updated`. Owner only: anyone else, and an invoice of another business, get the
   same "couldn't open" page (the server refuses too).
-- **When Pay now appears, and no paying early (owner decision, 27 Nov 2026).** Pay now appears only once Stripe has
+- **When Pay now appears, and no paying early (owner decision, 27 Nov 2026; for the plan's renewal bill with Auto pay
+  off, replaced by D-138 on 5 Dec 2026: the bill is issued and payable 7 days before the renewal date, A7.2).** Pay now appears only once Stripe has
   made the period's invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe
   charges it, so Pay now appears only if that charge fails. **Paying before the renewal invoice exists is not allowed**
   and no screen offers it. When nothing is open the overview shows, as information only, "Next payment: $249 on
@@ -1446,7 +2161,11 @@ stateDiagram-v2
 |---|---|---|---|---|
 | Customer | `POST /v1/customers` | `customer:<business id>` | one per business | search by `metadata.business_id` |
 | Price for a plan version | `POST /v1/prices` | `price:<business_plans id>` | one per version | search by `metadata.plan_version_id` |
-| First checkout / trial | `POST /v1/checkout/sessions` | `checkout:<outbox id>` | one open session per business | session by stored id |
+| First checkout / trial | `POST /v1/checkout/sessions` | `checkout:<checkout id>` (checked against the code 5 Dec 2026) | one open session per business | session by stored id |
+| Trial setup fee | `POST /v1/invoiceitems` (pending, on the subscription) | `setupfee:<checkout id>` | one per checkout | the subscription's pending items |
+| Prepaid plan bill, auto pay off (D-138; **not built**, A7.2) | `POST /v1/invoiceitems`, `POST /v1/invoices`, `POST /v1/invoices/:id/finalize` | `prepay:<subscription>:<period start>:item`, `:invoice`, `:finalize` | one `prepaid_bills` row per business and period | invoices by `metadata.prepaid_bill_id` |
+| Credit for a paid prepaid bill on the renewal draft (**not built**) | `POST /v1/invoiceitems` (negative, `invoice` = the draft) | `prepaid_credit:<renewal invoice id>` | one per renewal invoice | the draft's lines |
+| Void an unpaid prepaid bill at renewal, or a renewal invoice finalized before its credit (**not built**) | `POST /v1/invoices/:id/void` | `prepay_void:<prepaid invoice id>`, `renewal_void:<renewal invoice id>` | one per invoice | the invoice |
 | Pack bought by the owner | Checkout (payment) or `POST /v1/payment_intents` | `pack:<purchase id>` | one per purchase | PaymentIntent by `metadata.purchase_id` |
 | Pack finished by the owner (bank confirmation, another card) | none: the same PaymentIntent is confirmed in Stripe's form | (no POST of ours) | the same purchase, back to pending once | the PaymentIntent by `metadata.purchase_id` |
 | Pay now on an open invoice | none: the invoice's own PaymentIntent is confirmed in Stripe's form | (no POST of ours) | the invoice's one intent | the invoice and its intent |
@@ -1473,7 +2192,7 @@ stateDiagram-v2
 | Extra line ended / put back | `POST /v1/subscriptions/:id` (quantity, proration none) | `extra_end:<line>`, `extra_revert:<line>` | one per line | the subscription's items |
 | Downgrade | `POST /v1/subscription_schedules` | `downgrade:<change id>` | one scheduled change per subscription | the subscription's schedule |
 | Cancel / continue | `POST /v1/subscriptions/:id` | `cancel:<subscription id>:<desired version>:<attempt>` | one outbox row per subscription; latest choice wins | fetch the subscription |
-| Trial cancel now | `DELETE /v1/subscriptions/:id` | `cancelnow:<subscription id>` | — | fetch the subscription |
+| Trial cancel now | `DELETE /v1/subscriptions/:id` | `cancelnow:<subscription id>:<cancel version>` | — | fetch the subscription |
 | Refund | `POST /v1/refunds` | `refund:<refund id>` | reserved amount ≤ captured | refunds of the PaymentIntent by `metadata.refund_id` |
 
 **Rules for every grant (webhook side)**
@@ -1689,7 +2408,7 @@ flowchart LR
 4. The Terms and Privacy Policy the "I agree" box links to are published at `/terms` and `/privacy`, and the terms
    version recorded with each agreement is real (today a constant, `terms-draft-2026-11-27`; §6.12).
 
-Each step: its own pull request reviewed by CodeRabbit, tests green, the owner's approval for anything that touches
+Each step: its own pull request reviewed by CodeAnt (D-122), tests green, the owner's approval for anything that touches
 production or real money (`NN-3`, `NN-4`).
 
 ---
@@ -1703,7 +2422,8 @@ production or real money (`NN-3`, `NN-4`).
 | D-54 | ~~Variable charges in USD~~ **closed 13 Nov 2026:** with Stripe, auto-reload and yearly pay as you go are off-session charges on the saved card, and monthly pay as you go is an invoice item on the renewal invoice (§6.4, §6.9) | — |
 | D-50 | Tax rules for a US LLC (US state sales tax on software; Stripe Tax can calculate and collect it) | invoices with tax |
 | D-45…D-48 | fair-use multiple, annual allowances, founding customers and the 12-month price hold, trial limits | step 1 |
-| D-63 | decided 4 Dec 2026: everything stops at the first failed plan payment, back on when a payment succeeds; the built 5-day `pause_after_days` and the 3-day read only stage must change | before payments go live |
+| D-63 | decided 4 Dec 2026: everything stops at the first failed plan payment, back on when a payment succeeds; the built 5-day `pause_after_days` and the 3-day read only stage must change (payment stop #671 to #683, in review) | before payments go live |
+| D-136, D-137, D-138 | decided 5 Dec 2026: auto pay on, Stripe charges and retries; off, the plan bill is issued 7 days early and service stops on the renewal date while unpaid (A7, A8; gaps G-01 to G-05) | before payments go live |
 | D-76 | what callers hear while service is stopped for a failed plan payment | before payments go live |
 | open | refund rules to the 24 hours of 4 Dec 2026 (`sql/zella_stripe_refunds.sql` still has the 30 day guarantee and 48 hours) | before payments go live |
 | open | add-ons (owner, 4 Dec 2026): on yearly plans billed monthly at the monthly price; on an upgrade an included add-on credited at once on the prorated charge; every add-on is paid first and starts only once paid, a failed payment starts nothing (round 3; Core recordings hidden until recording is approved) | before add-ons are charged |
@@ -1861,7 +2581,8 @@ yet is kept and applied when its parent arrives, fetching the object from the AP
 |---|---|---|
 | Smart Retries for **subscription** invoices (Billing > Revenue recovery > Retries) | custom schedule: days 2, 3 and 4 after the due date | `REQ-BIL-33` |
 | Retries for **one-time** invoices (Settings > Billing > Invoices > Advanced invoicing features, a separate setting) | on, the same days 2, 3 and 4 | the final pay-as-you-go invoices after a cancel (§6.9) are one-time invoices; *prove* in the sandbox that a declined one is retried |
-| After all retries fail | leave the subscription past due | our 5-day pause decides service |
+| After all retries fail | leave the subscription past due | the payment stop decides service (A8) |
+| Owner-paid (`send_invoice`) invoices past their due date (5 Dec 2026, D-136) | leave the subscription past due; **never cancel** it and never mark the invoice uncollectible | the payment stop decides service; cancelling is a person's decision |
 | Past-due resolution | the most recent invoice | §6.3 |
 | Trial ending events | 2 days before the end (day 3) | our reminders |
 | Upcoming renewal events (`invoice.upcoming`) | not used for notices: the renewal notices (3 days before every renewal, also 7 days before yearly) are scheduled by our worker from our own subscription rows (§6.11) | — |

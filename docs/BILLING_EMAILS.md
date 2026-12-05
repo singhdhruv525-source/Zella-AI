@@ -19,9 +19,9 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
 | Choice | What happens at each renewal | Where they can pay |
 |---|---|---|
 | **Auto-debit on** (default) | a payment on the saved card is attempted automatically after the plan renews (Stripe can take about an hour, so no charge date or time is promised); the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
-| **Auto-debit off** | an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
+| **Auto-debit off** | built today: an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves. **Changing (D-137, D-138, 5 Dec 2026; not built):** the plan bill is issued 7 days before the renewal date, with reminders, and service stops on the renewal date while it is unpaid (`docs/PAYMENTS_ARCHITECTURE.md` A7) | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
 
-- The switch is in **Settings › Billing › Payment method**; only the owner (or a billing admin) can change it, and the
+- The switch is in **Settings › Billing › Payment method**; only the business owner can change it (`zella_owner_autopay_set`), and the
   change is audited and confirmed by email.
 - Paying in the app and paying by the email link open the same secure Stripe payment page for that invoice, so an
   invoice can never be paid twice; once it is paid, both show "Paid".
