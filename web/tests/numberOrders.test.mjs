@@ -78,3 +78,28 @@ test("while ordering is off an admin can still ask, typing the number; approving
   assert.match(page, /requestOutcome\(await callOwnerFunction\("number_order_request"/);
   assert.match(page, /typedNumber\(f\.e164\)/);
 });
+
+// #169 rebuild R2 (owner decision, 3 Dec 2026): an approved order that was never claimed
+test("an approved order that wasn't claimed is offered Cancel to either Zella Voice owner, never once claimed or sent", async () => {
+  const { canCancelApproved, cancelReasonProblem } = await import("../src/admin/numberOrders.js");
+  const row = { status: "approved", requested_by: "a", decided_by_email: "owner@example.com" };
+  assert.equal(canCancelApproved(row, { owner: true }), true);
+  assert.equal(canCancelApproved(row, { owner: false }), false);
+  for (const s of ["requested", "placing", "completed", "failed", "needs_check", "rejected", "cancelled"]) assert.equal(canCancelApproved({ ...row, status: s }, { owner: true }), false, s);
+  assert.match(cancelReasonProblem("too short"), /10 to 300 characters/);
+  assert.match(cancelReasonProblem("x".repeat(301)), /10 to 300 characters/);
+  assert.equal(cancelReasonProblem("  Ordering was switched off  "), "");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /canCancelApproved\(r, \{ owner \}\)/);   // owner is isPlatformOwner(me): the owner or the partner (D-80)
+  assert.match(page, /cancelReasonProblem\(reason\)/);
+});
+
+test("a cancel of an approved order is reported only from an answer that names this order as cancelled", async () => {
+  const { cancelledOrder } = await import("../src/admin/numberOrders.js");
+  assert.deepEqual(cancelledOrder({ order: { id: "o1", status: "cancelled" } }, "o1"), { id: "o1", status: "cancelled" });
+  for (const bad of [{}, null, { order: {} }, { order: { id: "o2", status: "cancelled" } }, { order: { id: "o1", status: "approved" } }]) {
+    assert.throws(() => cancelledOrder(bad, "o1"), /isn't known whether the order was canceled/, JSON.stringify(bad));
+  }
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /cancelledOrder\(await callOwnerFunction\("number_order_cancel_approved", \{ id: dialog\.cancelApproved\.id, reason \}\), dialog\.cancelApproved\.id\)/);
+});

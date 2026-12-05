@@ -505,3 +505,16 @@ Each step needs its own approval (`NN-4`); none turns `number_orders_enabled` on
 Rollback: the previous web build, the previous edge function, then
 `sql/rollback/zella_number_order_requests_off_rollback.sql` (before `zella_number_order_approvers_rollback.sql`).
 Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought.
+
+## Cancel an approved number order (owner decision, 3 Dec 2026; #169 rebuild R2)
+
+Each step needs its own approval (`NN-4`).
+
+1. `sql/zella_number_order_cancel_approved.sql`, after `sql/zella_platform_approvers.sql` (it asks
+   `zella_platform_is_approver`). It adds one function and replaces nothing.
+2. Deploy `owner-provision-business` (`providers.ts`, action `number_order_cancel_approved`). Deployed first, the action
+   answers that it needs the latest database update and changes nothing.
+3. The web build (AI and phone, Numbers, Orders and moves: "Cancel order" on an approved order).
+
+Rollback: the previous web build, the previous edge function, then
+`sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled.

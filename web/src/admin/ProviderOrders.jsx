@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, canCancelApproved, cancelReasonProblem, cancelledOrder, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -41,11 +41,13 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
               ["Asked by", (r) => <span title={r.request_reason}>{r.requested_by_email ?? "Unknown"}<br /><span className="op-muted">{r.request_reason}</span></span>],
               ["Decided", (r) => (r.decided_at ? <span title={r.decision_reason ?? ""}>{r.decided_by_email ?? "Unknown"}, {when(r.decided_at)}</span> : "Not yet")],
               ["Provider", (r) => r.error ?? (r.provider_order_id || r.provider_number_id ? [r.provider_order_id, r.vapi_phone_number_id].filter(Boolean).join(", ") : "None")],
-              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); return (a.approve || a.reject || a.cancel || a.resolve) && <span className="ao-actions">
+              ["", (r) => { const a = orderActions(r, { you: o.you, owner, manage, blocked }); const stop = canCancelApproved(r, { owner });
+                return (a.approve || a.reject || a.cancel || a.resolve || stop) && <span className="ao-actions">
                 {a.reject && <button type="button" className="owner-secondary-button" disabled={!a.approve} title={a.approve ? undefined : blocked} onClick={() => setDialog({ decide: r, approve: true })}>Approve</button>}
                 {a.reject && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ decide: r, approve: false })}>Reject</button>}
                 {a.cancel && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancel: r })}>Cancel</button>}
                 {a.resolve && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ resolve: r, outcome: "" })}>Record outcome</button>}
+                {stop && <button type="button" className="owner-secondary-button" onClick={() => setDialog({ cancelApproved: r })} aria-label={`Cancel order for ${r.e164}, approved`}>Cancel order</button>}
               </span>; }],
             ]} />
           </>
@@ -66,6 +68,17 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
             ? <p>Telnyx is asked to buy this number now, which costs money every month until it is released. It is then added to Vapi. Assign it to a business on Numbers afterwards.</p>
             : <p>The number is removed from Vapi and released at Telnyx. It can't be got back.</p>)}
         </GuardConfirm>
+      )}
+      {dialog?.cancelApproved && (
+        <ReasonConfirm title={`Cancel the approved order for ${dialog.cancelApproved.e164}?`} icon="block" danger confirmLabel="Cancel the order" onClose={() => setDialog(null)}
+          onConfirm={async (reason) => {
+            if (cancelReasonProblem(reason)) throw new Error(cancelReasonProblem(reason));
+            cancelledOrder(await callOwnerFunction("number_order_cancel_approved", { id: dialog.cancelApproved.id, reason }), dialog.cancelApproved.id);
+            done("Approved order canceled. Nothing was sent to a provider.");
+          }}>
+          <p>{KIND[dialog.cancelApproved.kind]} approved by {dialog.cancelApproved.decided_by_email ?? "a Zella Voice owner"}, not placed yet. Canceling it means it is never sent to Telnyx or Vapi. The number can be asked for again later.</p>
+          <p className="op-muted">The reason needs 10 to 300 characters and is kept in the audit log. An order already being placed or sent can't be canceled.</p>
+        </ReasonConfirm>
       )}
       {dialog?.resolve && <ResolveDialog order={dialog.resolve} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.cancel && (
