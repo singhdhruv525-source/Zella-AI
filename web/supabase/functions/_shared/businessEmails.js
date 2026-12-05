@@ -94,7 +94,7 @@ export const SAMPLE = {
   lines: [["Apex plan, Jan 1 to Jan 31", "$1,079.00"], ["Extra location, Bayview", "$39.00"], ["Pay as you go minutes (41 at $0.40)", "$16.40"], ["Tax", "$0.00"]],
   // the Must emails (sql/zella_email_must.sql)
   cause: "Your calendar connection returned errors, so new bookings could have clashed.", since: "Dec 2, 2026 at 11:40 AM" + CT, until: "Dec 2, 2026 at 12:00 PM" + CT, readOnlyAt: "Jan 4, 2027", pauseAt: "Jan 5, 2027 at 6:00 AM" + CT,
-  ticket: "ZV T 10422", areas: "Customer contact details and call transcripts", minutes: 15, cameIn: "Dec 6, 2026 at 2:14 AM" + CT,
+  ticket: "ZV T 10422", areas: "Customer contact details and call transcripts", minutes: 15, cameIn: "Dec 6, 2026 at 2:14 AM" + CT, reportedAt: "Dec 6, 2026 at 2:14 AM" + CT, callPath: "/app/calls",
   moveAt: "Nov 12, 2026 at 3:02 PM" + CT, consentBy: "Alex Kim, owner", consentAt: "Nov 10, 2026 at 3:02 PM" + CT, stage: "requested",
   newOwner: "jo***@example.com", newOwnerName: "Jordan Lee", numbers: 4, carrierSaid: "The business name doesn't match the name on your tax record.",
   fixBy: "Dec 16, 2026", requestKind: "A request to delete their data", receivedOn: "Nov 20, 2026", dueOn: "Dec 20, 2026", daysToGo: 9,
@@ -165,6 +165,17 @@ export const EMAILS = [
       button: /^https:\/\//.test(String(d.appUrl ?? "")) ? ["Open in Zella Voice", L(d, d.pagePath || "/app")] : null,
       footer: { why: "you get notifications by email." } };
   }),
+
+  // An emergency on a call (owner decisions, 4 Dec 2026): always sent to the owners and admins, nobody can turn it off.
+  // When it was reported, on the business's clock, and a link to the call; never the caller's name, number or words
+  // (PRV-3, COM-5). Queued by platform-emails from zella_claim_notification_emails (call_id, reported_at).
+  e("N2", "notices", "Emergency reported", "an emergency is reported on a call (sent to owners and admins)", M, (d) => ({
+    tone: "urgent", icon: "warn", label: "Emergency", subject: "Emergency reported on a call", preheader: `Reported ${d.reportedAt}. Open the CRM to see it.`,
+    headline: "Emergency reported on a call", sub: `Reported ${d.reportedAt}`,
+    summary: { text: `Emergency reported on a call at ${d.reportedAt}. Open the CRM to see it.` },
+    blocks: [alert("Details stay in the app", "Names, numbers and messages are never in email, for every business.", "lock", "info")],
+    button: /^https:\/\//.test(String(d.appUrl ?? "")) ? ["Open the call", L(d, d.callPath)] : null,
+    footer: { why: "you're an owner or admin of this business.", stop: "emergency emails are always sent to owners and admins." } })),
 
   // ---- account and setup
   e("S1", "setup", "Welcome to Zella Voice", "the business account is created", M, (d) => ({
