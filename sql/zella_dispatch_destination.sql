@@ -35,7 +35,9 @@
 --   - a stored message keeps its recipient: an update may not point a row at another destination or another customer
 --     (a retry by update, as sql/zella_business_email_send.sql writes to_email = p_to on a failed email, or any direct
 --     write), even one that would pass on its own; the same destination in another form is fine. Clearing a
---     destination (erasure) and the foreign key's cleanup of a deleted customer are the only changes allowed.
+--     destination (erasure) and the foreign key's cleanup of a deleted customer are the only changes allowed. That
+--     cleanup turns a message still queued into blocked (metadata.blocked_reason = 'customer_deleted', destination
+--     kept), so it can't be sent; sent and other history stays as it was, and a requeue of it is refused.
 --   - on an update the guard runs when the destination, the customer, the business or the direction changes, and
 --     whenever the row becomes sendable again (status moves to queued from any other status: a failed text requeued,
 --     or a row written before this guard, which is then refused unless its destination passes; the row itself is
@@ -64,7 +66,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, f7fb4fcc738a91fa198bf2eb7cd83ef5
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 5635ee3120753f4b478e5c17453b9b1b
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -86,7 +88,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "f7fb4fcc738a91fa198bf2eb7cd83ef5"
+    "public.zella_dispatch_destination_guard()": "5635ee3120753f4b478e5c17453b9b1b"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -149,6 +151,13 @@ begin
     -- already gone); clearing it by hand while the customer exists is checked like a new destination
     v_same_customer := new.customer_id is not distinct from old.customer_id
       or (new.customer_id is null and not exists (select 1 from public.customers c where c.id = old.customer_id));
+    -- that cleanup also makes a message still queued unsendable: its verified recipient is gone, so it becomes
+    -- blocked with the reason (destination kept). It reacts to the delete; sent and other history is left as it was
+    if new.customer_id is null and old.customer_id is not null and v_same_customer
+       and old.status = 'queued' and new.status = 'queued' then
+      new.status := 'blocked';
+      new.metadata := coalesce(new.metadata, '{}'::jsonb) || jsonb_build_object('blocked_reason', 'customer_deleted');
+    end if;
     -- a row becoming sendable again (queued, the one status a worker sends; e.g. a failed text requeued, or an old
     -- row from before this guard) is always checked; receipts and history updates are not
     if v_same_customer and new.business_id is not distinct from old.business_id and new.direction is not distinct from old.direction

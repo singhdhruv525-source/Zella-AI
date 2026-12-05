@@ -274,5 +274,30 @@ update public.email_messages set to_email = ' Owner-A@example.com', status = 'qu
 select pg_temp.ok((select status from public.email_messages where metadata ->> 'dedupe_key' = 'zt5-email-owner-ok') = 'queued',
   'the same recipient (another case and spacing) still requeues by update');
 
+-- 55-59: deleting a customer makes their still-queued messages unsendable: the foreign key clears customer_id and the
+-- guard turns queued into blocked with the reason, destination kept; a sent message stays sent; requeueing the blocked
+-- row is refused
+insert into public.customers (id, business_id, first_name, phone, email) values
+ ('7e000000-0000-4000-8000-0000000000c6', '7e000000-0000-4000-8000-00000000000a', 'Lee', '+15555550108', 'lee@example.com');
+set local role service_role;
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c6', '+15555550108', null, 'zt5', 'zt5-sms-lee-queued', 'queued', '{}');
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c6', '+15555550108', null, 'zt5', 'zt5-sms-lee-sent', 'queued', '{}');
+select public.zella_log_outbound_email('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000c6', 'lee@example.com', null, 's', 't', null, 'zt5-email-lee-queued', 'queued', '{}');
+reset role;
+update public.sms_messages set status = 'sent' where metadata ->> 'dedupe_key' = 'zt5-sms-lee-sent';
+delete from public.customers where id = '7e000000-0000-4000-8000-0000000000c6';
+select pg_temp.ok((select status || ' ' || coalesce(customer_id::text, '-') || ' ' || to_number || ' ' || coalesce(metadata ->> 'blocked_reason', '-')
+   from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-lee-queued') = 'blocked - +15555550108 customer_deleted',
+  'a queued text of a deleted customer is blocked, reason kept, destination kept');
+select pg_temp.ok((select status || ' ' || coalesce(customer_id::text, '-') || ' ' || to_email || ' ' || coalesce(metadata ->> 'blocked_reason', '-')
+   from public.email_messages where metadata ->> 'dedupe_key' = 'zt5-email-lee-queued') = 'blocked - lee@example.com customer_deleted',
+  'a queued email of a deleted customer is blocked, reason kept, destination kept');
+select pg_temp.ok((select status || ' ' || coalesce(metadata ->> 'blocked_reason', '-') from public.sms_messages
+   where metadata ->> 'dedupe_key' = 'zt5-sms-lee-sent') = 'sent -', 'a sent text of the deleted customer stays sent');
+select pg_temp.refused($q$update public.sms_messages set status = 'queued' where metadata ->> 'dedupe_key' = 'zt5-sms-lee-queued'$q$,
+  'DESTINATION_MISMATCH', 'requeueing the blocked text of a deleted customer');
+select pg_temp.refused($q$update public.email_messages set status = 'queued' where metadata ->> 'dedupe_key' = 'zt5-email-lee-queued'$q$,
+  'DESTINATION_MISMATCH', 'requeueing the blocked email of a deleted customer');
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;
