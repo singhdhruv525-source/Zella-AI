@@ -391,15 +391,15 @@ sequenceDiagram
   actor BO as Business owner
   A->>DB: plan change confirmed, auto pay OFF, early bill v1 issued and unpaid
   DB->>DB: lock the prepaid_bills row · status replacing · Pay now refuses BILL_REPLACED
-  DB->>DB: outbox void v1 and delete its credit item · keys prepay_void:{old invoice}, prepay_credit_delete:{item}
+  DB->>DB: outbox void v1 only (its credit stays for now) · key prepay_void:{old invoice}
   WK->>ST: POST /v1/invoices/{old}/void
   alt Stripe voided it
     ST-->>DB: invoice.voided (fetched) → v1 void
-    DB->>DB: only now: outbox item, invoice, finalize, credit for v2 · keys prepay:{sub}:{period}:v2:item, :invoice, :finalize, :credit
+    DB->>DB: only now: delete v1's credit (prepay_credit_delete:{item}), then v2 in the #703 order · keys prepay:{sub}:{period}:v2:invoice, :item, :credit, :finalize
     WK->>ST: create and finalize v2 (the new plan's price, due on the renewal date)
     ST-->>DB: invoice.finalized → email "Your new plan bill, it replaces the earlier one"
   else Stripe refused: v1 was paid a moment before
-    ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided
+    ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided, v1's credit is kept (never deleted)
     DB->>DB: the difference: a new bill for the extra (key prepay:{sub}:{period}:diff) or the excess raised to a Zella Voice owner to refund (urgent alert)
   end
   Note over DB,ST: a payment that still lands on a voided bill → urgent alert, a Zella Voice owner refunds it from the dashboard
@@ -410,6 +410,9 @@ sequenceDiagram
   always reads the row's current version.
 - **Idempotent.** Each version has its own keys (`:v<n>:`); a repeated plan-change confirm finds the row already
   `replacing` and does nothing; a void retried after a lost reply reuses its key.
+- **Void first, credit after.** The old bill's credit is deleted only after Stripe confirms the void. So if the owner's
+  payment wins the race, Stripe refuses the void, the paid bill keeps its credit, and the renewal stays covered: the
+  renewal can never charge the full price on top of a paid early bill.
 - **Paid at the same moment.** Stripe refuses to void a paid invoice; the paid bill wins and only the difference moves.
   A payment Stripe reports on a bill our record holds as void raises an urgent alert with the amount; a Zella Voice
   owner refunds it from the admin dashboard (A12). Nothing is refunded automatically (owner, 5 Dec 2026).
