@@ -240,12 +240,23 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 
 ## 4. Open problems
 
+- **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
+  `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
+  rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
+  is finished only with its envelope (business and claim token); the old token-less calls are refused. The other queues
+  still finish by item ID alone until their own steps. Not recorded yet: `TENANT_MISMATCH` refusals (waits for the
+  shared refusal log). Not fixed: nothing returns a reminder stuck in `sending` to the queue.
 - **Texting sender, registration, STOP mapping and pumping guard (owner decisions D1 and D8, 1 Dec 2026):** four
   migrations (`sql/zella_texting_registration.sql`, `sql/zella_texting_sender.sql`, `sql/zella_texting_range_guard.sql`,
   `sql/zella_texting_inbound.sql`), built, not applied. Each needs the owner's approval, one at a time, in that order
   (`docs/admin/DEPLOY_ORDER.md`). From the sender file on, a business's customer texts are skipped until it has an own
   active number and an approved registration. Open for the owner: `zella_record_consent` ties an opt-out to a customer
   by the last 10 digits of the number (`docs/admin/TEXTING_SENDER.md`, section 3).
+- **STOP to the shared texting number (owner decision D-178, 5 Dec 2026):** `sql/zella_shared_number_stop.sql`, built,
+  not applied, with the n8n Event Router change that calls it (`zella_route_inbound_sms_event`). Apply the file first,
+  then deploy the router, each with the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Until tenant isolation finding
+  F-07 is fixed, the event's "to" number comes from the gateway's request body (a STOP can only add opt-outs). Open: the
+  existing keyword handler keeps its own copy of the same STOP words until it is next replaced (a test checks they match).
 - **Locations go-live is blocked by a missing table (3 Dec 2026):** the go-live checklist's texting step
   (`zella_location_go_live_steps`, `sql/zella_location_go_live.sql`) reads `public.texting_registrations`, and no
   migration in this repository creates that table yet. Until it exists (with its approval path), the texting step stays
