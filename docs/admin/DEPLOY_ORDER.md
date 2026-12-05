@@ -626,10 +626,22 @@ turns the stop on.
    check reads. Before it, the file refuses with `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because with
    the older handler automatic payment off would never be recorded and so would never stop.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
+5b. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a and the billing chain to `sql/zella_extra_line_money_rules.sql`
+   (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`669c5013…` to `39bb5bce…`),
+   `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`), `zella_billing_email_invoice_trg` (`9ed45258…`
+   to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its functions, and needs the billing worker that calls
+   `zella_prepaid_bill_sweep` (deploy it after this file; an older worker simply issues no early bills). It takes
+   `zella_schema_change` and then `zella_billing_chain`. Not before payments go live: G-23 and the early bill email
+   follow-up must be applied first. Verify: `select count(*) from public.prepaid_bills;` gives 0 while payments are off.
+   **Before payments go live, with the owner's approval:** verify in Stripe test mode the error Stripe returns when we
+   delete an invoice item that is already on an invoice. The file reads `invoice_not_editable` (the fake's code) as
+   "used by the renewal"; any other code falls to the safe hold (the credit stays deleting, the urgent alert
+   `prepaid_credit_unresolved`, the cleanup stops), so a different real code is safe but needs a person each time.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first (`sql/rollback/zella_payment_stop_renewal_rollback.sql` first: the R12a, R12d and R12e
+Rollback, newest part first (`sql/rollback/zella_prepaid_bills_rollback.sql` before step 5a's: it refuses while any early
+bill exists; then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
 later part still asks the check). It refuses while the switch is on or
 a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
