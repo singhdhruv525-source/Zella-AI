@@ -50,14 +50,24 @@ CB=$(q "select coalesce((select counts #>> '{stopped,automations}' from public.p
 [ "$(state "$MA" paused)" = true ] && [ -n "$(state "$MA" since)" ] && ok "its member reads the pause and since when (any role)" || bad "state on"
 [ "$(state "$MB" paused)" = NOT_ALLOWED ] && ok "another business's member can't read it (TEN-3)" || bad "state other"
 # main for #683's banner words: the reason, from the one check, to the business's own members only (TEN-3)
-[ "$(state "$MA" reason)" = past_due ] && ok "its member reads the reason (past_due) while paused" || bad "reason: $(state "$MA" reason)"
+# D-152 (owner): staff, managers and viewers of a paused business see no billing details: the pause, never its reason;
+# owners and admins (and Zella Voice admins) get the reason
+for r in owner admin manager viewer; do
+  q "insert into auth.users (id, email, invited_at) select gen_random_uuid(), '$r@aiphone.test', now() where not exists (select 1 from auth.users where email = '$r@aiphone.test');
+     insert into public.business_members (business_id, user_id, role, status) select '$A', id, '$r', 'active' from auth.users where email = '$r@aiphone.test' on conflict do nothing" > /dev/null || bad "seed $r"
+done
+uid() { q "select id from auth.users where email = '$1@aiphone.test'"; }
+[ "$(state "$MA" paused)/$(state "$MA" reason)" = "true/" ] && ok "staff: paused, no reason (D-152)" || bad "staff reason: $(state "$MA" reason)"
+R=""; for r in manager viewer; do R="$R$(state "$(uid $r)" paused)/$(state "$(uid $r)" reason);"; done
+[ "$R" = "true/;true/;" ] && ok "manager and viewer: paused, no reason (D-152)" || bad "manager/viewer: $R"
+[ "$(state "$(uid owner)" reason)|$(state "$(uid admin)" reason)" = "past_due|past_due" ] && ok "owner and admin read the reason (past_due) while paused" || bad "owner/admin reason: $(state "$(uid owner)" reason)|$(state "$(uid admin)" reason)"
 [ "$(state "$MB" reason)" = NOT_ALLOWED ] && ok "a member of another business never gets this business's reason" || bad "reason other: $(state "$MB" reason)"
 [[ "$("${P[@]}" -c "set role anon" -c "select public.zella_payment_stop_state('$A')" 2>&1)" == *"permission denied"* ]] && ok "signed out can't" || bad "anon"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_message_only('$A')" 2>&1)" == *"permission denied"* ]] && ok "zella_message_only stays server only" || bad "mo grants"
 # paid
 q "update public.subscriptions set status = 'active', past_due_since = null where business_id = '$A'" > /dev/null
 [ "$(only "$A")" = f ] && [ "$(sms "$A")" != message_only ] && [ "$(state "$MA" paused)" = false ] && ok "paid: automations run again at once" || bad "paid"
-[ "$(state "$MA" reason)" = "" ] && ok "paid: no reason given once it isn't paused" || bad "reason after paid: $(state "$MA" reason)"
+[ "$(state "$(uid owner)" reason)" = "" ] && ok "paid: no reason given once it isn't paused" || bad "reason after paid: $(state "$(uid owner)" reason)"
 # rollback
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_message_only* ]] && ok "R12a's rollback refuses while zella_message_only asks its check" || bad "R12a rb"
