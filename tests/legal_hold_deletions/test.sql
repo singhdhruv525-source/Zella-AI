@@ -112,7 +112,7 @@ begin
 end $$;
 select 'PASS legal hold wins: queued, failed and sending never let go on their current attempt cancelled at once, ones let go alerted as may have been sent and recorded, the dispatch step refuses a business on hold, never blocks the hold, other business untouched, roles, release keeps them cancelled';
 
--- review 6201847052 on #232: attempts count only requests to Vapi; a retry's stamp is its own; a hold is remembered on
+-- review 6201847052 on #232: attempts count only requests the worker let go; a retry's stamp is its own; a hold is remembered on
 -- a row it left in flight, also after the release; a late answer from an earlier request is recorded truthfully
 insert into public.businesses (id, name) values
   ('d2000000-0000-0000-0000-00000000000e', 'Attempts E'), ('d2000000-0000-0000-0000-00000000000f', 'Reclaim F'),
@@ -185,7 +185,7 @@ begin
   update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where business_id = 'd2000000-0000-0000-0000-000000000010';
   assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-g%'), 'g claimed again';
 end $$;
-select 'PASS attempts count only requests to Vapi; a retry never let go is cancelled by a hold, not alerted, refused after the release; a reclaim after a lost answer is cancelled and alerted, its late answer recorded truthfully; a row left in flight is remembered as held after the release';
+select 'PASS attempts count only requests the worker let go; a retry never let go is cancelled by a hold, not alerted, refused after the release; a reclaim after a lost answer is cancelled and alerted, its late answer recorded truthfully; a row left in flight is remembered as held after the release';
 
 
 -- reviews on #232 (comments 4810197774, 4810199561): a deletion that reaches the cap becomes a visible dead letter a
@@ -215,7 +215,7 @@ begin
   assert st = 'zt-k1=dead_letter/attempts_exhausted: vapi 503,zt-k2=dead_letter/attempts_exhausted: vapi 500', 'dead letters: ' || coalesce(st, 'none');
   assert (select count(*) from public.platform_alerts where kind = 'provider_deletion_failed'
             and dedupe_key in ('d3000000-0000-0000-0000-000000000111', 'd3000000-0000-0000-0000-000000000112')
-            and detail like '%zella_provider_deletion_retry%') = 2, 'no actionable alert for the dead letters';
+            and detail like 'Stopped after 10 attempts%' and detail like '%zella_provider_deletion_retry%') = 2, 'no actionable alert for the dead letters';
   update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where business_id = 'd2000000-0000-0000-0000-000000000011';
   assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-k%'), 'a dead letter was claimed';
   begin
@@ -292,5 +292,61 @@ begin
            and entity_id = 'd3000000-0000-0000-0000-000000000112'), 'the partner retry is not audited with the partner';
 end $$;
 select 'PASS the tenth failed request is a dead letter with an actionable alert, retried only by a Zella Voice owner, the owner or the partner (D-118, audited), never while on hold; a hold cancels a dead letter and a held row never becomes one; after the release a held row is never let go again by the worker, its late answer still recorded, and only a person retries it';
+
+
+-- reviews on #232 (comments 4810239565, 4810240787): each claim has its own number (claim), passed back with the
+-- result: a late answer from an earlier claim is recorded as that claim, never counted against the current one
+insert into public.businesses (id, name) values ('d2000000-0000-0000-0000-000000000014', 'Late answers N'), ('d2000000-0000-0000-0000-000000000015', 'Cap P');
+do $$
+declare v jsonb; c1 bigint; c2 bigint; st text;
+begin
+  -- 9a. a held row an owner retried before its first request answered: the late done is recorded (Vapi no longer has
+  --     it), a late failed is stale (the queued row is untouched, no attempt counted)
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts, next_attempt_at) values
+    ('d3000000-0000-0000-0000-000000000141', 'vapi', 'call', 'zt-n1', 'd2000000-0000-0000-0000-000000000014', 'retention', 'queued', 0, now() - interval '1 minute'),
+    ('d3000000-0000-0000-0000-000000000142', 'vapi', 'call', 'zt-n2', 'd2000000-0000-0000-0000-000000000014', 'retention', 'queued', 0, now() - interval '1 minute'),
+    ('d3000000-0000-0000-0000-000000000143', 'vapi', 'call', 'zt-n3', 'd2000000-0000-0000-0000-000000000014', 'retention', 'queued', 0, now() - interval '1 minute');
+  v := public.zella_provider_deletions_claim(100);
+  select (x ->> 'claim')::bigint into c1 from jsonb_array_elements(v) x where x ->> 'external_id' = 'zt-n1';
+  assert c1 is not null, 'the claim does not hand out its number';
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000141'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000142'),
+          public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000143');
+  v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000014', 'Counsel asked');
+  perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
+  perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', x, 'Asked counsel; send it again')
+     from unnest(array['d3000000-0000-0000-0000-000000000141', 'd3000000-0000-0000-0000-000000000142', 'd3000000-0000-0000-0000-000000000143']::uuid[]) x;
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000141', 'done', null, c1) = 'done', 'the late done before the new claim';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000142', 'failed', 'vapi 503', c1) = 'stale', 'the late failed before the new claim';
+  select string_agg(external_id || '=' || status || '/' || attempts, ',' order by external_id) into st
+    from public.provider_deletions where external_id in ('zt-n1', 'zt-n2');
+  assert st = 'zt-n1=done/0,zt-n2=queued/0', 'late answers before the new claim: ' || st;
+
+  -- 9b. after the new claim: a late failed from the earlier claim is stale (the current attempt keeps its count and
+  --     stays in flight); a late done is recorded; the current claim's own answer then finds it done
+  update public.provider_deletions set next_attempt_at = now() - interval '1 minute' where external_id = 'zt-n3';
+  v := public.zella_provider_deletions_claim(100);
+  select (x ->> 'claim')::bigint into c2 from jsonb_array_elements(v) x where x ->> 'external_id' = 'zt-n3';
+  assert c2 > c1, 'the new claim has a new number';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000143', 'failed', 'vapi 503', c1) = 'stale', 'the late failed after the new claim';
+  assert (select status || '/' || attempts from public.provider_deletions where external_id = 'zt-n3') = 'sending/1', 'the late failed counted against the new attempt';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000143', 'done', null, c1) = 'done', 'the late done after the new claim';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000143', 'failed', 'vapi 503', c2) = 'not_sending', 'the current answer after done';
+  assert (select status from public.provider_deletions where external_id = 'zt-n3') = 'done', 'zt-n3';
+
+  -- 9c. a lost "go" at the cap: let go at attempt 10, its answer lost, claimed again (attempt 11, it may have been
+  --     sent), then a failed answer: a dead letter, never stranded
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts, next_attempt_at) values
+    ('d3000000-0000-0000-0000-000000000151', 'vapi', 'call', 'zt-p1', 'd2000000-0000-0000-0000-000000000015', 'retention', 'failed', 9, now() - interval '1 minute');
+  perform public.zella_provider_deletions_claim(100);
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151');
+  update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where external_id = 'zt-p1';
+  v := public.zella_provider_deletions_claim(100);
+  select (x ->> 'claim')::bigint into c2 from jsonb_array_elements(v) x where x ->> 'external_id' = 'zt-p1';
+  assert (select attempts from public.provider_deletions where external_id = 'zt-p1') = 11, 'a reclaim after a lost go is attempt 11';
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151');
+  perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000151', 'failed', 'vapi 503', c2);
+  assert (select status from public.provider_deletions where external_id = 'zt-p1') = 'dead_letter', 'a lost go at the cap was not a dead letter';
+end $$;
+select 'PASS each claim has its own number: a late answer from an earlier claim (before or after the new claim) is recorded as that claim, a late failed is stale and never counted against the current attempt; a lost go at the cap ends as a dead letter';
 
 rollback;

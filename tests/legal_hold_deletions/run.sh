@@ -38,7 +38,10 @@ select public.zella_legal_hold_place('$H', '$RLB', 'Counsel asked before the fil
 insert into public.provider_deletions (provider, object_kind, external_id, business_id, reason, status, attempts) values
   ('vapi', 'call', 'zp-q', '$HB', 'retention', 'queued', 0), ('vapi', 'call', 'zp-f', '$HB', 'retention', 'failed', 2),
   ('vapi', 'call', 'zp-s', '$HB', 'retention', 'sending', 1), ('vapi', 'call', 'zp-o', '$OB', 'retention', 'queued', 0),
-  ('vapi', 'call', 'zp-r', '$RLB', 'retention', 'queued', 0);
+  ('vapi', 'call', 'zp-r', '$RLB', 'retention', 'queued', 0),
+  -- the worker-first window (review on #232): the earlier claim ran this row's counter up to 12 while the new worker
+  -- sent nothing
+  ('vapi', 'call', 'zp-w', '$OB', 'retention', 'sending', 12);
 SQL
 # read committed only: at repeatable read the file refuses and changes nothing
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F"; } | "${P[@]}" -f - 2>&1) && { echo "FAIL the file ran at repeatable read"; exit 1; }
@@ -75,7 +78,7 @@ rm -f "${TMPDIR:-/tmp}/zlhd_mig.$$"; wait $GPID 2> /dev/null || true
 echo "PASS while a release is held open at a known point, the file waits on legal_holds (seen in pg_locks), then applies after it"
 "${P[@]}" -f "$F"
 r=$("${P[@]}" -c "select string_agg(external_id || '=' || status || '/' || (dispatched_at is not null), ',' order by external_id) from public.provider_deletions where external_id like 'zp-%'")
-[ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
+[ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true,zp-w=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
 echo "PASS a hold placed before the file: its queued and failed deletions are cancelled on apply, a claimed one counts as may have been sent, other businesses untouched"
 echo "PASS a release in progress while the file applies: the file waits for it, and the released business's deletion stays queued"
 "${P[@]}" -f "$HERE/test.sql"
@@ -83,6 +86,18 @@ echo "PASS a release in progress while the file applies: the file waits for it, 
 # database (created above by build_live.sh, dropped on exit; .coderabbit.yaml exception); race.sh only checks it
 "${P[@]}" -c "insert into public.platform_settings (key, value) values ('vapi_deletion_live', 'true'::jsonb)
   on conflict (key) do update set value = excluded.value" > /dev/null
+# the worker-first window, after the file: that row is reclaimed (it may have been sent), let go, and its first real
+# failed answer makes it a visible dead letter with its alert; a Zella Voice owner puts it back (D-118)
+"${P[@]}" -c "update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where external_id = 'zp-w'" > /dev/null
+WC=$("${P[@]}" -c "select x ->> 'claim' from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' = 'zp-w'")
+WID=$("${P[@]}" -c "select id from public.provider_deletions where external_id = 'zp-w'")
+"${P[@]}" -c "select public.zella_provider_deletion_dispatch('$WID'), public.zella_provider_deletion_result('$WID', 'failed', 'vapi 503', $WC)" > /dev/null
+w=$("${P[@]}" -c "select status || '/' || attempts from public.provider_deletions where id = '$WID'")
+a=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'provider_deletion_failed' and dedupe_key = '$WID' and detail like 'Stopped after 10 attempts%'")
+t=$("${P[@]}" -c "select public.zella_provider_deletion_retry('$HO', '$WID', 'Checked at Vapi')")
+[ "$w" = "dead_letter/13" ] && [ "$a" = 1 ] && [ "$t" = queued ] \
+  && echo "PASS the worker-first window: a row the earlier counter ran past 10 ends, after one real failure, as a dead letter with its alert, and an owner puts it back" \
+  || { echo "FAIL worker-first window: row $w, alerts $a, retry $t"; exit 1; }
 bash "$HERE/race.sh" "$DB" || exit 1
 # a cancelled deletion blocks the rollback, and nothing changes
 "${P[@]}" -c "insert into public.provider_deletions (provider, object_kind, external_id, reason, status) values ('vapi', 'call', 'zt-kept', 'retention', 'cancelled')"

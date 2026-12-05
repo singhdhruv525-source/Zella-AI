@@ -65,3 +65,18 @@ Deno.test("each request goes out only after the database lets it go (a legal hol
   // asked before the request, and no result is written for a row that was never sent
   assertEquals(calls, ["zella_provider_deletions_claim", "dispatch:1", "result:1", "dispatch:2", "dispatch:3", "dispatch:4"]);
 });
+Deno.test("each result carries its claim's number, so a late answer is never counted against a later claim", async () => {
+  // review on #232: zella_provider_deletion_result(id, outcome, error, claim)
+  const results: Record<string, unknown>[] = [];
+  const rows = [{ ...R("1", "c1"), claim: 41 }, { ...R("2", "c2"), claim: 42 }];
+  const deps: Deps = {
+    rpc: async (fn, args) => {
+      if (fn === "zella_provider_deletions_claim") return { ok: true, data: rows };
+      if (fn === "zella_provider_deletion_dispatch") return { ok: true, data: "go" };
+      results.push(args); return { ok: true, data: args.p_outcome };
+    },
+    vapiDelete: async (id) => (id === "c2" ? 500 : 200),
+  };
+  await runOnce(deps, true);
+  assertEquals(results, [{ p_id: "1", p_outcome: "done", p_error: null, p_claim: 41 }, { p_id: "2", p_outcome: "failed", p_error: "vapi 500", p_claim: 42 }]);
+});
