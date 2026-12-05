@@ -413,6 +413,15 @@ test("onboarding stand in payexpired: the first Pay is refused as expired, the n
   const { failureKind } = await import("../src/billing/checkoutMachine.js");
   const s = reduce({ state: "submitting" }, { type: "FAIL", kind: failureKind({ code: "CHECKOUT_EXPIRED" }) });
   assert.deepEqual([s.state, s.kind], ["error", "expired"]);
-  assert.equal(ERROR_WORDS.expired.label, "This card form expired");
+  assert.equal(ERROR_WORDS.expired.label, "This payment form expired", "the server's CHECKOUT_EXPIRED words (UX writer, page states review)");
   assert.match(ERROR_WORDS.expired.body, /You weren't charged/);
+});
+
+test("page states words (UX writer, 5 Dec 2026): one 'Confirming your payment', an honest slow confirmation", async () => {
+  const { WORDS: STATUS_WORDS } = await import("../src/billing/checkoutMachine.js");
+  assert.equal(STATUS_WORDS.pending.body, "This is taking longer than usual. Your bank may still be approving it. Don't pay again: this page updates on its own.");
+  assert.doesNotMatch(STATUS_WORDS.pending.body, /charged twice/, "the page can't check that (BRD-5)");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/GlassCheckout.jsx", import.meta.url), "utf8");
+  assert.match(src, /unknown \? "Checking your payment…" : "Keep this page open\."\}<\/p>/, "the caption under the spinner never repeats the status box");
 });

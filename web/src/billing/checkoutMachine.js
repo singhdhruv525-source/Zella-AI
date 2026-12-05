@@ -137,11 +137,11 @@ export const WORDS = {
   // billing emails are held while email_live is off, so this promises only what always happens: the CRM notice
   // (zella_notify_owners "payment_received") and this page looking again by itself
   // a bank that takes its time (an authorization held, a payment processing) waits here, honestly: neither paid nor failed
-  pending: { label: "Still confirming", body: "Your bank may still be approving it. Please don't pay again; we'll update this page." },
+  pending: { label: "Still confirming", body: "This is taking longer than usual. Your bank may still be approving it. Don't pay again: this page updates on its own." },
   confirmed: { label: "Payment confirmed", body: "Thank you. Your receipt is in Billing." },
 };
 export const ERROR_WORDS = {
-  expired: { label: "This card form expired", body: "You weren't charged. Start again to get a new one.", action: "Start again" },
+  expired: { label: "This payment form expired", body: "You weren't charged. Start again to get a new one.", action: "Start again" },
   network: { label: "You're offline", body: "We couldn't reach Zella Voice. Check your connection and try again.", action: "Try again" },
   stripe_load: { label: "The card form didn't load", body: "Stripe's card form couldn't open. Check your connection or turn off any ad blocker for this page.", action: "Try again" },
   server: { label: "We couldn't open the card form", body: "Something went wrong on our side. Please try again in a minute.", action: "Try again" },
