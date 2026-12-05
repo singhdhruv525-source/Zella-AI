@@ -3,7 +3,8 @@ import { Icon } from "../../BusinessUI";
 import { createPortal } from "react-dom";
 import { callOwnerFunction } from "../../CreateBusinessWizard";
 import { Banner, Card, Confirm, LoadState, Needs, Pill, Table, useAsync, words } from "../SettingsKit";
-import { DRAFT_DELETE_ROLES, retryAction, since } from "../../businessLifecycle";
+import { retryAction, since } from "../../businessLifecycle";
+import { mayDeleteDraft } from "../../lib/platformOwner.js";
 
 // Settings > Business onboarding (Lane B): businesses still in setup, what each has in place, and for a Zella Voice
 // owner or super admin, Delete draft for a business that never finished setup (BIZ-13a). The server and the database
@@ -19,7 +20,7 @@ export default function Onboarding({ me, openSetup, openBusiness }) {
   const state = useAsync(() => call("onboarding_overview"), []);
   const [notice, setNotice] = useState({ text: "", error: "" });
   const [deleting, setDeleting] = useState(null);
-  const mayDelete = DRAFT_DELETE_ROLES.includes(me?.role);
+  const mayDelete = mayDeleteDraft(me);
   // one retry or resend at a time per business: a second click while the first is on its way does nothing
   const [working, setWorking] = useState({});   // business id -> "retry" | "resend"
   const inFlight = useRef(new Set());

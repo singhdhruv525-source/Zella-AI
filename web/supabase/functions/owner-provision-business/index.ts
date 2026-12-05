@@ -31,6 +31,7 @@ import { US_NUMBER_WORDS, usDestinationProblem } from "./us_number.ts";
 import { LIFECYCLE_PERMISSIONS, draftAges, lifecycleHandlers, trackSetup } from "./lifecycle.ts";
 import { approverStatus, withApprover } from "./approvers.ts";
 import { liveSync, setupSave } from "./setup_saves.ts";
+import { accessRole, platformOwner } from "./owner_flag.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1751,8 +1752,13 @@ async function callerRole(admin: SupabaseClient, userId: string) {
   return data?.is_active ? (data.role as string) : null;
 }
 
+// Either Zella Voice owner (the owner role or the partner, D-80), as the database says (owner_flag.ts); fails closed.
+async function isOwner(admin: SupabaseClient, userId: string) {
+  return platformOwner(admin, userId, await callerRole(admin, userId));
+}
+
 async function requireOwner(admin: SupabaseClient, userId: string) {
-  if ((await callerRole(admin, userId)) !== "zella_owner") {
+  if (!(await isOwner(admin, userId))) {
     throw new InputError("Only a Zella Voice owner can manage platform admins", 403);
   }
 }
@@ -1792,10 +1798,15 @@ async function adminsList(admin: SupabaseClient, userId: string) {
   // each admin's approver status from the database's own rule; unknown (undefined) when it can't be read
   const approvers = await approverStatus(admin);
 
+  // each admin's owner flag from the database's rule (owner_flag.ts): the owner role or the partner; fails closed
+  const owners: Record<string, boolean> = {};
+  await Promise.all(rows.map(async (r) => { owners[r.user_id] = r.is_active ? await platformOwner(admin, r.user_id, r.role) : false; }));
+  const myRole = await callerRole(admin, userId);
   return {
-    me: { userId, role: await callerRole(admin, userId) },
+    me: { userId, role: myRole, platform_owner: await platformOwner(admin, userId, myRole) },
     admins: withApprover(rows, approvers).map((r) => ({
       ...r,
+      platform_owner: owners[r.user_id] === true,
       email: emails[r.user_id] ?? null,
       added_by: r.created_by ? emails[r.created_by] ?? null : null,
       last_sign_in_at: lastSignIn[r.user_id],
@@ -1896,6 +1907,7 @@ export const ACCESS_REFUSALS: Record<string, [string, number]> = {
   STALE: ["Their access was changed by someone else just now. Reload and try again.", 409],
   LAST_OWNER: ["Zella Voice must keep at least one active owner", 409],
   OWN_ACCESS: ["You can't change your own access. Ask another Zella Voice owner.", 409],
+  OWNER_CHANGE_NEEDS_REQUEST: ["Removing or changing a Zella Voice owner needs both owners. Use Ask to remove or change: the other owner confirms it. Nothing was changed.", 409],
   OWNER_REQUIRED: ["Only a Zella Voice owner can change admin access.", 403],
   INVALID_ADMIN_ROLE: ["Choose one of the listed roles.", 400],
   NOT_FOUND: ["Admin not found", 404],
@@ -1935,18 +1947,8 @@ async function adminUpdate(admin: SupabaseClient, fields: Json, userId: string) 
   const role = fields.role === undefined ? current.role : oneOf(fields.role, ADMIN_ROLES, current.role);
   const isActive = typeof fields.isActive === "boolean" ? fields.isActive : current.is_active;
 
-  const losingOwner = current.role === "zella_owner" && current.is_active &&
-    (role !== "zella_owner" || !isActive);
-
-  if (losingOwner) {
-    const { count, error } = await admin
-      .from("platform_admins")
-      .select("user_id", { count: "exact", head: true })
-      .eq("role", "zella_owner")
-      .eq("is_active", true);
-    if (error) throw error;
-    if ((count ?? 0) <= 1) throw new InputError("Zella Voice must keep at least one active owner", 409);
-  }
+  // Removing or demoting either owner is a request the other owner confirms (OWNER_CHANGE_NEEDS_REQUEST), and Zella Voice
+  // always keeps an owner (LAST_OWNER): both are the database's rules (sql/zella_partner_equal_owner.sql), not this file's.
 
   // Only from the state read above: if another owner changed this admin meanwhile, nothing is saved, so the sessions
   // below are ended for the change that actually committed, never for one that didn't.
@@ -2135,7 +2137,10 @@ async function ticketsList(admin: SupabaseClient, fields: Json = {}) {
   if (fields.overdue === true) tickets = tickets.filter((t) => timing.get(t.id)?.overdue === true);
   // only people who may work tickets can be assigned one (OPS-27)
   const supportRoles = new Set(["zella_owner", "super_admin", ...(grantsResult.data ?? []).map((g) => g.role)]);
-  const adminIds = (adminsResult.data ?? []).filter((a) => supportRoles.has(a.role)).map((a) => a.user_id);
+  // either Zella Voice owner may work tickets, the partner too whatever their role (D-80, owner_flag.ts)
+  const adminRows = (adminsResult.data ?? []) as { user_id: string; role: string }[];
+  const ownerRows = await Promise.all(adminRows.map((a) => supportRoles.has(a.role) ? Promise.resolve(false) : platformOwner(admin, a.user_id, a.role)));
+  const adminIds = adminRows.filter((a, i) => supportRoles.has(a.role) || ownerRows[i]).map((a) => a.user_id);
   // Internal notes live in support_ticket_notes, which only the server can read (OPS-06). Before that table exists
   // (sql/zella_support_notes.sql not applied yet) they are still read from metadata, as before.
   const notesByTicket = await ticketNotes(admin, tickets);
@@ -2339,7 +2344,7 @@ async function ticketUpdate(admin: SupabaseClient, fields: Json, userId: string)
         .from("platform_admins").select("user_id, role").eq("user_id", assignee).eq("is_active", true).maybeSingle();
       if (error) throw error;
       if (!target) throw new InputError("Tickets can only be assigned to active platform admins");
-      if (!["zella_owner", "super_admin"].includes(target.role)) {
+      if (!["zella_owner", "super_admin"].includes(target.role) && !(await platformOwner(admin, target.user_id, target.role))) {
         const { data: grant, error: grantError } = await admin.from("platform_role_permissions").select("role")
           .eq("role", target.role).eq("permission", "support.manage").maybeSingle();
         if (grantError) throw grantError;
@@ -2974,7 +2979,7 @@ function intIn(v: unknown, min: number, max: number) {
 async function platformSettingsList(admin: SupabaseClient, userId: string) {
   const { data, error } = await admin.from("platform_settings").select("key, value, updated_at").order("key");
   if (error) throw error;
-  const canEdit = (await callerRole(admin, userId)) === "zella_owner";
+  const canEdit = await isOwner(admin, userId);
   return {
     canEdit,
     settings: (data ?? []).map((row) => ({
@@ -2987,7 +2992,7 @@ async function platformSettingsList(admin: SupabaseClient, userId: string) {
 }
 
 async function platformSettingSave(admin: SupabaseClient, fields: Json, userId: string) {
-  if ((await callerRole(admin, userId)) !== "zella_owner") throw new InputError("Only a Zella Voice owner can change platform settings", 403);
+  if (!(await isOwner(admin, userId))) throw new InputError("Only a Zella Voice owner can change platform settings", 403);
   const key = text(fields.key, 80);
   const rule = EDITABLE_SETTINGS[key];
   if (!rule) throw new InputError("This setting can't be changed here", 400);
@@ -3080,6 +3085,10 @@ Deno.serve(withCors(async (req: Request) => {
       await recordRefusal(adminClient, requestContext(req, user.id), { code: "NOT_ADMIN" });   // ACC-15
       return respond({ error: "Platform admin access required" }, 403);
     }
+    // Either Zella Voice owner (the owner role or the partner, D-80), from the database's rule; fails closed (owner_flag.ts).
+    // Every owner-only check below compares ownerRole, never the stored role.
+    const owner = await platformOwner(adminClient, user.id, role);
+    const ownerRole = accessRole(role, owner);
 
     // Two step sign in, required for every admin (mfa_gate.ts); checked once the action is known.
     const factors = ((user as { factors?: { status?: string }[] }).factors ?? []);
@@ -3124,7 +3133,7 @@ Deno.serve(withCors(async (req: Request) => {
     // businesses.view couldn't learn what it is allowed to do. It returns nothing about other people or businesses.
     // ACC-30: an admin's own authenticator and password changes (access.ts SELF_ACTIONS) are allowed for every role too.
     // R1: approvals reach the database for every active admin; it lets only an approver decide (platform.ts APPROVER_ACTIONS).
-    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || (APPROVER_ACTIONS as readonly string[]).includes(action) || role === "zella_owner" || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
+    let allowed = action === "me_admin" || SELF_ACTIONS.includes(action) || (APPROVER_ACTIONS as readonly string[]).includes(action) || owner || (role === "super_admin" && !["admins.manage", "roles.manage"].includes(permission));
     if (!allowed && RESTRICTED_ROLES.includes(role)) {
       const { data: grant } = await adminClient.from("platform_role_permissions").select("permission").eq("role", role).eq("permission", permission).maybeSingle();
       allowed = Boolean(grant);
@@ -3265,8 +3274,8 @@ Deno.serve(withCors(async (req: Request) => {
         return businessesList(adminClient, fields, { text, InputError, UUID_RE });
       },
       business_detail: async () =>
-        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, role), { loadSetup, viewerId: user.id, viewerRole: role }),
-      audit_logs: () => auditLogList(adminClient, fields, role),
+        businessDetail(adminClient, requireId(fields.businessId), await adminPermissions(adminClient, ownerRole ?? ""), { loadSetup, viewerId: user.id, viewerRole: ownerRole }),
+      audit_logs: () => auditLogList(adminClient, fields, ownerRole),
       industries_list: () => industriesList(adminClient),
       industry_save: () => industrySave(adminClient, fields),
       industry_create: () => industryCreate(adminClient, fields),
@@ -3293,24 +3302,24 @@ Deno.serve(withCors(async (req: Request) => {
       failed_events_list: () => failedEventsList(adminClient, fields),
     };
 
-    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, aal, mfa: hasMfa },
+    const extra = settingsHandlers(adminClient, fields, { userId: user.id, role, platformOwner: owner, aal, mfa: hasMfa },
       { text, bool, obj, requireId, validTimezone, InputError, EMAIL_RE, UUID_RE,
         draftAges: (a: SupabaseClient, rows: { id: string; name: unknown; created_at: unknown; updated_at: unknown }[]) => draftAges(a, rows, Date.now(), { everyDraft: true }) });
     const onboarding = onboardingHandlers(adminClient, fields, user.id, {
       text, bool, obj, requireId, optionalPhone, getBusiness, getReceptionist, advance, save, InputError, EMAIL_RE, UUID_RE,
     }, callerClient);   // document_review decides as the admin themselves (zella_admin_document_decide, I8)
-    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role, callerClient);
+    const platform = platformHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole, callerClient);
     const ops = opsHandlers(adminClient, fields);
-    const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
-    const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+    const providers = providerHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
+    const retention = retentionHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const safety = safetyHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
     const aiphone = aiphoneHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id);
-    const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, role);
+    const config = configHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, ownerRole);
     const detail = detailHandlers(adminClient, fields, { text, requireId, InputError }, user.id, callerClient);
     const enrollmentProof = action === "me_mfa_authorize_add" ? codeEnteredAt(authorization) : null;
-    const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, role,
+    const access = accessHandlers(adminClient, fields, user.id, { InputError, requireId }, ownerRole,
       enrollmentProof === null ? null : enrollmentProof + FRESH_CODE_MAX_AGE_SECONDS);
-    const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, role);
+    const lifecycle = lifecycleHandlers(adminClient, fields, { text, bool, obj, requireId, InputError }, user.id, ownerRole);
     const handler = handlers[action] ?? extra.handlers[action] ?? onboarding.handlers[action] ?? platform.handlers[action] ?? config.handlers[action] ?? detail.handlers[action] ?? access.handlers[action] ?? lifecycle.handlers[action] ?? ops.handlers[action] ?? providers.handlers[action] ?? retention.handlers[action] ?? safety.handlers[action] ?? aiphone.handlers[action];
     if (!handler) return respond({ error: "Unknown action" }, 400);
 

@@ -11,9 +11,10 @@ import { friendlyError } from "./admin/adminOps";
 import { SIGNED_OUT_EVERYWHERE, needsFreshCode, signedOutText } from "./adminAccess";
 import { verifyMfaCode } from "./mfa";
 import SecurityRefusals from "./settings/panels/SecurityRefusals";
-import { RESTRICTED, ROLE_LABELS } from "./copy/adminRoles";
+import { RESTRICTED, ROLE_LABELS, ownerChangeChoices } from "./copy/adminRoles";
 import AccessRequests from "./admin/AccessRequests";
 import { GuardConfirm } from "./ui/ConfirmPopup";
+import { isPlatformOwner } from "./lib/platformOwner.js";
 
 // What each restricted role can do is set in Settings > Users, roles & access > Platform roles.
 // C2: a new admin starts read only, so it comes first; Super admin last, and it needs a reason. The owner role is never
@@ -45,6 +46,8 @@ export default function UsersAccess() {
   const [inviting, setInviting] = useState(false);
   const [invite, setInvite] = useState(NEW_INVITE);
   const [ownerAsk, setOwnerAsk] = useState(null);   // the admin an owner asks to make an owner
+  // D-80: asking the other owner to remove or change an owner ({ admin, change })
+  const [ownerChange, setOwnerChange] = useState(null);
   const [requestsKey, setRequestsKey] = useState(0);
   const [confirm, setConfirm] = useState(null);
   // { retry, code, error }: the server asked for a new authenticator code before this change (ACC-19)
@@ -71,7 +74,7 @@ export default function UsersAccess() {
     load();
   }, [load]);
 
-  const isOwner = data?.me?.role === "zella_owner";
+  const isOwner = isPlatformOwner(data?.me);
 
   // onDone runs once after a success, whether it came on the first try or after a new code (the retry below)
   async function run(action, payload, success, onDone) {
@@ -182,7 +185,7 @@ export default function UsersAccess() {
               </label>
             )}
           </div>
-          <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. A second person approves it.</p>
+          <p className="wiz-note op-gap">To make someone a Zella Voice owner, add them with another role first, then use Ask to make owner. The other Zella Voice owner approves it.</p>
           <p className="wiz-note op-gap" role="status" aria-live="polite" data-role-explanation>
             <strong>{ROLE_LABELS[invite.role]}:</strong> {roleExplanation(invite.role, roles)}
           </p>
@@ -261,7 +264,11 @@ export default function UsersAccess() {
                     </div>
                   </td>
                   <td>
-                    {isOwner && !a.isYou && a.is_active ? (
+                    {a.platform_owner === true && a.is_active ? (
+                      // either Zella Voice owner: their role and their place change only through the other owner (D-80)
+                      // either Zella Voice owner shows as one, whatever the stored role (the server's flag, D-80)
+                      <Pill tone="info">{ROLE_LABELS.zella_owner}</Pill>
+                    ) : isOwner && !a.isYou && a.is_active ? (
                       <select
                         className="us-role"
                         value={a.role}
@@ -290,7 +297,15 @@ export default function UsersAccess() {
                   <td>{a.last_sign_in_at ? timeAgo(a.last_sign_in_at) : "Never"}</td>
                   <td>{formatDate(a.created_at)}</td>
                   <td>
-                    {isOwner && !a.isYou && a.is_active && a.role !== "zella_owner" && (
+                    {/* the row's actions sit side by side with a gap, wrapping on a narrow screen (UsersAccess.css .us-actions) */}
+                    <div className="us-actions">
+                    {isOwner && a.is_active && a.platform_owner === true && (
+                      <button type="button" className="op-link us-action" disabled={busy}
+                        onClick={() => setOwnerChange({ admin: a, change: ownerChangeChoices(a)[0]?.value ?? "" })}>
+                        {a.isYou ? "Ask to step down" : "Ask to remove or change"}
+                      </button>
+                    )}
+                    {isOwner && !a.isYou && a.is_active && a.platform_owner !== true && (
                       <button type="button" className="op-link us-action" disabled={busy} onClick={() => setOwnerAsk(a)}>Ask to make owner</button>
                     )}
                     {/* Only the owner and the partner approve now (AA1); the server refuses to mark anyone else, so only
@@ -298,14 +313,14 @@ export default function UsersAccess() {
                     {isOwner && !a.isYou && a.is_active && a.can_approve && (
                       <button type="button" className="op-link us-action" disabled={busy}
                         onClick={() => setConfirm({
-                          message: `Remove the old approver mark from ${a.email}? It no longer lets them approve anything: only the owner and the partner approve.`,
+                          message: `Remove the old approver mark from ${a.email}? It no longer lets them approve anything: only the two Zella Voice owners approve.`,
                           label: "Remove the mark",
                           run: () => run("admin_update", { userId: a.user_id, canApprove: false }, () => `${a.email} no longer has the old approver mark.`),
                         })}>
                         Remove old approver mark
                       </button>
                     )}
-                    {isOwner && !a.isYou && (
+                    {isOwner && !a.isYou && !(a.is_active && a.platform_owner === true) && (
                       <button
                         type="button"
                         className={a.is_active ? "wiz-link-danger us-action" : "op-link"}
@@ -329,6 +344,7 @@ export default function UsersAccess() {
                         {a.is_active ? "Remove access" : "Restore access"}
                       </button>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -340,7 +356,7 @@ export default function UsersAccess() {
         </div>
         <div className="owner-panel-footer">
           <span>{data ? `${data.admins?.filter((a) => a.is_active).length ?? 0} active admins` : loading ? "Loading admins…" : "Admins didn't load. Try again"}</span>
-          <span>Zella Voice always keeps at least one active owner, and nobody can change their own access.</span>
+          <span>Zella Voice always keeps at least one active owner. Removing or changing an owner needs the two owners. You can ask to step down, but you can't approve that request or change your own access yourself.</span>
         </div>
       </section>
 
@@ -348,10 +364,28 @@ export default function UsersAccess() {
         <GuardConfirm title={`Ask to make ${ownerAsk.email} a Zella Voice owner`} confirmLabel="Ask for approval" onClose={() => setOwnerAsk(null)}
           onConfirm={async ({ reason }) => {
             await callOwnerFunction("admin_owner_request", { userId: ownerAsk.user_id, reason });
-            setNotice(`Asked. ${ownerAsk.email} becomes an owner once another owner or an approving admin approves it. Nothing has changed yet.`);
+            setNotice(`Asked. ${ownerAsk.email} becomes an owner once the other Zella Voice owner approves it. Nothing has changed yet.`);
             setRequestsKey((k) => k + 1);
           }}>
-          <p>An owner can add and remove admins and change what every role may do. Another owner or an approving admin has to approve this; you can&apos;t approve it yourself.</p>
+          <p>An owner can add and remove admins and change what every role may do. The other Zella Voice owner has to approve this; you can&apos;t approve it yourself.</p>
+        </GuardConfirm>
+      )}
+
+      {ownerChange && (
+        <GuardConfirm tone="danger" title={ownerChange.admin.isYou ? "Ask to step down as a Zella Voice owner" : `Ask to remove or change ${ownerChange.admin.email}`}
+          confirmLabel="Ask the other owner" ready={Boolean(ownerChange.change)} onClose={() => setOwnerChange(null)}
+          onConfirm={async ({ reason }) => {
+            await callOwnerFunction("admin_owner_change_request", { userId: ownerChange.admin.user_id, change: ownerChange.change, reason });
+            setNotice("Asked. Nothing changes until the other Zella Voice owner confirms it.");
+            setRequestsKey((k) => k + 1);
+          }}>
+          <label className="owner-field">
+            <span>What to ask for</span>
+            <select value={ownerChange.change} onChange={(e) => setOwnerChange({ ...ownerChange, change: e.target.value })}>
+              {ownerChangeChoices(ownerChange.admin).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+          <p>Removing or changing a Zella Voice owner needs both owners: you ask, and the other owner confirms. You can&apos;t confirm it yourself. Zella Voice always keeps at least one owner.</p>
         </GuardConfirm>
       )}
 
