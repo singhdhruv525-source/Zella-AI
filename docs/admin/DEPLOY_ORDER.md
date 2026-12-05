@@ -488,3 +488,19 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Failed payment stop (D-63, D-112, D-123, D-125; #169 rebuild R12)
+
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Nothing here
+turns the stop on.
+
+1. `sql/zella_payment_stop.sql` (R12a), after `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql`
+   (it refuses with `VERSION_MISMATCH` before them). It adds the switch `payment_stop_live` switched off, the check
+   `zella_payment_stop` and the record `payment_stop_events`. Verify: `select value from public.platform_settings where
+   key = 'payment_stop_live';` gives `false`.
+2. The later parts (R12b to R12e) come after step 1, each with its own approval.
+3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+   part is applied and its dry run records have been checked.
+
+Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last. It refuses while the switch is on or
+a request to turn it on waits, and keeps `payment_stop_events` when it has rows.

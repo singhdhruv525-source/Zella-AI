@@ -566,6 +566,10 @@ most often needed:
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
+- **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
+  live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
+  is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
+  business, a dry run while off). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
