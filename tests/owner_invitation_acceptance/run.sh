@@ -54,7 +54,8 @@ q "insert into auth.users (id, email, email_confirmed_at) values ('0b000000-0000
      ('0b000000-0000-0000-0000-0000000000b1', '0b000000-0000-0000-0000-0000000000a1', 'race@oia-race.test', 'Race', '0b000000-0000-0000-0000-000000000002', 'sent', '0b000000-0000-0000-0000-000000000001', now() + interval '7 days', 'owner')" > /dev/null
 "${P[@]}" -d "$DB" -c "begin; select public.zella_admin_invitation_cancel('0b000000-0000-0000-0000-0000000000a1', '0b000000-0000-0000-0000-0000000000b1'); select pg_sleep(2); commit;" > /dev/null 2>&1 &
 cancel_pid=$!
-sleep 0.7
+holding() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like '%pg_sleep%' and pid <> pg_backend_pid()")" = "1" ] && return 0; sleep 0.05; done; return 1; }
+holding || bad "the cancellation never started"   # it holds the invitation from here until its commit
 accepted=$("${P[@]}" -d "$DB" -f - 2>&1 <<'SQL' | tail -1
 begin;
 set local role authenticated;
@@ -68,6 +69,32 @@ seats=$(q "select count(*) from public.business_members where business_id = '0b0
 audits=$(q "select count(*) from public.audit_logs where business_id = '0b000000-0000-0000-0000-0000000000a1' and action = 'invitation.accepted'")
 [ "$accepted" = "0" ] && [ "$seats" = "0" ] && [ "$audits" = "0" ] \
   && ok "a cancellation in progress wins: the acceptance waits, then activates nothing (no seat, no audit row)" || bad "race: accepted=$accepted seats=$seats audits=$audits"
+
+# an invitation that expires while the acceptance waits for its lock activates nothing: expiry is checked again
+# after the lock, at the time it is taken (clock_timestamp), not at the start of the transaction
+q "insert into auth.users (id, email, email_confirmed_at) values ('0c000000-0000-0000-0000-000000000001', 'late@oia-race.test', now());
+   insert into auth.identities (user_id, provider, email, identity_data) values ('0c000000-0000-0000-0000-000000000001', 'email', 'late@oia-race.test', '{\"email\":\"late@oia-race.test\",\"email_verified\":true}');
+   insert into auth.sessions (id, user_id) values ('0c000000-0000-0000-0000-000000000001', '0c000000-0000-0000-0000-000000000001');
+   insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0c000000-0000-0000-0000-0000000000a1', 'Late', 'UTC', true, 'active');
+   insert into public.business_members (business_id, user_id, role, status) values ('0c000000-0000-0000-0000-0000000000a1', '0c000000-0000-0000-0000-000000000001', 'owner', 'invited');
+   insert into public.business_invitations (id, business_id, email, owner_name, invited_by, status, auth_user_id, expires_at, role) values
+     ('0c000000-0000-0000-0000-0000000000b1', '0c000000-0000-0000-0000-0000000000a1', 'late@oia-race.test', 'Late', '0b000000-0000-0000-0000-000000000002', 'sent', '0c000000-0000-0000-0000-000000000001', clock_timestamp() + interval '2 seconds', 'owner')" > /dev/null
+"${P[@]}" -d "$DB" -c "begin; select 1 from public.business_invitations where id = '0c000000-0000-0000-0000-0000000000b1' for update; select pg_sleep(4); commit;" > /dev/null 2>&1 &
+lock_pid=$!
+holding || bad "the lock holder never started"
+late=$("${P[@]}" -d "$DB" -f - 2>&1 <<'SQL' | tail -1
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0c000000-0000-0000-0000-000000000001","role":"authenticated","session_id":"0c000000-0000-0000-0000-000000000001","email":"late@oia-race.test","amr":[{"method":"otp"}]}', true) is null;
+select public.zella_accept_my_invitations();
+commit;
+SQL
+)
+wait $lock_pid
+seat=$(q "select status from public.business_members where business_id = '0c000000-0000-0000-0000-0000000000a1'")
+inv=$(q "select status from public.business_invitations where id = '0c000000-0000-0000-0000-0000000000b1'")
+[ "$late" = "0" ] && [ "$seat" = "invited" ] && [ "$inv" = "sent" ] \
+  && ok "an invitation that expires while the acceptance waits for its lock activates nothing" || bad "expiry after the wait: accepted=$late seat=$seat invitation=$inv"
 
 # the migration refuses a drifted function, and so does the rollback
 q "begin; create or replace function public.zella_accept_my_invitations() returns integer language sql security definer set search_path = public as 'select -1';

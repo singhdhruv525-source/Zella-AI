@@ -15,7 +15,7 @@ declare s constant text := 'public.zella_accept_my_invitations()'; d text; a rec
 begin
   d := md5(pg_get_functiondef(to_regprocedure(s)));
   if d = 'd7649fe0f057b69d8643c4f84ff8dbef' then return; end if;   -- already rolled back
-  if d is distinct from 'ce55616d44f603deed740b6d834c5b6f' then
+  if d is distinct from 'c1b954726db8f5d894b93a8901b59f0c' then
     raise exception 'ROLLBACK_DRIFT: % is not this migration''s version', s;
   end if;
   select definition, definition_md5 into a from public.zella_function_archive

@@ -6,13 +6,14 @@
 -- signed in from an email link they became an active owner of a business they were no longer invited to.
 -- WHAT: the function now walks the caller's open, unexpired owner invitations bound to this account at its current
 -- address, locks each one first (the same order as zella_admin_invitation_cancel, so a cancellation and an acceptance
--- wait for each other), activates the matching invited owner seat of an open business, marks that invitation accepted
+-- wait for each other), checks again once it holds the lock that the invitation has not expired meanwhile (at the time
+-- of the check, clock_timestamp, not the transaction's start), activates the matching invited owner seat of an open business, marks that invitation accepted
 -- and writes its audit row. Email proof (zella_session_proved_email) and NOT_SIGNED_IN are unchanged. An invited seat
 -- with no invitation behind it stays invited; an admin resends the invitation to give access.
 -- WHO CAN DO WHAT AFTER: unchanged grants (authenticated, service_role); a signed-in person activates only their own
 -- seats, only through their own current owner invitation.
 -- NEEDS: zella_invitation_hardening.sql (production). No table, data or grant changes.
--- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (d7649fe0f057b69d8643c4f84ff8dbef) or this file's (ce55616d44f603deed740b6d834c5b6f);
+-- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (d7649fe0f057b69d8643c4f84ff8dbef) or this file's (c1b954726db8f5d894b93a8901b59f0c);
 -- anything else stops with VERSION_MISMATCH. The original is kept in zella_function_archive. Safe to run
 -- twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/owner_invitation_acceptance/run.sh on an isolated database; in production
@@ -45,7 +46,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   d := pg_get_functiondef(s::regprocedure);
-  if md5(d) = 'ce55616d44f603deed740b6d834c5b6f' then return; end if;   -- already applied: exactly this file's version
+  if md5(d) = 'c1b954726db8f5d894b93a8901b59f0c' then return; end if;   -- already applied: exactly this file's version
   if md5(d) <> 'd7649fe0f057b69d8643c4f84ff8dbef' then
     raise exception 'VERSION_MISMATCH: % is not the version this file was written for', s;
   end if;
@@ -66,12 +67,14 @@ begin
   -- move to another recipient) and this acceptance never interleave. An invited seat with nothing behind it (for
   -- example the invitation was moved to someone else) stays invited.
   for i in
-    select inv.id, inv.business_id, inv.email from business_invitations inv
+    select inv.id, inv.business_id, inv.email, inv.expires_at from business_invitations inv
      where inv.auth_user_id = v_user and inv.role = 'owner' and lower(inv.email) = v_email
        and inv.status in ('pending', 'sent') and (inv.expires_at is null or inv.expires_at > now())
      order by inv.id
      for update of inv
   loop
+    -- now() is the start of this transaction: an invitation that expired while this waited for its lock opens nothing
+    if i.expires_at is not null and i.expires_at <= clock_timestamp() then continue; end if;
     update business_members m set status = 'active'
       from businesses b
      where m.business_id = i.business_id and b.id = m.business_id and b.cancelled_at is null
@@ -85,7 +88,7 @@ begin
   return v_count;
 end $body$
 $fn$;
-  if md5(pg_get_functiondef(s::regprocedure)) <> 'ce55616d44f603deed740b6d834c5b6f' then
+  if md5(pg_get_functiondef(s::regprocedure)) <> 'c1b954726db8f5d894b93a8901b59f0c' then
     raise exception 'VERSION_MISMATCH: % did not come out as this file''s version', s;
   end if;
 end $$;
