@@ -3593,6 +3593,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-197 | The D4 final notice email and its text message stay: they go out the day before Stripe's last automatic card retry, only when automatic payment is on. Only D5 is retired. | §17, `BIL-6` |
 | D-198 | The hand edit of `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116), which only removes an AI model name, is a one-time exception to `AUT-6`, because that workflow has no source file in `n8n/src`; the held follow-up gives it one (#717). | §8, `AUT-6` |
 | D-199 | "Send again" on a staff invitation re-dates, counts limits and writes an audit row only after the final "invitation emails on" check passes, through a server-only step staff-invite calls after that check; `zella_resend_invitation` stops re-dating. Closes the D-187 gap (#704). | REQ-LC-06, `ARC-8` |
+| D-200 | Unpaid pay-as-you-go usage alone never stops a business's service; only an unpaid plan bill does (D-137); unpaid usage gets the normal unpaid-invoice reminders (#689). | §17, `BIL-6` |
 
 ### 23.3 Rulebook alignment
 

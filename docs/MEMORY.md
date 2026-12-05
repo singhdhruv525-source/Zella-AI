@@ -508,7 +508,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 Dec 2026, D-164 to D-199 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -536,7 +536,8 @@ most often needed:
   7-day link alone is enough; the D4 final notice email and text stay (day before Stripe's last retry, only with
   automatic payment on), only D5 is retired; the hand edit of the call intelligence workflow that removed a model
   name is a one-time exception to AUT-6 (it has no source file yet; a follow-up adds one); "Send again" re-dates,
-  counts and audits an invitation only after the final emails-on check passes.
+  counts and audits an invitation only after the final emails-on check passes; unpaid pay-as-you-go usage alone
+  never stops service, only an unpaid plan bill does.
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
