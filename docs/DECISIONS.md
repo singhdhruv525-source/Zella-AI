@@ -1045,7 +1045,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-202
 
-**Wording for an uncollectible plan bill.** An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." It promises only contact. _(5 Dec 2026; Decided; rules: BIL-6, BRD-5, UX-10; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+**Wording for an uncollectible plan bill.** An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." The owner's words are kept as given. What they commit Zella Voice to: support takes the contact and works through the bill with the business; they promise no outcome (no refund, write-off or restored service), in line with BRD-5. Since D-217, a paused business's way back is the prepaid checkout on its billing page, so this sentence is for a plan bill that can't be collected, with Contact support as the main action (D-207). _(5 Dec 2026; Decided; rules: BIL-6, BRD-5, UX-10; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
 
 ### D-203
 
