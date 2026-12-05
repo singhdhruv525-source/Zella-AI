@@ -130,7 +130,7 @@ function Waiting({ items, total, viewer, ctx }) {
       {dialog && (
         <GuardConfirm tint="calm" icon={dialog.approve ? "task_alt" : "block"} title={dialog.approve ? `Approve: ${dialog.card.title}` : `Decline: ${dialog.card.title}`} tone={dialog.approve ? "" : "danger"}
           eyebrow={<span>AI and phone, Today</span>}
-          what={[["person", dialog.card.asked], dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the owner and the partner. If the other one hasn't approved yet, yours is recorded and it stays off until they do"] : null,
+          what={[["person", dialog.card.asked], dialog.approve && dialog.card.decide === "live_switch_decide" ? ["group", "Switching on needs the two Zella Voice owners. If the other owner hasn't approved yet, yours is recorded and it stays off until they do"] : null,
             dialog.approve && dialog.card.decide === "number_move_decide" ? ["schedule", "After approval the move waits for the 24 hour hold before anyone can complete it"] : null]}
           word={dialog.approve ? dialog.card.word : ""} reasonRequired={!dialog.approve || dialog.card.decide === "number_move_decide"}
           reasonLabel={dialog.approve ? "Note" : "Why not"}
@@ -150,7 +150,7 @@ function resultText(card, approve, r) {
   }
   if (card.decide === "number_move_decide") return r?.hold_until ? `Approved. The move waits for its 24 hour hold, until ${new Date(r.hold_until).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.` : "Approved.";
   if (r?.status === "applied") return "Approved and switched on.";
-  if (r?.waiting_for) return "Your approval is recorded. It stays off until the other one approves.";
+  if (r?.waiting_for) return "Your approval is recorded. It stays off until the other Zella Voice owner approves.";
   return "Approved.";
 }
 

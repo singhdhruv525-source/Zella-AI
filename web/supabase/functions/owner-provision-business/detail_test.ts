@@ -1,3 +1,4 @@
+import { accessRole } from "./owner_flag.ts";
 import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DETAIL_PERMISSIONS, adminPermissions, businessDetail, type DetailDeps } from "./detail.ts";
@@ -180,9 +181,27 @@ Deno.test("adminPermissions: same list as me_admin gives the web app", async () 
   const kit = { text: String, bool: Boolean, obj: (v: unknown) => (v ?? {}) as Record<string, unknown>, requireId: String, validTimezone: () => true, InputError: Error, EMAIL_RE: /@/, UUID_RE: /./ };
   for (const role of ROLES.filter((r) => r !== "not_a_role")) {
     const { client } = fakeAdmin({ platform_role_permissions: grantRows(role) });
-    const me = await settingsHandlers(client, {}, { userId: "u", role, aal: "aal2", mfa: true }, kit as never).handlers.me_admin() as { permissions: string[] };
+    // index.ts passes the database's owner flag (owner_flag.ts); here the owner role is the owner
+    const me = await settingsHandlers(client, {}, { userId: "u", role, platformOwner: role === "zella_owner", aal: "aal2", mfa: true }, kit as never).handlers.me_admin() as { permissions: string[] };
     const can = await adminPermissions(client, role);
     assertEquals([...can].sort(), [...me.permissions].sort(), role);
+  }
+});
+
+Deno.test("the partner (D-80): me_admin and the dispatcher give the owner's permissions, whatever the partner's role", async () => {
+  const kit = { text: String, bool: Boolean, obj: (v: unknown) => (v ?? {}) as Record<string, unknown>, requireId: String, validTimezone: () => true, InputError: Error, EMAIL_RE: /@/, UUID_RE: /./ };
+  for (const role of RESTRICTED_ROLES) {
+    const { client } = fakeAdmin({ platform_role_permissions: grantRows(role) });
+    const me = await settingsHandlers(client, {}, { userId: "u", role, platformOwner: true, aal: "aal2", mfa: true }, kit as never).handlers.me_admin() as { permissions: string[]; platform_owner: boolean; role: string };
+    const owner = await adminPermissions(client, accessRole(role, true) ?? "");
+    const ownerRole = await adminPermissions(fakeAdmin({}).client, "zella_owner");
+    assertEquals([...me.permissions].sort(), [...owner].sort(), role);
+    assertEquals([...owner].sort(), [...ownerRole].sort(), role);
+    assertEquals([me.platform_owner, me.role], [true, role]);   // the flag says owner; the role stays what it is
+    assertEquals((me as unknown as { roleLabel: string }).roleLabel, "Zella Voice owner", role);   // and it reads as an owner
+    // and an admin of the same role who isn't an owner keeps only the role's grants
+    const other = await settingsHandlers(client, {}, { userId: "v", role, platformOwner: false, aal: "aal2", mfa: true }, kit as never).handlers.me_admin() as { permissions: string[]; platform_owner: boolean };
+    assertEquals([[...other.permissions].sort(), other.platform_owner], [[...(GRANTS[role] ?? [])].sort(), false], role);
   }
 });
 

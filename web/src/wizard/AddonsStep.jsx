@@ -13,6 +13,7 @@ import { isUnknownAction } from "../businessList.js";
 import { readPriceList } from "../admin/priceList.js";
 import { SAVE_UNCONFIRMED, addonGroups, addonRefusal, numbersNeeded, quoteView, readQuote, saveReceipt, selectionList, stepLimit, withNumbers } from "./addonsRules.js";
 import NumberPicker from "./NumberPicker";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 
 const newKey = () => `addons-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 const fromQuote = (q) => Object.fromEntries([...(q?.monthly_addons ?? []), ...(q?.one_off_packs ?? [])].filter((l) => !l.included_in_plan).map((l) => [l.code, l.quantity]));
@@ -71,7 +72,7 @@ export default function AddonsStep({ businessId, onDirty, onSaved }) {
   const [telephony, setTelephony] = useState(false);
   useEffect(() => {
     let live = true;
-    callOwnerFunction("me_admin").then((m) => live && setTelephony(m?.role === "zella_owner" || Boolean(m?.permissions?.includes("telephony.manage")))).catch(() => {});
+    callOwnerFunction("me_admin").then((m) => live && setTelephony(isPlatformOwner(m) || Boolean(m?.permissions?.includes("telephony.manage")))).catch(() => {});
     return () => { live = false; };
   }, []);
 
