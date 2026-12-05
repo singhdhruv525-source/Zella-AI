@@ -1026,7 +1026,7 @@ sequenceDiagram
   participant WH as billing-webhook
   participant WK as billing-worker
 
-  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026); trial on/off (only an approver with billing.manage, D-79)
+  ZO->>ADM: Plan & pricing step: pick Core, Nova or Apex (price list) or request Custom (owner, 4 Dec 2026), trial on/off (only an approver with billing.manage, D-79)
   ADM->>DB: margin and limit checks (REQ-BIL-55, 56) → warnings acknowledged with a reason
   ZO->>ADM: review screen → confirm (REQ-BIL-57)
   ADM->>DB: zella_admin_plan_save (audited) → business_plans v1
@@ -1038,10 +1038,10 @@ sequenceDiagram
   BO->>API: POST start checkout (Idempotency-Key K1)
   API->>DB: zella_billing_start_checkout(K1) → invoice draft + outbox "create Checkout Session"
   WK->>RZ: Checkout Session (mode subscription · our Price · setup fee as a one-time item · metadata = our ids)
-  RZ-->>WK: session id (stored at once; the client_secret is never stored)
+  RZ-->>WK: session id (stored at once, the client_secret is never stored)
   API->>RZ: retrieve the session (ours? open? ui_mode custom? same mode?)
   API-->>BO: client_secret + publishable key (memory only)
-  BO->>RZ: Stripe.js mounts Stripe's card fields and billing address in our page; card typed into Stripe's iframes (3-D Secure when the bank asks)
+  BO->>RZ: Stripe.js mounts Stripe's card fields and billing address in our page, card typed into Stripe's iframes (3-D Secure when the bank asks)
   RZ-->>BO: confirm succeeds (or return_url after a redirect method) → "Confirming your payment"
   RZ->>WH: checkout.session.completed · invoice.paid (signed)
   WH->>DB: inbox insert (dedupe on event id) → 200
@@ -1295,10 +1295,10 @@ sequenceDiagram
   RZ->>WH: invoice.created (draft, about 1 hour before it is charged)
   WH->>DB: add pay-as-you-go minutes of the closing period as an invoice item (§6.9) · 200
   RZ->>WH: invoice.paid
-  WH->>DB: binding check (§6.0a) · billing_reason subscription_cycle → invoice paid · new period · reset monthly buckets · rollover bucket (up to 20% of plan minutes, expires next period; packs never roll over since P9)
+  WH->>DB: binding check (§6.0a) · billing_reason subscription_cycle → invoice paid · new period · reset monthly buckets · rollover bucket (up to 20% of plan minutes, expires next period, packs never roll over since P9)
   RZ->>WH: invoice.payment_failed · customer.subscription.updated (past_due)
   WH->>DB: subscription past_due (past_due_since set) · notice + email
-  DB->>DB: everything stops at once, AI receptionist included (BIL-6, owner 4 Dec 2026; built: after 5 days) · what callers hear is D-76 · data kept
+  DB->>DB: everything stops at once, AI receptionist included (BIL-6, owner 4 Dec 2026, built: after 5 days) · what callers hear is D-76 · data kept
   loop Stripe retries on days 2, 3 and 4, while service is stopped
     RZ->>WH: invoice.paid for the current period → active, service back on (same grant as above, once per invoice)
     RZ->>WH: or invoice.payment_failed again → notice + email, still stopped
@@ -1430,7 +1430,7 @@ sequenceDiagram
   DB->>WK: outbox extra_price (once per Price) · extra_preview (items: quantity + 1, always_invoice, proration_date T)
   WK->>ST: POST /v1/prices · POST /v1/invoices/create_preview
   ST-->>DB: total → line "previewed" (15 minutes) · email E10
-  BO->>DB: zella_owner_extra_line_confirm (code verified session; the subscription still as previewed)
+  BO->>DB: zella_owner_extra_line_confirm (code verified session, the subscription still as previewed)
   DB->>WK: outbox extra_update (key extra:<line>:<T>)
   WK->>ST: POST /v1/subscriptions/:id (same items, always_invoice, proration_date T, pending_if_incomplete)
   alt invoice.paid (subscription_update)
