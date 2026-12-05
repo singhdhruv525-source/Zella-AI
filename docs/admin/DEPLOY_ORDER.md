@@ -572,6 +572,14 @@ turned on only by the owner, one business first. Each step needs the owner's app
    Until the Reviews page update ships, the old "enter the two numbers" form answers with an error and saves nothing.
 3. Rollback if needed: `sql/rollback/zella_google_profile_sign_in_rollback.sql` (refuses while `reviews_live` is on or
    if a function changed since; keeps connections and links once anyone connected).
-4. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
+4. Edge function `google-profile` (PR 2), after step 2. Owner-only live steps first, never done by an agent (`NN-3`):
+   the Google Cloud OAuth client for this feature (its own client), with the exact redirect URI
+   `<project>/functions/v1/google-profile` for each environment; the Business Profile APIs enabled and Google's API
+   access approved; Google's OAuth verification for the Business Profile permission. Then the owner enters the edge
+   function secrets `GOOGLE_PROFILE_CLIENT_ID` and `GOOGLE_PROFILE_CLIENT_SECRET` (optional `GOOGLE_PROFILE_REDIRECT_URL`;
+   it also uses the existing `ZELLA_LINK_SECRET` and `ZELLA_APP_URL`). Deploy only `google-profile`. Without the client
+   it answers `provider_not_configured` and starts nothing. It only signs in and lists the owner's own profiles; it
+   never reads reviews or posts replies.
+5. `sql/zella_business_email_mailbox.sql` (built, not applied) also edits `zella_oauth_state_issue`. This file accepts
    either order's version; the mailbox file accepts only production's, so if this file goes first, the mailbox file's
    guard needs this file's version (`7e97f7aa…`) and its provider list needs `google_profile` before it is applied.

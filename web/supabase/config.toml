@@ -523,6 +523,14 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/business-email/index.ts"
 
+# Linking a business's Google Business Profile by its owner signing in to Google (D-87, D-90): start, Google's redirect
+# back, finish, the choices, link and disconnect. Every POST is checked with the person's own sign-in through Auth, and
+# the database decides (owner only); off at the gateway like calendar-connect, since Google's redirect carries no sign-in.
+[functions.google-profile]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/google-profile/index.ts"
+
 # Connects a business's Shopify store (owners and admins; checked through the database, like staff-invite).
 [functions.store-connect]
 enabled = true
