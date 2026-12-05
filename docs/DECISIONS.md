@@ -187,6 +187,7 @@ Not found (no record anywhere).
 | [D-166](#d-166) | 5 Dec 2026 | Decided | Callback linked to another business's call: full fix | not built yet; its own migration PR |
 | [D-167](#d-167) | 5 Dec 2026 | Decided | Tenant isolation everywhere | audit PR coming (`docs/TENANT_ISOLATION_AUDIT.md`) |
 | [D-168](#d-168) | 5 Dec 2026 | Decided | Resend wording | design system word table (main); sweep as needed |
+| [D-169](#d-169) | 5 Dec 2026 | Decided | A dedicated tenant isolation specialist | working process; audit PR coming |
 
 ## Each decision
 
@@ -844,7 +845,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-164
 
-**The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components.** The design rule is the current `docs/DESIGN_SYSTEM.md` on main. Mock-ups are built from the app's real components and shell, never hand-made layouts. _(5 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open))_ Owner's words: "we changed the complete design rule" (5 Dec 2026, as relayed by the main session).
+**The design rule is the current DESIGN_SYSTEM.md; mock-ups use real components.** The design rule is the current `docs/DESIGN_SYSTEM.md` on main. Mock-ups are built from the app's real components and shell, never hand-made layouts. _(5 Dec 2026; Decided; rules: UX-13, UX-15, AGT-7; working process; ARCHITECTURE §23.1g on [#693](https://github.com/singhdhruv525-source/Zella-AI/pull/693) (open))_ Owner's words: "we chanded the complete design rule" (5 Dec 2026).
 
 ### D-165
 
@@ -861,6 +862,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-168
 
 **Resend wording.** A button that sends something again says "Send again", and "Cancel" closes a dialog, as the design system's word table says. _(5 Dec 2026; Decided; rules: BRD-4, UX-15; design system word table (main); sweep as needed)_
+
+### D-169
+
+**A dedicated tenant isolation specialist.** A standing tenant isolation specialist owns the isolation audit, every tenant isolation fix, a pass or fail review of every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeping the three-business suite complete. Goes with D-109 and D-167. _(5 Dec 2026; Decided; rules: NN-1, TEN-7, TEN-15, AGT-1; working process; audit PR coming)_ Owner's words: "a deicated tenanant isolation specialist should handle these things" (5 Dec 2026).
 
 ## Needs a number or conflicts
 
