@@ -19,15 +19,24 @@ ID=$(srv "select public.zella_live_switch_request_on('${U}1', '$K', null, 'Send 
 srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner agrees')" > /dev/null
 inv() { q "insert into public.business_invitations (business_id, email, owner_name, role, status, invited_at, expires_at, invited_by)
          values ('$A', '$1', 'Test', 'staff', 'failed', now() - interval '1 day', now() + interval '1 day', '${U}8') returning id" | head -1; }
-# the race: session 1 counts as zella_invite_staff does (hour, then day) with a pause between; session 2 runs the
-# server step in that pause. Prints each session's outcome.
+# the race, synchronized on the locks themselves (CodeAnt on #722), never on timing: session 1 counts as
+# zella_invite_staff does (hour, then day); it takes the hour row, then waits until session 2 is blocked on a lock, and
+# only then takes the day row. Session 2 (the server step) starts only once session 1 holds the hour row (it is waiting
+# in its loop). Before the fix session 2 holds the day row and waits for the hour row: a deadlock. Prints each outcome.
+appwait() {   # $1 application name, $2 wait event type or name; up to 10 seconds
+  local n=0; until [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and (wait_event_type = '$2' or wait_event = '$2')")" = 1 ]; do
+    n=$((n + 1)); [ $n -gt 200 ] && { echo "TIMEOUT waiting for $1 $2"; return 1; }; sleep 0.05; done; }
 race() {
   local I; I=$(inv "race$1@example.com")
   q "delete from public.rate_limits where key like 'invite:business:$A:%'" > /dev/null
-  ( "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 20, 3600)" -c "select pg_sleep(2)" \
+  ( PGAPPNAME=zr_race_s1 "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 20, 3600)" \
+      -c "do \$\$ declare n integer := 0; begin
+            while not exists (select 1 from pg_stat_activity where application_name = 'zr_race_s2' and wait_event_type = 'Lock') and n < 200 loop
+              perform pg_sleep(0.05); n := n + 1; end loop; end \$\$" \
       -c "select public.zella_rate_limit('invite:business:$A:d', 60, 86400)" -c "commit" > "$ZLOG1" 2>&1; echo "s1 $?" >> "$ZLOG1" ) &
-  local S1=$!; sleep 0.7
-  "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$I', '${U}8', '[]')" > "$ZLOG2" 2>&1; echo "s2 $?" >> "$ZLOG2"
+  local S1=$!
+  appwait zr_race_s1 PgSleep || { wait "$S1"; return; }   # session 1 holds the hour row and waits in its loop
+  PGAPPNAME=zr_race_s2 "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$I', '${U}8', '[]')" > "$ZLOG2" 2>&1; echo "s2 $?" >> "$ZLOG2"
   wait "$S1"
   cat "$ZLOG1" "$ZLOG2"
 }
