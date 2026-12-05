@@ -798,6 +798,17 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-76: open on main (`docs/ARCHITECTURE.md` §23.2), decided 5 Dec 2026 on [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft). If #296 closes
   unmerged, main keeps it open.
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
+- D-115 and ARCHITECTURE REQ-LC-06: REQ-LC-06 (§10.6) says invitations are "role-limited (admins invite at most
+  staff/manager; only owners invite admins)". D-115 (5 Dec 2026, the later decision) lets a Zella Voice admin set a
+  business member's role to admin, manager, staff or viewer from the admin business page; only making or removing a
+  business owner waits for the ownership transfer feature. D-115 wins; the R8 pull request of the #169 rebuild
+  ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) changes ARCHITECTURE. Proposed REQ-LC-06 wording: "bound to email, role-limited: a
+  business's admins invite at most staff and managers, and only the business's owners invite admins; a Zella Voice
+  admin may also invite or set admin, manager, staff or viewer from the admin business page (D-115), audited, with
+  the business owner always told (D-151) and never while the business is paused for payment (D-150); making or
+  removing a business owner waits for ownership transfer; expiring, revocable, resendable; accepted only from a
+  session proven to own the email." No rulebook change is needed: `TEN-6`, `TEN-9` and `SEC-19` already allow it
+  through audited admin functions.
 - D-87 has two different rows: [#259](https://github.com/singhdhruv525-source/Zella-AI/pull/259) (open, draft) says the Google sign-in "is to be built now, as its own
   pull request, with a plan first for the owner's approval. Reviews stay off (`reviews_live`) until it is done";
   [#267](https://github.com/singhdhruv525-source/Zella-AI/pull/267) (open) says the profile "is linked only by the business's owner signing in to Google; the location
