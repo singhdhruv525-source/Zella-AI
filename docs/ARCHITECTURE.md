@@ -3249,7 +3249,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
-| D-105 | ~~Calls at the same time~~ **Decided 5 Dec 2026 (PL3):** from the plan: Core 2, Nova 5, Apex 10; Custom set per business by the Zella Voice owners. Businesses without one of these tiers keep today's platform value (10) until the price list v11 is applied. Built in `sql/zella_calls_at_same_time.sql`, not applied (§17.0) | owner, closed |
+| D-105 | ~~Calls at the same time~~ **Decided 5 Dec 2026 (PL3):** from the plan: Core 2, Nova 5, Apex 10; Custom set per business by the Zella Voice owners. Businesses without one of these tiers keep today's platform value (10) until the price list v11 is applied. **Custom with no value set (owner, 5 Dec 2026):** 20 calls at the same time, the price list's Custom number, until a Zella Voice owner sets one. Built in `sql/zella_calls_at_same_time.sql`, not applied (§17.0) | owner, closed |
 
 ### 23.1d Decided by the owner (24 to 27 Nov 2026)
 
