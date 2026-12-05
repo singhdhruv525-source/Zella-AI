@@ -249,8 +249,9 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-20 | Sev3 | TEN-3, TEN-13 | `zella_store_lookup_log` (2 overloads, service role) updates `integrations` by ID with no business check: a lookup logged for A can set B's store connection to `error`. Its only caller, `zella_store_lookup_finish`, checks the business first, but the direct grant leaves the path open. | proof F-20 | Check the integration's business inside the log function, or revoke it from the service role (only the finish function calls it). |
 | F-21 | Sev3 | TEN-8, SEC-14 | Number moves (`sql/zella_number_moves.sql`, built, not applied; and the new `zella_number_move_prepare` in PR #275) write audit rows on each business that name the other one: the losing business's `telephony.number_move_prepared` row holds `to_business` (the receiving business's ID) and the full consent note, the receiving business's row holds `from_business`, and `telephony.number_move_completed` holds both IDs on both rows. Every member of a business, viewers too, reads its `audit_logs` rows (policy "business members can view audit logs"). So the receiving business, which M8 and PR #275 keep out of the losing business's view, reaches it through the audit log. | shown on the isolated copy with both files applied (5 Dec 2026): a viewer of the losing business read "Pat agreed to move it to Birchwood Diner" and the receiving business's ID | Business rows name no other business: no IDs, and the consent note only when `zella_number_move_note_names_receiver` clears it; full detail in a platform audit row (no `business_id`). The prepare row is fixed in PR #275; the completed rows, and the free text reasons that decide and cancel copy to both businesses, in the NUM follow-up. |
 | F-22 | Sev3 | TEN-8, ARC-7 | The M8 email trigger (`zella_email_number_move_trg`, `sql/zella_email_number_moves.sql`, built, not applied) keeps its own, narrower check for a consent note that names the receiving business. PR #275's `zella_number_move_note_names_receiver` reads "&" as "and" and ignores case, spacing and punctuation; the trigger does not, so a note such as "A and B agreed" for a business named "A&B" is emailed to the losing business. | by definition (the two rules differ; PR #275's test shows the wider cases) | The trigger calls `zella_number_move_note_names_receiver` (one rule, ARC-7), in the NUM follow-up after PR #275. |
+| F-23 | Sev2 | TEN-9, D-115, D-173, SEC-18 | Accepting a business-app invitation gives a member who isn't active the invited role (`zella_accept_staff_invitations_v2`, `sql/zella_invitation_hardening.sql:113`: `on conflict ... do update set status = 'active', role = excluded.role where status <> 'active'`). `zella_invite_staff` refuses only an **active** member's email, so a business admin can invite a suspended (or not yet active) owner or Admin as a viewer, and their acceptance replaces the owner or Admin role with no ownership transfer and no owner decision. Found by the #705 engineer; PR #705 closes the Zella Voice admin path only. | shown on the isolated copy (5 Dec 2026): an admin invited the suspended owner's email as a viewer; after the owner accepted by email link, the owner's row was viewer, active, and the business had 0 owners | Never change an existing owner's or Admin's role through an invitation: refuse their email at invite (any status), and on acceptance keep or skip an existing owner or Admin membership (report it); only ownership transfer and the owner change those roles. Test: suspended owner and suspended Admin, each invited lower, keep their roles. |
 
-**Counts:** 1 Sev1, 7 Sev2 (F-01, F-02, F-04 to F-08), 14 Sev3 (F-09 to F-22).
+**Counts:** 1 Sev1, 8 Sev2 (F-01, F-02, F-04 to F-08, F-23), 14 Sev3 (F-09 to F-22).
 
 ## 4a. Status of each finding (kept current)
 
@@ -274,6 +275,7 @@ Deletion and export run as audited platform functions with a named permission (`
 | F-20 | open | G3 (PR B) | |
 | F-21 | open: the prepare row must be fixed in PR #275 (it replaces that function); complete, decide and cancel after the current security batch | NUM | #275 (prepare row) |
 | F-22 | open: after the current security batch | NUM | |
+| F-23 | open: on hold until the open pull requests close (owner's hold on new work); the Zella Voice admin path is closed in #705 | ROLE | #705 (admin path only) |
 
 The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #711); each group adds its own
 `suite/<group>_test.sql`.
@@ -294,6 +296,7 @@ The three business suite (`TEN-15`) is `tests/tenant_isolation/suite.sh` (from #
 | EXP Export list | F-18 | all | After the owner's answer; one change to `zella_export_tables` (the pending `sql/zella_business_staff_notes.sql` patches the same function). |
 | ADM Admin reads | F-19 | all | |
 | NUM Number moves | F-21, F-22 | all | Built by the engineer who owns PR #275, after the current security batch; one consent note rule for the list, the M8 email and the audit rows. |
+| ROLE Role changes by invitation | F-23 | all | One rule for every invitation path (business app and admin page): an invitation never changes an existing owner's or Admin's role; after the hold on new work lifts. |
 
 ## 6. Checked in the second pass (5 Dec 2026) and not checked
 
