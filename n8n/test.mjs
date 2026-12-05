@@ -2449,6 +2449,29 @@ test('outbound call: the appointment time the assistant reads names the business
   assert.doesNotMatch(cplan(CT).call.assistantOverrides.variableValues.appointment_time, /[SD]T$/);
 });
 
+// ---------------- shared Code-node parts (ARC-7): one copy each, inlined into every worker that uses it
+const part = (f) => readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
+test('the follow-up kinds come from one list, inlined into the text and the email follow-up workers', () => {
+  const kinds = part('followup-kinds.js');
+  assert.match(kinds, /cross_sell: \{ key: 'cross_sell', purpose: 'marketing' \}/);
+  for (const f of ['sms-task-plan.js', 'email-task-plan.js']) {
+    assert.ok(part(f).includes('__FOLLOWUP_KINDS__'), f + ' uses the shared list');
+    assert.ok(loadCode(f).includes('const kinds = {\n' + kinds), f + ' ships the shared list');
+    assert.ok(!loadCode(f).includes('__FOLLOWUP_KINDS__'), f + ' has no placeholder left');
+  }
+});
+test('the appointment date and time come from one place, inlined into the reminder text and email workers', () => {
+  const when = part('appointment-when.js');
+  assert.match(when, /timeZone: tz/);
+  for (const f of ['sms-plan.js', 'email-plan.js']) {
+    assert.ok(part(f).includes('__APPOINTMENT_WHEN__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(when), f + ' ships the shared part');
+    assert.ok(!loadCode(f).includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.time, eplan({ ...R, channel: 'email' }).prepare.p_vars.time);
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.date, eplan({ ...R, channel: 'email' }).prepare.p_vars.date);
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);
