@@ -29,9 +29,11 @@
 --     (zella_complete_followup_task); an owner email is marked failed (zella_finish_owner_email). Growing delays and a
 --     dead letter queue (ARC-4) are not part of this file. A retry under the same dedupe key is checked too: the guard
 --     runs on the attempted insert before its duplicate key is found.
---   - on an update the guard runs only when the destination, the customer (to another customer), the business or the
---     direction changes: a status or receipt update is untouched, a customer deleted later (customer_id set to null)
---     keeps its history, and clearing a destination (erasure) is allowed.
+--   - on an update the guard runs only when the destination, the customer, the business or the direction changes: a
+--     status or receipt update is untouched, and clearing a destination (erasure) is allowed. A customer deleted later
+--     keeps its history: customer_id set to null by the foreign key (the customer row is already gone) passes; clearing
+--     customer_id by hand while the customer exists is checked like a new destination, so it is refused unless the
+--     destination is an active member's.
 -- It does not change any function, so it works the same under every version of zella_log_outbound_sms (production's,
 -- sql/zella_texting_sender.sql's, sql/zella_texting_range_guard.sql's) and zella_log_outbound_email (production's,
 -- sql/zella_business_email_send.sql's), and those files' version guards are unaffected: they apply before or after it.
@@ -48,7 +50,7 @@
 -- VERIFY: select md5(pg_get_functiondef('public.zella_sms_destination(text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_ok(uuid,uuid,text,text)'::regprocedure)),
 --                md5(pg_get_functiondef('public.zella_dispatch_destination_guard()'::regprocedure));
---           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 875c654a809d4e816197bbc48ae7e22f
+--           -- 0b8f40ab34fb826c9e231c59169c18f1, 7cbefabbb16b2faf013b3413bd3d7ef9, 076e1c91cd768e1b325ff17b159cc4ef
 --         and the triggers zella_dispatch_destination on public.sms_messages and public.email_messages exist.
 -- TESTS: tests/dispatch_destination/run.sh, tests/tenant_isolation/suite/dispatch_destination_test.sql,
 --        tests/security/run.sh (isolated Postgres only).
@@ -70,7 +72,7 @@ declare s text;
   owned constant jsonb := '{
     "public.zella_sms_destination(text)": "0b8f40ab34fb826c9e231c59169c18f1",
     "public.zella_dispatch_destination_ok(uuid,uuid,text,text)": "7cbefabbb16b2faf013b3413bd3d7ef9",
-    "public.zella_dispatch_destination_guard()": "875c654a809d4e816197bbc48ae7e22f"
+    "public.zella_dispatch_destination_guard()": "076e1c91cd768e1b325ff17b159cc4ef"
   }';
 begin
   if to_regclass('public.sms_messages') is null or to_regclass('public.email_messages') is null
@@ -123,18 +125,20 @@ end $$;
 create or replace function public.zella_dispatch_destination_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_channel text := case when tg_table_name = 'sms_messages' then 'sms' else 'email' end;
-  v_new text; v_old text;
+  v_new text; v_old text; v_same_customer boolean;
 begin
   if new.direction is distinct from 'outbound' then return new; end if;
   v_new := case when v_channel = 'sms' then to_jsonb(new) ->> 'to_number' else to_jsonb(new) ->> 'to_email' end;
   if tg_op = 'UPDATE' then
     v_old := case when v_channel = 'sms' then to_jsonb(old) ->> 'to_number' else to_jsonb(old) ->> 'to_email' end;
-    if v_new is not distinct from v_old and new.business_id is not distinct from old.business_id
-       and new.direction is not distinct from old.direction
-       and (new.customer_id is not distinct from old.customer_id or new.customer_id is null) then
-      return new;
+    -- the customer is unchanged, or cleared by the foreign key's own cleanup (ON DELETE SET NULL: the customer row is
+    -- already gone); clearing it by hand while the customer exists is checked like a new destination
+    v_same_customer := new.customer_id is not distinct from old.customer_id
+      or (new.customer_id is null and not exists (select 1 from public.customers c where c.id = old.customer_id));
+    if v_same_customer and new.business_id is not distinct from old.business_id and new.direction is not distinct from old.direction then
+      if v_new is not distinct from v_old then return new; end if;                    -- status, receipt, body updates
+      if v_new is null and v_old is not null then return new; end if;                -- clearing a destination (erasure)
     end if;
-    if v_new is null and v_old is not null and new.business_id is not distinct from old.business_id then return new; end if;
   end if;
   if not public.zella_dispatch_destination_ok(new.business_id, new.customer_id, v_channel, v_new) then
     raise exception 'DESTINATION_MISMATCH: an outgoing % goes only to the customer it names, or to an active member of its business', v_channel

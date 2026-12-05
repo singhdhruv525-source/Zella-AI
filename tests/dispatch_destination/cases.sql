@@ -199,5 +199,24 @@ select pg_temp.refused($q$select public.zella_log_outbound_email('7e000000-0000-
   'eve@example.com', null, 's', 't', null, 'zt5-email-two-part', 'dry_run', '{}')$q$, 'DESTINATION_MISMATCH', 'one part of a two-address customer email');
 reset role;
 
+-- 41-43: only the foreign key's own cleanup (the customer row is gone) may clear customer_id; clearing it by hand on a
+-- text to a customer is refused, also together with clearing the destination, and moving a row to another customer
+-- while clearing the destination is refused
+select pg_temp.refused($q$update public.sms_messages set customer_id = null where business_id = '7e000000-0000-4000-8000-00000000000a'
+  and metadata ->> 'dedupe_key' = 'zt5-sms-ok'$q$, 'DESTINATION_MISMATCH', 'clearing the customer of a text by hand');
+select pg_temp.refused($q$update public.sms_messages set customer_id = null, to_number = null where business_id = '7e000000-0000-4000-8000-00000000000a'
+  and metadata ->> 'dedupe_key' = 'zt5-sms-ok'$q$, 'DESTINATION_MISMATCH', 'clearing the customer and the destination by hand');
+select pg_temp.refused($q$update public.email_messages set to_email = null, customer_id = '7e000000-0000-4000-8000-0000000000ce'
+  where business_id = '7e000000-0000-4000-8000-00000000000a' and metadata ->> 'dedupe_key' = 'zt5-email-ok'$q$, 'DESTINATION_MISMATCH', 'moving an email to another customer while clearing its destination');
+-- 44: deleting a customer still keeps their message history (customer_id set to null by the foreign key)
+insert into public.customers (id, business_id, first_name, phone) values
+ ('7e000000-0000-4000-8000-0000000000cf', '7e000000-0000-4000-8000-00000000000a', 'Fay', '+15555550104');
+set local role service_role;
+select public.zella_log_outbound_sms('7e000000-0000-4000-8000-00000000000a', '7e000000-0000-4000-8000-0000000000cf', '+15555550104', null, 'zt5', 'zt5-sms-fay', 'queued', '{}');
+reset role;
+delete from public.customers where id = '7e000000-0000-4000-8000-0000000000cf';
+select pg_temp.ok((select count(*) from public.sms_messages where metadata ->> 'dedupe_key' = 'zt5-sms-fay' and customer_id is null and to_number = '+15555550104') = 1,
+  'deleting a customer keeps the text, customer cleared by the foreign key');
+
 select 'PASS ' || n || ' cases' from zt5_n;
 rollback;
