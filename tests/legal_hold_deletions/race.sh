@@ -2,7 +2,7 @@
 # Two sessions at once against sql/zella_legal_hold_deletions.sql (review on #232). Never production: the caller
 # (run.sh) passes its own isolated test database, already checked by tests/lib/isolated_guard.sh, and switches
 # vapi_deletion_live on in it; this script only checks that setting. Each race is gated, never timed: session A stops at
-# a gate this script holds, session B must be seen waiting on a lock before the gate opens (run_gated).
+# a gate this script holds, and B must be seen blocked by A on the legal hold lock before the gate opens (run_gated).
 #   1. a dispatch in flight, then a hold: the hold waits; the row was let go, so it counts as "may have been sent",
 #      not cancelled
 #   2. a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out
@@ -45,23 +45,36 @@ q() { "${P[@]}" -c "$1" 2>&1; }
   || { echo "FAIL vapi_deletion_live is not on in this test database (run.sh sets it)"; exit 1; }
 
 # Two sessions in a known order, no timing: a gate session this script controls holds an advisory lock. Session A runs
-# its first statements, then waits at the gate with its transaction open (seen in pg_stat_activity), then runs the rest
-# and commits. Session B then starts; the script waits until B is blocked on a lock (WAITED=1) before it opens the gate.
+# its first statements, then waits at the gate with its transaction open: pg_blocking_pids shows A blocked by the gate's
+# pid. Session B then starts; the script waits until pg_blocking_pids shows B blocked by A's pid, on the legal hold
+# advisory lock (pg_locks: advisory, not granted, that key), before it opens the gate. WAITED=1 proves that order.
 # run_gated <A before the gate> <A after the gate> <B>; sets WAITED, OUTB (B's answer) and OUTA (A's output).
-GK=232000002
+GK=232000002 TAG=$$
+# this script's own sessions only (application name zr_<role>_<this pid>): ended when the script ends, on any exit, so
+# no session of a failed run keeps the database open (run.sh then drops it)
+trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -c "select pg_terminate_backend(pid) from pg_stat_activity
+  where application_name in ('"'"'zr_gate_$TAG'"'"', '"'"'zr_a_$TAG'"'"', '"'"'zr_b_$TAG'"'"') and pid <> pg_backend_pid()" > /dev/null 2>&1; wait' EXIT
 until_t() { local i; for i in $(seq 1 150); do [ "$(q "$1")" = t ] && return 0; sleep 0.1; done; return 1; }
+pid_of() { q "select pid from pg_stat_activity where application_name = '$1' and datname = current_database() limit 1"; }
+# the legal hold lock as pg_locks shows an advisory lock taken with a bigint key: high and low 32 bits, objsubid 1
+HOLDLOCK="locktype = 'advisory' and objsubid = 1
+  and classid::bigint = (hashtextextended('zella_legal_holds', 0) >> 32) & 4294967295
+  and objid::bigint = hashtextextended('zella_legal_holds', 0) & 4294967295"
 run_gated() {
-  local G=zr_gate_$$ A=zr_a_$$ Bn=zr_b_$$ out="${TMPDIR:-/tmp}/zr_race.$$" gp ap bp
+  local G=zr_gate_$TAG A=zr_a_$TAG Bn=zr_b_$TAG out="${TMPDIR:-/tmp}/zr_race.$TAG" gp ap bp gpid apid bpid
   PGAPPNAME=$G "${P[@]}" -c "select pg_advisory_lock($GK); select pg_sleep(60)" > /dev/null 2>&1 & gp=$!
   until_t "select exists (select 1 from pg_locks l join pg_stat_activity a using (pid) where a.application_name = '$G' and l.locktype = 'advisory' and l.granted)" \
     || { echo "FAIL the gate session never took its lock"; exit 1; }
+  gpid=$(pid_of "$G")
   { printf 'begin;\n%s;\nselect pg_advisory_xact_lock_shared(%s);\n%s\ncommit;\n' "$1" "$GK" "$2" | PGAPPNAME=$A "${P[@]}" > "$out.a" 2>&1; } & ap=$!
-  until_t "select exists (select 1 from pg_stat_activity where application_name = '$A' and wait_event_type = 'Lock')" \
-    || { q "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$G'" > /dev/null; echo "FAIL session A never reached the gate: $(cat "$out.a")"; exit 1; }
+  until_t "select exists (select 1 from pg_stat_activity where application_name = '$A' and $gpid = any (pg_blocking_pids(pid)))" \
+    || { echo "FAIL session A was never blocked by the gate session: $(cat "$out.a")"; exit 1; }
+  apid=$(pid_of "$A")
   { PGAPPNAME=$Bn "${P[@]}" -c "$3" > "$out" 2>&1; } & bp=$!
   WAITED=0
-  until_t "select exists (select 1 from pg_stat_activity where application_name = '$Bn' and wait_event_type = 'Lock')" && WAITED=1
-  q "select pg_terminate_backend(pid) from pg_stat_activity where application_name = '$G'" > /dev/null
+  until_t "select exists (select 1 from pg_stat_activity a join pg_locks l on l.pid = a.pid and not l.granted and $HOLDLOCK
+             where a.application_name = '$Bn' and $apid = any (pg_blocking_pids(a.pid)))" && WAITED=1
+  q "select pg_terminate_backend($gpid)" > /dev/null
   wait $ap || true; wait $bp || true; wait $gp 2> /dev/null || true
   OUTA=$(cat "$out.a"); OUTB=$(cat "$out"); rm -f "$out" "$out.a"
 }

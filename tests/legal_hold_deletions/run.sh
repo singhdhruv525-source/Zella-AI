@@ -8,7 +8,16 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
 "$REPO/tests/lib/build_live.sh" "$DB"
-trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+# on any exit: drop this run's own database, also while a session of a failed race is still connected (WITH (FORCE)
+# ends connections to this database only). A cleanup that fails is reported and fails the run; never hidden.
+cleanup() {
+  local rc=$? err
+  if ! err=$(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB with (force)" 2>&1); then
+    echo "CLEANUP FAILED: test database $DB was not dropped (vapi_deletion_live may still be on in it): $err" >&2; rc=1
+  fi
+  exit $rc
+}
+trap cleanup EXIT
 F="$REPO/sql/zella_legal_hold_deletions.sql"; RB="$REPO/sql/rollback/zella_legal_hold_deletions_rollback.sql"
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
@@ -103,13 +112,13 @@ out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran over a changed t
 echo "PASS the rollback refuses a changed trigger (ROLLBACK_DRIFT), changing nothing"
 "${P[@]}" -c "alter table public.provider_deletions drop constraint provider_deletions_status_check;
   alter table public.provider_deletions add constraint provider_deletions_status_check
-  check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled', 'paused']))"
+  check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled', 'dead_letter', 'paused']))"
 out=$("${P[@]}" -f "$RB" 2>&1) && { echo "FAIL the rollback ran over a changed status check"; exit 1; }
 [[ "$out" == *ROLLBACK_DRIFT* ]] && "${P[@]}" -c "select pg_get_constraintdef(oid) from pg_constraint where conname = 'provider_deletions_status_check'" | grep -q paused \
   || { echo "FAIL status check drift: $out"; exit 1; }
 "${P[@]}" -c "alter table public.provider_deletions drop constraint provider_deletions_status_check;
   alter table public.provider_deletions add constraint provider_deletions_status_check
-  check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled']))"
+  check (status = any (array['queued', 'sending', 'done', 'failed', 'not_found', 'cancelled', 'dead_letter']))"
 echo "PASS the rollback refuses a changed status check (ROLLBACK_DRIFT), changing nothing"
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$RB"; } | "${P[@]}" -f - 2>&1) && { echo "FAIL the rollback ran at repeatable read"; exit 1; }
 [[ "$out" == *ISOLATION_REQUIRED* ]] || { echo "FAIL rollback isolation: $out"; exit 1; }

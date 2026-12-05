@@ -187,4 +187,110 @@ begin
 end $$;
 select 'PASS attempts count only requests to Vapi; a retry never let go is cancelled by a hold, not alerted, refused after the release; a reclaim after a lost answer is cancelled and alerted, its late answer recorded truthfully; a row left in flight is remembered as held after the release';
 
+
+-- reviews on #232 (comments 4810197774, 4810199561): a deletion that reaches the cap becomes a visible dead letter a
+-- person can retry (ARC-4, AUT-4, AUT-5); a row a hold left in flight is never let go again by the worker, only by a
+-- person, while its late answer is still recorded
+insert into public.businesses (id, name) values
+  ('d2000000-0000-0000-0000-000000000011', 'Dead letter K'), ('d2000000-0000-0000-0000-000000000012', 'On hold L'),
+  ('d2000000-0000-0000-0000-000000000013', 'Released M');
+do $$
+declare v jsonb; st text; h uuid;
+begin
+  -- 5. the tenth failed request: dead letter with its reason and an actionable alert; never claimed again by itself;
+  --    only a Zella Voice owner retries it (owner decision D-118: the owner or the partner, D-80; audited); an admin with
+  --    security.manage or a read-only admin can't
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts, next_attempt_at) values
+    ('d3000000-0000-0000-0000-000000000111', 'vapi', 'call', 'zt-k1', 'd2000000-0000-0000-0000-000000000011', 'retention', 'failed', 9, now() - interval '1 minute'),
+    -- (b) an old counter ran up attempts with no request (the worker-first window): the first real failure is a dead letter
+    ('d3000000-0000-0000-0000-000000000112', 'vapi', 'call', 'zt-k2', 'd2000000-0000-0000-0000-000000000011', 'retention', 'sending', 12, now() - interval '11 minutes');
+  perform public.zella_provider_deletions_claim(100);
+  assert (select string_agg(external_id || '=' || attempts, ',' order by external_id) from public.provider_deletions
+           where business_id = 'd2000000-0000-0000-0000-000000000011') = 'zt-k1=10,zt-k2=12', 'K claims';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000111') || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000112') = 'gogo', 'K not let go';
+  perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000111', 'failed', 'vapi 503'),
+          public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000112', 'failed', 'vapi 500');
+  select string_agg(external_id || '=' || status || '/' || last_error, ',' order by external_id) into st from public.provider_deletions
+   where business_id = 'd2000000-0000-0000-0000-000000000011';
+  assert st = 'zt-k1=dead_letter/attempts_exhausted: vapi 503,zt-k2=dead_letter/attempts_exhausted: vapi 500', 'dead letters: ' || coalesce(st, 'none');
+  assert (select count(*) from public.platform_alerts where kind = 'provider_deletion_failed'
+            and dedupe_key in ('d3000000-0000-0000-0000-000000000111', 'd3000000-0000-0000-0000-000000000112')
+            and detail like '%zella_provider_deletion_retry%') = 2, 'no actionable alert for the dead letters';
+  update public.provider_deletions set next_attempt_at = now() - interval '1 hour' where business_id = 'd2000000-0000-0000-0000-000000000011';
+  assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-k%'), 'a dead letter was claimed';
+  begin
+    perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000002', 'd3000000-0000-0000-0000-000000000111', 'Checked at Vapi');
+    raise exception 'a read only admin retried a dead letter';
+  exception when raise_exception then if sqlerrm <> 'OWNER_REQUIRED' then raise; end if;
+  end;
+  begin
+    perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000001', 'd3000000-0000-0000-0000-000000000111', 'Checked at Vapi');
+    raise exception 'an admin with security.manage who is not an owner retried a dead letter';
+  exception when raise_exception then if sqlerrm <> 'OWNER_REQUIRED' then raise; end if;
+  end;
+  assert public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000111', 'Checked at Vapi') = 'queued', 'retry';
+  select status || '/' || attempts || '/' || (dispatched_attempt is null) into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000111';
+  assert st = 'queued/0/true', 'after the retry: ' || st;
+  assert exists (select 1 from public.audit_logs where action = 'provider_deletion.retried' and entity_id = 'd3000000-0000-0000-0000-000000000111'
+                  and new_data ->> 'reason' = 'Checked at Vapi'), 'the retry is not audited';
+  assert exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' = 'zt-k1'), 'the retried row is not claimed';
+  begin
+    perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000111', 'Again');
+    raise exception 'a row in sending was retried';
+  exception when raise_exception then if sqlerrm <> 'NOT_RETRYABLE' then raise; end if;
+  end;
+
+  -- 6. a hold cancels a dead letter; one the hold doesn't see (written meanwhile) can't be retried while on hold; a held
+  --    row's tenth failure is cancelled, never a dead letter
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+    ('d3000000-0000-0000-0000-000000000121', 'vapi', 'call', 'zt-l1', 'd2000000-0000-0000-0000-000000000012', 'retention', 'dead_letter', 10),
+    ('d3000000-0000-0000-0000-000000000122', 'vapi', 'call', 'zt-l2', 'd2000000-0000-0000-0000-000000000012', 'retention', 'sending', 10);
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000122');
+  v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000012', 'Counsel asked');
+  assert (select status from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000121') = 'cancelled', 'a hold left a dead letter';
+  perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000122', 'failed', 'vapi 503');
+  assert (select status from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000122') = 'cancelled', 'a held row became a dead letter';
+  update public.provider_deletions set status = 'dead_letter' where id = 'd3000000-0000-0000-0000-000000000121';
+  begin
+    perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000121', 'Checked at Vapi');
+    raise exception 'a dead letter was retried while the business is on hold';
+  exception when raise_exception then if sqlerrm <> 'LEGAL_HOLD' then raise; end if;
+  end;
+
+  -- 7. after the release, a row the hold left in flight with no answer yet: never claimed again, the dispatch step
+  --    refuses it ('held'); its late answer is still recorded; only a person puts it back (retry, audited)
+  insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
+    ('d3000000-0000-0000-0000-000000000131', 'vapi', 'call', 'zt-m1', 'd2000000-0000-0000-0000-000000000013', 'retention', 'sending', 1),
+    ('d3000000-0000-0000-0000-000000000132', 'vapi', 'call', 'zt-m2', 'd2000000-0000-0000-0000-000000000013', 'retention', 'sending', 1);
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000132');
+  v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000013', 'Counsel asked');
+  perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
+  update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where business_id = 'd2000000-0000-0000-0000-000000000013';
+  assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-m%'), 'a held row was claimed again';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131') = 'held', 'a held row was let go again';
+  assert (select status = 'sending' and held_at is not null from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000131'), 'the refused dispatch changed the row';
+  assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000131', 'done', null) = 'done', 'the late done was not recorded';
+  assert public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000132', 'Asked counsel; send it again') = 'queued', 'an owner retry of a held row';
+  assert (select status = 'queued' and held_at is null and attempts = 0 from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000132'), 'the held row after the retry';
+end $$;
+-- 8. the D-80 rule, where it exists (sql/zella_platform_approvers.sql: the owner or the partner): the partner retries;
+--    an admin who is neither still can't. A stand in for that rule here, rolled back with the rest.
+insert into auth.users (id, email, invited_at) values ('d1000000-0000-0000-0000-000000000004', 'partner@example.com', now());
+insert into public.platform_admins (user_id, role) values ('d1000000-0000-0000-0000-000000000004', 'security_admin');
+create function public.zella_platform_is_approver(p_user uuid) returns boolean language sql stable as $$
+  select p_user in ('d1000000-0000-0000-0000-000000000003', 'd1000000-0000-0000-0000-000000000004') $$;
+do $$
+begin
+  update public.provider_deletions set status = 'dead_letter' where id = 'd3000000-0000-0000-0000-000000000112';
+  begin
+    perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000001', 'd3000000-0000-0000-0000-000000000112', 'Checked at Vapi');
+    raise exception 'an admin who is not an owner retried under the D-80 rule';
+  exception when raise_exception then if sqlerrm <> 'OWNER_REQUIRED' then raise; end if;
+  end;
+  assert public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000004', 'd3000000-0000-0000-0000-000000000112', 'Checked at Vapi') = 'queued', 'the partner could not retry';
+  assert (select user_id = 'd1000000-0000-0000-0000-000000000004' from public.audit_logs where action = 'provider_deletion.retried'
+           and entity_id = 'd3000000-0000-0000-0000-000000000112'), 'the partner retry is not audited with the partner';
+end $$;
+select 'PASS the tenth failed request is a dead letter with an actionable alert, retried only by a Zella Voice owner, the owner or the partner (D-118, audited), never while on hold; a hold cancels a dead letter and a held row never becomes one; after the release a held row is never let go again by the worker, its late answer still recorded, and only a person retries it';
+
 rollback;
