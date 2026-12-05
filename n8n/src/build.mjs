@@ -254,7 +254,13 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     rpcNode('Update message', [2880, -100], k.updFn, '={{ JSON.stringify($json.update) }}', { full: true }),
     code('Restore result', [3120, -100], 'sms-restore.js'),
     envelope ? envelopeFinishNode(finishName, [3360, 200], envelope) : finishNode(finishName, [3360, 200]),
-    ...(envelope ? [codeAll('Check finish', [3600, 200], 'reminder-finish-check.js')] : []),
+    ...(envelope ? [
+      codeAll('Check finish', [3600, 200], 'reminder-finish-check.js', { WORKFLOW: name }),
+      ifBool('Finish refused', [3840, 200], '={{ !!$json.alert }}'),
+      // the same platform alert Failure Alert raises; a delivery failure never stops the run (the other branches)
+      { ...rpcNode('Raise refusal alert', [4080, 100], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
+        retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+    ] : []),
     ...(email ? mailboxNodes() : []),
   ], {
     'Run now': { main: [[link(C)]] },
@@ -271,7 +277,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     'After send': { main: [[link('Update message')]] },
     'Update message': { main: [[link('Restore result')]] },
     'Restore result': { main: [[link(finishName)]] },
-    ...(envelope ? { [finishName]: { main: [[link('Check finish')]] } } : {}),
+    ...(envelope ? { [finishName]: { main: [[link('Check finish')]] }, 'Check finish': { main: [[link('Finish refused')]] }, 'Finish refused': { main: [[link('Raise refusal alert')], []] } } : {}),
     ...(email ? mailboxConnections({ k: k.send, finishName }) : {}),
   }, email || envelope ? NO_SAVED_RUNS : {});
 }
