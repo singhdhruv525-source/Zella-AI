@@ -108,3 +108,24 @@ test("every link in every email opens a real page of the app", () => {
     assert.deepEqual(bad.get(p)?.where.filter((w) => /^[A-Z][0-9]+$/.test(w)) ?? [], codes, `${p} is listed as waiting: still exactly these emails`);
   }
 });
+
+// Receipts, invoices, their PDFs, billing history and the payment card open "Invoices and payments", where they are;
+// plan, pack and price buttons keep the Current plan page (CodeAnt review of PR #272, UX-9: the link opens the right page).
+const INVOICES = "/app/settings/billing/invoices";
+const PAYMENT_WORDS = /receipt|invoice|\bPDF\b|billing history|add a card|see the summary/i;
+test("receipt, invoice, billing history and card buttons open Invoices and payments", () => {
+  const wrong = new Set();
+  let seen = 0;
+  for (const e of EMAILS) for (const f of FLIPS) {
+    let r;
+    try { r = renderEmail(e.code, { ...SAMPLE, appUrl: APP, ...f }); } catch { continue; }
+    for (const m of r.html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+      const href = m[1].replace(/&amp;/g, "&"), text = m[2].replace(/<[^>]+>/g, "").trim();
+      if (!PAYMENT_WORDS.test(text) || !href.startsWith(APP) || /\/(pay|privacy|terms|status|documents)\b/.test(href.slice(APP.length))) continue;
+      seen++;
+      if (href.slice(APP.length).replace(/[?#].*$/, "") !== INVOICES) wrong.add(`${e.code} "${text}": ${href.slice(APP.length)}`);
+    }
+  }
+  assert.ok(seen > 10, `found ${seen} payment buttons`);
+  assert.deepEqual([...wrong], []);
+});

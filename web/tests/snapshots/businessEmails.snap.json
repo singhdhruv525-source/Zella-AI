@@ -452,8 +452,8 @@
  "A1": {
   "subject": "Welcome to Zella Voice: payment of $1,079.00 received",
   "preheader": "Thank you. Your plan is active.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nPayment received. Welcome aboard\n\nThank you. Your plan is active.\n* Paid: $1,079.00\n* Plan: Apex\n\nReceipt (Paid)\n* Apex plan (Jan 1 to Jan 31, 2027): $1,079.00\nPaid: $1,079.00\nAmounts in US dollars. Your receipt is in Settings > Billing.\n\nView your receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "4d3b608dc91bc9a21478620de23f007a61c5882a5718fd0d15784875ee90722c"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nPayment received. Welcome aboard\n\nThank you. Your plan is active.\n* Paid: $1,079.00\n* Plan: Apex\n\nReceipt (Paid)\n* Apex plan (Jan 1 to Jan 31, 2027): $1,079.00\nPaid: $1,079.00\nAmounts in US dollars. Your receipt is in Settings > Billing.\n\nView your receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "0108390a663ba58c2751bf6ea67b5bd3649a547c66a89f8cd458a8e786825672"
  },
  "A2": {
   "subject": "Your trial has started",
@@ -470,20 +470,20 @@
  "A4": {
   "subject": "Payment received: $1,079.00",
   "preheader": "Your trial is over and your first payment went through. Thank you.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nYour plan is active\n\nYour trial is over and your first payment went through. Thank you.\n* Paid: $1,079.00\n* Card: ending 4242\n\nView receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "14c965ba4867ae7ebf901de022cd219615118fdf84368753781a7414abbd4e86"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nYour plan is active\n\nYour trial is over and your first payment went through. Thank you.\n* Paid: $1,079.00\n* Card: ending 4242\n\nView receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "5bf32255a6adecc8a47be062817653d2c7affd6101d12532405e567380bc18a0"
  },
  "A5": {
   "subject": "Your trial ended: add a card to continue",
   "preheader": "Your trial ended and there is no working card, so calls now go to (312) 555 0100. Add a card and your AI receptionist answers again within a minute.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaused\n\nYour AI receptionist is paused\n\nYour trial ended and there is no working card, so calls now go to (312) 555 0100. Add a card and your AI receptionist answers again within a minute.\n\nAdd a card: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "2531ca5e3c2b5f942154e143413c2035dda12594c55e6d745a81ae564220b6ac"
+  "text": "Zella Voice, Harbor Hair Studio\nPaused\n\nYour AI receptionist is paused\n\nYour trial ended and there is no working card, so calls now go to (312) 555 0100. Add a card and your AI receptionist answers again within a minute.\n\nAdd a card: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "ee2c7f993cbf13755cdf409e06cfd581c4dff64bebbd40984618a0c0a9d0024f"
  },
  "A6": {
   "subject": "Setup fee received: $599.00",
   "preheader": "This covers building and tuning your AI receptionist with you.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nSetup fee received\n\nThis covers building and tuning your AI receptionist with you.\n\nReceipt (Paid)\n* Setup fee: $599.00\nPaid: $599.00\nPaid with the card ending 4242. Amounts in US dollars.\n\nView receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "13ca48914d3a7cb44950f0b12c747c03aa8ecba8ef488b0f3f3be1852c68ec5f"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nSetup fee received\n\nThis covers building and tuning your AI receptionist with you.\n\nReceipt (Paid)\n* Setup fee: $599.00\nPaid: $599.00\nPaid with the card ending 4242. Amounts in US dollars.\n\nView receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "f1c034ab0d2abf28322008dae13011dfca258c0f0fddd81859334996b18a035a"
  },
  "B1": {
   "subject": "Your plan renews on Feb 1, 2027",
@@ -500,8 +500,8 @@
  "B3": {
   "subject": "Add a card before your next renewal",
   "preheader": "Add a card before Feb 1, 2027 so your plan renews without a break.",
-  "text": "Zella Voice, Harbor Hair Studio\nCard\n\nThere's no card to charge\n\nAdd a card before Feb 1, 2027 so your plan renews without a break.\n\nAdd a card: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "e3d759ed06d6f2da4cd5e112955b386b4d9fac4564b95d38ca991a3e51642521"
+  "text": "Zella Voice, Harbor Hair Studio\nCard\n\nThere's no card to charge\n\nAdd a card before Feb 1, 2027 so your plan renews without a break.\n\nAdd a card: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "079c5122c658e7993055533d81fe4bc7161bce9b0a6696d338780d85f78d5615"
  },
  "B4": {
   "subject": "Your plan's price is changing",
@@ -518,26 +518,26 @@
  "C1": {
   "subject": "Invoice ZV 2027 0003: $1,134.40",
   "preheader": "Automatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.",
-  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nYour invoice: $1,134.40\nIssued Jan 1, 2027\n\nAutomatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.\n* Total: $1,134.40\n* Period: Jan 1 to Jan 31, 2027\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars. The invoice PDF is Stripe's, our payment provider's.\n\nView invoice: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "d543792bbc7eeb0107646fa64d8e7e351626fc2c9822fd9222d0e8680dda5730"
+  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nYour invoice: $1,134.40\nIssued Jan 1, 2027\n\nAutomatic payment is on, so there's nothing to do. We'll charge your Visa ending 4242.\n* Total: $1,134.40\n* Period: Jan 1 to Jan 31, 2027\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars. The invoice PDF is Stripe's, our payment provider's.\n\nView invoice: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "8a2ae6768801b9b0bb7b9738e93d27baad2b2625c5f52f45a0150639b4d0c713"
  },
  "C2": {
   "subject": "Receipt: $89.00",
   "preheader": "Thank you. Your payment went through.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nHere's your receipt\nJan 1, 2027\n\nThank you. Your payment went through.\n\nReceipt (Paid)\n* 250 minutes pack: $89.00\nPaid: $89.00\nPaid with the card ending 4242. Amounts in US dollars.\n\nView the receipt (PDF): https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "93de44c27832cb6555c93b655cc8237073ff554934c787f97fe47b6ee1e4595c"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nHere's your receipt\nJan 1, 2027\n\nThank you. Your payment went through.\n\nReceipt (Paid)\n* 250 minutes pack: $89.00\nPaid: $89.00\nPaid with the card ending 4242. Amounts in US dollars.\n\nView the receipt (PDF): https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "64a04c37b4485b0682efb5fed0f5b4bd5658f1c2480e0c01ff4c8e0d48f798d0"
  },
  "C3": {
   "subject": "Payment received: $1,134.40",
   "preheader": "Thank you. Invoice ZV 2027 0003 is paid in full.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nPayment received: $1,134.40\nPaid Jan 1, 2027\n\nThank you. Invoice ZV 2027 0003 is paid in full.\n* Paid: $1,134.40\n* Card: Visa ending 4242\n\nReceipt, Invoice ZV 2027 0003 (Paid)\n* Invoice total: $1,134.40\nPaid: $1,134.40\nAmounts in US dollars. No card details are stored by Zella Voice.\n\nView receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "74ce62e8c4fdb03ae90e5b3287a4575d241ac04bd5f4792fb7ecabaf866aef43"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nPayment received: $1,134.40\nPaid Jan 1, 2027\n\nThank you. Invoice ZV 2027 0003 is paid in full.\n* Paid: $1,134.40\n* Card: Visa ending 4242\n\nReceipt, Invoice ZV 2027 0003 (Paid)\n* Invoice total: $1,134.40\nPaid: $1,134.40\nAmounts in US dollars. No card details are stored by Zella Voice.\n\nView receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "b9930ebd49e5f63cb708fd50ba506e7a53b87bfad1b40feb38890281a9c5c08e"
  },
  "C4": {
   "subject": "Invoice ZV 2027 0003 was canceled",
   "preheader": "Invoice ZV 2027 0003 was canceled, so you don't need to pay it.",
-  "text": "Zella Voice, Harbor Hair Studio\nCanceled\n\nNo need to pay this invoice\n\nInvoice ZV 2027 0003 was canceled, so you don't need to pay it.\n\nBilling history: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "f9b0b29f40bc540e0e9ffcbce673da8fa814a4be6a2691b0f8168151c20d0807"
+  "text": "Zella Voice, Harbor Hair Studio\nCanceled\n\nNo need to pay this invoice\n\nInvoice ZV 2027 0003 was canceled, so you don't need to pay it.\n\nBilling history: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "e2767a7891e7fb1bea3ebf42f0b43dd093aa8033e0f49841462215e5b465d946"
  },
  "C5": {
   "subject": "Invoice ZV 2027 0003 is due tomorrow",
@@ -548,14 +548,14 @@
  "C6": {
   "subject": "Replacement invoice ZV 2027 0003",
   "preheader": "This invoice replaces one we canceled. The only change is the corrected pay as you go minutes.",
-  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nA corrected invoice\n\nThis invoice replaces one we canceled. The only change is the corrected pay as you go minutes.\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars.\n\nView invoice: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "c93ee5f0f6508a0270261a6a55b452b3e3221da62887ebe3b6ba27e516275519"
+  "text": "Zella Voice, Harbor Hair Studio\nInvoice\n\nA corrected invoice\n\nThis invoice replaces one we canceled. The only change is the corrected pay as you go minutes.\n\nInvoice, ZV 2027 0003\n* Apex plan, Jan 1 to Jan 31: $1,079.00\n* Extra location, Bayview: $39.00\n* Pay as you go minutes (41 at $0.40): $16.40\n* Tax: $0.00\nTotal: $1,134.40\nAmounts in US dollars.\n\nView invoice: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "dbbc34a10a5d2037e6c19ddfe35e92e7e0534002414114c6c69db06bb9d53d36"
  },
  "C7": {
   "subject": "Credit note for invoice ZV 2027 0003",
   "preheader": "Invoice ZV 2027 0003 was reduced by $12.60.",
-  "text": "Zella Voice, Harbor Hair Studio\nCredit note\n\nYour invoice was reduced\n\nInvoice ZV 2027 0003 was reduced by $12.60.\n\nYour invoice\n* Invoice total: was Reduced by $12.60, now $1,133.00 (New total)\n\nDownload PDF: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "a5016d7c8cb5414de8ae9b3a1def015c8d41c23a26832b16aae8c8807dd557a8"
+  "text": "Zella Voice, Harbor Hair Studio\nCredit note\n\nYour invoice was reduced\n\nInvoice ZV 2027 0003 was reduced by $12.60.\n\nYour invoice\n* Invoice total: was Reduced by $12.60, now $1,133.00 (New total)\n\nDownload PDF: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "0bb5970f537e8eb152b15ac6e89d43d4896a56a05892ab99f027e92428769b88"
  },
  "D1": {
   "subject": "Payment of $1,134.40 didn't go through",
@@ -602,8 +602,8 @@
  "D6": {
   "subject": "Payment received: everything is back on",
   "preheader": "Thank you. Your AI receptionist is answering calls again.",
-  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nWelcome back\n\nThank you. Your AI receptionist is answering calls again.\n* Paid: $1,134.40\n* Card: Visa ending 4242\n\nView receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "572140e7610187509749dbd1225196cbd7023373274142ac6dab56c6d1767006"
+  "text": "Zella Voice, Harbor Hair Studio\nPaid\n\nWelcome back\n\nThank you. Your AI receptionist is answering calls again.\n* Paid: $1,134.40\n* Card: Visa ending 4242\n\nView receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "299fb45a0435d49655bea4f70372bd808f21f71cfc3fdd81f04ba58847862136"
  },
  "D7": {
   "subject": "Your bank reversed a payment",
@@ -722,8 +722,8 @@
  "F4": {
   "subject": "Topped up: 250 minutes added",
   "preheader": "Every caller got an answer. $89.00 charged; $511.00 left of your $600.00 monthly limit.",
-  "text": "Zella Voice, Harbor Hair Studio\nAuto reload\n\nTopped up automatically\n\nEvery caller got an answer. $89.00 charged; $511.00 left of your $600.00 monthly limit.\n\nView receipt: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "c0fbb1926df7ba9c9bda8fbe77d3dcc95ac21b801057458ac608608323efc52f"
+  "text": "Zella Voice, Harbor Hair Studio\nAuto reload\n\nTopped up automatically\n\nEvery caller got an answer. $89.00 charged; $511.00 left of your $600.00 monthly limit.\n\nView receipt: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nChange who gets it: Billing emails are always sent because money moved or will move. To change the billing email or add a copy, go to Settings > Billing.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "55f5a4ed346fb76f68ef28f9b478ce3d90f82d3fd68501e5c6a899fcdcae8bc8"
  },
  "F5": {
   "subject": "Auto reload didn't go through",
@@ -842,8 +842,8 @@
  "I1": {
   "subject": "Your 2026 billing summary",
   "preheader": "Every invoice and refund from last year in one place, ready for your accountant.",
-  "text": "Zella Voice, Harbor Hair Studio\nStatement\n\nYour year in invoices\n\nEvery invoice and refund from last year in one place, ready for your accountant.\n\nSee the summary: https://app.example.com/app/settings/billing/plan\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
-  "html": "9683fc843f59d7cb31304d4b7444c323a32766886adf5089d28920ee63631679"
+  "text": "Zella Voice, Harbor Hair Studio\nStatement\n\nYour year in invoices\n\nEvery invoice and refund from last year in one place, ready for your accountant.\n\nSee the summary: https://app.example.com/app/settings/billing/invoices\n\n____\nSent to Morgan Hale, the owner of Harbor Hair Studio.\nWhy you got this: You got this because you're on the billing list for this account.\nStop or change: You can turn this email off in Settings > Notifications.\nQuestions? Reply to this email or write to support@example.com.\nZella Voice sends this email about the Zella Voice account of Harbor Hair Studio. Zella Voice LLC.",
+  "html": "5ec4a4a5f362d463f666eba0d778e2c54bada1f33167c6fe6f51573c13895af5"
  },
  "I2": {
   "subject": "Your December statement",
