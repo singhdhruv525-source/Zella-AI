@@ -1,0 +1,51 @@
+// The business's texting registration (US 10DLC), as the business sees it (M10 "Fix the registration", owner decision
+// D-93; sql/zella_texting_registration.sql and sql/zella_texting_registration_send_again.sql). The Zella Voice team
+// records each step and resubmits by hand; the database decides who may ask and when. These helpers only choose
+// words: nothing here says the registration was resubmitted or approved unless Zella Voice recorded it.
+
+export const canSendAgain = (role) => role === "owner" || role === "admin";
+
+// a database time to microseconds since 1970 (BigInt): JavaScript dates keep only milliseconds, the database keeps
+// microseconds, so the fraction beyond milliseconds is read from the text; null when it can't be read
+function micros(ts) {
+  if (typeof ts !== "string") return null;
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return null;
+  const frac = (/\.(\d+)/.exec(ts)?.[1] ?? "").padEnd(6, "0").slice(3, 6);
+  return BigInt(ms) * 1000n + BigInt(frac);
+}
+
+const LABELS = { not_started: "Not started", submitted: "Waiting for the carriers", approved: "Approved", rejected: "Needs a change" };
+export function registrationView(row) {
+  const status = row?.status ?? "not_started";
+  const label = LABELS[status] ?? "Unknown";
+  if (status !== "rejected") return { status, label, carriersSaid: null, requestOpen: false };
+  const fix = micros(row.fix_requested_at), rejected = micros(row.rejected_at);
+  const requestOpen = fix !== null && rejected !== null && fix >= rejected;
+  return { status, label, carriersSaid: row.rejection_reason ?? null, requestOpen };
+}
+
+// the answer of zella_texting_registration_send_again: changed true means this request reached Zella Voice
+export function sentAgainMessage(result) {
+  if (!result || typeof result.changed !== "boolean") throw new Error("Zella Voice didn't confirm your request. Refresh to see whether it arrived.");
+  return result.changed ? "Sent to Zella Voice. The team will resubmit it to the carriers. The result shows here." : "Zella Voice already has your request. Nothing changed.";
+}
+
+const REFUSALS = [
+  [/NOT_ALLOWED/, "Only an owner or admin of this business can ask for this. Nothing changed."],
+  [/NOT_REJECTED/, "Your registration doesn't need a change right now. Refresh the page. Nothing changed."],
+  [/MFA_REQUIRED/, "Enter the code from your authenticator app first: sign out and sign in again. Nothing changed."],
+  [/NOT_SIGNED_IN/, "Your session ended. Sign in again, then try again. Nothing changed."],
+];
+export function sendAgainError(error) {
+  const raw = `${error?.code ?? ""} ${error?.message ?? error ?? ""}`;
+  const hit = REFUSALS.find(([re]) => re.test(raw));
+  return hit ? hit[1] : "We couldn't reach Zella Voice, so we don't know whether your request reached the team. Refresh the page to check.";
+}
+
+// why the registration couldn't be shown: never shown as "not started"
+export function registrationLoadProblem(error) {
+  const raw = `${error?.code ?? ""} ${error?.message ?? error ?? ""}`;
+  if (/42P01|PGRST205|42703|PGRST202|does not exist|could not find/i.test(raw)) return { kind: "not_applied", text: "Your texting registration can't be shown yet: it needs a Zella Voice database update." };
+  return { kind: "error", text: "Your texting registration couldn't be loaded, so we can't say where your texting registration is." };
+}
