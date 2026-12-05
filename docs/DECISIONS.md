@@ -170,6 +170,10 @@ Not found (no record anywhere).
 | [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
 | [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
 | [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)) |
+| [D-152](#d-152) | 5 Dec 2026 | Decided | What staff see while a business is paused for payment | not built yet |
+| [D-153](#d-153) | 5 Dec 2026 | Decided | Turning automatic payment back on while paused | not built; payments PR |
+| [D-154](#d-154) | 5 Dec 2026 | Decided | Goodwill grace period for a paused business | not built yet |
+| [D-155](#d-155) | 5 Dec 2026 | Decided | Paid extras added from the admin dashboard | not built yet |
 
 ## Each decision
 
@@ -777,6 +781,22 @@ This number was never given to a decision. _(Not used; none)_
 
 **Owner told when a Zella Voice admin invites someone.** The business owner is always notified when a Zella Voice admin invites someone to their business. _(5 Dec 2026; Decided; rules: TEN-6, SUP-1, SEC-18; being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open, draft)))_
 
+### D-152
+
+**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's own phone. Your owner has the details." No money or billing details. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
+
+### D-153
+
+**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the open unpaid bill is charged right away, and service resumes when the charge succeeds. _(5 Dec 2026; Decided; rules: BIL-6, BIL-3; not built; payments PR)_
+
+### D-154
+
+**Goodwill grace period for a paused business.** A Zella Voice owner may give a business paused for payment a goodwill grace period from the admin dashboard, for as many days as they decide. Other Zella Voice admins may give at most 2 days. Every grant is audited. _(5 Dec 2026; Decided; rules: BIL-6, SEC-18, TEN-6; not built yet)_ Owner's words: "only owner can give that grace period from their dashboard; they can decide for how many days; and Zella Voice team can only give for 2 days" (5 Dec 2026).
+
+### D-155
+
+**Paid extras added from the admin dashboard.** A paid extra (an extra seat or number) added from the admin dashboard is requested by the Zella Voice team, approved by a Zella Voice owner, and the business owner is told before being charged. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -853,7 +873,7 @@ the exact wording proposed; nothing below is in force as a rule until the owner 
 
 | Rule | Decisions | Proposed wording |
 |---|---|---|
-| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed). Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
+| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144, D-152 to D-154 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything (opt-outs, consent, billing, data requests, exports and cancellation stay allowed); its staff, managers and viewers see only that service is paused, with no billing details. Turning automatic payment back on charges the open bill at once. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as the plan invoice is paid. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
 | `COM-4` | D-103, D-104 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: one per customer per business until the owner sets the ceiling." |
 | `BIL-8` | D-105, D-106 | Add: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited." |
 | `AI-19` | D-96, D-147 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`)." |
