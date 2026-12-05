@@ -190,12 +190,12 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
   let body;
   if (sent) {
     body = sent.requested ? (
-      <Done title="Sent to the Zella Voice owner and partner for approval">
+      <Done title="Sent to the two Zella Voice owners for approval">
         <Tag tone="w">Sent for approval</Tag>
         <p className="zp-p">One approval is enough. Nothing is added or charged until then, and payments are off.</p>
         <Box title="What happens next"><Timeline label="What happens next">
           <TimelineItem state="done" title="Sent for approval" note={sent.at.toLocaleTimeString("en-US", { timeZone: screenZone(), hour: "numeric", minute: "2-digit" })} tag={<Tag tone="ok">Done</Tag>} />
-          <TimelineItem state="now" icon="person" title="The owner or the partner decides" note="It shows on the Locations list" tag={<Tag tone="c">Waiting</Tag>} />
+          <TimelineItem state="now" icon="person" title="Either Zella Voice owner decides" note="It shows on the Locations list" tag={<Tag tone="c">Waiting</Tag>} />
           <TimelineItem icon="store" title={`${Nm} is added as setting up`} note="Then its number is chosen and its go live checks start" />
         </Timeline></Box>
       </Done>
@@ -243,7 +243,7 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
         <div className="zp-opts">
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="bolt" /></span><b>A new Zella Voice number</b>
             <input type="radio" name="num" checked={f.num === "new"} onChange={() => setF((x) => ({ ...x, num: "new" }))} />
-            <small>It becomes a number order: a platform admin who manages numbers orders it, and the Zella Voice owner approves it.</small></label>
+            <small>It becomes a number order: a platform admin who manages numbers orders it, and a Zella Voice owner approves it.</small></label>
           <label className="zp-opt"><span className="zp-oi" aria-hidden="true"><Icon name="call" /></span><b>Its own number, forwarded</b>
             <input type="radio" name="num" checked={f.num === "forward"} onChange={() => setF((x) => ({ ...x, num: "forward" }))} />
             <small>A setup test call checks the forwarding before it goes live.</small></label>
@@ -278,10 +278,10 @@ export function AddLocationPopup({ businessId, b, al, main, open, reads, terms, 
           )}
           {paid ? (
             <Box title="How it gets approved">
-              <Approvals><ApprovalSlot name="Zella Voice owner" note="Approves paid locations" /><ApprovalSlot name="Partner" note="The owner's partner, also approves" alt /></Approvals>
+              <Approvals><ApprovalSlot name="Either Zella Voice owner" note="Approves paid locations" /></Approvals>
               <Timeline label="How it gets approved">
                 <TimelineItem state="now" icon="send" title="You send it for approval" note="With what the business asked for" tag={<Tag tone="c">Now</Tag>} />
-                <TimelineItem icon="person" title="The owner or the partner approves" note="Nothing is added or charged before this" />
+                <TimelineItem icon="person" title="Either Zella Voice owner approves" note="Nothing is added or charged before this" />
                 <TimelineItem icon="store" title={`${Nm} is added as setting up`} note="Go live checks start, number first" />
               </Timeline>
             </Box>

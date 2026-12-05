@@ -15,7 +15,7 @@ declare
     "public.zella_live_switch_guard()": "d32c013132b9b33763ee632ccda26823",
     "public.zella_live_switch_off(uuid,text,uuid,text,text)": "8244d5d1f3edeb9d5d134761da49ae44",
     "public.zella_live_switch_request_on(uuid,text,uuid,text)": "8ade1352b4f6aa5de1577458acc2d44a",
-    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": "13c12894076f958c1a63606de8d814e8",
+    "public.zella_live_switch_decide(uuid,uuid,boolean,text,text)": "7460bd96b11a0954306e0df84f77d388",
     "public.zella_live_switch_cancel(uuid,uuid)": "3566b95321285bc87f0ed60094f0916a",
     "public.zella_live_switches(uuid)": "3c816a7b46f8f6ded74516cff2f16c92",
     "public.zella_live_switch_lock(text,uuid)": "8da0771cd24d5246589e3ffaf56e6176"

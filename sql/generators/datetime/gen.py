@@ -3,7 +3,8 @@
 
 Each migration replaces whole functions, exactly as the version guard expects (DB-3), and adds small helpers. The
 function bodies are read from an ISOLATED database that holds production's state plus the pending time zone migrations
-(sql/zella_customer_timezone, zella_reminder_times, zella_usage_month, zella_contact_window, zella_business_clock) and
+(sql/zella_customer_timezone, zella_reminder_times, zella_usage_month, zella_admin_access_safety and zella_live_switches
+(applied before contact window: messaging safety order), zella_contact_window, zella_business_clock) and
 the earlier files of this list; each edit is an exact text replacement that must match once. The md5 of every function
 before and after is measured by applying the new bodies to a throwaway copy (zdt_gen_tmp_<pid>_<random>, one per run,
 dropped when the measuring ends, also on failure; a copy that could not be dropped is named on stderr), so the guard
