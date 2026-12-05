@@ -28,15 +28,15 @@ export const PROVIDER_PERMISSIONS: Record<string, string> = {
   provider_errors: "telephony.manage",
 };
 
-export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number orders on.";
-export const ORDERS_OFF = "Number orders are switched off. A Zella Voice owner switches them on in Platform settings (number_orders_enabled).";
+export const NOT_CONNECTED = "Not connected yet. Buying and releasing numbers starts once the Telnyx and Vapi keys are added and a Zella Voice owner switches number ordering on.";
+export const ORDERS_OFF = "Number ordering is off. A Zella Voice owner switches it on in AI and phone, Switches.";
 // What the admin types to confirm. The server checks it too, so a script can't skip it.
 // Owner decision A1 (1 Dec 2026): asking for a number is typed as REQUEST; the purchase itself is confirmed later by
 // the owner or the partner typing the number (number_order_decide).
 export const CONFIRM_WORD: Record<string, string> = { purchase: "REQUEST", release: "RELEASE" };
 // Owner decision A4 (1 Dec 2026): a request is recorded while ordering isn't on; this is what the admin is told.
 export const CANCEL_APPROVED_NOT_INSTALLED = "Canceling an approved order needs the latest Zella Voice database update. Nothing was changed.";
-export const ORDERING_OFF_RECORDED = "Recorded as a request. Number ordering isn't on, so nothing is bought or released until it is on and a Zella Voice owner approves it.";
+export const ORDERING_OFF_RECORDED = "Request saved. Number ordering is off, so nothing is bought or released until it is on and a Zella Voice owner approves the request.";
 export const PROVIDER_TIMEOUT_MS = 10_000;
 
 const DEFAULT_TELNYX = "https://api.telnyx.com/v2";

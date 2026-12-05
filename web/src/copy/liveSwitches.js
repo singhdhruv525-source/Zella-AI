@@ -20,7 +20,7 @@ export const LIVE_SWITCHES = {
   website_crawl_live: { thing: "Website reading", on: "Website reading is on", off: "Website reading is off" },
   voice_samples_live: { thing: "Voice samples", on: "Voice samples are on", off: "Voice samples are off" },
   vapi_deletion_live: { thing: "Voice assistant clean up", on: "Voice assistant clean up is on", off: "Voice assistant clean up is off" },
-  number_orders_enabled: { thing: "Number buying", on: "Number buying is on", off: "Number buying is off" },
+  number_orders_enabled: { thing: "Number ordering", on: "Number ordering is on", off: "Number ordering is off" },
 };
 
 // "Texts are in test mode", "Outbound AI calls are on"; an unknown key still reads as words.
