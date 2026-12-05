@@ -15,15 +15,18 @@
 --        - our credit may be at Stripe and more than 1 hour remains before the renewal: the bill goes to replacing, the
 --          credit is deleted (prepay_credit_delete:<item>) and the change is held, unchanged, so its proration is the one
 --          the owner saw;
---        - less than 1 hour remains (bill paid or unpaid): the change waits until right after the renewal; the confirm
---          answer carries deferred_until (the renewal moment);
+--        - less than 1 hour remains (bill paid or unpaid): the confirm is refused CHANGE_AFTER_RENEWAL, its detail
+--          {"renews_at": <the renewal on the business's clock>, "renews_at_utc": <timestamptz>}; nothing is queued or held
+--          and the change stays previewed (its quote is valid 15 minutes and would be stale after the renewal; lead
+--          review of b19171a9, replacing the earlier "wait for the renewal" rule);
 --        - anything else: queued at once, as before.
 --   3. Once Stripe deleted the credit, the held change is queued under its original key. If Stripe refuses the delete
 --      because the renewal already used the credit, the credit is recorded as applied and the change is queued at once.
 --   4. Once Stripe answered the change (its invoice exists: zella_stripe_after_upgrade, new; zella_stripe_after_extra_update,
 --      one exact line), the credit is re-created for the bill's current total (key ...:v<n>:credit_r<k>). No other
 --      subscription invoice can be made while it is deleted: every other change waits on the same row.
---   5. The renewal grant releases the changes waiting for it (zella_prepaid_renewal_ok); the sweep is the fallback.
+--   5. The sweep moves on a bill whose next step waits on Stripe's events (a correction whose change is not settled yet,
+--      a change Stripe refused, so the credit comes back).
 --   6. The correction, once the change is paid (zella_stripe_grant_subscription_update, one exact line):
 --        - bill unpaid: v<n> is voided and its credit deleted; only after Stripe confirmed both is v<n+1> issued for the
 --          new total, with its own credit (the email says which bill it replaces);
@@ -53,8 +56,8 @@
 -- knows, DB-4).
 -- Not verified (Stripe test mode, A18): whether Stripe sweeps a pending subscription invoice item into an
 -- always_invoice proration invoice (the fake does, so the tests assume it); what Stripe answers when we delete a credit
--- that is already on the renewal invoice; whether a deferred change's proration time (from the earlier period) is
--- accepted after the renewal.
+-- that is already on the renewal invoice; whether a change's proration time from the earlier period is accepted after
+-- the renewal (moot: a confirm inside the last hour is refused).
 -- Needs the owner's approval before it is applied to production (NN-4); payments_live stays off.
 begin;
 do $$ begin
@@ -69,15 +72,15 @@ do $$
 declare s text; d text;
   -- every function this file changes: [the version it was written for, this file's]
   known constant jsonb := '{
-    "public.zella_owner_plan_change_confirm(uuid,uuid)": ["c48b353eb0ceff16706d2a0560eb2bc0", "e292f652fba3f3f603ceee948ccb1aa3"],
-    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "5d23ed8dbacffddfc880729ba850da91"],
+    "public.zella_owner_plan_change_confirm(uuid,uuid)": ["c48b353eb0ceff16706d2a0560eb2bc0", "fb532234b5207b6dbca373fff63265c4"],
+    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "18b014f9adee0f6602122c02e5084d2c"],
     "public.zella_stripe_after_extra_update(billing_outbox)": ["68cc835f35c305ef2bce824e20a83bc3", "96c78e629ae9c7717690a76eb661d150"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["7d2aa47f22bcdcac52cb4f524782d9fd", "675e06b67e26065c14c59f84b143b310"],
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": ["9c569e3284c13cd3c2df0f028e9d57c3", "be6de238f4b1e77a2ee487b05685ef6e"],
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
     "public.zella_prepaid_bill_advance(uuid)": ["08710fd1bf6bb68683b720b55f32aa6b", "aa4673078ae6eb399c5002341a5d7b73"],
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["6b4d9047213e94917950edde16285a4e", "550da81efdb2fa24881033ba75809739"],
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["6b4d9047213e94917950edde16285a4e", "9d804220ad6d20e0a7975bb02364cbf7"],
     "public.zella_stripe_grant_manual(jsonb,jsonb)": ["3f98846e10ad99e70f752490a51c69e9", "b8ec8eed36fd775ac514ecd09e8657f6"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
@@ -85,7 +88,7 @@ declare s text; d text;
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "d0490061a830f97559f4d3662a5f8b1e"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
-    "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "330bdfcdab35910f3bd5174c4cd0530c"],
+    "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "bd91e74d54e274f5037aa13b32dc45ec"],
     "public.zella_prepaid_bill_withdraw(uuid,text)": ["4a7ad53a3a448cf6e25762ff66e6898a", "f041dcf23687f155bdfe53f79ef151e4"]
   }';
 begin
@@ -234,7 +237,7 @@ end $$;
 create or replace function public.zella_prepaid_change_gate(p_business uuid, p_kind text, p_key text, p_method text, p_path text, p_body jsonb,
   p_local_kind text, p_local_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare b public.prepaid_bills; v_deferred boolean; v_cmd jsonb;
+declare b public.prepaid_bills; v_cmd jsonb;
 begin
   if p_kind not in ('upgrade', 'extra_update') then raise exception 'INVALID_INPUT'; end if;
   perform 1 from public.subscriptions where business_id = p_business for update;   -- the subscription, then the bill (as the grants)
@@ -244,25 +247,22 @@ begin
     return jsonb_build_object('queued', true);
   end if;
   if exists (select 1 from jsonb_array_elements(b.waiting_changes) e where e ->> 'key' = p_key) then   -- a repeat
-    return public.zella_prepaid_change_note(p_business, p_key);
+    return jsonb_build_object('held', true);
   end if;
-  v_deferred := clock_timestamp() >= b.period_start - interval '1 hour';
+  -- the last hour: no swap is safe and the quote would be stale after the renewal; the whole confirm is refused
+  if clock_timestamp() >= b.period_start - interval '1 hour' then
+    raise exception 'CHANGE_AFTER_RENEWAL' using detail = jsonb_build_object('renews_at', public.zella_business_time_text(p_business, b.period_start, true),
+      'renews_at_utc', b.period_start)::text;
+  end if;
   v_cmd := jsonb_build_object('kind', p_kind, 'key', p_key, 'method', p_method, 'path', p_path, 'body', coalesce(p_body, '{}'::jsonb),
-    'local_kind', p_local_kind, 'local_id', p_local_id, 'deferred', v_deferred, 'sent', false, 'held_at', now());
+    'local_kind', p_local_kind, 'local_id', p_local_id, 'sent', false, 'held_at', now());
   update public.prepaid_bills set waiting_changes = waiting_changes || jsonb_build_array(v_cmd), change_kind = p_kind, change_id = p_local_id, updated_at = now()
    where id = b.id returning * into b;
   insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
-  values (p_business, 'billing.prepaid_change_held', 'prepaid_bill', b.id, jsonb_build_object('kind', p_kind, 'key', p_key, 'deferred', v_deferred));
-  perform public.zella_prepaid_bill_advance(b.id);   -- the credit delete (more than 1 hour left), or nothing yet
-  return public.zella_prepaid_change_note(p_business, p_key) || jsonb_build_object('held', true);
+  values (p_business, 'billing.prepaid_change_held', 'prepaid_bill', b.id, jsonb_build_object('kind', p_kind, 'key', p_key));
+  perform public.zella_prepaid_bill_advance(b.id);   -- the credit delete, or nothing yet (a bill still issuing)
+  return jsonb_build_object('held', true);
 end $$;
-
--- What a confirm answer adds: {deferred_until} while the change waits for the renewal, else nothing.
-create or replace function public.zella_prepaid_change_note(p_business uuid, p_key text) returns jsonb
-language sql stable security definer set search_path = public as $$
-  select coalesce((select jsonb_build_object('deferred_until', p.period_start) from public.prepaid_bills p, jsonb_array_elements(p.waiting_changes) e
-                    where p.business_id = p_business and e ->> 'key' = p_key and (e ->> 'deferred')::boolean and not (e ->> 'sent')::boolean limit 1), '{}'::jsonb);
-$$;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 4. The bill's steps: the G-03 chain (zella_prepaid_bill_step), then the changes (zella_prepaid_changes_tick)
@@ -332,9 +332,9 @@ begin
   v_free := b.status <> 'issuing' and (b.status <> 'replacing' or b.replace_stage = 'change') and b.credit_status in ('none', 'deleted', 'applied')
             and not exists (select 1 from public.billing_outbox o where o.local_kind = 'prepaid_bill' and o.local_id = b.id
                               and o.kind in ('prepay_credit', 'prepay_credit_r') and o.status in ('pending', 'sending', 'retry_wait'));
-  -- 1. held changes go, under their original keys: at once once the credit is gone; a deferred one after the renewal
+  -- 1. held changes go, under their original keys, once the credit is gone
   for e in select * from jsonb_array_elements(b.waiting_changes) loop
-    if not (e ->> 'sent')::boolean and v_free and (not (e ->> 'deferred')::boolean or b.credit_status = 'applied' or now() >= b.period_start) then
+    if not (e ->> 'sent')::boolean and v_free then
       perform public.zella_billing_outbox_add(b.business_id, e ->> 'kind', e ->> 'key', e ->> 'method', e ->> 'path', e -> 'body', e ->> 'local_kind', (e ->> 'local_id')::uuid);
       e := e || jsonb_build_object('sent', true, 'sent_at', now());
       v_out := 'released';
@@ -353,8 +353,8 @@ begin
     if v_busy then return 'replacing'; end if;
     if b.replace_stage = 'change' then
       -- every change sent and answered by Stripe (its invoice exists, or it was refused) before the credit comes back
-      if exists (select 1 from jsonb_array_elements(b.waiting_changes) x where not (x ->> 'deferred')::boolean
-                   and (not (x ->> 'sent')::boolean or exists (select 1 from public.billing_outbox o where o.idempotency_key = x ->> 'key'
+      if exists (select 1 from jsonb_array_elements(b.waiting_changes) x
+                   where (not (x ->> 'sent')::boolean or exists (select 1 from public.billing_outbox o where o.idempotency_key = x ->> 'key'
                                                                  and o.status in ('pending', 'sending', 'retry_wait')))) then
         return 'replacing';
       end if;
@@ -406,7 +406,7 @@ begin
   end if;
   -- 5. a held change while our credit is placed and more than 1 hour remains: delete the credit first
   if b.status in ('open', 'paid') and b.credit_status = 'placed' and clock_timestamp() < b.period_start - interval '1 hour'
-     and exists (select 1 from jsonb_array_elements(b.waiting_changes) x where not (x ->> 'sent')::boolean and not (x ->> 'deferred')::boolean) then
+     and exists (select 1 from jsonb_array_elements(b.waiting_changes) x where not (x ->> 'sent')::boolean) then
     update public.prepaid_bills set status = 'replacing', replace_stage = 'change', updated_at = now() where id = b.id;
     perform public.zella_prepaid_credit_delete(b.id);
     return 'replacing';
@@ -648,7 +648,7 @@ end $$;
 -- Called by the renewal grant: true when the renewal may open the period. A renewal without our credit is an ordinary
 -- renewal (true). With it, the renewal must be the bill's period; its recurring lines must equal the credit, unless a
 -- change was made after the last swap (R1: the renewal invoice carries the difference; below 0 is "renewal
--- over-credited"). The changes waiting for the renewal go now. It opens only when the bill (and its top-up) is paid.
+-- over-credited"). It opens only when the bill (and its top-up) is paid.
 create or replace function public.zella_prepaid_renewal_ok(o jsonb, p_business uuid, p_start timestamptz, p_end timestamptz, v jsonb) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare v_bill uuid; v_n int; b public.prepaid_bills; v_recurring bigint; v_credit bigint;
@@ -679,9 +679,7 @@ begin
   end if;
   update public.prepaid_bills set credit_status = 'applied', renewal_invoice_id = o ->> 'id', renewal_period_end = p_end, correct_due = false,
          renewal_plan_version_id = (v ->> 'plan_version_id')::uuid, updated_at = now() where id = b.id returning * into b;
-  perform public.zella_prepaid_bill_advance(b.id);   -- the changes waiting for the renewal go now
   if b.status = 'failed' then perform public.zella_prepaid_credit_no_bill(b); return false; end if;   -- nothing billed: a person checks
-  select * into b from public.prepaid_bills where id = b.id;
   if public.zella_prepaid_fully_paid(b) then
     update public.prepaid_bills set granted_at = now(), updated_at = now() where id = b.id;
     return true;
@@ -854,8 +852,8 @@ begin
     end if;
     n_reminded := n_reminded + 1;
   end loop;
-  -- G-23 fallback: held or deferred changes, replacements and corrections that wait on a step (the renewal grant and
-  -- the after-sends move them first)
+  -- G-23: replacements and corrections that wait on Stripe's events (a change not settled yet, a change Stripe
+  -- refused); the after-sends move them first
   for r in select p.id from public.prepaid_bills p
             where p.status = 'replacing' or p.correct_due or exists (select 1 from jsonb_array_elements(p.waiting_changes) e where not (e ->> 'sent')::boolean)
             order by p.period_start limit 200 for update skip locked loop
@@ -920,24 +918,14 @@ end $$;
 do $x$
 declare d text; c jsonb; x jsonb; v_new text;
   changes constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_owner_plan_change_confirm(uuid,uuid)', 'to', 'e292f652fba3f3f603ceee948ccb1aa3', 'edits', jsonb_build_array(
-      jsonb_build_array($o$  if c.status = 'confirmed' then return jsonb_build_object('change_id', c.id, 'status', c.status, 'changed', false); end if;$o$,
-                        $n$  if c.status = 'confirmed' then return jsonb_build_object('change_id', c.id, 'status', c.status, 'changed', false)
-    || public.zella_prepaid_change_note(c.business_id, 'upgrade:' || c.id); end if;   -- zella_prepaid_changes (D-144)$n$),
+    jsonb_build_object('sig', 'public.zella_owner_plan_change_confirm(uuid,uuid)', 'to', 'fb532234b5207b6dbca373fff63265c4', 'edits', jsonb_build_array(
       jsonb_build_array($o$  perform public.zella_billing_outbox_add(c.business_id, 'upgrade', 'upgrade:' || c.id,$o$,
                         $n$  -- zella_prepaid_changes (G-23): through the gate, so the early bill's credit is deleted first
-  perform public.zella_prepaid_change_gate(c.business_id, 'upgrade', 'upgrade:' || c.id,$n$),
-      jsonb_build_array($o$  return jsonb_build_object('change_id', c.id, 'status', 'confirmed', 'changed', true);$o$,
-                        $n$  return jsonb_build_object('change_id', c.id, 'status', 'confirmed', 'changed', true) || public.zella_prepaid_change_note(c.business_id, 'upgrade:' || c.id);$n$))),
-    jsonb_build_object('sig', 'public.zella_owner_extra_line_confirm(uuid,uuid,bigint)', 'to', '5d23ed8dbacffddfc880729ba850da91', 'edits', jsonb_build_array(
-      jsonb_build_array($o$then return jsonb_build_object('line_id', x.id, 'status', x.status, 'changed', false); end if;$o$,
-                        $n$then return jsonb_build_object('line_id', x.id, 'status', x.status, 'changed', false)
-    || public.zella_prepaid_change_note(x.business_id, 'extra:' || x.id || ':' || x.proration_date); end if;   -- zella_prepaid_changes (D-144)$n$),
+  perform public.zella_prepaid_change_gate(c.business_id, 'upgrade', 'upgrade:' || c.id,$n$))),
+    jsonb_build_object('sig', 'public.zella_owner_extra_line_confirm(uuid,uuid,bigint)', 'to', '18b014f9adee0f6602122c02e5084d2c', 'edits', jsonb_build_array(
       jsonb_build_array($o$  perform public.zella_billing_outbox_add(x.business_id, 'extra_update', 'extra:' || x.id || ':' || x.proration_date,$o$,
                         $n$  -- zella_prepaid_changes (G-23): through the gate, so the early bill's credit is deleted first
-  perform public.zella_prepaid_change_gate(x.business_id, 'extra_update', 'extra:' || x.id || ':' || x.proration_date,$n$),
-      jsonb_build_array($o$  return jsonb_build_object('line_id', x.id, 'status', 'confirmed', 'changed', true);$o$,
-                        $n$  return jsonb_build_object('line_id', x.id, 'status', 'confirmed', 'changed', true) || public.zella_prepaid_change_note(x.business_id, 'extra:' || x.id || ':' || x.proration_date);$n$))),
+  perform public.zella_prepaid_change_gate(x.business_id, 'extra_update', 'extra:' || x.id || ':' || x.proration_date,$n$))),
     jsonb_build_object('sig', 'public.zella_stripe_after_extra_update(billing_outbox)', 'to', '96c78e629ae9c7717690a76eb661d150', 'edits', jsonb_build_array(
       jsonb_build_array($o$begin
   if v_inv is null or v_inv !~ '^in_' then return; end if;$o$,
@@ -983,15 +971,15 @@ end $x$;
 do $$
 declare s text; m text; v_bad text := '';
   mine constant jsonb := '{
-    "public.zella_owner_plan_change_confirm(uuid,uuid)": "e292f652fba3f3f603ceee948ccb1aa3", "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "5d23ed8dbacffddfc880729ba850da91",
+    "public.zella_owner_plan_change_confirm(uuid,uuid)": "fb532234b5207b6dbca373fff63265c4", "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": "18b014f9adee0f6602122c02e5084d2c",
     "public.zella_stripe_after_extra_update(billing_outbox)": "96c78e629ae9c7717690a76eb661d150", "public.zella_stripe_after_schedule(billing_outbox)": "675e06b67e26065c14c59f84b143b310",
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": "be6de238f4b1e77a2ee487b05685ef6e", "public.zella_owner_invoice_pay_status(uuid)": "9a66003cc47536b27576b997fe35a408",
     "public.zella_owner_invoices(uuid)": "b6d9c93f7d0eaee7598c8dbf0aa8fd6b", "public.zella_prepaid_bill_advance(uuid)": "aa4673078ae6eb399c5002341a5d7b73",
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "550da81efdb2fa24881033ba75809739",
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": "9d804220ad6d20e0a7975bb02364cbf7",
     "public.zella_stripe_grant_manual(jsonb,jsonb)": "b8ec8eed36fd775ac514ecd09e8657f6", "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": "8c299e76eab4ff73a33e56ffdb2a5a26",
     "public.zella_prepaid_open_held(uuid)": "2c11dfd295bccd2bd1f9162412e3e6d6", "public.zella_prepaid_failed(billing_outbox)": "1268b2a1d2c9d4debcf8881670f0f2ba",
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": "fa2ead962b944018938fdf7130a5984e", "public.zella_stripe_after_prepay_void(billing_outbox)": "d0490061a830f97559f4d3662a5f8b1e",
-    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "330bdfcdab35910f3bd5174c4cd0530c",
+    "public.zella_prepaid_email_facts(billing_invoices)": "73eb6c87cdf9138d8652da30ebce9767", "public.zella_prepaid_bill_sweep(integer)": "bd91e74d54e274f5037aa13b32dc45ec",
     "public.zella_prepaid_bill_withdraw(uuid,text)": "f041dcf23687f155bdfe53f79ef151e4"
   }';
 begin
@@ -1006,7 +994,7 @@ end $$;
 do $$ declare f text; begin
   foreach f in array array['zella_prepaid_total(prepaid_bills)', 'zella_prepaid_fully_paid(prepaid_bills)', 'zella_prepaid_live_bill(uuid)',
     'zella_prepaid_next_total(uuid)', 'zella_prepaid_credit_again(uuid)', 'zella_prepaid_credit_delete(uuid)',
-    'zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)', 'zella_prepaid_change_note(uuid,text)', 'zella_prepaid_bill_step(uuid)',
+    'zella_prepaid_change_gate(uuid,text,text,text,text,jsonb,text,uuid)', 'zella_prepaid_bill_step(uuid)',
     'zella_prepaid_changes_tick(uuid)', 'zella_prepaid_bill_advance(uuid)', 'zella_prepaid_correct(uuid)', 'zella_prepaid_after_change(billing_outbox)',
     'zella_stripe_after_upgrade(billing_outbox)', 'zella_prepaid_change_paid(uuid,text,uuid)', 'zella_stripe_after_extra_end(billing_outbox)',
     'zella_stripe_after_prepay_credit_r(billing_outbox)', 'zella_stripe_after_prepay_void(billing_outbox)', 'zella_stripe_after_prepay_topup_invoice(billing_outbox)',

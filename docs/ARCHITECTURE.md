@@ -2445,8 +2445,8 @@ and more than 1 hour before the renewal, the bill goes `replacing`, the credit i
 and the change is held unchanged in `waiting_changes`; once Stripe deleted it, the change is sent under its original key,
 and once Stripe answered the change the credit is re-created for the bill's total (`...:v<n>:credit_r<k>`). A delete
 Stripe refuses because the renewal used the credit releases the change at once. Inside the last hour nothing is swapped:
-the change waits for the renewal (the confirm answers `deferred_until`) and the renewal grant releases it (the sweep is
-the fallback). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
+a confirm is refused `CHANGE_AFTER_RENEWAL` (detail `renews_at` on the business's clock), nothing is queued or held, and
+the owner makes the change after the renewal (a held change would carry a stale 15-minute quote). When the change is paid (`zella_stripe_grant_subscription_update`), or a downgrade is scheduled or an extra
 line ends (R2), the bill is corrected: unpaid, v<n> is voided and its credit deleted, and only then v<n+1> is issued on
 the same row (its C1 says which bill it replaces; Pay now on the old one refuses `BILL_REPLACED` with `replaced_by`);
 paid, the credit is swapped for the new total (delete first, never two credits) and a top-up bill is issued for the

@@ -9,8 +9,8 @@
 # repeats change nothing); a refused credit delete (the renewal used it): the change goes at once; the unpaid path
 # (void, then v2 only after the void and the delete, BILL_REPLACED with replaced_by, the C1 says what it replaces, the
 # invoice list); the paid path (credit swapped for the new total, never two at once, a top-up, the period opens only
-# with both paid); the last hour (deferred, deferred_until, released by the renewal grant); a confirm and the renewal at
-# the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
+# with both paid); the last hour (the confirm refused CHANGE_AFTER_RENEWAL with renews_at, nothing queued or held); a
+# confirm and the renewal at the same moment, both orders, decided by the row lock; R2 (a downgrade or an extra line ending: reissue or swap and the
 # refund alert); in the last hour no swap and the renewal "over-credited" alert; server only; the rollback refuses while
 # a bill holds G-23 data. Isolated server only (QA-1); fake businesses, people and cards (SEC-4). Template ZPG_TEMPLATE
 # (default zpe_tpl), database ZT_DB (default zpe_changes). ZT_BEFORE=1: the "before" check only (red first, TDD).
@@ -115,6 +115,10 @@ confirm() { as "$O1" "select public.zella_owner_plan_change_confirm('$1', '$2')"
 paid_change() { # the upgrade's invoice paid: the grant marks it applied and moves the Price (as zella_stripe_grant_plan_change_paid), then the G-23 line
   q "update public.billing_plan_changes set status = 'applied' where id = '$2'; update public.subscriptions set metadata = metadata || '{\"stripe_price\":\"price_${3}2\"}' where business_id = '$1'" > /dev/null
   srv "select public.zella_prepaid_change_paid('$1')"; }
+confirm_err() { # the owner's confirm: its error and detail, or OK
+  "${P[@]}" -c "begin; select set_config('request.jwt.claims', json_build_object('sub','$O1','role','authenticated','aal','aal2')::text, true) is null; set local role authenticated;
+    do \$d\$ declare d text; begin perform public.zella_owner_plan_change_confirm('$1', '$2'); raise notice 'OK';
+      exception when others then get stacked diagnostics d = pg_exception_detail; raise notice '% %', sqlerrm, coalesce(d, ''); end \$d\$; commit;" 2>&1 | grep -oE 'NOTICE: +.*' | sed -E 's/NOTICE: +//'; }
 ncmdk() { q "select count(*) from public.billing_outbox where idempotency_key = '$1'"; }
 nalert() { q "select count(*) from public.platform_alerts where kind = '$2' and business_id = '$1' and severity = 'urgent'"; }
 paystatus() { # owner's Pay now status on our invoice for a Stripe invoice: the result, or the error and its detail
@@ -141,7 +145,7 @@ R=$(confirm "$BU" "$CU")
 [ "$(bill "$BU" "status || '|' || replace_stage || '|' || credit_status")" = "replacing|change|deleting" ] && [ "$(ncmd "$BU" upgrade)" = 0 ] \
   && [ "$(cmd "$BU" prepay_credit_delete idempotency_key)" = "prepay_credit_delete:ii_UC" ] \
   && ok "confirm with the credit placed: the credit is deleted first (prepay_credit_delete:<item>) and the upgrade is held" || bad "gate U: $R $(bill "$BU" "status || credit_status") $(ncmd "$BU" upgrade)"
-[ "$(echo "$R" | grep -c deferred_until)" = 0 ] && [[ "$R" == *'"changed": true'* ]] && ok "the confirm answers confirmed, with no deferred_until" || bad "confirm answer $R"
+[[ "$R" == *'"changed": true'* ]] && ok "the confirm answers confirmed" || bad "confirm answer $R"
 [ "$(confirm "$BU" "$CU" | grep -c '"changed": false')/$(ncmd "$BU" prepay_credit_delete)/$(q "select jsonb_array_length(waiting_changes) from public.prepaid_bills where business_id = '$BU'")" = "1/1/1" ] \
   && ok "the same confirm again: nothing new (AUT-3)" || bad "confirm twice"
 sent "$BU" prepay_credit_delete ii_UC '{"deleted":true}' > /dev/null
@@ -215,18 +219,19 @@ move "$BP" '-10 minutes'; EP=$(bill "$BP" "extract(epoch from period_start)::big
 [ "$(pay1 "$BP" P in_PT 20000)" = applied ] && [ -n "$(bill "$BP" granted_at)" ] && [ "$(stop "$BP" stopped)" = false ] \
   && ok "the top-up paid: the period opens (both paid)" || bad "P topup paid $(bill "$BP" "topup_state")"
 
-# ---- the last hour: deferred until right after the renewal (H)
+# ---- the last hour: refused, nothing queued or held (H; lead review of b19171a9, replacing the earlier deferral)
 BH=$(newbiz Holly H '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BH" H 109900; pay1 "$BH" H in_H1 109900 > /dev/null
-move "$BH" '30 minutes'; CH=$(upgrade "$BH" H); R=$(confirm "$BH" "$CH")
-[[ "$R" == *deferred_until* ]] && [ "$(ncmd "$BH" upgrade)/$(ncmd "$BH" prepay_credit_delete)/$(bill "$BH" credit_status)" = "0/0/placed" ] \
-  && ok "30 minutes before the renewal: no swap; the answer carries deferred_until (the renewal moment)" || bad "H defer $R"
-[[ "$(confirm "$BH" "$CH")" == *deferred_until* ]] && ok "the same confirm again also says deferred_until" || bad "H twice"
-srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null
-[ "$(ncmd "$BH" upgrade)" = 0 ] && ok "the sweep before the renewal: still waiting" || bad "H sweep"
+move "$BH" '30 minutes'; CH=$(upgrade "$BH" H); R=$(confirm_err "$BH" "$CH")
+[ "$R" = "CHANGE_AFTER_RENEWAL {\"renews_at\": \"$(q "select public.zella_business_time_text('$BH', period_start, true) from public.prepaid_bills where business_id = '$BH'")\", \"renews_at_utc\": \"$(q "select to_jsonb(period_start) #>> '{}' from public.prepaid_bills where business_id = '$BH'")\"}" ] \
+  && ok "30 minutes before the renewal: the confirm is refused CHANGE_AFTER_RENEWAL with renews_at on the business's clock" || bad "H refuse: $R"
+[ "$(ncmd "$BH" upgrade)/$(ncmd "$BH" prepay_credit_delete)/$(bill "$BH" "credit_status || jsonb_array_length(waiting_changes)")/$(q "select status from public.billing_plan_changes where id = '$CH'")" = "0/0/placed0/previewed" ] \
+  && ok "nothing is queued or held, the credit stays, and the change stays previewed" || bad "H nothing $(ncmd "$BH" upgrade) $(bill "$BH" credit_status)"
 move "$BH" '-5 minutes'; EH=$(bill "$BH" "extract(epoch from period_start)::bigint")
 evt invoice.paid "$(inv in_HR paid subscription_cycle cus_H sub_H 0 0 "$EH" price_H:109900 item:ii_HC:-109900)" > /dev/null
-[ "$(cmd "$BH" upgrade idempotency_key)/$(bill "$BH" credit_status)" = "upgrade:$CH/applied" ] && [ -n "$(bill "$BH" granted_at)" ] \
-  && ok "the renewal grant used the credit, opened the period, and queued the waiting upgrade under its key" || bad "H release $(ncmd "$BH" upgrade)"
+[ "$(ncmd "$BH" upgrade)/$(bill "$BH" credit_status)" = "0/applied" ] && [ -n "$(bill "$BH" granted_at)" ] && ok "the renewal opens the period and queues nothing" || bad "H renewal"
+q "update public.billing_plan_changes set preview_expires_at = now() + interval '15 minutes' where id = '$CH'" > /dev/null   # a fresh quote after the renewal
+[[ "$(confirm "$BH" "$CH")" == *'"changed": true'* ]] && [ "$(cmd "$BH" upgrade idempotency_key)" = "upgrade:$CH" ] \
+  && ok "after the renewal (credit used): the confirm queues the upgrade at once" || bad "H after"
 
 # ---- a confirm and the renewal at the same moment, both orders (the subscription row, then the bill row, are locked)
 race() { # business letter which_first: holds the first one's transaction open 2 seconds while the second runs
@@ -237,18 +242,17 @@ race() { # business letter which_first: holds the first one's transaction open 2
   local id; id=$(q "select id from public.billing_events where external_event_id = 'evt_race_$ev'"); q "update public.billing_events set next_attempt_at = now() where id = '$id'" > /dev/null
   local CONF="select set_config('request.jwt.claims', json_build_object('sub','$O1','role','authenticated','aal','aal2')::text, true); set local role authenticated; select public.zella_owner_plan_change_confirm('$b', '$c');"
   local REN="select public.zella_stripe_apply_event('$id', \$j\$$o\$j\$::jsonb, false);"
-  if [ "$3" = confirm ]; then "${P[@]}" -c "begin; $CONF select pg_sleep(2); commit;" > /dev/null 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $REN commit;" > /dev/null 2>&1
-  else "${P[@]}" -c "begin; $REN select pg_sleep(2); commit;" > /dev/null 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $CONF commit;" > /tmp/race_$l 2>&1; fi
+  if [ "$3" = confirm ]; then "${P[@]}" -c "begin; $CONF select pg_sleep(2); commit;" > "$ZLOG/race_$l" 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $REN commit;" > /dev/null 2>&1
+  else "${P[@]}" -c "begin; $REN select pg_sleep(2); commit;" > /dev/null 2>&1 & sleep 0.7; "${P[@]}" -c "begin; $CONF commit;" > "$ZLOG/race_$l" 2>&1; fi
   wait; echo "$c"; }
 BR=$(newbiz Rowan R '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BR" R 109900; pay1 "$BR" R in_R1 109900 > /dev/null; move "$BR" '-1 minutes'
 CR=$(race "$BR" R confirm)
-[ "$(cmd "$BR" upgrade idempotency_key)/$(bill "$BR" credit_status)/$(q "select count(*) from public.audit_logs where business_id = '$BR' and action = 'billing.prepaid_change_held'")" = "upgrade:$CR/applied/1" ] \
-  && ok "the confirm locked first: it was held for the renewal, and the renewal (waiting on the lock) applied the credit and released it" || bad "race confirm-first $(ncmd "$BR" upgrade) $(bill "$BR" credit_status)"
+[ "$(grep -c CHANGE_AFTER_RENEWAL "$ZLOG/race_R")/$(ncmd "$BR" upgrade)/$(bill "$BR" credit_status)/$(q "select status from public.billing_plan_changes where id = '$CR'")" = "1/0/applied/previewed" ] \
+  && ok "the confirm locked first: refused CHANGE_AFTER_RENEWAL (credit placed, last hour); the renewal then applied the credit" || bad "race confirm-first $(cat "$ZLOG/race_R" | grep -m1 ERROR) $(bill "$BR" credit_status)"
 BS=$(newbiz Spruce S '5 days'); srv "select public.zella_prepaid_bill_sweep(50)" > /dev/null; chain "$BS" S 109900; pay1 "$BS" S in_S1 109900 > /dev/null; move "$BS" '-1 minutes'
 CS=$(race "$BS" S renewal)
-[ "$(cmd "$BS" upgrade idempotency_key)/$(bill "$BS" credit_status)/$(q "select count(*) from public.audit_logs where business_id = '$BS' and action = 'billing.prepaid_change_held'")" = "upgrade:$CS/applied/0" ] \
-  && [ "$(grep -c deferred_until /tmp/race_S)" = 0 ] && ok "the renewal locked first: the confirm (waiting on the lock) found the credit used and queued the upgrade at once, with no deferral" \
-  || bad "race renewal-first $(ncmd "$BS" upgrade) $(bill "$BS" credit_status)"; rm -f /tmp/race_S /tmp/race_R
+[ "$(cmd "$BS" upgrade idempotency_key)/$(bill "$BS" credit_status)/$(grep -c ERROR "$ZLOG/race_S")" = "upgrade:$CS/applied/0" ] \
+  && ok "the renewal locked first: the confirm (waiting on the lock) found the credit used and queued the upgrade at once" || bad "race renewal-first $(ncmd "$BS" upgrade) $(bill "$BS" credit_status)"
 
 # ---- R2: an extra line ending, bill paid (L): the credit swapped for the lower total, an urgent refund alert
 BL=$(newbiz Linden L '5 days')

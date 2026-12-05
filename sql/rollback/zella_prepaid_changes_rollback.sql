@@ -17,15 +17,15 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_owner_plan_change_confirm(uuid,uuid)": ["c48b353eb0ceff16706d2a0560eb2bc0", "e292f652fba3f3f603ceee948ccb1aa3"],
-    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "5d23ed8dbacffddfc880729ba850da91"],
+    "public.zella_owner_plan_change_confirm(uuid,uuid)": ["c48b353eb0ceff16706d2a0560eb2bc0", "fb532234b5207b6dbca373fff63265c4"],
+    "public.zella_owner_extra_line_confirm(uuid,uuid,bigint)": ["9bd772d2e29d395e956b450bbfdfacd0", "18b014f9adee0f6602122c02e5084d2c"],
     "public.zella_stripe_after_extra_update(billing_outbox)": ["68cc835f35c305ef2bce824e20a83bc3", "96c78e629ae9c7717690a76eb661d150"],
     "public.zella_stripe_after_schedule(billing_outbox)": ["7d2aa47f22bcdcac52cb4f524782d9fd", "675e06b67e26065c14c59f84b143b310"],
     "public.zella_stripe_grant_subscription_update(jsonb,jsonb)": ["9c569e3284c13cd3c2df0f028e9d57c3", "be6de238f4b1e77a2ee487b05685ef6e"],
     "public.zella_owner_invoice_pay_status(uuid)": ["2526a6d23b5e3e7a4958fd8f4e2a4600", "9a66003cc47536b27576b997fe35a408"],
     "public.zella_owner_invoices(uuid)": ["effc5ab4a36f94ac7429909fd534849b", "b6d9c93f7d0eaee7598c8dbf0aa8fd6b"],
     "public.zella_prepaid_bill_advance(uuid)": ["08710fd1bf6bb68683b720b55f32aa6b", "aa4673078ae6eb399c5002341a5d7b73"],
-    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["6b4d9047213e94917950edde16285a4e", "550da81efdb2fa24881033ba75809739"],
+    "public.zella_prepaid_renewal_ok(jsonb,uuid,timestamp with time zone,timestamp with time zone,jsonb)": ["6b4d9047213e94917950edde16285a4e", "9d804220ad6d20e0a7975bb02364cbf7"],
     "public.zella_stripe_grant_manual(jsonb,jsonb)": ["3f98846e10ad99e70f752490a51c69e9", "b8ec8eed36fd775ac514ecd09e8657f6"],
     "public.zella_prepaid_bill_paid(uuid,timestamp with time zone)": ["0f5af7b41dc0031c20bcca47fd409301", "8c299e76eab4ff73a33e56ffdb2a5a26"],
     "public.zella_prepaid_open_held(uuid)": ["834febf2ac3b952204a5196bc7283bcd", "2c11dfd295bccd2bd1f9162412e3e6d6"],
@@ -33,7 +33,7 @@ declare s text; d text;
     "public.zella_stripe_after_prepay_credit_r(billing_outbox)": ["a2c6fd7fc62f7589f3aabd42108a6a79", "fa2ead962b944018938fdf7130a5984e"],
     "public.zella_stripe_after_prepay_void(billing_outbox)": ["f201bda9b3c1e7fca274436ed9ef303f", "d0490061a830f97559f4d3662a5f8b1e"],
     "public.zella_prepaid_email_facts(billing_invoices)": ["fed7cf8ef8a95e2b079c295d800d6319", "73eb6c87cdf9138d8652da30ebce9767"],
-    "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "330bdfcdab35910f3bd5174c4cd0530c"],
+    "public.zella_prepaid_bill_sweep(integer)": ["3b69ad0920300812cf77ad6ba8450997", "bd91e74d54e274f5037aa13b32dc45ec"],
     "public.zella_prepaid_bill_withdraw(uuid,text)": ["4a7ad53a3a448cf6e25762ff66e6898a", "f041dcf23687f155bdfe53f79ef151e4"]
   }';
 begin
@@ -78,7 +78,6 @@ drop function if exists public.zella_prepaid_after_change(public.billing_outbox)
 drop function if exists public.zella_prepaid_correct(uuid);
 drop function if exists public.zella_prepaid_changes_tick(uuid);
 drop function if exists public.zella_prepaid_bill_step(uuid);
-drop function if exists public.zella_prepaid_change_note(uuid, text);
 drop function if exists public.zella_prepaid_change_gate(uuid, text, text, text, text, jsonb, text, uuid);
 drop function if exists public.zella_prepaid_credit_delete(uuid);
 drop function if exists public.zella_prepaid_credit_again(uuid);

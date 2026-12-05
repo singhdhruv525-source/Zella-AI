@@ -610,12 +610,12 @@ most often needed:
   applied):** `sql/zella_prepaid_changes.sql`. The two confirms call `zella_prepaid_change_gate` in place of the outbox:
   with our credit placed and more than 1 hour left, the bill goes `replacing`, the credit is deleted and the change is
   held unchanged; Stripe's delete releases it under its own key; its answer re-creates the credit (`credit_r<k>`) for the
-  bill's total. Inside the last hour the change waits for the renewal (`deferred_until`); the renewal grant releases it.
+  bill's total. Inside the last hour the confirm is refused `CHANGE_AFTER_RENEWAL` (lead review of b19171a9: a held
+  change would carry a stale quote); the owner changes after the renewal.
   Once the change is paid: unpaid bill = void then v<n+1> on the same row (C1 `replaces`); paid = credit swapped (delete
   first, never two) and a top-up bill, both needed for the period; lower = refund alert until G-08. R2 runs the same from
-  a downgrade's schedule and an extra line ending. Open question for the owner: R4 still refuses an extra line with auto
-  pay off (`AUTO_DEBIT_OFF`), so D-144's "extra line" only reaches the gate when auto pay was turned on after a paid
-  early bill.
+  a downgrade's schedule and an extra line ending. R4 (owner, 3 Dec) still refuses an extra line with auto pay off, so
+  the extra line case reaches the gate only after auto pay was turned on with a paid early bill (consistent with D-144).
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
