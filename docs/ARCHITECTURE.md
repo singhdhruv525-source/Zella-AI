@@ -2900,6 +2900,45 @@ access request list (`access_requests_list`) and deciding a live switch (`live_s
 **off** straight to `platform_settings` (the spam automation page does); that path is outside AA12 and is listed as an
 open question for the owner in `docs/SCHEMA_STATUS.md`.
 
+**Invitation emails switch** (#169 rebuild R6; owner decisions D-113, D-145, D-146 of 5 Dec 2026; `NN-3`, `ARC-8`):
+`auth_invite_emails_live` is a normal live switch in the list above (two owners on, one off), added switched off by
+`sql/zella_invite_email_gate.sql` (built, not applied). Every business invitation email asks
+`zella_invite_email_gate(invitation, actor)` (server only) before it would call Supabase Auth: `staff-invite` (the
+business app's team invitations; asked after its refusals and before its email-send limits, so a press while off
+counts nothing against them, and once more right before the email is handed to Auth, the dispatch boundary: a
+switch-off before it is honored, one after it can't recall an email Auth already has; CodeAnt on #704; the owner's
+invitation, at Finish setup and Send again, asks it again the same way after its claim and gives the claim back when off) and `owner-provision-business` (the owner's invitation at Finish setup and Send
+again). While the switch is off the gate records `invitation.email_dry_run` on the invitation's business (who, the
+role, never the address, `PRV-7`) and the sender sends nothing: the invitation stays saved as it was, never marked sent,
+Finish setup still finishes and turns the business on, and the screens say so with one label, "Saved, not emailed"
+(D-145; screen team on #704): the admin People tab's Invitations card says "Invitation emails are off. Invitations are
+saved, not emailed." while the switch is off (read from `live_switches`), its rows read "Saved, not emailed" for an
+invitation still pending, and its Send again (D-168) opens a pop-up while the switch is off (D-187): "Invitation emails
+are off", nothing was sent or changed, the invitation's current expiry, and, for a Zella Voice owner, Open Switches (AI
+and phone, Switches; never turned on from there, `NN-3`), for any other admin who can turn it on; while on, the Send
+again pop-up says what will happen and its chip reads "Invitation emails on"; when the page's switch read was unknown
+or stale and the server answers that the resend was held, the same off pop-up opens; a finish with emails off is
+recorded as finished (never failed), whatever an earlier attempt left on the invitation; the Create business done screen says the owner hasn't been emailed and where the switch
+is (AI and phone > Switches); Settings, Business onboarding shows "Saved, not emailed" instead of Missing; the business
+app's Team page adds "not emailed yet" to a pending row and, after Invite or Send again, says "Zella Voice hasn't turned
+invitation emails on yet" (a business can't turn it on, so the switch is never named there). On the Team page Send
+again goes through `zella_resend_invitation`, which since D-187 (owner, 5 Dec 2026) checks the switch right after its
+authorization checks and before anything else, under the switch's own lock taken shared (a switch change waits for
+it, so the two can't race): while off it refuses `INVITE_EMAILS_OFF` and changes nothing (no 14 more
+days, no invitation limit counted, no email) and the page shows a pop-up that never names the switch ("Zella Voice turns
+invitation emails on; your business can't"). Since D-199 (owner, 5 Dec 2026) it changes and counts nothing even while
+on, and the Team page no longer calls it: Send again is one request to `staff-invite` (`resend: true`), which asks the
+switch, looks the person up and then runs Send again's checks, limits and re-dating in the server only
+`zella_staff_invite_resend(invitation, actor, send limits)` right before the email: the actor's role in the invitation's
+own business, the switch under its lock (off: `INVITE_EMAILS_OFF`), the 10 minute wait, the business's invitation limits
+and `staff-invite`'s email limits, then the re-dating, all or nothing. So a switch-off after the press changes nothing,
+counts nothing and records nothing (D-187). `sql/zella_invite_email_gate.sql` changes `zella_resend_invitation` in place
+at one fixed place, accepting only main's four versions of it (archived for the rollback). The owner's Send again
+changes nothing while off. With the switch off, a missing `ZELLA_APP_URL` doesn't stop either sender (only an email needs
+it). A gate that can't be asked sends nothing
+(fails closed). The switch stays off only until launch, when the owner turns it on once (D-145). Zella Voice's own admin
+invitations (`admin_invite`) never ask it and always send (D-146).
+
 **Message only and contact hours together** (messaging safety order, owner approval 4 Dec 2026; `COM-1`, `COM-3`,
 `ARC-8`, `NN-3`, `NN-8`): `sql/zella_live_switches.sql` and `sql/zella_contact_window.sql` (§9.3 item 7) both change
 `zella_prepare_sms`, `zella_claim_callbacks` and `zella_claim_followup_calls`. Live switches is applied first and
@@ -3473,6 +3512,10 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
+| D-145 | ~~Owner invitations while invitation emails are off~~ **Decided 5 Dec 2026:** business invitation emails (owner and staff) stay behind `auth_invite_emails_live` (D-113) only until launch. While it is off, Finish setup still finishes and switches the business on; the invitation is saved as pending, never marked sent, a dry run is recorded, and the page says "Saved, not emailed" (one label on every invitation screen; the action is Send again, D-168). Send again and staff invitations work the same. At launch the owner turns the switch on once (#169 rebuild R6) | owner, closed |
+| D-199 | ~~Send again's checks and re-dating, and a switch-off after the press~~ **Decided 5 Dec 2026:** option B. The business app's Send again is one request to `staff-invite`, which asks the switch and then runs the role checks, limits and re-dating in the server only `zella_staff_invite_resend` right before the email; `zella_resend_invitation` no longer re-dates. A Send again while invitation emails are off changes nothing, even when they go off after the press (D-187, CodeAnt on #704) | owner, closed |
+| D-187 | ~~Send again while invitation emails are off~~ **Decided 5 Dec 2026:** while `auth_invite_emails_live` is off, Send again extends nothing and changes nothing (`zella_resend_invitation` refuses `INVITE_EMAILS_OFF` after its authorization checks); pressing it shows a pop-up saying emails are off and who turns them on (the business app never names the switch; admin owners get Open Switches); never turned on automatically (`NN-3`). Refines D-145 (#704) | owner, closed |
+| D-146 | ~~Are Zella Voice's own admin invitations behind the switch?~~ **Decided 5 Dec 2026:** no. Invitations to Zella Voice's own admins (`admin_invite`) always send and never ask `auth_invite_emails_live` (#169 rebuild R6, tested in `invite_gate_test.ts`) | owner, closed |
 
 ### 23.1d Decided by the owner (24 to 27 Nov 2026)
 
@@ -3587,6 +3630,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
+| Invitation emails until launch (D-145, D-146, 5 Dec 2026) | While `auth_invite_emails_live` is off, business invitations (owner and staff) are saved, never marked sent, with a dry run recorded and "Saved, not emailed" on screen; Finish setup still finishes and switches the business on; the owner turns the switch on once at launch. Zella Voice's own admin invitations always send | `NN-3`, `ARC-8`, `UX-2`, R6 |
 | Legal hold and Vapi deletions (D-111, 5 Dec 2026) | The owner accepts the small window between the worker's go and its request to Vapi: a deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release | REQ-PRV-01, `sql/zella_legal_hold_deletions.sql` |
 | Stuck call deletions (D-118, 5 Dec 2026) | Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18) | REQ-PRV-01 |
 | STOP to the shared number (D-178, 5 Dec 2026) | A STOP sent to the shared Zella Voice texting number stops texts from every business that texted that person from it in the last 90 days, at once, whatever the business's status or switches; never email or calls; one STOP word list; each inbound event handled once. Brought forward as its own fix (`NN-8`, `COM-1`, `PRV-6`) | REQ-COM-ISO-07, `sql/zella_shared_number_stop.sql` |

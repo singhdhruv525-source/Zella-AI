@@ -355,7 +355,7 @@ catering"), report counts agree with their number ("1 arrival", "1 no show"), th
 |---|---|---|
 | **Team and staff** | The staff list (named by the industry, and the page is titled with that word, for example "Restaurant staff"), skills, time off, handovers. | Built |
 | **Scorecards** | Per-staff results with nudges. | Built |
-| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins). Resending follows the same rule as inviting: only the business owner resends an admin's invitation, and a business owner's own invitation is never resent from Team access (a Zella Voice platform admin with permission to manage businesses resends it, from the admin's Businesses page; this resend rule is built, not applied: `sql/zella_invitation_resend_authorization.sql`). | Built |
+| **Team access** | Invite, change role, deactivate, resend invitations (owners and admins). While invitation emails are switched off (`auth_invite_emails_live`, D-113, D-145), an invitation is saved, not emailed: its row in Waiting to join adds "not emailed yet", and after Invite the page says "Invitation saved for {email}, but not emailed yet. They can't join until the email goes out. Zella Voice hasn't turned invitation emails on yet. Use Send again later, or contact Zella Voice support if it's urgent." While they are off, Send again changes nothing (no 14 more days, D-187; `zella_resend_invitation` refuses `INVITE_EMAILS_OFF`) and a pop-up says "Invitation emails are off": nothing was sent and nothing changed, the invitation still expires on its date, and Zella Voice turns invitation emails on (the business can't), or to contact Zella Voice support if it's urgent; built, not applied: `sql/zella_invite_email_gate.sql`. Resending follows the same rule as inviting: only the business owner resends an admin's invitation, and a business owner's own invitation is never resent from Team access (a Zella Voice platform admin with permission to manage businesses resends it, from the admin's Businesses page; this resend rule is built, not applied: `sql/zella_invitation_resend_authorization.sql`). | Built |
 | **Approvals** | Two-person approval for risky actions (exports, erasure, role changes). | Built |
 | **Security log** | Who did what in this business. | Built |
 | **Integrations** | Calendar (Google, Outlook), Shopify, Google leads, Meta, website. | Built (each provider stays off until approved) |
@@ -671,6 +671,21 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   the link stops working, the invited seat is removed (so the same person can be invited again) and the audit row
   keeps the before and after status. If the email went out but the owner's seat couldn't be created, Resend says so
   and records it on the invitation (BIZ-21, BIZ-02; built, needs the owner's approval to deploy).
+- **Invitation emails switched off (D-145, D-146; owner, 5 Dec 2026; #169 rebuild R6, built, not applied):** until
+  launch the owner's invitation is behind the live switch `auth_invite_emails_live`. While it is off, Finish setup still
+  finishes and switches the business on; the invitation is saved as pending and never marked sent, a dry run is recorded
+  in the business's activity, and every screen says "Saved, not emailed": the done screen says the owner hasn't been
+  emailed and that a Zella Voice owner turns invitation emails on in AI and phone > Switches; the People tab's
+  Invitations card says "Invitation emails are off. Invitations are saved, not emailed.", its rows read "Saved, not
+  emailed", and its Send again (D-168) shows a pop-up while they are off (D-187): nothing was sent or changed, the
+invitation still expires on its date, and a Zella Voice owner gets Open Switches (other admins are told to ask an
+owner); nothing turns them on by itself; Settings, Business onboarding shows "Saved, not emailed"
+  instead of Missing. Send again (business page and Settings, Business onboarding) changes nothing while they are off.
+  The business app's Team page Send again changes nothing while they are off either (no 14 more days, D-187), even when
+  they go off just after the press: its re-dating happens on the server only right before the email (D-199).
+  Settings, Business onboarding's Send owner invite opens the same "Invitation emails are off" pop-up while they are off.
+  The wait before sending again stays as it is: 5 minutes for the owner's invitation, 10 for staff invitations. Zella
+  Voice's own admin invitations always send.
 - **Member access:** an admin with `businesses.manage` can deactivate or reactivate one member's access to the
   business, with a reason; the business's only active owner can't be deactivated; the audit row keeps the status
   before and after (UI-06; built, needs the owner's approval to deploy).
