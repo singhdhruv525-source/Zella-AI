@@ -483,6 +483,20 @@ merged before this pull request. Its own approval (`NN-4`):
 4. Rollback, if needed: `sql/rollback/zella_emergency_alert_email_rollback.sql`, before #235's rollback. The web app
    and the edge function can stay.
 
+## One callback per refused or failed transfer (owner decision D-95, 5 Dec 2026)
+
+Applies after the section above (pull request #235): it builds on #235's `zella_create_callback` and refuses any other
+version (`VERSION_MISMATCH`). Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_one_callback_per_transfer.sql` after `sql/zella_tool_policy_shared.sql` (at read committed; it
+   takes the schema change lock). From then on a refused or failed transfer leaves one open callback per call, urgent.
+   Existing open pairs of callbacks stay as they are (no data is changed).
+   Verify: `select md5(pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time
+   zone,uuid,uuid,uuid,text,text)'::regprocedure));` returns `ec3f0e9970104a025bacea3aef99770f` (or
+   `2b572c080084f3d1a6e3b9a9bd7e8084` if `sql/zella_contact_window.sql` was applied before #235).
+2. Rollback, if needed: `sql/rollback/zella_one_callback_per_transfer_rollback.sql`, **before** #235's rollback (that one
+   refuses with `ROLLBACK_DRIFT` while this file is applied). Callbacks merged meanwhile stay as they are.
+
 ## Invitation resend authorization (pull request #239)
 
 `sql/zella_invitation_resend_authorization.sql` is built, not applied. Each step needs the owner's approval on its own,
