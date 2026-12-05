@@ -163,3 +163,33 @@ test("a card header's action buttons never shrink below their words (UX-21)", ()
   const css = readFileSync(new URL("../src/OwnerPages.css", import.meta.url), "utf8");
   assert.match(css, /\.owner-panel-heading > \.ao-actions \{ flex-shrink: 0; \}/);
 });
+
+// #169 rebuild R3 (D-114): a release request that expired while ordering was off
+test("a release request that expired says so, with no person as decider", async () => {
+  const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering was off.");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "No one, expired after 7 days");
+  assert.equal(decidedBy({ status: "cancelled", decided_by_email: "owner@example.com", decision_reason: "Wrong number" }), "owner@example.com");
+  assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
+  const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes(`'${EXPIRED_REASON}'`), "the page and the database use the same words");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /\{decidedBy\(r\)\}, \{when\(r\.decided_at\)\}/);
+});
+
+// #603 screen team must-fix (owner M1 and M2, design 1 to 3, UX M1 and M2): an expired request says Expired, never
+// Canceled, and says the number is still active (UX-14, BRD-4, NN-11)
+test("an expired release request is Expired, not Canceled, and says the number is still active (UX-14, NN-11)", async () => {
+  const { orderStatus, expiredNote, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
+  const expired = { kind: "release", status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON };
+  assert.deepEqual(orderStatus(expired), ["Expired", "warning"]);
+  assert.equal(expiredNote(expired), "Expired after 7 days while number ordering was off. The number is still active. Ask again if it should still be released.");
+  const canceled = { ...expired, decided_by_email: "owner@example.com", decision_reason: "Wrong number" };
+  assert.deepEqual(orderStatus(canceled), ["Canceled", "neutral"]);
+  assert.equal(expiredNote(canceled), "");
+  assert.deepEqual(orderStatus({ status: "requested" }), ["Waiting for an owner", "warning"]);
+  assert.deepEqual(orderStatus({ status: "odd" }), ["odd", undefined]);
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.match(page, /const \[word, tone\] = orderStatus\(r\), note = expiredNote\(r\);/);
+  assert.match(page, /<Pill tone=\{tone\}>\{word\}<\/Pill>\{note && <><br \/><span className="op-muted">\{note\}<\/span><\/>\}/);
+});

@@ -543,6 +543,18 @@ Each step needs its own approval (`NN-4`).
 Rollback: the previous web build, the previous edge function, then
 `sql/rollback/zella_number_order_cancel_approved_rollback.sql`. Orders it canceled stay canceled.
 
+## Release requests expire while ordering is off (D-114; #169 rebuild R3)
+
+1. `sql/zella_number_release_expiry.sql` (needs only `sql/zella_number_orders.sql`, applied). It adds one function and
+   the job `zella_number_release_expiry`, created switched off. Approval needed (`NN-4`).
+2. The web build that shows "Expired" and "The number is still active." (the same build as R1 and R2 is fine).
+3. Switching the job on is a separate owner approval (`cron.alter_job(job_id, active := true)`), one change on its own.
+   Before it, count what it would close, read only: `select count(*) from number_orders where kind = 'release' and
+   status = 'requested' and created_at <= now() - interval '7 days';` (it closes nothing while `number_orders_enabled` is on).
+
+Rollback: switch the job off, then `sql/rollback/zella_number_release_expiry_rollback.sql` (it removes the job and the
+function). Requests it closed stay cancelled.
+
 ## Legal hold wins over Vapi deletions (owner decision, 4 Dec 2026; pull request #232)
 
 `sql/zella_legal_hold_deletions.sql` and the `provider-deletions` edge function ship together. Each step needs the
