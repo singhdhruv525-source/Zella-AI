@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canEndSupportAccess, endedMessage, loadProblem, nextCheckIn, sortGrants, stateLabel, supportAccessError } from "./supportAccess.js";
@@ -64,4 +65,12 @@ test("the server's state stands; the page asks the server again when an open gra
   assert.equal(nextCheckIn([rows[2]], now), null, "nothing open: nothing to ask");
   assert.equal(nextCheckIn(null, now), null);
   assert.equal(nextCheckIn([{ id: "d", state: "open", opened_at: "2026-12-05T11:00:00Z", expires_at: null }], now), null);
+});
+
+// The action is a 44 px touch target (UX-19, D-82) whatever order the stylesheets load in: the shared .zs-btn rules
+// (styles/components.css, settings/settings.css) set a smaller min-height with one class, so the 44 px rule needs two
+// (CodeAnt nitpick, PR #275).
+test("the zs-access-action button keeps its 44 px height over the shared button rules", () => {
+  const css = readFileSync(new URL("./settings/settings.css", import.meta.url), "utf8");
+  assert.match(css, /\.zs-btn\.zs-access-action\s*\{[^}]*min-height:\s*44px/);
 });

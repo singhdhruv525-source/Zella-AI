@@ -307,10 +307,10 @@
 .zs-access { display: flex; flex-direction: column; gap: var(--zella-space-3); padding: var(--zella-space-3) var(--zella-space-4); border: 1px solid var(--zs-border); border-radius: var(--zs-radius-sm); background: var(--zs-surface); }
 .zs-access.is-open { border-color: var(--zs-warning); }
 .zs-access-head { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); flex-wrap: wrap; }
-.zs-access-action { align-self: flex-start; min-height: 44px; }
+.zs-btn.zs-access-action { align-self: flex-start; min-height: 44px; }   /* two classes: wins over every shared .zs-btn height */
 @media (max-width: 600px) {
   .zs-access { padding: var(--zella-space-3); }
-  .zs-access-action { align-self: stretch; width: 100%; }
+  .zs-btn.zs-access-action { align-self: stretch; width: 100%; }
 }
 .zs-access-earlier { margin-top: var(--zella-space-3); }
 .zs-access-earlier > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--zs-text-2); font-weight: 500; }
