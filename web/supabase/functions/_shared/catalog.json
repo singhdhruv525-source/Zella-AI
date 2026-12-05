@@ -46,6 +46,7 @@
     "automation.archived": "Turned off automation",
     "automation.business_paused": "Paused all automations for a business",
     "automation.business_resumed": "Resumed all automations for a business",
+    "automation.call_attempts_capped": "Lowered call tries to 2 per sequence",
     "automation.changed": "Changed automation",
     "automation.dead_letter_dismissed": "Dismissed failed automation work",
     "automation.dead_letter_retried": "Retried failed automation work",

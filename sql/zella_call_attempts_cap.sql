@@ -1,0 +1,143 @@
+-- Zella Voice: at most 2 call attempts per sequence, for every business (owner decision PL2, 5 Dec 2026, D-103;
+-- COM-4: "at most 2 call attempts per sequence", the platform contact ceiling no plan or setting raises; DB-3, DB-8,
+-- DB-13, AUT-4, ARC-7).
+-- WHY: docs/admin/PLAN_LIMITS_AUDIT.md (PR #280) section 3.3 and section 4 row 2. A missed-call callback was tried 3
+-- times by default (callbacks.max_attempts default 3, and zella_create_callback used 3 when the automation had no
+-- setting), and a business could choose 3 tries for missed-call and new-lead callbacks (zella_clean_automation_config).
+-- WHAT CHANGES:
+--   zella_call_attempts_ceiling()      new, immutable: 2, the one place for this number (ARC-7). The wider contact
+--                                      ceiling (unprompted messages a day, D-38) is not built here.
+--   zella_clean_automation_config      max_attempts of missed_call_follow_up and new_lead_callback: 1, 2 or 3 accepted
+--                                      as before, saved as at most the ceiling (an industry default or an older app
+--                                      sending 3 saves 2; 4 is refused as before, BAD_FIELD). quote_follow_up sends
+--                                      texts or emails, not calls, and keeps 1 to 3. Exact text replacement, md5 guarded
+--                                      and archived in zella_function_archive.
+--   callbacks.max_attempts             default 2 (was 3); trigger zella_callback_attempts_cap (before insert, or update
+--                                      of max_attempts) keeps any write at the ceiling, whichever function writes it
+--                                      (zella_create_callback included, in production's version or a later one).
+-- DATA (owner decision PL2 "cap at 2 now, for every business"; DB-5, DB-13): two bounded changes, both backed up in
+--   zella_call_attempts_cap_backup (row security on, no grants) so the rollback restores them exactly, and one audit
+--   row per business ('automation.call_attempts_capped', before and after counts):
+--   - call automations (missed_call_follow_up, new_lead_callback) saved with max_attempts above 2: set to 2, so every
+--     screen shows what will happen (UX-1);
+--   - callbacks still open (not completed, cancelled, contacted or needs_review) with max_attempts above 2: set to 2.
+--   Nothing else is rewritten; closed callbacks keep their history. Read only counts: docs/admin/DEPLOY_ORDER.md.
+--   Not covered: an open callback that already had 2 attempts and is waiting for a third (its claim doesn't read
+--   max_attempts); the read only check counts them before applying.
+-- WHO CAN DO WHAT AFTER: unchanged. Owners and admins choose 1 or 2 tries; nobody gets a third.
+-- VERSION GUARD (DB-3): zella_clean_automation_config must be production's version (md5 2891d840b4fb6e53359fe8f9156094c1)
+--   or this file's (md5 in VERIFY); the new function and trigger function must be absent or exactly this file's.
+--   Otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2): a second run changes nothing.
+-- VERIFY: select md5(pg_get_functiondef('public.zella_clean_automation_config(text,jsonb)'::regprocedure));
+--   expected 2a33ae7080b0fef9244917116273e819; select column_default from information_schema.columns where table_name = 'callbacks'
+--   and column_name = 'max_attempts'; expected 2.
+-- TESTS: tests/call_attempts_cap/run.sh. ROLLBACK: sql/rollback/zella_call_attempts_cap_rollback.sql.
+-- Deploy owner-provision-business and the web app (they offer 1 or 2 tries) before or with this file. Needs the
+-- owner's approval before it is applied to production (NN-4).
+begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time")
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $$
+declare d text; n text;
+  sig constant text := 'public.zella_clean_automation_config(text,jsonb)';
+  old_text constant text := $o$      when k = 'max_attempts' and p_type in ('missed_call_follow_up','new_lead_callback') then v_nums := array['1','2','3'];
+$o$;
+  new_text constant text := $n$      when k = 'max_attempts' and p_type in ('missed_call_follow_up','new_lead_callback') then
+        -- zella_call_attempts_cap (COM-4, D-103): calls try at most the ceiling; 3 (an industry default or an older
+        -- app) is saved as the ceiling, anything else outside 1 to 3 is refused as before
+        if jsonb_typeof(v) <> 'number' or not ((v #>> '{}') = any (array['1','2','3'])) then raise exception 'BAD_FIELD:%', k; end if;
+        v_out := v_out || jsonb_build_object(k, least((v #>> '{}')::int, public.zella_call_attempts_ceiling()));
+        continue;
+$n$;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regclass('public.callbacks') is null or to_regclass('public.audit_logs') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_call_attempts_ceiling()'))) <> '069f28987fc1c55314e94fbe4bd11b17' then
+    raise exception 'VERSION_MISMATCH: a different zella_call_attempts_ceiling already exists';
+  end if;
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_callback_attempts_cap_trg()'))) <> 'fc47c2a2836272c0d2d655eae0d16171' then
+    raise exception 'VERSION_MISMATCH: a different zella_callback_attempts_cap_trg already exists';
+  end if;
+  d := pg_get_functiondef(sig::regprocedure);
+  if md5(d) <> '2a33ae7080b0fef9244917116273e819' then
+    n := replace(d, old_text, new_text);
+    if md5(d) <> '2891d840b4fb6e53359fe8f9156094c1' or md5(n) <> '2a33ae7080b0fef9244917116273e819' then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', sig;
+    end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_call_attempts_cap', sig, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute n;   -- it calls zella_call_attempts_ceiling, created next in this transaction
+  end if;
+end $$;
+
+-- the ceiling, one place (ARC-7)
+create or replace function public.zella_call_attempts_ceiling() returns integer
+language sql immutable set search_path = public as $$ select 2 $$;
+comment on function public.zella_call_attempts_ceiling() is
+  'COM-4: the most call attempts in one sequence, for every business (owner decision PL2, 5 Dec 2026, D-103)';
+revoke execute on function public.zella_call_attempts_ceiling() from public, anon;
+grant execute on function public.zella_call_attempts_ceiling() to authenticated, service_role;
+
+-- every callback write keeps at most the ceiling
+create or replace function public.zella_callback_attempts_cap_trg() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.max_attempts := least(new.max_attempts, public.zella_call_attempts_ceiling());   -- COM-4, D-103
+  return new;
+end $$;
+revoke execute on function public.zella_callback_attempts_cap_trg() from public, anon, authenticated;
+drop trigger if exists zella_callback_attempts_cap on public.callbacks;
+create trigger zella_callback_attempts_cap before insert or update of max_attempts on public.callbacks
+  for each row execute function public.zella_callback_attempts_cap_trg();
+alter table public.callbacks alter column max_attempts set default 2;
+
+-- the saved values above the ceiling, kept for the rollback (exact restore, DB-4)
+create table if not exists public.zella_call_attempts_cap_backup (
+  kind text not null check (kind in ('automation', 'callback')),
+  id uuid not null,
+  business_id uuid not null,
+  old_max_attempts integer not null,
+  primary key (kind, id)
+);
+alter table public.zella_call_attempts_cap_backup enable row level security;
+revoke all on public.zella_call_attempts_cap_backup from public, anon, authenticated, service_role;
+
+do $$
+declare r record;
+begin
+  -- automations
+  insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
+  select 'automation', a.id, a.business_id, (a.trigger_config ->> 'max_attempts')::int from public.automations a
+   where a.trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(a.trigger_config -> 'max_attempts') = 'number'
+     and (a.trigger_config ->> 'max_attempts')::numeric > 2
+  on conflict (kind, id) do nothing;
+  update public.automations a set trigger_config = jsonb_set(a.trigger_config, '{max_attempts}', '2'::jsonb), updated_at = now()
+    from public.zella_call_attempts_cap_backup k
+   where k.kind = 'automation' and k.id = a.id and (a.trigger_config ->> 'max_attempts') is distinct from '2';
+  -- open callbacks
+  insert into public.zella_call_attempts_cap_backup (kind, id, business_id, old_max_attempts)
+  select 'callback', c.id, c.business_id, c.max_attempts from public.callbacks c
+   where c.max_attempts > 2 and c.status not in ('completed', 'cancelled', 'contacted', 'needs_review')
+  on conflict (kind, id) do nothing;
+  update public.callbacks c set max_attempts = 2, updated_at = now()
+    from public.zella_call_attempts_cap_backup k
+   where k.kind = 'callback' and k.id = c.id and c.max_attempts > 2;
+  -- one audit row per business, written once (DB-13)
+  for r in select k.business_id, count(*) filter (where k.kind = 'automation') as autos, count(*) filter (where k.kind = 'callback') as cbs
+             from public.zella_call_attempts_cap_backup k
+            where not exists (select 1 from public.audit_logs l where l.business_id = k.business_id and l.action = 'automation.call_attempts_capped')
+            group by k.business_id loop
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
+    values (r.business_id, null, 'automation.call_attempts_capped', 'business', r.business_id,
+            jsonb_build_object('max_call_attempts_above', 2, 'automations', r.autos, 'open_callbacks', r.cbs),
+            jsonb_build_object('max_call_attempts', 2, 'rule', 'COM-4', 'decision', 'D-103'));
+  end loop;
+end $$;
+commit;

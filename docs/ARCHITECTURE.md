@@ -863,6 +863,9 @@ It checks, in order:
    - The effective limit is the **lower** of the two.
    - **Where a business's plan sets no value for these contact limits**, these defaults apply:
      - at most 2 call attempts per sequence, each followed by at most one message;
+       The 2 call attempts are enforced for every business (owner decision PL2, 5 Dec 2026, D-103): no screen offers
+       3 tries, a saved or default 3 is kept at 2, and every callback stops after its second attempt
+       (`sql/zella_call_attempts_cap.sql`, built, not applied).
      - one unprompted message per customer per day per business;
      - one after-visit check-in per visit.
    - Replies to the customer are never capped.
@@ -3235,6 +3238,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-53 | ~~Whether n8n workflow failures are emailed to platform admins once email is live, or shown in the dashboard only~~ **Closed 28 Nov 2026 (owner):** the separate migration was dropped; the `workflow_failed` alert rule decides (destination bell keeps it out of email, urgent alerts always email) | owner |
 | D-35 | Whether a business may ever override a resource conflict (default: never) | owner |
 | D-38 | Platform contact-ceiling values (maximum attempts per sequence, unprompted messages per day) that no plan can exceed | owner |
+| D-103 | ~~Missed-call callbacks tried 3 times~~ **Decided 5 Dec 2026 (PL2):** at most 2 call attempts per sequence for every business, now (`COM-4`); the choice of 3 tries is removed, and saved values above 2 are set to 2 with an audit record. Built in `sql/zella_call_attempts_cap.sql`, not applied (§9.3). The rest of the ceiling (D-38) stays open | owner, closed |
 | D-39 | WhatsApp, Instagram and Messenger as messaging channels: in launch scope or later (the current code has Meta workers; not yet a decision) | owner + counsel |
 | D-40 | Push notification service for the installed web app (Web Push directly, or a push provider) | owner |
 | D-56 | Owners choosing their own phone tabs: decided as later work, not now (owner, 25 Nov 2026, §23.1d) | owner |
@@ -3300,6 +3304,7 @@ Knowledge, Automations, Reports, Team, Settings.
 |---|---|---|
 | Plans | Ready plans Core, Nova and Apex from the price list, plus Custom plans for bigger businesses through a request and approval. Every plan includes the CRM. Replaces "every plan is typed by hand" | REQ-BIL-01, §17.1a, `BIL-8` |
 | Changing plan | The business owner changes plan or add-ons in the CRM (app or web); Custom needs approval. Zella Voice admins can also change them from the admin (`billing.manage`, two step sign-in, audited) | REQ-BIL-01 |
+| Callback attempts (5 Dec, D-103) | At most 2 call attempts per sequence for every business (PL2, `COM-4`); the choice of 3 tries is removed; saved values above 2 become 2, recorded in the audit log | §9.3, `COM-4` |
 | Upgrades and downgrades | Upgrade: at once, prorated for the rest of the period, plus the difference between the two setup fees, shown and confirmed first. Downgrade: from the next billing period, no refund | REQ-BIL-01, REQ-BIL-30 |
 | Self sign-up | Businesses can sign themselves up in the app or on the website, alongside team-created businesses. Nothing goes live before identity, plan, payment (once payments are live; while they are off the go live gate doesn't wait for payment, REQ-LC-14, owner 16 Nov 2026) and go live checks. Replaces D-06 | REQ-LC-03, REQ-BIL-29, `BIZ-9` |
 | Free trial | No plan includes a trial. An approver decides, per business, who gets one (any plan; who approves: D-79 row below); it is off unless they turn it on. With a trial the owner adds a card on the setup link, nothing is charged during the trial, and the setup fee and first payment are charged when it ends unless they cancel; without one, the owner pays when finishing setup | REQ-BIL-11, REQ-BIL-12 |

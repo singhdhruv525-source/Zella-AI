@@ -214,6 +214,35 @@ makes waits: nobody approves their own request (R1).
 Rollback: newest first, each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
+## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)
+
+`sql/zella_call_attempts_cap.sql` is built, not applied. It depends only on production (md5 checked). Each step needs
+the owner's approval (`NN-4`):
+
+1. Deploy `owner-provision-business` and the web app from this pull request: they offer 1 or 2 tries for missed-call
+   and new-lead callbacks. An older app that still sends 3 keeps working after step 3 (3 is saved as 2).
+2. Read only, before applying. Three counts, nothing else:
+   ```sql
+   select count(*) as call_automations_above_2 from public.automations
+    where trigger_type in ('missed_call_follow_up', 'new_lead_callback') and jsonb_typeof(trigger_config -> 'max_attempts') = 'number'
+      and (trigger_config ->> 'max_attempts')::numeric > 2;
+   select count(*) as open_callbacks_above_2 from public.callbacks
+    where max_attempts > 2 and status not in ('completed', 'cancelled', 'contacted', 'needs_review');
+   select count(*) as waiting_for_a_third_try from public.callbacks
+    where max_attempts > 2 and attempts >= 2 and auto_call and status in ('scheduled', 'retry_scheduled', 'due');
+   ```
+   The first two are set to 2 by step 3, each recorded for the rollback, with one audit row per business. The third is
+   what step 3 can't stop: those callbacks were already promised a third try, and the claim doesn't read
+   `max_attempts`. Proposed: apply when it is zero (AI callback calls aren't switched on today, so it is expected to
+   be zero), or have staff close those first.
+3. Apply `sql/zella_call_attempts_cap.sql`. Verify: the file's VERIFY lines, and the first two counts above read 0.
+4. Rollback if needed: `sql/rollback/zella_call_attempts_cap_rollback.sql` (refuses on drift, `ROLLBACK_DRIFT`; puts
+   back every lowered value that still reads 2; the audit rows stay).
+
+Industry configuration still holds 3 tries for some industries (`industry_configurations.automation_defaults`, from
+`sql/zella_industry_data.sql`); after step 3 they are saved as 2. Changing that configuration itself is a reviewed
+configuration change (`BIZ-10`), not part of this file.
+
 ## Calendar link guard (owner decision, 4 Dec 2026; pull request #236)
 
 `sql/zella_calendar_link_guard.sql` stops signed in members from setting an appointment's calendar event id or
