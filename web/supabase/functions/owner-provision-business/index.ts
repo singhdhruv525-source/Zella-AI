@@ -877,6 +877,12 @@ async function finishSetup(admin: SupabaseClient, fields: Json, actorId: string)
         await admin.from("business_invitations").update({ status: "failed", last_error: reason, updated_at: iso() })
           .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
       },
+      async unclaim(id, status) {
+        // CodeAnt on #704: only our own claim (still 'sent', no account yet) goes back to the status it had, when the
+        // switch went off between the first check and the email
+        await admin.from("business_invitations").update({ status, updated_at: iso() })
+          .eq("id", id).eq("role", "owner").eq("status", "sent").is("auth_user_id", null);
+      },
       async recordSent(id, userId) {
         const { data: rows, error: sentError } = await admin.from("business_invitations").update({
           auth_user_id: userId, invited_at: iso(), expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
@@ -2872,6 +2878,16 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
     // Re-open it so the guarded write below applies (keeping the lease); a cancel in between still wins.
     await admin.from("business_invitations").update({ status: "pending", updated_at: lease })
       .eq("id", invitation.id).eq("status", "sent");
+  }
+
+  // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). Turned off
+  // meanwhile, or unreadable: the claim is given back (status and updated_at as they were, only while the lease is
+  // still this request's) and nothing is emailed. Off after this point can't recall an email Auth already has.
+  const last = await askEmailGate(() => inviteEmailGate(admin, invitation.id, actorId));
+  if (last !== "live") {
+    await moveOwnerInvitation(admin, invitation.id, { status: invitation.status, updated_at: inv.updated_at ?? null }, lease);
+    if (last === "unknown") throw new InputError(EMAIL_SWITCH_UNKNOWN, 503);
+    return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
   }
 
   const now = new Date().toISOString();

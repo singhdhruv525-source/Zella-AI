@@ -38,6 +38,7 @@ function world(status: string, opts: { sendFails?: boolean; extra?: Partial<Fini
     claim: (_id) => { const ok = ["pending", "failed", "expired"].includes(st.inv.status); if (ok) st.inv.status = "sent"; return Promise.resolve(ok); },
     sendInvite: async () => { st.emails++; await new Promise((r) => setTimeout(r, 5)); return opts.sendFails ? { error: "smtp down" } : { userId: "u1" }; },
     release: (_id, _r) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = "failed"; return Promise.resolve(); },
+    unclaim: (_id, back) => { if (st.inv.status === "sent" && !st.inv.auth_user_id) st.inv.status = back; return Promise.resolve(); },
     recordSent: (_id, uid) => { st.inv.auth_user_id = uid; return Promise.resolve(null); },
     activate: () => { st.activated++; return Promise.resolve(); },
     emailGate: () => Promise.resolve({ live: true }),
@@ -190,14 +191,16 @@ Deno.test("D-145: a switch that can't be read sends nothing and changes nothing 
   }
 });
 
-Deno.test("D-145: emails on: the gate is asked once, before the claim, and the email goes out as before", async () => {
+// D-145, and CodeAnt on #704: before the claim, and once more right before the email (the dispatch boundary)
+Deno.test("D-145: emails on: the gate is asked before the claim and again before the email, which goes out as before", async () => {
   const order: string[] = [];
   const w = world("pending", { extra: {
     emailGate: () => { order.push("gate"); return Promise.resolve({ live: true }); },
     claim: () => { order.push("claim"); w.st.inv.status = "sent"; return Promise.resolve(true); },
+    sendInvite: () => { order.push("email"); w.st.emails++; return Promise.resolve({ userId: "u1" }); },
   } });
   const r = await finishSetupWith(w.deps);
-  assertEquals([r.completed, r.invitationStatus, w.st.emails, order], [true, "sent", 1, ["gate", "claim"]]);
+  assertEquals([r.completed, r.invitationStatus, w.st.emails, order], [true, "sent", 1, ["gate", "claim", "gate", "email"]]);
 });
 
 Deno.test("D-145: nothing to send (sent or accepted): the switch isn't asked", async () => {
@@ -219,4 +222,27 @@ Deno.test("askEmailGate: only a boolean live answer counts", async () => {
 // UX writer S6 on #704: active voice, the same facts (BRD-2)
 Deno.test("switch can't be checked: the words say nothing was emailed or changed", () => {
   assertEquals(EMAIL_SWITCH_UNKNOWN, "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.");
+});
+
+// CodeAnt on #704 (P1): the switch once more right before the owner's email is handed to Auth (the dispatch boundary).
+// Turned off after the first check: the claim is given back (the invitation as it was), nothing is emailed, and the
+// finish goes on as with emails off; unreadable there: the claim is given back and nothing is sent (fails closed)
+Deno.test("switched off between the first check and the email: claim given back, nothing sent, finished as emails off", async () => {
+  let asks = 0;
+  const w = world("pending", { extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks === 1 }); } } });
+  const r = await finishSetupWith(w.deps);
+  assertEquals([r.completed, r.invitationStatus, (r as { emailsOff?: boolean }).emailsOff], [true, "pending", true]);
+  assertEquals([asks, w.st.emails, w.st.inv.status, w.st.activated], [2, 0, "pending", 1]);
+  const f = world("failed", { extra: { emailGate: () => { asks++; return Promise.resolve({ live: asks % 2 === 1 }); } } });
+  asks = 0;
+  const rf = await finishSetupWith(f.deps);
+  assertEquals([rf.invitationStatus, f.st.emails, f.st.inv.status], ["failed", 0, "failed"]);
+});
+
+Deno.test("the switch can't be read at the final check: claim given back, nothing sent", async () => {
+  let asks = 0;
+  const w = world("pending", { extra: { emailGate: () => { asks++; return asks === 1 ? Promise.resolve({ live: true }) : Promise.reject(new Error("down")); } } });
+  let code = 0;
+  try { await finishSetupWith(w.deps); } catch (e) { code = (e as { status?: number }).status ?? -1; }
+  assertEquals([code, w.st.emails, w.st.inv.status, w.st.activated], [503, 0, "pending", 0]);
 });
