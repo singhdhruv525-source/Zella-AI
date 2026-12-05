@@ -208,13 +208,14 @@ Not found (no record anywhere).
 | [D-187](#d-187) | 5 Dec 2026 | Decided | "Send again" while invitation emails are off | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-188](#d-188) | 5 Dec 2026 | Decided | No backlog feature for invitations saved before launch | nothing to build |
 | [D-189](#d-189) | 5 Dec 2026 | Decided | CodeAnt's chat answer counts as its final review | working process |
-| [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet |
+| [D-190](#d-190) | 5 Dec 2026 | Decided | No automatic refunds; retention first, owner processes every refund | not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live |
 | [D-191](#d-191) | 5 Dec 2026 | Decided | AI model names in old migrations stay as history | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 | [D-192](#d-192) | 5 Dec 2026 | Decided | A staff reschedule gives the AI a new callback sequence | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
 | [D-193](#d-193) | 5 Dec 2026 | Decided | Export file purge stays off until go-live | [#700](https://github.com/singhdhruv525-source/Zella-AI/pull/700) (open) |
 | [D-194](#d-194) | 5 Dec 2026 | Decided | A PR is done only when CodeAnt finds no issues | working process |
 | [D-195](#d-195) | 5 Dec 2026 | Decided | D-103's data change also stops AI calls on used-up callbacks | [#286](https://github.com/singhdhruv525-source/Zella-AI/pull/286) (open) |
 | [D-196](#d-196) | 5 Dec 2026 | Decided | A cancelled business's automatic export: the link alone is enough | being built (D-170) |
+| [D-197](#d-197) | 5 Dec 2026 | Decided | Keep the D4 final notice; retire only D5 | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
 
 ## Each decision
 
@@ -976,7 +977,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-190
 
-**No automatic refunds; retention first, owner processes every refund.** No refund is ever made automatically. When a business wants a refund (for example after paying an early bill and then cancelling), Zella Voice first calls the business and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund, including G-08's automatic 24-hour refunds; the 24-hour pack refund window (4 Dec 2026) still decides whether a pack is refundable, not who refunds it. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet)_ Owner's words: "in this case we will call the buissenss and first retention will be done every refund will be processed from zella voice owner end from the dashbord" (5 Dec 2026).
+**No automatic refunds; retention first, owner processes every refund.** No refund is ever made automatically. When a business wants a refund (for example after paying an early bill and then cancelling), Zella Voice first calls the business and tries to keep it, and every refund is processed by a Zella Voice owner from the admin dashboard. Supersedes any automatic refund, including G-08's automatic 24-hour refunds; the 24-hour pack refund window (4 Dec 2026) still decides whether a pack is refundable, not who refunds it. _(5 Dec 2026; Decided; rules: BIL-1, BIL-3, SEC-18; not built yet; the built `zella_extra_line_refund_late` still refunds a late extra-line payment on its own and must change before payments go live)_ Owner's words: "in this case we will call the buissenss and first retention will be done every refund will be processed from zella voice owner end from the dashbord" (5 Dec 2026).
 
 ### D-191
 
@@ -1001,6 +1002,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-196
 
 **A cancelled business's automatic export: the link alone is enough.** For a cancelled business's automatic final export (D-176), the link alone is enough: the owner gets no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, with each download audited (D-92). D-175's code applies only to an owner's own export request. _(5 Dec 2026; Decided; rules: PRV-3, SEC-16, SEC-20; being built (D-170))_
+
+### D-197
+
+**Keep the D4 final notice; retire only D5.** The D4 final notice email and its text message stay. They go out the day before Stripe's last automatic card retry, and only when automatic payment is on. Only D5 is retired. _(5 Dec 2026; Decided; rules: BIL-6, COM-3, PRV-6; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
 
 ## Needs a number or conflicts
 

@@ -2370,7 +2370,9 @@ proration time → the **business owner** confirms the exact amount in the busin
 through its own go-live; its metered days start at go-live, LO5). A failed card or bank check changes nothing and says
 why (`PAYMENT_FAILED`, `PAYMENT_NEEDS_ACTION`); the owner retries the same invoice or cancels it. A line not paid within
 7 days (the owner's default) is cancelled `NOT_PAID`, its invoice voided and the owners emailed; a payment that still
-arrives is refunded automatically and alerted. Closing a location or releasing a number ends the line at the period
+arrives is alerted and never refunded automatically: a Zella Voice owner processes any refund from the admin
+dashboard (D-190). The built `zella_extra_line_refund_late` still refunds it on its own and must change before payments go
+live. Closing a location or releasing a number ends the line at the period
 end (no mid-period refund); a paused location still bills (AA18). Later monthly bills follow the account's grace policy
 (BIL-6), nothing separate. The owner's money rules of 3 Dec 2026 (R1 to R8; built, not applied,
 `sql/zella_extra_line_money_rules.sql`, `sql/zella_extra_number_capacity.sql`; details in §6.6a of
@@ -3546,6 +3548,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-194 | A pull request is done only when CodeAnt's latest answer after the last push finds no issues: every P1 and P2 is fixed, or answered with a verified reason, before merge, with no follow-up list. | process, `REL-4` |
 | D-195 | The owner's 5 Dec data-change approval for D-103 (`DB-5`) also covers turning automatic AI calls off on open callbacks that have used all their attempts; a callback whose final attempt is in progress keeps its calls; applying the file still needs the owner's approval of the deploy step (`NN-4`). | §12, `COM-4` |
 | D-196 | For a cancelled business's automatic final export, the link alone is enough: no fresh two step code. The link opens the Zella Voice page with one "Download your export" button, valid 7 days, for one business and one export, stored as a hash, each download audited (D-92). | §10.20, §20 |
+| D-197 | The D4 final notice email and its text message stay: they go out the day before Stripe's last automatic card retry, only when automatic payment is on. Only D5 is retired. | §17, `BIL-6` |
 
 ### 23.3 Rulebook alignment
 
