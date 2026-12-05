@@ -352,6 +352,11 @@ export function startFakeStripe(opts: { port?: number; livemode?: boolean } = {}
           if (!["charge_automatically", "send_invoice"].includes(b.collection_method)) return err(400, "invalid_request_error", "Invalid collection_method", "parameter_invalid_string");
           if (b.collection_method === "send_invoice" && b.due_date === undefined && b.days_until_due === undefined) return err(400, "invalid_request_error", "due_date or days_until_due is required with send_invoice", "parameter_missing");
         }
+        // Stripe's create-invoice contract: due_date and days_until_due are valid only with collection_method=send_invoice
+        // (it defaults to charge_automatically; stripe-node 23.2.0 InvoiceCreateParams, OpenAPI v2602)
+        if ((b.due_date !== undefined || b.days_until_due !== undefined) && b.collection_method !== "send_invoice") {
+          return err(400, "invalid_request_error", "due_date and days_until_due are only valid with collection_method send_invoice", "parameter_unknown");
+        }
         const inv = newInvoice(b.customer, null, "manual", [], { start: clock, end: clock });
         inv.metadata = metadata; inv.auto_advance = b.auto_advance === "true";
         if (b.collection_method) inv.collection_method = b.collection_method;
