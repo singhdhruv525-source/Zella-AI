@@ -44,7 +44,8 @@
 -- and the scheduled purge of rows older than 7 years (PRV-4; the append only trigger already allows that delete, the
 -- retention job adds it).
 -- DEPENDS ON: zella_platform_alert (sql/zella_alert_rules.sql), zella_mfa_satisfied (sql/zella_admin_mfa.sql).
--- VERSION GUARD (DB-3): each object must be absent or exactly this file's version, otherwise VERSION_MISMATCH.
+-- VERSION GUARD (DB-3): each object must be absent or exactly this file's version (a function: its definition and who
+-- may execute it; the table: the whole-table fingerprint), otherwise VERSION_MISMATCH.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
 -- WHO CAN DO WHAT AFTER: only the server (service_role) runs the functions and reads the table; anon and signed in
 -- people can do neither (a guard trigger on a member's write calls the refuse helper as its definer owner).
@@ -70,12 +71,15 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122'),
-      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
-      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a'),
-      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
-    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
-      raise exception 'VERSION_MISMATCH: % is not a version this file was written for', f.sig;
+      -- each function's definition and who may execute it (an added grant changes who may call a definer, SEC-6)
+      ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants) loop
+    if to_regprocedure(f.sig) is not null and (md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want
+        or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(f.sig), 'execute'), ',' order by r)
+              from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> f.grants) then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (definition or grants)', f.sig;
     end if;
   end loop;
   if to_regclass('public.tenant_mismatches') is not null then

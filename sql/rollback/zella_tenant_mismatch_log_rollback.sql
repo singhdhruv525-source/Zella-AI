@@ -6,7 +6,8 @@
 -- that lock, then stops (LOCK_BUSY).
 -- To discard them anyway, the owner first exports them, then runs this with
 --   set zella.discard_tenant_mismatches = 'yes';   (in the same session, before this file)
--- Refuses on drift (ROLLBACK_DRIFT): an object that is not this file's version is never dropped, the table included
+-- Refuses on drift (ROLLBACK_DRIFT): an object that is not this file's version is never dropped (a function: its
+-- definition and who may execute it), the table included
 -- (its columns with types, not null and defaults, constraints, indexes, policies, grants, its append only trigger and
 -- its row security). Safe to run twice.
 -- Callers (G1, G3, G6 functions and adapters) must be rolled back first: the file refuses while another function's
@@ -23,12 +24,15 @@ do $$
 declare f record; n bigint; users text;
 begin
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122'),
-      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
-      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a'),
-      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
-    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
-      raise exception 'ROLLBACK_DRIFT: % is not the version this migration installed', f.sig;
+      -- each function's definition and who may execute it (an added grant changes who may call a definer, SEC-6)
+      ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
+      ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants) loop
+    if to_regprocedure(f.sig) is not null and (md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want
+        or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(f.sig), 'execute'), ',' order by r)
+              from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> f.grants) then
+      raise exception 'ROLLBACK_DRIFT: % is not the version this migration installed (definition or grants)', f.sig;
     end if;
   end loop;
   select string_agg(p.oid::regprocedure::text, ', ') into users from pg_proc p

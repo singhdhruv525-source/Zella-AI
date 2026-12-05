@@ -648,7 +648,7 @@ and `zella_tenant_mismatch_clean(jsonb)`. It changes no existing function or tab
 that calls these functions (the tenant isolation groups G1, G3 and G6 that adopt it). Each step needs the owner's
 approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
 
-1. Read only, before applying: the check below must answer `t|t|t` (the dependencies are there, and nothing of this
+1. Read only, before applying: the check below must answer `t|t|t|t` (the dependencies are there, and nothing of this
    file exists yet or it is this file's version; the file checks the same itself and stops with `VERSION_MISMATCH`).
 
    <!-- tenant-mismatch-log-check -->
@@ -667,7 +667,16 @@ approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
                       from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) x),
                    (select string_agg(tgname || ':' || tgenabled::text || ':' || tgtype::text || ':' || tgfoid::regprocedure::text, ',' order by tgname)
                       from pg_trigger where tgrelid = to_regclass('public.tenant_mismatches') and not tgisinternal),
-                   (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) = '8a35c7e22aa9aaa637e18ea94aed59cb';
+                   (select relrowsecurity::text || relforcerowsecurity::text from pg_class where oid = to_regclass('public.tenant_mismatches')))) = '8a35c7e22aa9aaa637e18ea94aed59cb',
+          -- each of the four functions absent, or this file's definition with this file's grants
+          not exists (select 1 from (values
+              ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_refuse_tenant_mismatch(jsonb)', '9ab084906168b11eabba64577148c18a', 'anon:false,authenticated:false,public:false,service_role:true'),
+              ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891', 'anon:false,authenticated:false,public:false,service_role:false')) v(sig, want, grants)
+            where to_regprocedure(sig) is not null and (md5(pg_get_functiondef(to_regprocedure(sig))) <> want
+              or (select string_agg(r || ':' || has_function_privilege(r, to_regprocedure(sig), 'execute'), ',' order by r)
+                    from unnest(array['anon', 'authenticated', 'public', 'service_role']) r) <> grants));
    ```
 2. Apply `sql/zella_tenant_mismatch_log.sql` (read committed; it takes the schema change lock). Nothing else waits:
    the new table is empty and nothing calls the functions yet. Verify:

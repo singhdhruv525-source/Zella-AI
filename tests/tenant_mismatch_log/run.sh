@@ -70,7 +70,8 @@ ok "the file refuses a function or table that is not its version and changes not
 "${P[@]}" -f "$MIG" > /dev/null 2>&1; after=$(state)
 "${P[@]}" -f "$MIG" > /dev/null 2>&1
 [ "$(state)" = "$after" ] || fail "the second run changed something"
-ok "the file applies twice with the same result"
+[ "$("${P[@]}" -c "$check")" = "t|t|t|t" ] || fail "the pre-apply check does not accept the applied file: $("${P[@]}" -c "$check")"
+ok "the file applies twice with the same result, and the DEPLOY_ORDER pre-apply check accepts it (t|t|t|t)"
 
 out=$("${P[@]}" -f "$HERE/cases.sql" 2>&1) || fail "cases: $out"
 echo "$out" | grep '^PASS' | sed 's/^/  /'; pass=$((pass + $(echo "$out" | grep -c '^PASS')))
@@ -90,7 +91,21 @@ if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then
 [[ "$out" == *ROLLBACK_DRIFT* ]] || fail "rollback drift refusal: $out"
 "${P[@]}" -c "alter function public.zella_tenant_mismatch_clean(jsonb) stable" > /dev/null
 [ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
-ok "the rollback refuses a drifted function and changes nothing (ROLLBACK_DRIFT)"
+# a grant change is drift too: an added EXECUTE grant changes who may call a security definer function (SEC-6). The
+# rollback refuses and keeps the function; a second apply refuses as well (VERSION_MISMATCH), nothing changed.
+for g in "zella_record_tenant_mismatch(jsonb) to authenticated" "zella_refuse_tenant_mismatch(jsonb) to anon" \
+         "zella_tenant_mismatch_clean(jsonb) to public" "zella_tenant_mismatches_append_only() to service_role"; do
+  fn=${g% to *}; role=${g##* to }
+  "${P[@]}" -c "grant execute on function public.$fn to $role" > /dev/null
+  if out=$(PGOPTIONS='-c zella.discard_tenant_mismatches=yes' rollback 2>&1); then fail "the rollback dropped $fn after a grant change"; fi
+  [[ "$out" == *ROLLBACK_DRIFT* ]] && [ -n "$("${P[@]}" -c "select to_regprocedure('public.$fn')")" ] || fail "grant drift rollback ($g): $out"
+  if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a grant change ($g)"; fi
+  [[ "$out" == *VERSION_MISMATCH* ]] || fail "grant drift apply ($g): $out"
+  [ "$("${P[@]}" -c "$check" | cut -d'|' -f4)" = f ] || fail "the pre-apply check passed a grant change ($g)"
+  "${P[@]}" -c "revoke execute on function public.$fn from $role" > /dev/null
+done
+[ "$(state)" = "$after" ] || fail "could not restore after the grant drift checks"
+ok "the rollback refuses a drifted function or function grant, and a second apply refuses a grant change too; nothing changes (ROLLBACK_DRIFT, VERSION_MISMATCH)"
 
 # a changed table (a column, a constraint, an index, a policy, a grant, its append only trigger or its row security)
 # is never dropped by the rollback
