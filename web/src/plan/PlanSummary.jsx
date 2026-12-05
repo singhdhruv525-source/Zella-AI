@@ -57,6 +57,13 @@ function Profit({ m }) {
         {Number.isFinite(m.pct) ? <span>Estimated margin <strong>{m.pct}%</strong></span> : <span className="ps-small is-flush">{m.note}</span>}
       </div>
       {Number.isFinite(m.pct) && m.note && <p className="ps-small">{m.note}</p>}
+      {/* the server's own monthly figures (REQ-BIL-55), only when it sent them */}
+      {Number.isFinite(m.pct) && (m.cost || m.revenue) && (
+        <dl className="ps-rows">
+          {m.revenue && <div className="ps-r"><dt>Estimated monthly revenue</dt><dd>{m.revenue}</dd></div>}
+          {m.cost && <div className="ps-r"><dt>Estimated monthly cost</dt><dd>{m.cost}</dd></div>}
+        </dl>
+      )}
       {/* only a target the database sent; never a number of our own */}
       {Number.isFinite(m.pct) && Number.isFinite(m.target) && <p className="ps-small">{`Target margin: ${m.target}%`}</p>}
     </div>

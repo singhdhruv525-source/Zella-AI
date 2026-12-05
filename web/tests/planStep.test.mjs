@@ -208,7 +208,9 @@ test("save results: saved, duplicate and pending_approval each say what happened
 test("Core, Nova and Apex send only their choices; the server fills in the prices", () => {
   const p = readySavePayload({ tier: "nova", interval: "yearly", languages: ["es", "en"], trial: false }, readPlanInfo(RAW).options);
   // the choices, plus the two prices the card showed so a changed list is refused (PRICE_LOCKED); never limits
-  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
+  // and the price list version shown (CodeRabbit review 6201866631): a list that changed only allowances is refused too
+  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "catalog_version", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
+  assert.equal(p.catalog_version, "v11");
   assert.deepEqual(p.languages, ["en", "es"]);
   assert.equal("minutes" in p, false);
 });
@@ -385,7 +387,9 @@ test("R1 the trial lines name no date and no today: $0 when the owner signs up, 
 test("R2 a ready plan also sends the prices the card showed, so a changed price list is refused, and PRICE_LOCKED reads as a changed list", () => {
   const o = readPlanInfo(RAW).options;
   const p = readySavePayload({ tier: "nova", interval: "yearly", languages: ["en"], trial: false }, o);
-  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
+  // and the price list version shown (CodeRabbit review 6201866631)
+  assert.deepEqual(Object.keys(p).sort(), ["billing_interval", "catalog_version", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"]);
+  assert.equal(p.catalog_version, "v11");
   assert.equal(p.price_cents, 499000);
   assert.equal(p.setup_fee_cents, 34900);
   const v = refusalView({ message: "PRICE_LOCKED", code: "P0001", details: '["price_cents"]' });
@@ -700,4 +704,130 @@ test("the plan step's spacing uses tokens: no raw gap, padding or margin in px",
     .filter(([, , v]) => /(?<![\w.-])[1-9]\d*(\.\d+)?px/.test(v.replace(/var\([^)]*\)/g, "")) && !/-11px/.test(v))
     .map(([m]) => m.trim());
   assert.deepEqual(raw, []);
+});
+
+// ---------- CodeRabbit review 6201866631 on PR #227 (efae0b5e) ----------
+import { limitLines, pendingNotice, approvedTermsChanged, bodyKey } from "../src/plan/planModel.js";
+
+// Major: a retried discount request (lost answer, same key) or an "unchanged" one that still waits keeps the waiting
+// words and the percent typed; "saved" words only when the answer shows that discount in force (UX-2)
+test("a discount retry or an unchanged answer that still waits for approval is never called saved", () => {
+  const prices = (bp) => ({ discount: bp ? { percent_bp: bp } : null });
+  for (const result of ["duplicate", "unchanged"]) {
+    const w = discountSaveWords({ result, percent_bp: 500, approval: { id: "a1", status: "pending" }, prices: prices(0) });
+    assert.equal(w.waiting, true, result);
+    assert.match(w.text, /^Waiting for approval\./);
+  }
+  // in force: the saved words, as before
+  assert.equal(discountSaveWords({ result: "duplicate", percent_bp: 500, approval: { id: "a1", status: "approved" }, prices: prices(500) }).text, "That discount was already saved.");
+  // declined, withdrawn or expired: said so, never saved
+  for (const status of ["declined", "withdrawn", "expired"]) {
+    const w = discountSaveWords({ result: "duplicate", percent_bp: 500, approval: { id: "a1", status }, prices: prices(0) });
+    assert.equal(w.waiting, false);
+    assert.doesNotMatch(w.text, /saved|already set/, status);
+    assert.match(w.text, new RegExp(status));
+  }
+  // an older server that sends no approval: a percent that isn't the one in force is never called saved
+  const old = discountSaveWords({ result: "duplicate", percent_bp: 500, prices: prices(0) });
+  assert.doesNotMatch(old.text, /saved/);
+  // removing a discount (0%): in force at once, said so
+  assert.equal(discountSaveWords({ result: "saved", percent_bp: 0, approval: null, prices: prices(0) }).text, "Discount saved.");
+});
+
+// Major: a plan shown read only (Stripe, no permission) is the plan in force: its saved prices, never today's list
+test("a read only summary shows the saved plan's prices, not the current price list's", () => {
+  const now = structuredClone(OPTIONS); now.plans[1].monthly.price_cents = 52900;
+  const options = readPlanInfo({ ...RAW, options: now }).options;
+  const saved = { tier: "nova", billing_interval: "monthly", price_cents: 49900, setup_fee_cents: 34900 };
+  const s = summaryView({ options, tier: "nova", interval: "monthly", languages: ["en"], savedValues: saved });
+  assert.equal(s.amounts.planFee, 49900);
+  assert.equal(s.total.lines[0], "Setup fee plus first month. Renews at $499.00/month.");
+  // the discount is worked out on that same saved fee
+  const d = { bp: 1000, minor: 4990, list: 49900, matches: true };
+  assert.equal(summaryView({ options, tier: "nova", interval: "monthly", languages: ["en"], savedValues: saved, discount: d }).amounts.after, 44910);
+  // editable: the price list's price
+  assert.equal(summaryView({ options, tier: "nova", interval: "monthly", languages: ["en"] }).amounts.planFee, 52900);
+});
+
+// Major: an approved Custom request followed by a saved Core plan is history: Custom is a new request again
+test("a historic Custom approval is not the plan in force", () => {
+  const approved = { id: "r", status: "approved", decided_at: "2026-12-04T19:15:00Z" };
+  assert.equal(customStatusView({ customRequest: approved, plan: { tier: "core" } }).status, "draft");
+  assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: customStatusView({ customRequest: approved, plan: { tier: "core" } }).status }).kind, "send");
+  // the Custom plan in force: Approved, Continue
+  assert.equal(customStatusView({ customRequest: approved, plan: { tier: "custom" } }).status, "approved");
+  assert.equal(primaryAction({ phase: "ready", tier: "custom", customStatus: "approved", hasPlan: true }).kind, "continue");
+});
+
+// Major: approved Custom terms are tied to their billing, languages and trial; another choice is a new request
+test("approved Custom terms changed in billing, languages or trial are a new request, never the approved total", () => {
+  const v = { billing_interval: "monthly", languages: ["en"], trial_enabled: false, price_cents: 290000, setup_fee_cents: 199900 };
+  assert.equal(approvedTermsChanged(v, { interval: "monthly", languages: ["en"], trial: false }), false);
+  assert.equal(approvedTermsChanged(v, { interval: "yearly", languages: ["en"], trial: false }), true);
+  assert.equal(approvedTermsChanged(v, { interval: "monthly", languages: ["en", "es"], trial: false }), true);
+  assert.equal(approvedTermsChanged(v, { interval: "monthly", languages: ["en"], trial: true }), true);
+  assert.equal(approvedTermsChanged(null, { interval: "yearly", languages: ["en"], trial: false }), false);
+  // the approved summary names the saved billing, never the one selected
+  const s = summaryView({ options: readPlanInfo(RAW).options, tier: "custom", interval: "yearly", languages: ["en"], customStatus: "approved", customValues: v });
+  assert.equal(s.title, "Custom, billed monthly");
+  assert.equal(s.rows[0].value, "$2,900.00/month");
+});
+
+// Major: Core, Nova and Apex send the price list version the admin reviewed, so a list that changed only allowances is
+// refused (PRICE_LOCKED) instead of saving terms that weren't shown
+test("a ready plan save names the price list version shown", () => {
+  const p = readySavePayload({ tier: "core", interval: "monthly", languages: ["en"], trial: false }, readPlanInfo(RAW).options);
+  assert.equal(p.catalog_version, "v11");
+  assert.equal(readySavePayload({ tier: "core", interval: "monthly", languages: ["en"], trial: false }, null).catalog_version, undefined);
+});
+
+// Major: a waiting Custom request stays visible while a standard plan is in force
+test("a waiting Custom request is named while another plan is in force", () => {
+  const info = { plan: { tier: "nova" }, pending: { id: "r", requested_at: "2026-12-04T15:42:00Z" } };
+  const n = pendingNotice(info, "nova");
+  assert.match(n.title, /A Custom request is waiting for approval\./);
+  assert.match(n.text, /^Sent on Dec 4, 2026 at \d+:42 [AP]M\. Nova stays this business's plan until an approver decides\./);
+  assert.equal(pendingNotice(info, "custom"), null, "the Custom form shows it");
+  assert.equal(pendingNotice({ plan: { tier: "nova" }, pending: null }, "nova"), null);
+  assert.equal(pendingNotice({ plan: null, pending: info.pending }, "nova").title, "A Custom request is waiting for approval.");
+});
+
+// Major: losing edit access starts the step again from the server (the draft and its trial dropped), while an ordinary
+// editable refresh keeps the same key
+test("the step body starts again when edit access is lost, and only then", () => {
+  const editable = { plan: { version: 2 }, customRequest: null, readOnlyReason: null };
+  assert.equal(bodyKey(editable), bodyKey({ ...editable }));
+  assert.notEqual(bodyKey(editable), bodyKey({ ...editable, readOnlyReason: "stripe_managed" }));
+});
+
+// Minor: limits the price list publishes beyond the evaluator's values (concurrent calls, CRM contacts); unlimited is a
+// word, a limit not set is left out
+test("published limits: unlimited is a word, absent is left out, zero is zero", () => {
+  assert.deepEqual(limitLines({ crm_contacts: 1000 }).at(-1), [["b", "1,000"], ["t", " CRM contacts"]]);
+  assert.deepEqual(limitLines({ crm_contacts: "unlimited" }).at(-1), [["b", "Unlimited"], ["t", " CRM contacts"]]);
+  assert.deepEqual(limitLines({}), []);
+  const o = structuredClone(OPTIONS);
+  o.plans[0].monthly.concurrent_calls = 2; o.plans[1].monthly.concurrent_calls = 5; o.plans[2].monthly.custom_fields = "unlimited"; o.plans[0].monthly.custom_fields = 0;
+  const c = compareRows(readPlanInfo({ ...RAW, options: o }).options, "monthly");
+  assert.deepEqual(c.rows.find((r) => r.label === "Calls at the same time").cells, ["2", "5", "", ""]);
+  assert.deepEqual(c.rows.find((r) => r.label === "Custom fields").cells, ["0", "", "Unlimited", ""]);
+});
+
+// Minor: the owner's profit check keeps the server's monthly cost and revenue (REQ-BIL-55); none when not sent
+test("the profit check carries the monthly cost and revenue the server sent", () => {
+  const m = marginView({ ok: true, estimate: { margin_percent: 68, costs_complete: true, monthly_cost_cents: 15000, monthly_revenue_cents: 49900 } }, { current: true, target: 60 });
+  assert.equal(m.cost, "$150.00");
+  assert.equal(m.revenue, "$499.00");
+  const none = marginView({ ok: true, estimate: { margin_percent: 68, costs_complete: true } }, { current: true, target: 60 });
+  assert.equal(none.cost, null);
+  assert.equal(none.revenue, null);
+  assert.equal(marginView({ ok: true, costs_visible: false }, { current: true }), null);
+});
+
+test("the step's wiring for the review round: warning dialog per code, focus in forced colors, the bar's safe area", () => {
+  const s = src("PlanStep.jsx");
+  assert.match(s, /<WarningDialog key=\{dialog\.code\}/);
+  const c = css().replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(c, /@media \(forced-colors: active\) \{[^}]*\.ps :focus-visible \{[^}]*outline:/);
+  assert.match(c, /scroll-margin-bottom: calc\([^;]*env\(safe-area-inset-bottom\)/);
 });

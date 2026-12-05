@@ -22,16 +22,23 @@ export function ReplaceDialog({ sent, checking = false, busy, onKeep, onReplace 
   );
 }
 
-// saving Core, Nova or Apex withdraws the Custom request that is waiting (the server does it, audited): asked first
-export function WithdrawDialog({ plan, busy, onKeep, onSave }) {
+// saving Core, Nova or Apex withdraws the Custom request that is waiting (the server does it, audited): asked first.
+// It names the request it withdraws (when it was sent) and the plan it saves, both held by the dialog itself; while the
+// server's newer request is read (checking), saving waits (CodeRabbit on #227)
+export function WithdrawDialog({ plan, sent = "", checking = false, busy, onKeep, onSave }) {
   return (
     <Popup size="dialog" tint="calm" icon="swap_horiz" role="alertdialog" title="Withdraw the waiting Custom request?" busy={busy} scrimCloses={false} onClose={onKeep}
       footer={<>
         <button type="button" className="zp-btn ghost" data-safe disabled={busy} onClick={onKeep}>Keep the waiting request</button>
         <span className="zp-sp" />
-        <button type="button" className="zp-btn" disabled={busy} onClick={onSave}>{busy ? <Saving /> : `Save ${plan} and withdraw it`}</button>
+        <button type="button" className="zp-btn" disabled={busy || checking} onClick={onSave}>{busy ? <Saving /> : `Save ${plan} and withdraw it`}</button>
       </>}>
-      <p className="zp-p">This withdraws the Custom request waiting for approval. Nothing has been saved yet.</p>
+      {checking ? <p className="zp-p" role="status">Another Custom request is now waiting. Checking which one before anything is saved…</p> : (
+        <>
+          <p className="zp-p">This withdraws the Custom request waiting for approval. Nothing has been saved yet.</p>
+          {sent && <p className="zp-p">The request was sent on {sent}. It stays in the record as withdrawn.</p>}
+        </>
+      )}
     </Popup>
   );
 }

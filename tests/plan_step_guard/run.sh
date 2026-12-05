@@ -494,6 +494,74 @@ minusers 10
   && [ "$(q "select has_function_privilege('anon', 'public.zella_admin_custom_plan_decide(uuid,text,text,text)', 'execute')::text || has_function_privilege('authenticated', 'public.zella_admin_custom_plan_decide(uuid,text,text,text)', 'execute')::text")" = falsetrue ] \
   && ok "decide with a reason (four arguments) next to the three-argument call: signed-in admins only, never anon" || bad "decide signatures or grants"
 
+# ---------------------------------------------------------------------------------------------------------------
+# 11. CodeRabbit review 6201866631 on PR #227
+# ---------------------------------------------------------------------------------------------------------------
+# approval checks the business's size NOW: RR was asked with 10 active members (meets the minimum, no reason); the
+# members have since left, so approving it needs a written reason. The request's values stay as they were
+RR_ID=$(echo "$RR" | jq -r .request_id)
+RR_VALS=$(q "select plan_values::text from public.custom_plan_requests where id = '$RR_ID'")
+q "update public.business_members set status = 'suspended' where business_id = '$BR'" > /dev/null
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RR_ID','approve',null)")" = CUSTOM_REASON_REQUIRED ] \
+  && [ "$(q "select status from public.custom_plan_requests where id = '$RR_ID'")" = pending ] && [ "$(q "select count(*) from public.business_plans where business_id = '$BR'")" = 0 ] \
+  && ok "approval uses the business's size today: members left since the request, so a reason is required (nothing saved)" || bad "approval used the size saved with the request"
+DR=$(as 1 "select public.zella_admin_custom_plan_decide('$RR_ID','approve',null,'Fake: the team is rehiring next month')")
+[ "$(echo "$DR" | jq -r '[.status, .reason_saved] | join(",")')" = "approved,true" ] && [ "$(q "select plan_values::text from public.custom_plan_requests where id = '$RR_ID'")" = "$RR_VALS" ] \
+  && ok "with the approver's reason it is approved, and the request's stored values are unchanged" || bad "approve with reason after size change: $DR"
+BRD=$(mk 'Test Step Decline Now')
+RRD=$(as 3 "select public.zella_admin_plan_save('$BRD', '$SMALL', '{\"custom_below_minimum\": \"Fake: a long-standing partner deal\"}', 'key-rdec-0001') ->> 'request_id'")
+[ "$(as 1 "select public.zella_admin_custom_plan_decide('$RRD','decline','Fake: no') ->> 'status'")" = declined ] && ok "declining stays open whatever the size" || bad "decline after size check"
+
+# a discount retry (the same key) or an unchanged entry names the approval of the discount it refers to: waiting
+# stays waiting, never "saved" (the screen keeps the waiting words)
+D7=$(as 3 "select public.zella_admin_plan_discount_set('$BE', 700, 'key-disc-0007')")
+D7R=$(as 3 "select public.zella_admin_plan_discount_set('$BE', 700, 'key-disc-0007')")
+D7U=$(as 3 "select public.zella_admin_plan_discount_set('$BE', 700, 'key-disc-0008')")
+[ "$(echo "$D7" | jq -r .approval.status)/$(echo "$D7R" | jq -r '[.result, .approval.status] | join(",")')/$(echo "$D7U" | jq -r '[.result, .approval.status] | join(",")')" = "pending/duplicate,pending/unchanged,pending" ] \
+  && ok "a retried or unchanged discount still waiting answers approval pending" || bad "retry approval: $D7R | $D7U"
+as 2 "select public.zella_admin_discount_decide('$(echo "$D7" | jq -r .approval.id)','decline','Fake: too much')" > /dev/null
+[ "$(as 3 "select public.zella_admin_plan_discount_set('$BE', 700, 'key-disc-0007')" | jq -r '[.result, .approval.status] | join(",")')" = "duplicate,declined" ] \
+  && ok "a retry of a declined discount answers approval declined" || bad "retry declined"
+[ "$(as 3 "select public.zella_admin_plan_discount_set('$BE', 500, 'key-disc-0001')" | jq -r '[.result, .approval.status] | join(",")')" = "duplicate,approved" ] \
+  && ok "a retry of an approved discount answers approval approved" || bad "retry approved"
+[ "$(as 3 "select public.zella_admin_plan_discount_set('$BE', 0, 'key-disc-zero')" | jq -c '[.result, .approval]')" = '["saved",null]' ] && ok "removing a discount needs no approval (approval null)" || bad "remove discount"
+
+# Core, Nova and Apex: a save names the price list version the admin reviewed; another version is refused PRICE_LOCKED
+# and nothing is saved (a list that changed only allowances can't slip through); the same version saves as before
+BK=$(mk 'Test Step Catalog')
+[ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = "v10"')', '{}', 'key-catv-0001')")" = PRICE_LOCKED ] \
+  && [ "$(q "select count(*) from public.business_plans where business_id = '$BK'")" = 0 ] && ok "a save from another price list version is refused PRICE_LOCKED, nothing saved" || bad "stale catalog version saved"
+[ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = "v11"')', '{}', 'key-catv-0002') ->> 'result'")" = saved ] && ok "the version shown saves as before" || bad "current catalog version refused"
+[ "$(as 3 "select public.zella_admin_plan_save('$BK', '$(echo "$NOVA" | jq -c '.catalog_version = 11')', '{}', 'key-catv-0003')")" = PRICE_LOCKED ] && ok "a catalog version that isn't text is refused too" || bad "number catalog version"
+
+# the published limits the cards and Compare plans show come with the options, from the same price list; unlimited is
+# a word; a limit the list doesn't set is absent; the evaluator still gives every price
+G=$(as 3 "select public.zella_admin_plan_get('$BA')")
+[ "$(echo "$G" | jq -c '.options.plans[0].monthly | [.price_cents, .concurrent_calls, .crm_contacts, .max_call_minutes, .automation_runs, .custom_fields, .spend_limit_cents]')" = "[23900,2,1000,10,1000,0,10000]" ] \
+  && [ "$(echo "$G" | jq -c '.options.plans[2].yearly | [.price_cents, .custom_fields, .crm_contacts]')" = '[1099000,"unlimited",50000]' ] \
+  && ok "options carry the published limits (Core 2 calls at once, 1,000 CRM contacts; Apex custom fields unlimited)" || bad "limits: $(echo "$G" | jq -c '.options.plans[0].monthly')"
+[ "$("${P[@]}" -c "begin; set local session_replication_role = replica; delete from public.pricing_plan_limits l using public.pricing_plans p where p.plan_code = l.plan_code and p.catalog_version = l.catalog_version and p.tier = 'core' and l.limit_key = 'concurrent_calls' and p.catalog_version = 'v11';
+   select (public.zella_plan_step_options() #> '{plans,0,monthly}') ? 'concurrent_calls'; rollback;")" = f ] && ok "a limit the price list doesn't set is absent, never 0" || bad "absent limit"
+
+# the rollback with no archive table: it refuses while this file's helpers are installed (it would drop helpers the
+# installed functions still call) and changes nothing
+q "alter table public.zella_function_archive rename to zella_function_archive_moved" > /dev/null
+[[ "$(err "$DB" "$RB")" == ROLLBACK_DRIFT* ]] && [ "$(q "select to_regprocedure('public.zella_business_actuals(uuid)') is not null and to_regprocedure('public.zella_can_see_costs()') is not null")" = t ] \
+  && ok "rollback refuses with no archive table while this file's helpers are installed (ROLLBACK_DRIFT), nothing dropped" || bad "rollback without archive: $(err "$DB" "$RB")"
+q "alter table public.zella_function_archive_moved rename to zella_function_archive" > /dev/null
+
+# the rollback puts back the column default as it was: none at all, or an expression, exactly
+DEF0=$(q "select column_default from information_schema.columns where table_schema = 'public' and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp'")
+coldef() { q "select coalesce(column_default, '<none>') from information_schema.columns where table_schema = 'public' and table_name = 'billing_discount_policy' and column_name = 'approval_above_bp'"; }
+"${P[@]}" -f "$RB" > /dev/null 2>&1 || bad "rollback before the default checks: $(err "$DB" "$RB")"
+q "alter table public.billing_discount_policy alter column approval_above_bp drop default" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(coldef)" = "<none>" ] && ok "a column with no default gets none back after the rollback" || bad "no default restored as: $(coldef)"
+q "alter table public.billing_discount_policy alter column approval_above_bp set default (500 + 500)" > /dev/null
+EXPR=$(coldef)
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(coldef)" = "$EXPR" ] && ok "an expression default comes back exactly ($EXPR)" || bad "expression default restored as: $(coldef)"
+q "alter table public.billing_discount_policy alter column approval_above_bp set default $DEF0" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(coldef)" = "$DEF0" ] && ok "a plain default comes back as before ($DEF0)" || bad "plain default restored as: $(coldef)"
+
 echo "$passes passed, $fails failed"
 "${PP[@]}" -d postgres -c "drop database if exists $DB" > /dev/null
 [ $fails = 0 ]

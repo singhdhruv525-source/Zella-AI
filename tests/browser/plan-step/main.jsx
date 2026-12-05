@@ -27,6 +27,8 @@ function Harness() {
   const load = () => { setError(""); setRefreshing(true);
     loadPlanInfo(BIZ).then((i) => { setInfo(i); setRefreshing(false); }, (e) => { setError(e.message || "The plan didn't load."); setRefreshing(false); }); };
   useEffect(load, []);
+  // test only: the check reads the plan again on demand, as a refresh from elsewhere in the page would
+  useEffect(() => { window.__planReload = load; });
   return (
     // as in the admin: .owner-app is a row (sidebar, main); the step sits in the one main column
     <div className="owner-app" style={{ minHeight: "100vh", background: "var(--zella-bg)" }}><div style={{ flex: 1, minWidth: 0 }}>

@@ -61,6 +61,13 @@
 --        admin the owner granted approvals.decide). sql/zella_platform_approvers.sql (the partner) is built, not
 --        applied; when it is, zella_can_approve should ask it, so all three follow at once (ARC-7).
 --      - Spanish has no price: nothing here or in the price list prices a language (tested).
+--   4. CodeRabbit review 6201866631 on #227: approval checks the minimum on the business's size today
+--      (zella_business_actuals), never the snapshot kept with the request (the request's values stay unchanged); a
+--      Core, Nova or Apex save that names catalog_version (the price list version the admin reviewed) is refused
+--      PRICE_LOCKED when another version is current; zella_plan_step_options adds each tier's published limits
+--      (concurrent_calls, crm_contacts, max_call_minutes, automation_runs, custom_fields, spend_limit_cents: "unlimited"
+--      when uncapped, absent when not set); zella_admin_plan_discount_set's retry (duplicate) and unchanged answers name
+--      the approval of the discount they refer to, so one still waiting is never shown as saved.
 -- Dependencies: sql/zella_pricing_v11.sql ... sql/zella_pricing_versions.sql (docs/admin/DEPLOY_ORDER.md, Plans and
 -- offers steps 1 to 9; built, not applied: apply them first). This is step 9a.
 -- Who can do what after it: billing.manage saves Core, Nova and Apex from the price list and asks for Custom; only an
@@ -72,7 +79,8 @@
 -- nothing changes. Safe to run twice (DB-2). Runs only at read committed (ISOLATION_REQUIRED) and takes the billing chain
 -- lock (zella_billing_chain) before the version check, so an apply and a rollback that overlap run one after the other.
 -- Verify: tests/plan_step_guard/run.sh. Rollback: sql/rollback/zella_plan_step_guard_rollback.sql (restores every function
--- and the discount threshold exactly; keeps every request, plan version and discount, DB-4).
+-- and the discount threshold exactly, its column default included, or no default; keeps every request, plan version
+-- and discount, DB-4).
 -- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
 begin;
 -- read committed only, so the version check after the lock sees what an earlier apply or rollback committed
@@ -104,17 +112,18 @@ declare s text;
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "65b6bd65651fc42bca38fbd48ef7495e"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "680ffdbcb38c74bd3f03a2be5741ad6a"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
-    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["607ffb394eb043ec388a537565c4d6f6", "a96e5766eb4cbc88e705ada6a2c105dc"]
   }';
-  owned constant jsonb := '{"public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
+  owned constant jsonb := '{"public.zella_plan_step_options()": "dc6e24b050abc34ffacd2d8e2a7552aa", "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
                             "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
                             "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569",
-                            "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "e48ca06db7076b8fb261fc8d3149307e"}';
+                            "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "49bab5399c6f4bc2090751369626149a"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.custom_plan_requests') is null
      or to_regclass('public.billing_discount_policy') is null or to_regclass('public.billing_checkouts') is null
@@ -153,6 +162,23 @@ select pg_temp.zella_plan_step_swap('public.zella_admin_discount_policy_save(jso
 select pg_temp.zella_plan_step_swap('public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)', '33ce4cf01c5ea5cc29a4609d220eb6ab',
   $o$'A discount above the approval limit was entered. It applies only once$o$,
   $n$'Every discount needs approval. A discount was entered; it applies only once$n$);
+-- CodeRabbit on #227: a retry (the same key) or an unchanged entry answers the approval of the discount it refers to
+-- (its newest approval, or null when none was needed), so a discount still waiting is never shown as saved
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '607ffb394eb043ec388a537565c4d6f6',
+  $o$return jsonb_build_object('result', 'duplicate', 'discount_id', dup.id, 'percent_bp', dup.percent_bp,$o$,
+  $n$return jsonb_build_object('result', 'duplicate', 'discount_id', dup.id, 'percent_bp', dup.percent_bp,   /* zella_plan_step_guard */
+                              'approval', (select jsonb_build_object('id', a.id, 'status', a.status) from public.discount_approvals a
+                                            where a.plan_discount_id = dup.id order by a.requested_at desc, a.id desc limit 1),$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '607ffb394eb043ec388a537565c4d6f6',
+  $o$return jsonb_build_object('result', 'unchanged', 'discount_id', rec.discount_id, 'percent_bp', rec.percent_bp,$o$,
+  $n$return jsonb_build_object('result', 'unchanged', 'discount_id', rec.discount_id, 'percent_bp', rec.percent_bp,   /* zella_plan_step_guard */
+                              'approval', (select jsonb_build_object('id', a.id, 'status', a.status) from public.discount_approvals a
+                                            where a.plan_discount_id = rec.discount_id order by a.requested_at desc, a.id desc limit 1),$n$);
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_discount_set(uuid,integer,text)', '607ffb394eb043ec388a537565c4d6f6',
+  $o$return jsonb_build_object('result', 'unchanged', 'discount_id', prev.id, 'percent_bp', p_percent_bp,$o$,
+  $n$return jsonb_build_object('result', 'unchanged', 'discount_id', prev.id, 'percent_bp', p_percent_bp,   /* zella_plan_step_guard */
+                              'approval', (select jsonb_build_object('id', a.id, 'status', a.status) from public.discount_approvals a
+                                            where a.plan_discount_id = prev.id order by a.requested_at desc, a.id desc limit 1),$n$);
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 2. Custom below the minimum: a caution the save turns into a required reason
@@ -295,6 +321,18 @@ $o$, $n$  prev := null; cr := null;
     raise exception 'TRIAL_OWNER_ONLY';
   end if;
 $n$);
+-- CodeRabbit on #227: a save that names the price list version the admin reviewed (catalog_version, text) is refused
+-- PRICE_LOCKED when another version is current, so a list that changed only allowances can't be saved unseen. A save
+-- that names none is checked as before (its prices only). After the retry checks, so a retry still answers duplicate
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+$o$  if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
+$o$, $n$  if coalesce(p_values ->> 'tier', '') in ('base', 'pro') then raise exception 'TIER_RETIRED'; end if;
+  -- zella_plan_step_guard: the price list version reviewed, when named, must be the current one
+  if p_values ? 'catalog_version' and (coalesce(jsonb_typeof(p_values -> 'catalog_version'), '') <> 'string'
+     or (p_values ->> 'catalog_version') is distinct from (select version from public.pricing_catalog_versions where is_current)) then
+    raise exception 'PRICE_LOCKED' using detail = '["catalog_version"]';
+  end if;
+$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
 $o$      raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
 $o$, $n$      if x ->> 'code' = 'custom_below_minimum' then raise exception 'CUSTOM_REASON_REQUIRED'; end if;   -- zella_plan_step_guard
@@ -332,6 +370,13 @@ $o$, $n$  if v_to = 'approved' then
     end if;
     if public.zella_billing_checkout_in_flight(c.business_id) then raise exception 'CHECKOUT_IN_PROGRESS'; end if;
 $n$)
+ where position('zella_plan_step_guard: the three-argument call' in pg_get_functiondef('public.zella_admin_custom_plan_decide(uuid,text,text)'::regprocedure)) = 0;
+-- CodeRabbit on #227: the minimum at approval counts the business's size today (zella_business_actuals), as the save
+-- does, never the snapshot kept with the request; the request's stored values stay as they are
+select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
+  $o$    r := public.zella_plan_evaluate_internal(c.plan_values - 'catalog_version');$o$,
+  $n$    r := public.zella_plan_evaluate_internal((c.plan_values - 'catalog_version' - 'business_actuals')   /* zella_plan_step_guard: the size today */
+                                             || jsonb_build_object('business_actuals', public.zella_business_actuals(c.business_id)));$n$)
  where position('zella_plan_step_guard: the three-argument call' in pg_get_functiondef('public.zella_admin_custom_plan_decide(uuid,text,text)'::regprocedure)) = 0;
 select pg_temp.zella_plan_step_swap('public.zella_admin_custom_plan_decide(uuid,text,text)', '165fca3d1e636f76ff5651154a3cb00b',
 $o$    v := r -> 'values';
@@ -416,16 +461,23 @@ grant execute on function public.zella_business_actuals(uuid) to service_role;
 -- zella_admin_plan_get. Holds no cost.
 create or replace function public.zella_plan_step_options() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare cv text; t text; i text; r jsonb; plans jsonb := '[]'; one jsonb; cu public.pricing_plans; lim jsonb;
+declare cv text; t text; i text; r jsonb; plans jsonb := '[]'; one jsonb; cu public.pricing_plans; lim jsonb; disp jsonb;
 begin
   select version into cv from public.pricing_catalog_versions where is_current;
   if cv is null then return jsonb_build_object('catalog_version', null, 'currency', 'USD', 'plans', '[]'::jsonb, 'custom', null); end if;
   foreach t in array array['core', 'nova', 'apex'] loop
     one := jsonb_build_object('tier', t, 'name', initcap(t));
+    -- the limits the cards and Compare plans show, from the same price list (CodeRabbit on #227): "unlimited" when the
+    -- list doesn't cap it, absent when the list doesn't set it, never 0 in place of either. Prices stay the evaluator's
+    select coalesce(jsonb_object_agg(case l.limit_key when 'default_spend_cap_cents' then 'spend_limit_cents' else l.limit_key end,
+                                     case when l.unlimited then to_jsonb('unlimited'::text) else to_jsonb(l.value) end), '{}'::jsonb) into disp
+      from public.pricing_plan_limits l join public.pricing_plans p on p.catalog_version = l.catalog_version and p.plan_code = l.plan_code
+     where l.catalog_version = cv and p.tier = t
+       and l.limit_key in ('concurrent_calls', 'crm_contacts', 'max_call_minutes', 'automation_runs', 'custom_fields', 'default_spend_cap_cents');
     foreach i in array array['monthly', 'yearly'] loop
       r := public.zella_plan_evaluate_internal(jsonb_build_object('tier', t, 'billing_interval', i, 'languages', '["en"]'::jsonb, 'trial_enabled', false));
       one := one || jsonb_build_object(i, case when (r ->> 'ok')::boolean then
-        (r -> 'values') - 'tier' - 'billing_interval' - 'languages' - 'trial_enabled' - 'contact_limits' - 'catalog_version' end);
+        disp || ((r -> 'values') - 'tier' - 'billing_interval' - 'languages' - 'trial_enabled' - 'contact_limits' - 'catalog_version') end);
     end loop;
     plans := plans || one;
   end loop;
@@ -474,17 +526,18 @@ declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "65b6bd65651fc42bca38fbd48ef7495e",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "680ffdbcb38c74bd3f03a2be5741ad6a",
     "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "2e447fd831f96b62a2c12cb6b79f2599",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",
     "public.zella_admin_discount_policy_save(jsonb)": "067da21422ab7713a12054700d815203",
-    "public.zella_plan_step_options()": "65a925ddca7477824828e26bec871652",
+    "public.zella_plan_step_options()": "dc6e24b050abc34ffacd2d8e2a7552aa",
     "public.zella_business_actuals(uuid)": "404374e151560a3adb00d1fa2434a996",
     "public.zella_can_see_costs()": "1d6671eb7a8743ddddaf293b3eae9992",
     "public.zella_billing_checkout_in_flight(uuid)": "c43f2a61202b650b095159402d088569",
-    "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "e48ca06db7076b8fb261fc8d3149307e",
-    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d"
+    "public.zella_admin_custom_plan_decide(uuid,text,text,text)": "49bab5399c6f4bc2090751369626149a",
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": "0d86e2ef3e0a25489c054d5d548b3f8d",
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": "a96e5766eb4cbc88e705ada6a2c105dc"
   }';
 begin
   for s in select jsonb_object_keys(made) loop

@@ -42,9 +42,14 @@ const tierOf = (tier, m, y, setup, lim) => ({ tier, name: tier[0].toUpperCase() 
 const OPTIONS = {
   catalog_version: "v11", currency: "USD",
   plans: [
-    tierOf("core", 23900, 239000, 19900, { minutes: 200, texts: 400, emails: 1000, team_seats: 2, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40 }),
-    tierOf("nova", 49900, 499000, 34900, { minutes: 600, texts: 800, emails: 2500, team_seats: 5, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40 }),
-    tierOf("apex", 109900, 1099000, 79900, { minutes: 1750, texts: 1750, emails: 5000, team_seats: 1000, phone_numbers: 3, locations: 3, overage_cents_per_minute: 40 }),
+    // the published limits come with the values (zella_plan_step_options, CodeRabbit review 6201866631); unlimited is a
+    // word; Core's custom fields are left out here so "blank, never 0" stays checked (a real 0 is in planStep.test.mjs)
+    tierOf("core", 23900, 239000, 19900, { minutes: 200, texts: 400, emails: 1000, team_seats: 2, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40,
+      concurrent_calls: 2, crm_contacts: 1000, max_call_minutes: 10, automation_runs: 1000, spend_limit_cents: 10000 }),
+    tierOf("nova", 49900, 499000, 34900, { minutes: 600, texts: 800, emails: 2500, team_seats: 5, phone_numbers: 1, locations: 1, overage_cents_per_minute: 40,
+      concurrent_calls: 5, crm_contacts: 10000, max_call_minutes: 10, automation_runs: 2500, custom_fields: 20, spend_limit_cents: 30000 }),
+    tierOf("apex", 109900, 1099000, 79900, { minutes: 1750, texts: 1750, emails: 5000, team_seats: 1000, phone_numbers: 3, locations: 3, overage_cents_per_minute: 40,
+      concurrent_calls: 10, crm_contacts: 50000, max_call_minutes: 10, automation_runs: 6000, custom_fields: "unlimited", spend_limit_cents: 60000 }),
   ],
   custom: { needs_approval: true, from: { monthly_price_cents: 249900, yearly_price_cents: 2499000, setup_fee_cents: 199900 },
     defaults: { minutes: 3000, texts: 2000, emails: 8000, team_seats: 1000, phone_numbers: 4, locations: 4 },
@@ -128,6 +133,30 @@ const S = {
   // PR #227 review: a failed refresh, then Try again: the unsaved choices (and a Custom form) are still there
   wizarddraft: { info: BASE, wizard: true, gets: ["fail"], save: ["PRICE_LOCKED"] },
   wizarddraftcustom: { info: BASE, wizard: true, gets: ["fail"], save: ["PRICE_LOCKED"] },
+  // ---- CodeRabbit review 6201866631 ----
+  // read only shows the plan in force at its saved price, though the price list now says $529
+  stripeold: { info: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: novaPlan(3), versions: versions(3), options: NEW_LIST } },
+  // edit access lost on a reload with the same plan version: the unsaved trial is dropped, nothing unsaved remains
+  becamereadonly: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, after: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: novaPlan(2), versions: versions(2) },
+    save: ["STRIPE_PLAN_MANAGED"] },
+  // a Custom request approved, then Nova saved: Custom is a new request again
+  historiccustom: { info: { ...BASE, plan: novaPlan(2), versions: versions(2), custom_request: { ...REQ, status: "approved", decided_at: "2026-12-04T19:15:00Z" } } },
+  // approved Custom terms at monthly billing; Yearly selected: a new request, never "$2,900.00/year"
+  approvedyearly: { info: { ...BASE, plan: { ...novaPlan(1), ...CUSTOM_VALUES, version: 1, catalog_version: "v11" }, versions: [{ ...versions(1)[0], tier: "custom", price_cents: 290000 }],
+    custom_request: { ...REQ, status: "approved", decided_at: "2026-12-04T19:15:00Z" } } },
+  // Nova in force and a Custom request waiting: the request stays in view
+  novawaiting: { info: { ...BASE, plan: novaPlan(2), versions: versions(2), custom_request: REQ, pending_request: PENDING } },
+  // the replacement's answer can't be read (no result): the dialog closes, the outcome stays unconfirmed with Reload
+  replacelost: { info: { ...BASE, custom_request: REQ, pending_request: PENDING }, save: ["odd"] },
+  // the server names a newer request; while it is read the dialog holds Nova and the page can't change the choice
+  withdrawlookup: { info: BASE, after: { ...BASE, custom_request: REQ_B, pending_request: PENDING_B }, save: [{ code: "PENDING_REQUEST_EXISTS", details: REQ_B.id }, "saved"], getGate: true },
+  // two warnings in one save: each gets its own reason
+  twowarnings: { info: BASE, save: [{ code: "WARNING_NOT_ACKNOWLEDGED", details: "price_zero" }, { code: "WARNING_NOT_ACKNOWLEDGED", details: "minutes_high" }, "saved"] },
+  // a refresh brings a new plan version while a save is on its way: the choices stay locked, and that save, answered
+  // after the body started again, neither clears the newer body nor moves on
+  remountsave: { info: BASE, gate: true, mid: { ...BASE, plan: novaPlan(1), versions: versions(1) } },
+  // a discount approved while the step is open shows once the plan is read again; a percent typed stays as typed
+  discountrefresh: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, discountLater: true },
 };
 
 function evaluate(values, noCosts = false) {
@@ -146,6 +175,9 @@ function evaluate(values, noCosts = false) {
 const PRICING_NONE = { available: true, business_id: "b", currency: "USD", rounding: "half_up_cents", plan: null, plan_fee: null, setup_fee: null, discount: null };
 const PRICING_NOVA = { ...PRICING_NONE, plan: { id: "p", version: 2, tier: "nova", billing_interval: "monthly" },
   plan_fee: { list_minor: 49900, discount_minor: 0, amount_minor: 49900, currency: "USD", interval: "monthly" }, setup_fee: { amount_minor: 34900, currency: "USD" } };
+// the 5% discount once approved: in force
+const PRICING_NOVA_5 = { ...PRICING_NOVA, plan_fee: { ...PRICING_NOVA.plan_fee, discount_minor: 2495, amount_minor: 47405 },
+  discount: { percent_bp: 500, entered_by: { email: "admin@example.com" }, entered_at: "2026-12-04T15:00:00Z" } };
 
 const exp = Math.floor(Date.now() / 1000) + 3600;
 const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -156,7 +188,9 @@ const session = (aal) => ({ access_token: jwt(aal), refresh_token: "r", token_ty
 
 async function open(browser, name, phone) {
   const sc = S[name];
-  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  // one time zone for every run, so the times checked read the same on any machine (CodeRabbit on #227)
+  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "America/Chicago" }
+    : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, timezoneId: "America/Chicago" });
   await ctx.addInitScript((s) => { localStorage.setItem("sb-zlocal-auth-token", JSON.stringify(s)); }, session("aal1"));
   const log = { saves: [], evaluates: 0 };
   const saves = [...(sc.save ?? [])];
@@ -185,6 +219,8 @@ async function open(browser, name, phone) {
     if (url.pathname === "/rest/v1/rpc/zella_admin_plan_get") {
       if (sc.hold) return;   // never answered: the loading state
       if (sc.getFails) return json({ message: "upstream failed" }, 503);
+      // a read while a held save is on its way (sc.mid): a refresh that starts the body again meanwhile
+      if (sc.mid && log.saves.length && !log.answered) return json(sc.mid);
       const g = log.saves.length ? gets.shift() : undefined;   // the first reads answer; the sequence starts after a save
       if (g === "hold") return;
       if (g === "fail") return json({ message: "upstream failed" }, 503);
@@ -200,6 +236,7 @@ async function open(browser, name, phone) {
       log.answered = (log.answered ?? 0) + 1;
       const next = saves.shift() ?? "saved";
       if (next === "lost") return route.abort("failed");
+      if (next === "odd") return json({ result: "something else" });   // an answer with no result the page can read
       // the real rule (backend 38f94335): a Custom request needs custom_reason, 5 to 1,000 characters
       if (body.p_values.tier === "custom" && !(String(body.p_values.custom_reason ?? "").trim().length >= 5)) return refuse("INVALID_PLAN", '["custom_reason"]');
       if (next === "saved") return json(body.p_values.tier === "custom" ? { result: "pending_approval", request_id: "r2", status: "pending" } : { result: "saved", plan_id: "p9", version: 1, catalog_version: "v11" });
@@ -208,7 +245,8 @@ async function open(browser, name, phone) {
     if (url.pathname === "/functions/v1/owner-provision-business") {
       if (body.action === "setup_load") return json({ business: { id: "00000000-0000-0000-0000-0000000000b1", name: "Test Pipe Pros", setup_data: {}, onboarding_status: "draft" },
         receptionist: {}, terminology: {}, modules: [], invitation: null, documents: [], hours: [], automations: [] });
-      if (body.action === "business_plan_pricing") return json(sc.info?.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
+      if (body.action === "business_plan_pricing") return json(sc.discountLater && log.discountSaved ? PRICING_NOVA_5 : sc.info?.plan?.tier === "nova" ? PRICING_NOVA : PRICING_NONE);
+      if (body.action === "plan_discount_save") log.discountSaved = true;
       if (body.action === "plan_discount_save") return json({ result: "saved", discount_id: "d1", percent_bp: body.discountBp, approval: { id: "a1", status: "pending" }, prices: PRICING_NOVA });
       return json({ error: "unknown action" }, 400);
     }
@@ -228,7 +266,10 @@ async function act(page, name, phone) {
   const card = (t) => page.locator(".ps-plans [role=radio]", { hasText: t }).first();
   const pickTier = async (t) => { await card(t).click(); await page.waitForTimeout(300); };
   if (["ready", "yearly", "compare", "mfa", "lost", "saved", "noprofit", "approver", "costsomitted", "pricechanged", "withdraw", "withdrawmeanwhile", "classic", "wizard", "checkoutrefused",
-    "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft"].includes(name)) await pickTier("Nova");
+    "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "withdrawlookup", "twowarnings", "remountsave"].includes(name)) await pickTier("Nova");
+  if (name === "becamereadonly") await page.getByRole("switch").click();
+  if (name === "historiccustom") await pickTier("Custom");
+  if (name === "approvedyearly") { await page.getByRole("radio", { name: /Yearly/ }).click(); await page.waitForTimeout(300); }
   if (name === "wizarddraft") { await page.getByRole("radio", { name: /Yearly/ }).click(); await page.waitForTimeout(300); }
   if (name === "yearly") {
     await page.getByRole("radio", { name: /Yearly/ }).click();
@@ -251,14 +292,15 @@ async function act(page, name, phone) {
     await page.waitForTimeout(700);
     await page.getByLabel(/Why Custom below the minimum/).fill("The fourth site opens in March and brings them to 4 locations and about 12 users.");
   }
-  if (name === "replace" || name === "replacechanged") {
+  if (name === "replace" || name === "replacechanged" || name === "replacelost") {
     await page.getByRole("button", { name: "Change the request" }).click();
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
-  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "withdrawmeanwhile", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom"].includes(name)
-    || name === "replace" || name === "replacechanged") {
+  if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "withdrawmeanwhile", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom",
+    "becamereadonly", "withdrawlookup", "twowarnings", "remountsave"].includes(name)
+    || name === "replace" || name === "replacechanged" || name === "replacelost") {
     await page.waitForTimeout(450);
-    const label = ["replace", "replacechanged", "wizarddraftcustom"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
+    const label = ["replace", "replacechanged", "replacelost", "wizarddraftcustom"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
     const bar = phone || S[name].wizard;   // the wizard at 1280 gives the step under 900px: the pinned bar
     await page.locator(bar ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: bar && label === "Save plan and continue" ? "Save and continue" : label }).click();
     await page.waitForTimeout(600);
@@ -394,6 +436,8 @@ async function finish(ctx, errors, label) {
           check(`${label}: no casual billing words`, !/\ba (month|year)\b|, once\b|Each month/.test(text));
           check(`${label}: tax line under the total`, /Plus applicable sales tax\./.test(text));
           check(`${label}: the owner sees the profit check (D-72)`, /Profit check/.test(text) && /Visible only to the two owners\./.test(text) && /Estimated margin 68%/.test(text));
+          // REQ-BIL-55: the server's monthly revenue and cost with the margin (CodeRabbit on #227)
+          check(`${label}: the profit check shows the monthly revenue and cost the server sent`, /Estimated monthly revenue\s+\$499\.00/.test(text) && /Estimated monthly cost\s+\$150\.00/.test(text));
           check(`${label}: no price inputs for a ready plan`, (await page.locator(".ps input[inputmode=decimal]").count()) === 1, "only the discount percent");
         }
         if (name === "yearly") {
@@ -419,7 +463,8 @@ async function finish(ctx, errors, label) {
           const dlg = page.getByRole("alertdialog");
           const words = (await dlg.count()) ? await dlg.innerText() : "";
           check(`${label}: the server named another waiting request: the dialog asks again about that one (its own time)`,
-            (await dlg.count()) === 1 && /Dec 4, 2026 at \d+:05/.test(words) && !/:42/.test(words), words.replace(/\s+/g, " "));
+            (await dlg.count()) === 1 && /Dec 4, 2026 at 11:05 AM/.test(words) && !/:42/.test(words), words.replace(/\s+/g, " "));
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
           check(`${label}: the first try sent the request the dialog showed`, log.saves[0]?.p_acknowledgements?.replace_pending_request === REQ.id);
           await page.getByRole("button", { name: "Replace and send" }).click();
           await page.waitForTimeout(900);
@@ -502,6 +547,8 @@ async function finish(ctx, errors, label) {
         if (name === "replace") {
           check(`${label}: replace asks first`, await page.getByRole("alertdialog").isVisible());
           check(`${label}: nothing sent before the answer`, log.saves.length === 0, `${log.saves.length} saves`);
+          // the dialog's own buttons on a phone, while it is open (CodeRabbit on #227)
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
           await page.getByRole("button", { name: "Replace and send" }).click();
           await page.waitForTimeout(600);
           const ack = log.saves[0]?.p_acknowledgements ?? {};
@@ -540,6 +587,9 @@ async function finish(ctx, errors, label) {
         }
         if (name === "withdraw") {
           check(`${label}: saving Nova asks before withdrawing the waiting request`, /This withdraws the Custom request waiting for approval\. Nothing has been saved yet\./.test(text) && log.saves.length === 0, `${log.saves.length} saves`);
+          // it names the request it withdraws: when it was sent (CodeRabbit on #227)
+          check(`${label}: the dialog names the request by when it was sent`, /The request was sent on Dec 4, 2026 at 9:42 AM\./.test(text), text.match(/The request was sent.{0,40}/)?.[0]);
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
           await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
           await page.getByRole("button", { name: /withdraw it/ }).click();
@@ -554,6 +604,8 @@ async function finish(ctx, errors, label) {
           check(`${label}: a request sent meanwhile is never withdrawn unasked: the server refused, nothing saved, the page asks`,
             log.saves.length === 1 && !log.saves[0]?.p_acknowledgements?.replace_pending_request
             && /This withdraws the Custom request waiting for approval\. Nothing has been saved yet\./.test(text), `${log.saves.length} saves; ${text.slice(0, 160)}`);
+          check(`${label}: the dialog names the newer request (sent at 11:05 AM)`, /The request was sent on Dec 4, 2026 at 11:05 AM\./.test(text), text.match(/The request was sent.{0,40}/)?.[0]);
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
           await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
           await page.getByRole("button", { name: /withdraw it/ }).click();
@@ -564,11 +616,120 @@ async function finish(ctx, errors, label) {
           await finish(ctx, errors, label);
           continue;
         }
+        // ---- CodeRabbit review 6201866631 ----
+        if (name === "stripeold") {
+          const sum = await page.locator(".ps-summary").innerText();
+          check(`${label}: read only, the summary shows the saved price ($499), not the new list's ($529)`, /\$499\.00\/month/.test(sum) && /Renews at \$499\.00\/month/.test(sum) && !/\$529/.test(sum), sum.replace(/\s+/g, " ").slice(0, 200));
+        }
+        if (name === "becamereadonly") {
+          await page.getByRole("button", { name: "Reload" }).first().click();
+          await page.waitForTimeout(900);
+          const t2 = await page.locator(".ps").first().innerText();
+          const sum = await page.locator(".ps-summary").innerText();
+          check(`${label}: after edit access is lost, the unsaved trial is gone: nothing unsaved, no $0.00 due`, /You can view this plan but not change it here\./.test(t2)
+            && /\$848\.00/.test(sum) && !/\$0\.00/.test(sum) && (await page.evaluate(() => document.body.dataset.dirty)) === "0"
+            && (await page.getByRole("switch").getAttribute("aria-checked")) !== "true", sum.replace(/\s+/g, " ").slice(0, 200));
+        }
+        // the one primary action: in the summary on a wide screen, in the pinned bar on a phone
+        const actionText = async () => page.locator(phone ? ".ps-bar" : ".ps-summary .ps-act").innerText();
+        if (name === "historiccustom") {
+          const sum = `${await page.locator(".ps-summary").innerText()} ${await actionText()}`;
+          check(`${label}: an approval before the Nova save is history: Custom is sent for approval, not approved`, /Send for approval/.test(sum) && !/These terms are now this business's plan/.test(text) && !/Continue to add-ons/.test(sum), sum.replace(/\s+/g, " ").slice(0, 200));
+        }
+        if (name === "approvedyearly") {
+          const sum = `${await page.locator(".ps-summary").innerText()} ${await actionText()}`;
+          check(`${label}: approved monthly terms with Yearly chosen: a new request, never $2,900.00/year`, /Send for approval/.test(sum) && !/\$2,900\.00\/year/.test(sum) && !/Continue to add-ons/.test(sum), sum.replace(/\s+/g, " ").slice(0, 200));
+          await page.getByRole("radio", { name: /Monthly/ }).click(); await page.waitForTimeout(300);
+          const back = `${await page.locator(".ps-summary").innerText()} ${await actionText()}`;
+          check(`${label}: back to Monthly, the approved terms and Continue again`, /\$2,900\.00\/month/.test(back) && /Continue to add-ons/.test(back), back.replace(/\s+/g, " ").slice(0, 200));
+        }
+        if (name === "novawaiting") {
+          check(`${label}: Nova in force and the waiting Custom request both in view`, /A Custom request is waiting for approval\./.test(text) && /Sent on Dec 4, 2026 at 9:42 AM\. Nova stays this business's plan until an approver decides\./.test(text)
+            && /Nova/.test(await page.locator(".ps-plans [role=radio][aria-checked=true]").innerText()), text.match(/A Custom request.{0,160}/)?.[0]);
+          check(`${label}: no cost in the notice`, !/\$/.test(text.match(/A Custom request is waiting for approval\..{0,200}/)?.[0] ?? "$"));
+        }
+        if (name === "replacelost") {
+          await page.getByRole("button", { name: "Replace and send" }).click();
+          await page.waitForTimeout(700);
+          const t2 = await page.locator("body").innerText();
+          check(`${label}: a reply that can't be read closes the dialog and stays unconfirmed, with Reload`, (await page.getByRole("alertdialog").count()) === 0
+            && /We couldn't confirm the save\. Reload to see what was saved\./.test(t2) && !/Kept the waiting request/.test(t2) && (await page.getByRole("button", { name: "Reload" }).count()) >= 1, t2.match(/We couldn.{0,80}/)?.[0]);
+        }
+        if (name === "withdrawlookup") {
+          const dlg = page.getByRole("alertdialog");
+          const words = (await dlg.count()) ? await dlg.innerText() : "";
+          check(`${label}: while the newer request is read, the dialog stays open and saving waits`, /Checking which one before anything is saved/.test(words)
+            && (await dlg.getByRole("button", { name: /withdraw it/ }).isDisabled()), words.replace(/\s+/g, " "));
+          if (phone) await layoutChecks(page, `${label} (dialog checking)`);
+          await page.locator(".ps-plans [role=radio]", { hasText: "Core" }).first().click({ force: true, timeout: 1500 }).catch(() => {});
+          releaseGet();
+          await page.waitForTimeout(900);
+          const after = await dlg.innerText();
+          check(`${label}: the dialog names the plan it saves and the request it withdraws`, /Save Nova and withdraw it/.test(after) && /sent on Dec 4, 2026 at 11:05 AM/.test(after), after.replace(/\s+/g, " "));
+          await dlg.getByRole("button", { name: /withdraw it/ }).click();
+          await page.waitForTimeout(800);
+          check(`${label}: confirmed, it saves exactly that plan and withdraws exactly that request`, log.saves.length === 2 && log.saves[1].p_values.tier === "nova"
+            && log.saves[1].p_acknowledgements?.replace_pending_request === REQ_B.id, JSON.stringify(log.saves.map((x) => [x.p_values.tier, x.p_acknowledgements?.replace_pending_request])));
+          await finish(ctx, errors, label);
+          continue;
+        }
+        if (name === "twowarnings") {
+          await page.getByRole("textbox", { name: /^Reason/ }).fill("Fake: a reason for the $0 price");
+          await page.getByRole("button", { name: "Save with this reason" }).click();
+          await page.waitForTimeout(800);
+          const box = page.getByRole("textbox", { name: /^Reason/ });
+          check(`${label}: the second warning opens with an empty reason and Save waits for one`, /These minutes are higher than the usual limit\./.test(await page.locator("body").innerText())
+            && (await box.inputValue()) === "" && (await page.getByRole("button", { name: "Save with this reason" }).isDisabled()), await box.inputValue());
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
+          await box.fill("Fake: a reason for the minutes");
+          await page.getByRole("button", { name: "Save with this reason" }).click();
+          await page.waitForTimeout(800);
+          const acks = log.saves[2]?.p_acknowledgements ?? {};
+          check(`${label}: each warning is sent with its own reason`, acks.price_zero === "Fake: a reason for the $0 price" && acks.minutes_high === "Fake: a reason for the minutes", JSON.stringify(acks));
+          await finish(ctx, errors, label);
+          continue;
+        }
+        if (name === "remountsave") {
+          await page.evaluate(() => window.__planReload());
+          await page.waitForTimeout(800);
+          const core = page.locator(".ps-plans [role=radio]", { hasText: "Core" }).first();
+          check(`${label}: a refresh while the save is on its way starts the body again, and the choices stay locked`, /Version 1 saved/.test(await page.locator(".ps-summary").innerText())
+            && (await core.getAttribute("aria-disabled")) === "true");
+          release();
+          await page.waitForTimeout(900);
+          check(`${label}: that save's answer refreshes the plan but neither clears the newer body nor moves on`, (await page.evaluate(() => document.body.dataset.continued)) === undefined
+            && (await page.evaluate(() => document.body.dataset.saved)) === "1" && (await core.getAttribute("aria-disabled")) !== "true");
+        }
+        if (name === "discountrefresh") {
+          const pct = page.getByLabel("Discount", { exact: true });
+          await pct.fill("5");
+          await page.getByRole("button", { name: "Request discount" }).click();
+          await page.waitForTimeout(600);
+          check(`${label}: a 5% request waits for approval`, /Waiting for approval\. The discount applies once/.test(await page.locator(".ps").first().innerText()));
+          await page.evaluate(() => window.__planReload());
+          await page.waitForTimeout(900);
+          const t2 = await page.locator(".ps").first().innerText();
+          check(`${label}: once approved and the plan is read again, the discount is in force and no longer waiting`, !/Waiting for approval\. The discount applies once/.test(t2)
+            && /5%, \$24\.95 off/.test(t2) && (await pct.inputValue()) === "5", t2.match(/Discount on the plan fee.{0,40}/)?.[0]);
+          await pct.fill("7");
+          await page.evaluate(() => window.__planReload());
+          await page.waitForTimeout(900);
+          check(`${label}: a percent typed and not requested stays as typed after a read`, (await pct.inputValue()) === "7", await pct.inputValue());
+          await pct.fill("5");
+        }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
         if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps .owner-table").innerHTML()));
+        // the published limits (zella_plan_step_options): calls at the same time and CRM contacts, unlimited in words
+        if (name === "compare") {
+          const table = await page.locator(".ps .owner-table").innerText();
+          check(`${label}: Compare plans shows calls at the same time from the price list`, /Calls at the same time\s+2\s+5\s+10/.test(table), table.match(/Calls at the same time[\s\S]{0,30}/)?.[0]);
+          check(`${label}: an uncapped limit reads Unlimited`, /Custom fields[\s\S]{0,60}?\b20\s+Unlimited/.test(table), table.match(/Custom fields[\s\S]{0,60}/)?.[0]);
+          check(`${label}: the Core card lists its CRM contacts`, /1,000 CRM contacts/.test(await page.locator(".ps-plans [role=radio]", { hasText: "Core" }).first().innerText()));
+        }
         if (name === "addons") check(`${label}: add-ons notice on a tier change`, /Changing from Nova to Core can change the add-ons/.test(text));
         if (name === "mfa") {
           check(`${label}: step up prompt`, /Confirm it's you/.test(text));
+          if (phone) await layoutChecks(page, `${label} (dialog open)`);
           await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
           await page.getByLabel("6-digit code").fill("123456");
@@ -593,8 +754,9 @@ async function finish(ctx, errors, label) {
           if (!phone) check(`${label}: after the save the summary says so and offers Continue, never 'Not saved yet'`,
             /Plan saved as version 1\./.test(text) && !/Not saved yet/.test(text) && /Continue to add-ons/.test(await page.locator(".ps-summary").innerText()));
           const sent = log.saves[0]?.p_values ?? {};
-          check(`${label}: Nova sends its choices and the two prices shown, no limits`, JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["billing_interval", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"])
-            && sent.price_cents === 49900 && sent.setup_fee_cents === 34900, JSON.stringify(sent));
+          // and the price list version shown (CodeRabbit review 6201866631)
+          check(`${label}: Nova sends its choices, the two prices and the price list version shown, no limits`, JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["billing_interval", "catalog_version", "languages", "price_cents", "setup_fee_cents", "tier", "trial_enabled"])
+            && sent.price_cents === 49900 && sent.setup_fee_cents === 34900 && sent.catalog_version === "v11", JSON.stringify(sent));
           check(`${label}: saved, then continued`, (await page.evaluate(() => document.body.dataset.continued)) === "saved");
         }
         // who approves is zella_can_approve: never "the owner or the partner approves" (owner decision, 4 Dec 2026)
@@ -611,6 +773,11 @@ async function finish(ctx, errors, label) {
           await page.keyboard.press("Tab");
           const ring = await page.evaluate(() => { const el = document.activeElement; return { text: el.innerText.trim(), checked: el.getAttribute("aria-checked"), visible: el.matches(":focus-visible"), shadow: getComputedStyle(el).boxShadow }; });
           check(`${label}: the selected language keeps its focus ring`, /English$/.test(ring.text) && ring.checked === "true" && ring.visible && /0px 0px 0px 3px/.test(ring.shadow), JSON.stringify(ring));
+          // forced colors drop the shadow: the focus outline stays (CodeRabbit on #227, UX-17)
+          await page.emulateMedia({ forcedColors: "active" });
+          const forced = await page.evaluate(() => { const st = getComputedStyle(document.activeElement); return { style: st.outlineStyle, width: st.outlineWidth }; });
+          check(`${label}: in forced colors the focused control has an outline`, forced.style === "solid" && parseFloat(forced.width) >= 2, JSON.stringify(forced));
+          await page.emulateMedia({ forcedColors: "none" });
           // PR #227 review: the discount error is tied to its field (aria-describedby), not only announced
           const pct = page.getByLabel("Discount", { exact: true });
           await pct.fill("abc");

@@ -112,6 +112,13 @@ export function decideRefusal(e) {
 export function reasonNeeded(e) {
   return `${e?.code ?? ""} ${e?.message ?? ""}`.includes("CUSTOM_REASON_REQUIRED");
 }
+// the approver's reason field after a refusal that needs a reason: kept for the same request, empty for another one
+// (the queue moved on meanwhile), so a reason is never recorded under a request it wasn't written for (CodeRabbit on #227)
+export function reasonPromptFor(state, id) {
+  if (state?.reasonFor === id) return state;
+  return { reasonFor: id, reason: "", reasonError: "" };
+}
+
 export function approvalReasonError(text) {
   const t = String(text ?? "").trim();
   if (t.length < 5) return "Write a reason of at least 5 characters.";

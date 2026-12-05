@@ -327,3 +327,16 @@ test("approvers (D-80): the partner is an owner by the server's flag, whatever t
   assert.equal(rows[0].action, null);
   assert.equal(rows[1].owner, false);   // no flag from the server: not shown as an owner (fails closed)
 });
+
+// CodeRabbit on #227 (review 6201866631): the approver's reason belongs to one Custom request. When the refusal is for
+// another request than the one the field was opened for (the queue moved on), the field opens empty; for the same
+// request the reason typed stays
+import { reasonPromptFor } from "../src/admin/plansHome.js";
+test("the approval reason field never carries one request's reason to another", () => {
+  const typed = { reasonFor: "B", reason: "Fake: agreed for B", reasonError: "" };
+  assert.deepEqual(reasonPromptFor(typed, "C"), { reasonFor: "C", reason: "", reasonError: "" });
+  assert.deepEqual(reasonPromptFor(typed, "B"), typed);
+  assert.deepEqual(reasonPromptFor({ reasonFor: null, reason: "", reasonError: "" }, "B"), { reasonFor: "B", reason: "", reasonError: "" });
+  const s = src("admin/PlansHome.jsx");
+  assert.match(s, /reasonPromptFor\(\{ reasonFor, reason, reasonError \}, item\.id\)/);
+});

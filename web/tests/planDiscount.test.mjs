@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DISCOUNT_NOTE, bpText, discountKey, discountLines, discountSaveText, percentToBp, readPlanPricing } from "../src/admin/planDiscount.js";
+import { discountSaveWords } from "../src/plan/planModel.js";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const pricing = {
@@ -74,6 +75,17 @@ test("the save's answer in words: only saved says saved", () => {
   assert.equal(discountSaveText({}), "");
   // above 0% it waits for approval: never "Discount saved."
   assert.equal(discountSaveText({ result: "saved", approval: { id: "a1", status: "pending" } }), "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it.");
+
+  // CodeRabbit on #227: one mapper. The card uses discountSaveWords (plan/planModel.js); discountSaveText is its text
+  const waiting = discountSaveWords({ result: "saved", percent_bp: 500, approval: { id: "a1", status: "pending" }, prices: { discount: null } });
+  assert.deepEqual(waiting, { waiting: true, text: "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it." });
+  // removing a discount is in force at once
+  assert.deepEqual(discountSaveWords({ result: "saved", percent_bp: 0, approval: null, prices: { discount: null } }), { waiting: false, text: "Discount saved." });
+  for (const a of [{ result: "saved", approval: { status: "pending" } }, { result: "unchanged" }, { result: "duplicate", approval: { status: "declined" } }]) {
+    assert.equal(discountSaveText(a), discountSaveWords(a).text);
+  }
+  assert.match(src("plan/PlanOptions.jsx"), /import \{[^}]*discountSaveWords[^}]*\} from "\.\/planModel\.js"/);
+  assert.match(src("plan/planModel.js"), /export \{ discountSaveWords \} from "\.\.\/admin\/planDiscount\.js"/);
 });
 
 test("the idempotency key is made once per form and percent: a new percent gets a new key", () => {
@@ -111,5 +123,7 @@ test("the plan review: warning reasons wait while the plan saves, so the audit g
   // busy comes back off after any answer, a refusal or a lost one included, so the reason is editable again for a retry
   const s = src("PlanStep.jsx");
   const send = s.slice(s.indexOf("async function send("), s.indexOf("function refused("));
-  assert.match(send, /setBusy\(true\);[\s\S]*try \{[\s\S]*\} catch \(e\) \{[\s\S]*\}\n    setBusy\(false\);/);
+  // CodeRabbit on #227: the unlock is a finally, so no early return in the catch can leave the reason locked
+  assert.match(send, /setBusy\(true\);[\s\S]*try \{[\s\S]*\} catch \(e\) \{[\s\S]*\} finally \{\s*setBusy\(false\);\s*\}/);
+  assert.doesNotMatch(send.slice(send.indexOf("catch (e)"), send.indexOf("finally")), /return/);
 });

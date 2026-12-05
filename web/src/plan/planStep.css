@@ -19,6 +19,8 @@ html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0
 @media (max-width: 600px) { .owner-content .ps { --ps-bleed: 15px; } }
 .ps *, .ps *::before, .ps *::after { box-sizing: border-box; }
 .ps :focus-visible { outline: none; box-shadow: var(--zella-focus); }
+/* forced colors drop shadows: a system-colored outline keeps focus visible and apart from selection (UX-17) */
+@media (forced-colors: active) { .ps :focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; } }
 .ps-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ps .ba-icon { font-size: var(--zella-text-xl); line-height: 1; flex: none; }
 
@@ -97,7 +99,9 @@ html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0
 .ps-disclose { margin-top: var(--zella-space-4); }
 .ps-disclose .ba-icon { transition: transform 200ms; }   /* 200ms: the house transition */
 .ps-disclose [aria-expanded="true"] .ba-icon { transform: rotate(180deg); }
-.ps .owner-table-wrap { margin-top: var(--zella-space-2); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-card); }
+/* position: relative keeps the cells' screen reader words (.ps-sr, absolute) inside the table's own scroll, so a wide
+   table never widens the page (UX-21) */
+.ps .owner-table-wrap { position: relative; margin-top: var(--zella-space-2); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-card); }
 .ps .owner-table { font-variant-numeric: tabular-nums; }
 /* row headers (th scope="row", for screen readers) read as body text, not as the shared table's column heads */
 .ps .owner-table tbody th { text-transform: none; letter-spacing: 0; font-size: var(--zella-text-sm); font-weight: 500; color: var(--zella-text-2); background: none; white-space: normal; }
@@ -232,6 +236,6 @@ html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0
   .ps-bar-what strong { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* room for the bar: the bar is in the flow, so at the end nothing sits under it; content brought into view (focus,
      a link, an error) stops a bar's height (and the wizard footer's) above the bottom */
-  .ps-layout * { scroll-margin-bottom: calc(var(--ps-bar-h) + var(--ps-bar-bottom) + var(--zella-space-2)); }
+  .ps-layout * { scroll-margin-bottom: calc(var(--ps-bar-h) + var(--ps-bar-bottom) + var(--zella-space-2) + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .ps * { transition: none !important; scroll-behavior: auto !important; } }

@@ -84,6 +84,31 @@ const noPriceList = (o) => Boolean(o) && typeof o === "object" && (o.catalog_ver
 // the step's identity: a new plan version or a new or decided Custom request starts the step again from the server
 export const stepKey = (info) => `${info?.plan?.version ?? ""}:${info?.customRequest?.id ?? ""}:${info?.customRequest?.status ?? ""}`;
 
+// the step body's identity: stepKey, and whether it can be edited. Losing edit access (Stripe, a checkout, a permission)
+// starts the body again from what the server holds, so no unsaved choice (a trial, a draft) shows as the plan; an
+// ordinary editable refresh keeps the body and its draft (CodeRabbit on #227)
+export const bodyKey = (info) => `${stepKey(info)}:${info?.readOnlyReason ? "ro" : "rw"}`;
+
+// approved Custom terms were approved for one billing, languages and trial: another choice of any of them is a new
+// request, never the approved total (CodeRabbit on #227)
+export function approvedTermsChanged(values, { interval, languages, trial }) {
+  if (!values) return false;
+  const langs = (l) => JSON.stringify([...(Array.isArray(l) && l.length ? l : ["en"])].sort());
+  return (values.billing_interval === "yearly" ? "yearly" : "monthly") !== interval || langs(values.languages) !== langs(languages)
+    || (values.trial_enabled === true) !== Boolean(trial);
+}
+
+// a Custom request waiting while another plan is chosen: said on the page, with when it was sent, and that the plan in
+// force stays until an approver decides (CodeRabbit on #227). No cost or price in it.
+export function pendingNotice(info, tier) {
+  const p = info?.pending;
+  if (!p?.id || tier === "custom") return null;
+  const sent = p.requested_at ? formatInstant(p.requested_at, viewerZone()) : "";
+  const stays = info.plan && PLAN_KEYS.includes(info.plan.tier) ? ` ${tierLabel(info.plan.tier)} stays this business's plan until an approver decides.` : " No plan is saved until an approver decides.";
+  return { title: "A Custom request is waiting for approval.",
+    text: `${sent ? `Sent on ${sent}.` : ""}${stays} Saving another plan here withdraws the request, and you are asked first.`.trim() };
+}
+
 // saving Core, Nova or Apex withdraws a waiting Custom request on the server: the admin confirms it first
 export const needsWithdrawConfirm = (info, tier) => Boolean(info?.pending?.id) && READY.includes(tier);
 
@@ -107,7 +132,8 @@ export function limitLines(o) {
   if (isInt(o.locations)) place.push([["b", count(o.locations)], ["t", o.locations === 1 ? " location" : " locations"]]);
   if (isInt(o.phone_numbers)) place.push([["b", count(o.phone_numbers)], ["t", o.phone_numbers === 1 ? " number" : " numbers"]]);
   if (place.length) lines.push(place.length === 2 ? [...place[0], ["t", ", "], ...place[1]] : place[0]);
-  if (isInt(o.crm_contacts)) lines.push([["b", count(o.crm_contacts)], ["t", " CRM contacts"]]);
+  // the price list's own limit (zella_plan_step_options): "unlimited" is a word, never a number (CodeRabbit on #227)
+  if (isInt(o.crm_contacts) || o.crm_contacts === "unlimited") lines.push([["b", o.crm_contacts === "unlimited" ? "Unlimited" : count(o.crm_contacts)], ["t", " CRM contacts"]]);
   return lines;
 }
 
@@ -152,7 +178,8 @@ const COMPARE = [
 ];
 
 // The limits that aren't on the cards, from the server's values for the billing shown. A cell the price list doesn't
-// set is "" (shown blank, read out as "Not in the price list"), never 0; a row blank in every column is left out.
+// set is "" (shown blank, read out as "Not in the price list"), never 0; "unlimited" is "Unlimited"; a row blank in
+// every column is left out.
 export function compareRows(options, interval = "monthly") {
   const cols = PLAN_KEYS.map(tierLabel);
   const values = PLAN_KEYS.map((k) => (k === "custom" ? options?.custom?.defaults ?? {} : options?.plans?.[k]?.[interval] ?? {}));
@@ -162,6 +189,8 @@ export function compareRows(options, interval = "monthly") {
     cells: values.map((o) => {
       const v = o?.[key] ?? o?.limits?.[key];
       if (show === "flag") return Object.hasOwn(FLAG, String(v)) ? FLAG[String(v)] : "";
+      // the price list says "unlimited" for a limit it doesn't cap (zella_plan_step_options); one it doesn't set is absent
+      if (v === "unlimited") return "Unlimited";
       if (!isInt(v)) return "";
       return show === "money" ? money(v) : show(v);
     }),
@@ -207,16 +236,21 @@ const NOTHING = {
 };
 
 // state: { options, tier, interval, trial, trialDays, languages, discount,
-// customStatus, customValues (an approved Custom plan's saved terms) }
+// customStatus, customValues (an approved Custom plan's saved terms),
+// savedValues (the plan in force, when the step shows it read only: its saved prices, never today's list) }
 export function summaryView(st) {
-  const interval = st.interval === "yearly" ? "yearly" : "monthly";
   const custom = st.tier === "custom";
+  // approved Custom terms are priced for the billing they were approved with: that billing is named, never the one
+  // selected (a different billing is a new request; CodeRabbit on #227)
+  const approved = custom && st.customStatus === "approved" && st.customValues;
+  const sel = approved ? st.customValues.billing_interval : st.interval;
+  const interval = sel === "yearly" ? "yearly" : "monthly";
   const cur = st.options?.currency ?? "USD";
   const base = { title: st.tier ? `${tierLabel(st.tier)}, billed ${interval}` : "", currency: cur, amounts: null, rows: [], total: null, nothing: null, nothingKey: "" };
   const none = (key, extra = {}) => ({ ...base, ...extra, nothing: NOTHING[key], nothingKey: key });
   if (!st.tier) return none("none");
   if (custom && st.customStatus !== "approved") return none(NOTHING[st.customStatus] ? st.customStatus : "draft", { title: `Custom plan, billed ${interval}` });
-  const o = custom ? st.customValues : st.options?.plans?.[st.tier]?.[interval];
+  const o = custom ? st.customValues : st.savedValues ?? st.options?.plans?.[st.tier]?.[interval];
   if (!o || !isInt(o.price_cents) || !isInt(o.setup_fee_cents)) return none("none");
   const $ = (c) => moneyText(c, cur);
   const d = st.discount ?? null;
@@ -270,10 +304,18 @@ export function marginView(check, { current, checking = false, target = null, id
   if (check.costs_visible === false || !check.estimate || typeof check.estimate !== "object") return null;
   const m = check.estimate.margin_percent;
   if (m === null || m === undefined) return { word: "No revenue", tone: "", note: "The plan has no price, so there is no margin." };
-  if (!check.estimate.costs_complete) return { word: "Incomplete estimate", tone: "caution", pct: m, note: "Some unit costs aren't set, so the margin isn't complete." };
-  if (m < 0) return { word: "Loses money", tone: "bad", pct: m };
-  if (isInt(target) && m < target) return { word: "Below target", tone: "caution", pct: m, target };
-  return { word: "Healthy", tone: "good", pct: m, target: isInt(target) ? target : null };
+  if (!check.estimate.costs_complete) {
+    return { word: "Incomplete estimate", tone: "caution", pct: m, note: "Some unit costs aren't set, so the margin isn't complete.",
+      cost: isInt(check.estimate.monthly_cost_cents) ? moneyText(check.estimate.monthly_cost_cents, "USD") : null,
+      revenue: isInt(check.estimate.monthly_revenue_cents) ? moneyText(check.estimate.monthly_revenue_cents, "USD") : null };
+  }
+  // the server's own monthly cost and revenue (REQ-BIL-55), only when it sent them; never a figure of our own
+  const e = check.estimate;
+  const money = { cost: isInt(e.monthly_cost_cents) ? moneyText(e.monthly_cost_cents, "USD") : null,
+    revenue: isInt(e.monthly_revenue_cents) ? moneyText(e.monthly_revenue_cents, "USD") : null };
+  if (m < 0) return { word: "Loses money", tone: "bad", pct: m, ...money };
+  if (isInt(target) && m < target) return { word: "Below target", tone: "caution", pct: m, target, ...money };
+  return { word: "Healthy", tone: "good", pct: m, target: isInt(target) ? target : null, ...money };
 }
 
 // ---------- the Custom form ----------
@@ -361,20 +403,18 @@ export function belowMinimum({ check, current, eligibility, values, forcedKey = 
   return Boolean(eligibilityView(eligibility, values)?.below);
 }
 
-// plan_discount_save's answer in words: every discount above 0% waits for an approver (zella_can_approve), and
-// is never called saved while it waits (UX-2)
-export function discountSaveWords(answer) {
-  if (answer?.approval?.status === "pending") return { waiting: true, text: "Waiting for approval. The discount applies once an approver (a Zella Voice owner or an admin the owners chose) approves it." };
-  const text = { saved: "Discount saved.", duplicate: "That discount was already saved.", unchanged: "That discount was already set." }[answer?.result] ?? "";
-  return { waiting: false, text };
-}
+// plan_discount_save's answer in words: one mapper for every screen, kept with the discount's other rules
+// (admin/planDiscount.js; CodeRabbit on #227)
+export { discountSaveWords } from "../admin/planDiscount.js";
 
-// Core, Nova and Apex send the admin's choices and the two prices the card showed: the server fills in every limit
-// from the price list and refuses prices that no longer match it (PRICE_LOCKED: the list changed while the page was open).
+// Core, Nova and Apex send the admin's choices, the two prices the card showed and the price list version shown: the
+// server fills in every limit from the price list and refuses a save from another list (PRICE_LOCKED: the list changed
+// while the page was open, prices or allowances; CodeRabbit on #227).
 export function readySavePayload({ tier, interval, languages, trial }, options) {
   const o = options?.plans?.[tier]?.[interval];
   const out = { tier, billing_interval: interval, languages: [...languages].sort(), trial_enabled: Boolean(trial) };
   if (o) { out.price_cents = o.price_cents; out.setup_fee_cents = o.setup_fee_cents; }
+  if (typeof options?.catalogVersion === "string" && options.catalogVersion) out.catalog_version = options.catalogVersion;
   return out;
 }
 
@@ -410,8 +450,11 @@ const when = (iso) => (iso ? formatInstant(iso, viewerZone()) : "");
 // when a request was sent, in the viewer's zone ("Dec 4, 2026 at 10:42 AM"); "" when unknown
 export const sentWhen = when;
 
-export function customStatusView({ customRequest, pending }) {
-  const r = customRequest ?? (pending?.id ? { ...pending, status: "pending" } : null);
+// plan: the plan in force. An approved request is the current plan only while Custom is in force; after a later
+// Core, Nova or Apex save it is history, and Custom is a new request (CodeRabbit on #227)
+export function customStatusView({ customRequest, pending, plan }) {
+  let r = customRequest ?? (pending?.id ? { ...pending, status: "pending" } : null);
+  if (r?.status === "approved" && plan !== undefined && plan?.tier !== "custom") r = null;
   if (!r) return { status: "draft", title: "Not sent yet", text: "Nothing takes effect until an approver (a Zella Voice owner or an admin the owners chose) approves these terms." };
   if (r.status === "pending") {
     const sent = when(r.requested_at);

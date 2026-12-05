@@ -337,7 +337,12 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
     9a such a request can't be approved as it is. For each one, the owner decides before 9a: approve or decline it now,
     or decline it with a note asking for the request to be sent again with the size and the reason. Apply 9a only when
     the check returns no rows. A missing below-minimum reason alone is not listed: from 9a the approver can write it
-    while approving.
+    while approving. The check is a snapshot: from the check until 9a commits, no new Custom request is sent (tell the
+    billing admins; a request sent in between needs the same decision), and the check is run again right before 9a.
+    Known issue (owner decision D-121, 5 Dec 2026): a Stripe Checkout that billing-api refused before reaching Stripe
+    (a consent mismatch, an interrupted request) stays "preparing" and holds the plan (`CHECKOUT_IN_PROGRESS`) until the
+    owner starts a checkout again. The fix is its own billing PR ("Checkout that never reached Stripe no longer locks
+    the plan"): billing-api marks such a checkout failed, and old "preparing" rows that never reached Stripe are cleared.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
 11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).

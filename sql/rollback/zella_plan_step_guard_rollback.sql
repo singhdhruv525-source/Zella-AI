@@ -1,13 +1,14 @@
 -- Rollback of sql/zella_plan_step_guard.sql: puts zella_plan_evaluate_internal, zella_plan_evaluate,
 -- zella_admin_plan_save, zella_admin_plan_get, zella_admin_custom_plan_decide, zella_admin_approvals_page,
--- zella_admin_discount_policy_save and zella_discount_approval_request back exactly as archived, drops zella_plan_step_options,
+-- zella_admin_discount_policy_save, zella_discount_approval_request and zella_admin_plan_discount_set back exactly as archived, drops zella_plan_step_options,
 -- zella_business_actuals, zella_can_see_costs, zella_billing_checkout_in_flight and the four-argument
 -- zella_admin_custom_plan_decide (the approver's written reason), and restores the discount
--- threshold (value and column default) that was in force before. Keeps every plan version, Custom request (with its
+-- threshold (value and column default, or no default at all) that was in force before. Keeps every plan version, Custom request (with its
 -- reason) and discount approval: nothing is deleted (DB-4); a discount entered meanwhile keeps waiting for its approver.
 -- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the one it replaced, if an archived
 -- original is missing (the discount threshold's too, while that file is applied), or if the threshold's value or column
--- default was changed since (both can only be 0 while that file is applied). Runs only at read committed
+-- default was changed since (both can only be 0 while that file is applied), or if the archive table is missing while
+-- that file's helpers are still installed (the functions that call them would be left calling dropped helpers). Runs only at read committed
 -- (ISOLATION_REQUIRED) and takes the billing chain lock first (docs/admin/DEPLOY_ORDER.md).
 -- Roll back the web app that reads stripe_managed first: without that answer the plan step is read only. Run before
 -- rolling back sql/zella_pricing_versions.sql and the rest of the Plans and offers chain (newest first). Safe to run twice.
@@ -26,15 +27,25 @@ declare s text; d text; a jsonb;
   known constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "65b6bd65651fc42bca38fbd48ef7495e"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "680ffdbcb38c74bd3f03a2be5741ad6a"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
     "public.zella_admin_discount_policy_save(jsonb)": ["1d0158d5e78d19293b4b42633c3d6d0a", "067da21422ab7713a12054700d815203"],
-    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"]
+    "public.zella_discount_approval_request(uuid,text,uuid,uuid,integer,bigint,text,uuid)": ["33ce4cf01c5ea5cc29a4609d220eb6ab", "0d86e2ef3e0a25489c054d5d548b3f8d"],
+    "public.zella_admin_plan_discount_set(uuid,integer,text)": ["607ffb394eb043ec388a537565c4d6f6", "a96e5766eb4cbc88e705ada6a2c105dc"]
   }';
 begin
-  if to_regclass('public.zella_function_archive') is null then return; end if;
+  -- no archive table: nothing of that file can be put back. Done only when none of its helpers is installed; otherwise
+  -- refuse, since the drops below would leave its functions calling helpers that are gone (CodeRabbit on #227)
+  if to_regclass('public.zella_function_archive') is null then
+    if exists (select 1 from unnest(array['public.zella_plan_step_options()', 'public.zella_business_actuals(uuid)', 'public.zella_can_see_costs()',
+                                          'public.zella_billing_checkout_in_flight(uuid)', 'public.zella_admin_custom_plan_decide(uuid,text,text,text)']) h
+                where to_regprocedure(h) is not null) then
+      raise exception 'ROLLBACK_DRIFT: the function archive is missing while zella_plan_step_guard.sql''s helpers are installed';
+    end if;
+    return;
+  end if;
   -- every check first, then every change
   for s in select jsonb_object_keys(known) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(s::regprocedure)) not in (known -> s ->> 0, known -> s ->> 1) then
@@ -46,7 +57,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_plan_step_options()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_options()'))) <> '65a925ddca7477824828e26bec871652' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_step_options()'))) <> 'dc6e24b050abc34ffacd2d8e2a7552aa' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_step_options changed after zella_plan_step_guard.sql made it';
   end if;
   if to_regprocedure('public.zella_business_actuals(uuid)') is not null
@@ -62,7 +73,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_billing_checkout_in_flight changed after zella_plan_step_guard.sql made it';
   end if;
   if to_regprocedure('public.zella_admin_custom_plan_decide(uuid,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_custom_plan_decide(uuid,text,text,text)'))) <> 'e48ca06db7076b8fb261fc8d3149307e' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_admin_custom_plan_decide(uuid,text,text,text)'))) <> '49bab5399c6f4bc2090751369626149a' then
     raise exception 'ROLLBACK_DRIFT: the four-argument zella_admin_custom_plan_decide changed after zella_plan_step_guard.sql made it';
   end if;
   select definition::jsonb into a from public.zella_function_archive
@@ -90,8 +101,11 @@ begin
   end loop;
   if a is not null then
     update public.billing_discount_policy set approval_above_bp = (a ->> 'value')::int where id;
-    if a ->> 'default' is not null then
-      execute format('alter table public.billing_discount_policy alter column approval_above_bp set default %s', (a ->> 'default')::int);
+    -- the default exactly as it was: none at all, or its own expression text (CodeRabbit on #227)
+    if a ->> 'default' is null then
+      alter table public.billing_discount_policy alter column approval_above_bp drop default;
+    else
+      execute format('alter table public.billing_discount_policy alter column approval_above_bp set default %s', a ->> 'default');
     end if;
   end if;
   delete from public.zella_function_archive where migration = 'zella_plan_step_guard';

@@ -12,7 +12,7 @@ import { isUnknownAction } from "../businessList.js";
 import { planFacts, readPriceList } from "./priceList.js";
 import TopTabs from "../ui/TopTabs";
 import {
-  approvalReasonError, approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
+  approvalReasonError, reasonPromptFor, approverCount, approverRows, bigNumbers, decideRefusal, decideText, grantText, nextWaiting, planBusinessRows, planCards, planDetailNav,
   approversRefresher, readApprovalsPage, readPlanBusinesses, reasonNeeded, waitingCards,
 } from "./plansHome.js";
 
@@ -193,7 +193,10 @@ function Waiting({ queue, queueError, isOwner, approvers, onDecided, page, onPag
       clearReason();
       onDecided();
     } catch (e) {
-      if (decision === "approve" && item.type === "custom_plan" && reasonNeeded(e)) setReasonFor(item.id);
+      if (decision === "approve" && item.type === "custom_plan" && reasonNeeded(e)) {
+        const next = reasonPromptFor({ reasonFor, reason, reasonError }, item.id);
+        setReasonFor(next.reasonFor); setReason(next.reason); setReasonError(next.reasonError);
+      }
       setError(decideRefusal(e));
     } finally {
       setBusy(false);
