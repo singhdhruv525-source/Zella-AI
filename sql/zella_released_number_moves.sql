@@ -7,8 +7,10 @@
 -- WHAT:
 --   1. released_phone_numbers: one row per released number (e164), the business it last belonged to and when.
 --      Tenant owned (business_id, removed with the business), server only: row security on, no policies, nothing
---      granted. Filled by an AFTER DELETE trigger on business_phone_numbers (zella_released_number_record), so every
---      release path is covered; a number removed with its whole business is not recorded.
+--      granted. Filled by a BEFORE DELETE trigger on business_phone_numbers (zella_released_number_record), so every
+--      release path is covered; a number removed with its whole business is not recorded. Both triggers take a per
+--      number transaction lock first, so an assignment made while a release of that number is still in progress waits
+--      for it and then sees its record (CodeAnt, PR #266).
 --   2. A BEFORE INSERT trigger (zella_released_number_guard) refuses a released number for any other business
 --      (NUMBER_RELEASED_ELSEWHERE, check_violation). Assigning it back to the same business is allowed, as today, and
 --      clears the record. To give it to another business: assign it back to the business it left, then a number move
@@ -18,10 +20,10 @@
 -- business match to rely on, and the release function came with no history table).
 -- WHO CAN DO WHAT AFTER: nobody reads or writes released_phone_numbers except through the triggers; a different
 -- business gets a released number only through an approved move.
--- NEEDS: sql/zella_phone_routing_identity.sql (a number's e164 can't be changed in place, so the record can't be
--- dodged by editing another row). Apply before deploying owner-provision-business (it answers the refusal with a 409).
+-- NEEDS: sql/zella_phone_routing_identity.sql, enabled and exactly its version (a number's e164 can't be changed in
+-- place and its business can't be changed directly, so the record can't be dodged by editing another row). Apply before deploying owner-provision-business (it answers the refusal with a 409).
 -- VERSION GUARD (DB-3): the table, functions and triggers must be absent or exactly this file's (functions record
--- f20c90492c72371ce8a52d9d0bdac477, guard f9f279e209d6a8512073136b6707d571; triggers 0b2c6df07cdc0df00d3ab011874dce40,
+-- a361bfcc6fe74c383b39a6ffa33c2abb, guard 0acae9f3f87a9f9dd754c614bfa305af; triggers b373e7b0b13c59af929671b83013111b,
 -- c0ce3bd9dba53e992438ecf11c01c964);
 -- otherwise VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/released_number_moves/run.sh on an isolated database.
@@ -37,15 +39,19 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare r record; f regprocedure;
 begin
+  -- the routing guard must be there, enabled and exactly its file's version (function and trigger), not just named
   if to_regclass('public.business_phone_numbers') is null
-     or not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_phone_routing_identity_guard') then
-    raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql first';
+     or to_regprocedure('public.zella_phone_routing_identity_guard()') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_phone_routing_identity_guard()'))) <> 'c65bb7d1ee170217a6c6a45e946dcc06'
+     or not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_phone_routing_identity_guard'
+                      and tgenabled = 'O' and md5(pg_get_triggerdef(oid)) = '3538d8f46f5ea4b559fa3412d6cdbf7d') then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_phone_routing_identity.sql first (its guard must be enabled and unchanged)';
   end if;
-  for r in select * from (values ('public.zella_released_number_record()', 'f20c90492c72371ce8a52d9d0bdac477'), ('public.zella_released_number_guard()', 'f9f279e209d6a8512073136b6707d571')) v(sig, want) loop
+  for r in select * from (values ('public.zella_released_number_record()', 'a361bfcc6fe74c383b39a6ffa33c2abb'), ('public.zella_released_number_guard()', '0acae9f3f87a9f9dd754c614bfa305af')) v(sig, want) loop
     f := to_regprocedure(r.sig);
     if f is not null and md5(pg_get_functiondef(f)) <> r.want then raise exception 'VERSION_MISMATCH: % is not this file''s version', r.sig; end if;
   end loop;
-  for r in select * from (values ('zella_released_number_record', '0b2c6df07cdc0df00d3ab011874dce40'), ('zella_released_number_guard', 'c0ce3bd9dba53e992438ecf11c01c964')) v(tg, want) loop
+  for r in select * from (values ('zella_released_number_record', 'b373e7b0b13c59af929671b83013111b'), ('zella_released_number_guard', 'c0ce3bd9dba53e992438ecf11c01c964')) v(tg, want) loop
     if exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = r.tg
                  and (tgenabled <> 'O' or md5(pg_get_triggerdef(oid)) <> r.want)) then
       raise exception 'VERSION_MISMATCH: the % trigger is not this file''s version', r.tg;
@@ -71,6 +77,8 @@ revoke all on table public.released_phone_numbers from public, anon, authenticat
 create or replace function public.zella_released_number_record() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
+  -- before the row goes: an assignment of this number waits until the release commits, then sees the record
+  perform pg_advisory_xact_lock(hashtextextended('zella_phone_number:' || old.e164, 0));
   -- a number removed together with its business is not recorded: that business is gone
   if exists (select 1 from public.businesses where id = old.business_id) then
     insert into public.released_phone_numbers (e164, business_id, released_at) values (old.e164, old.business_id, now())
@@ -83,6 +91,8 @@ create or replace function public.zella_released_number_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare v_from uuid;
 begin
+  -- waits for a release of this number still in progress (zella_released_number_record), then reads what it committed
+  perform pg_advisory_xact_lock(hashtextextended('zella_phone_number:' || new.e164, 0));
   select business_id into v_from from public.released_phone_numbers where e164 = new.e164 for update;
   if v_from is null then return new; end if;
   -- D-89: another business gets a released number only through an approved number move
@@ -97,7 +107,7 @@ revoke all on function public.zella_released_number_record(), public.zella_relea
 
 do $$ begin
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_released_number_record') then
-    create trigger zella_released_number_record after delete on public.business_phone_numbers
+    create trigger zella_released_number_record before delete on public.business_phone_numbers
       for each row execute function public.zella_released_number_record();
   end if;
   if not exists (select 1 from pg_trigger where tgrelid = 'public.business_phone_numbers'::regclass and tgname = 'zella_released_number_guard') then

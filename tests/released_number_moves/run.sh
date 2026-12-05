@@ -44,10 +44,26 @@ gap() { "${P[@]}" -c "set client_min_messages = warning" -c "begin;
 
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -f - 2>&1)
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation: $out"
+# the routing guard it relies on must be enabled and exactly its file's version, not just present (CodeAnt, PR #266)
+q "alter table public.business_phone_numbers disable trigger zella_phone_routing_identity_guard" > /dev/null
+out=$("${P[@]}" -f "$MIG" 2>&1)
+[[ "$out" == *VERSION_MISMATCH* ]] && [ "$(q "select to_regclass('public.released_phone_numbers') is null")" = "t" ] \
+  && ok "refuses while the routing guard is disabled (VERSION_MISMATCH), nothing created" || bad "disabled routing guard: $out"
+q "alter table public.business_phone_numbers enable trigger zella_phone_routing_identity_guard" > /dev/null
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "apply: $("${P[@]}" -f "$MIG" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 after=$(fp)
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(gap "$NA" "$EA" "$B")" = "NUMBER_RELEASED_ELSEWHERE" ] && ok "after: the same steps are refused (NUMBER_RELEASED_ELSEWHERE)" || bad "after gap: $(gap "$NA" "$EA" "$B")"
+
+# a release still in progress when another business is given the number: the assignment waits for it and is refused
+# (CodeAnt, PR #266)
+ER=+15125550210
+NR=$(q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$ER', 'Race', 'paused') returning id")
+"${P[@]}" -c "begin; delete from public.business_phone_numbers where id = '$NR'; select pg_sleep(3); commit;" > /dev/null 2>&1 & rel=$!
+holding() { for _ in $(seq 1 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and state = 'active' and query like '%pg_sleep%' and pid <> pg_backend_pid()")" = "1" ] && return 0; sleep 0.05; done; return 1; }
+holding || bad "the release never started"
+raced=$(assign "$B" "$ER"); wait $rel
+[ "$raced" = "NUMBER_RELEASED_ELSEWHERE" ] && [ "$(owner_of "$ER")" = "none" ] && ok "a number being released meanwhile is still refused to another business" || bad "release race: $raced $(owner_of "$ER")"
 
 # released, then back to the same business: allowed, as today
 [ "$(release "$NA")" = "true" ] && ok "platform operations releases Maple's paused number" || bad "release A"
@@ -106,5 +122,10 @@ rollback && rollback && ok "the rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && ok "the rollback leaves the table's triggers as before and removes the table" || bad "after rollback: $(fp)"
 NB3=$(q "select id from public.business_phone_numbers where e164 = '$EA'")
 [ "$(gap "$NB3" "$EA" "$A")" = "$A" ] && ok "after the rollback the gap is back" || bad "gap after rollback: $(gap "$NB3" "$EA" "$A")"
+# the rollback never drops a released_phone_numbers table it didn't create (CodeAnt, PR #266)
+q "create table public.released_phone_numbers (e164 text primary key, note text); insert into public.released_phone_numbers values ('+15555550199', 'kept')" > /dev/null
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(q "select note from public.released_phone_numbers")" = "kept" ] && ok "the rollback refuses a released_phone_numbers table that isn't this file's, and keeps it" || bad "foreign table: $out"
+q "drop table public.released_phone_numbers" > /dev/null
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 finish
