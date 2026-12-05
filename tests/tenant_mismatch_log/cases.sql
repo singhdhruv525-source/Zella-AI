@@ -28,7 +28,7 @@ begin
     perform public.zella_refuse_tenant_mismatch(jsonb_build_object('function', 'zt6_entry', 'reason', 'customer_other_business',
       'actor_kind', 'worker', 'business_id', '6a000000-0000-4000-8000-00000000000A', 'other_business_id', '6a000000-0000-4000-8000-00000000000b',
       'ids', jsonb_build_object('customer_id', '6a000000-0000-4000-8000-0000000000cb', 'phone', '+15555550102', 'digits', '5555550102',
-                                'email', 'ann@example.com', 'provider_message_id', 'msg_zt6.ab-1', 'note', 'two words', 'count', 7,
+                                'email', 'ann@example.com', 'provider_message_id', '6a000000-0000-4000-8000-00000000a1ad', 'note', 'two words', 'count', 7,
                                 'dashed', '555-555-0102', 'dotted', '555.555.0102')));
     return 'not refused';
   exception when others then
@@ -53,7 +53,7 @@ do $$ declare m public.tenant_mismatches; begin
     raise exception 'FAIL wrong record: %', row_to_json(m);
   end if;
   -- known ID keys keep their name; any other key is stored as other_<n> (in key order), its value sanitized the same way
-  if m.ids <> '{"customer_id": "6a000000-0000-4000-8000-0000000000cb", "provider_message_id": "msg_zt6.ab-1", "other_1": "redacted",
+  if m.ids <> '{"customer_id": "6a000000-0000-4000-8000-0000000000cb", "provider_message_id": "6a000000-0000-4000-8000-00000000a1ad", "other_1": "redacted",
                 "other_2": "redacted", "other_3": "redacted", "other_4": "redacted", "other_5": "redacted", "other_6": "redacted",
                 "other_7": "redacted"}'::jsonb then
     raise exception 'FAIL ids not sanitized: %', m.ids;
@@ -73,7 +73,7 @@ begin;
 set local role service_role;
 select public.zella_record_tenant_mismatch('{"function": "zt6_lost", "reason": "lost_with_the_refusal"}');
 select public.zella_refuse_tenant_mismatch('{"function": "zt6_adapter_path", "reason": "call_other_business", "actor_kind": "webhook",
-  "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}');
+  "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "6a000000-0000-4000-8000-0000000c0b1b"}}');
 commit;
 \set ON_ERROR_STOP on
 do $$ begin
@@ -81,11 +81,11 @@ do $$ begin
 end $$;
 set role service_role;
 select public.zella_record_tenant_mismatch(public.zella_tenant_mismatch_clean('{"function": "zt6_adapter_path", "reason": "call_other_business",
-  "actor_kind": "webhook", "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "zt6-call-b"}}')) is not null as recorded \gset
+  "actor_kind": "webhook", "business_id": "6a000000-0000-4000-8000-00000000000a", "ids": {"provider_call_id": "6a000000-0000-4000-8000-0000000c0b1b"}}')) is not null as recorded \gset
 reset role;
 do $$ begin
   if (select count(*) from public.tenant_mismatches where function_name = 'zt6_adapter_path' and actor_kind = 'webhook'
-        and ids = '{"provider_call_id": "zt6-call-b"}') <> 1 then raise exception 'FAIL the adapter''s record is missing'; end if;
+        and ids = '{"provider_call_id": "6a000000-0000-4000-8000-0000000c0b1b"}') <> 1 then raise exception 'FAIL the adapter''s record is missing'; end if;
   if (select count(*) from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 1
      or (select occurrences from public.platform_alerts where kind = 'tenant_mismatch' and status = 'open') <> 2 then
     raise exception 'FAIL not one grouped alert with 2 occurrences';
@@ -112,22 +112,25 @@ select 'PASS junk input is stored as unknown, unspecified, service, platform wit
 set role service_role;
 select public.zella_record_tenant_mismatch('{"function": "zt6_keys", "reason": "call_other_business",
   "ids": {"email_ann_example_com": "evt_k1", "john_smith": "evt_k2", "call_id": "6a000000-0000-4000-8000-0000000001cb"}}') is not null as r3 \gset
--- a name under a known ID key is redacted too: only a UUID or a provider token (prefix, separator, a digit) is kept
+-- a name under a known ID key is redacted too, with or without a number on the end: only a UUID is kept (the provider
+-- IDs the callers pass, Telnyx and Vapi, are UUIDs)
 select public.zella_record_tenant_mismatch('{"function": "zt6_values", "reason": "call_other_business",
-  "ids": {"customer_id": "Alice", "lead_id": "john_smith", "call_id": "ANN-LEE", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}}') is not null as r4 \gset
+  "ids": {"customer_id": "Alice", "lead_id": "john_smith", "call_id": "ANN-LEE", "event_id": "Alice-1", "provider_call_id": "john_smith.42",
+          "provider_event_id": "ANN-LEE-7", "provider_message_id": "evt_3fa9", "message_id": "6A000000-0000-4000-8000-0000000A1A1B"}}') is not null as r4 \gset
 reset role;
 do $$ declare m public.tenant_mismatches; begin
   select * into strict m from public.tenant_mismatches where function_name = 'zt6_keys';
   if m.ids::text ~* 'ann|example|john|smith' then raise exception 'FAIL personal data in a key reached the log: %', m.ids; end if;
-  if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "evt_k1", "other_2": "evt_k2"}'::jsonb then
+  if m.ids <> '{"call_id": "6a000000-0000-4000-8000-0000000001cb", "other_1": "redacted", "other_2": "redacted"}'::jsonb then
     raise exception 'FAIL unknown keys not renamed: %', m.ids;
   end if;
   select * into strict m from public.tenant_mismatches where function_name = 'zt6_values';
-  if m.ids <> '{"customer_id": "redacted", "lead_id": "redacted", "call_id": "redacted", "event_id": "evt_3fa9", "provider_call_id": "zt6-call-b"}'::jsonb then
+  if m.ids <> '{"customer_id": "redacted", "lead_id": "redacted", "call_id": "redacted", "event_id": "redacted", "provider_call_id": "redacted",
+                "provider_event_id": "redacted", "provider_message_id": "redacted", "message_id": "6a000000-0000-4000-8000-0000000a1a1b"}'::jsonb then
     raise exception 'FAIL a name under a known key was kept: %', m.ids;
   end if;
 end $$;
-select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log; a name under a known key (Alice, john_smith) is redacted';
+select 'PASS a key that is not a known ID name is stored as other_<n>, so personal data in a key never reaches the log; a name under a known key (Alice, john_smith, Alice-1, john_smith.42, ANN-LEE-7) is redacted; a UUID is kept';
 
 -- The function and the reason are codes, never free text: a function is kept only when it names a real database
 -- function (an n8n or edge adapter names the database function it called), a reason only when it is a known code;

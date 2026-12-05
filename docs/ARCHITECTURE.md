@@ -536,7 +536,8 @@ guarded work in a subtransaction, and on a `TENANT_MISMATCH` refusal calls `zell
 answers with a refusal; a refusal that reaches n8n or an edge function is posted by that adapter to the same function
 in a new request, naming the database function that refused (the log keeps only real function names and known reason
 codes, `PRV-7`). Each record goes to the append only, server only `tenant_mismatches` (function, reason code, actor
-kind, the trusted business, the business owning the foreign record, record and provider IDs only, never personal data,
+kind, the trusted business, the business owning the foreign record, record and provider IDs only, as UUIDs (the one accepted ID format: record IDs, Telnyx event and message IDs, Vapi call
+IDs; any other value, a name such as `Alice-1` included, is stored as `redacted`), never personal data,
 `PRV-7`; kept 7 years, `PRV-4`; a platform security record with no `business_id` column on purpose, so the whole
 business export and other per business sweeps never pick it up, `TEN-8`) and raises one grouped urgent platform alert, `tenant_mismatch`, that alert rules can't
 switch off. `zella_refuse_tenant_mismatch(jsonb)` raises the same convention for guards; a signed in person's error

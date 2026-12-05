@@ -20,8 +20,9 @@
 --      zella_export_tables, TEN-8) never pick it up and give one business rows naming another. The trusted business is
 --      trusted_business_id (input key business_id); scope is 'business' when it is known, else 'platform'. Holds the function, the reason code, the actor kind, the trusted business, the business that owns
 --      the foreign record, and record or provider IDs only. No phone numbers, emails, names or message text (PRV-7):
---      any ID value that is not a UUID or a provider token (a short prefix, a separator, at least one digit, under 7
---      digits in all) is stored as "redacted", so a name or a phone number is never kept, and any key that is not a known
+--      an ID value is kept only when it is a UUID (record IDs and the provider IDs the callers pass: Telnyx event and
+--      message IDs, Vapi call IDs); anything else is stored as "redacted", so a name (even Alice-1) or a phone number
+--      is never kept, and any key that is not a known
 --      ID name (customer_id, call_id, ...) is stored as other_<n>, so a key can't carry personal data either. No foreign key to businesses on
 --      purpose: a security record outlives a deleted business (PRV-4). Row security on, no policies for signed in
 --      people (the two step sign in policy zella_mfa_required is there too, like every table); the service role reads.
@@ -63,7 +64,7 @@ begin
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
   for f in select * from (values
-      ('public.zella_tenant_mismatch_clean(jsonb)', '166129b92cd2591b97d0109301e126cf'),
+      ('public.zella_tenant_mismatch_clean(jsonb)', '4cc72ceeafd01a7478399f20ae7a7122'),
       ('public.zella_record_tenant_mismatch(jsonb)', '671cb4f5fd591199e643af3e71a9ff57'),
       ('public.zella_refuse_tenant_mismatch(jsonb)', '22cd6366ebbc608ec80aaddfc176e306'),
       ('public.zella_tenant_mismatches_append_only()', '752943699c4cccad80d6af8dbba03891')) v(sig, want) loop
@@ -158,14 +159,11 @@ begin
       continue when k !~ '^[a-z][a-z0-9_]{0,40}$';
       if not (k = any (known)) then o := o + 1; k := 'other_' || o; end if;
       s := case when jsonb_typeof(v) = 'string' then v #>> '{}' end;
-      v_ids := v_ids || jsonb_build_object(k, case
-        when s ~ u then lower(s)
-        -- a provider token: a short prefix, a separator, then letters, digits or separators, with at least one digit
-        -- (msg_zt6.ab-1, evt_3fa9), no spaces or @, and never 7 or more digits in all, however split (a phone number
-        -- such as 555-555-0102). A name (Alice, john_smith, ANN-LEE) has no digit or no separator, so it is redacted.
-        when s ~ '^[A-Za-z0-9]{1,12}[._:-][A-Za-z0-9._:-]{1,187}$' and s ~ '[0-9]'
-             and regexp_replace(s, '[^0-9]', '', 'g') !~ '[0-9]{7}' then s
-        else 'redacted' end);
+      -- the one accepted ID format is a UUID: every record ID, and every provider ID the callers pass (Telnyx event and
+      -- message IDs, Vapi call IDs). Anything else (a name, even with a number on the end such as Alice-1, a phone
+      -- number, an email, free text) is stored as "redacted". A new provider format is added here, as an exact shape
+      -- with a test, only when a caller needs it.
+      v_ids := v_ids || jsonb_build_object(k, case when s ~ u then lower(s) else 'redacted' end);
       n := n + 1;
     end loop;
   end if;
