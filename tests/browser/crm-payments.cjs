@@ -459,6 +459,7 @@ async function shot(page, look, width, state, axeSource) {
     await d.ctx.close();
     const e = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/pay/invoice/${OPEN}?scenario=`);
     await e.page.waitForSelector("#zpay-route-title:has-text('Pay for your plan')", { timeout: 15000 }).catch(() => {});
+    await e.page.waitForSelector(".zgc", { state: "visible", timeout: 10000 }).catch(() => {});   // the card box renders just after the title (as the deep link check above)
     check("emailed link: /pay/invoice/<id> lands on the invoice's page in the CRM", new URL(e.page.url()).pathname === `/app/settings/billing/pay/${OPEN}` && await e.page.isVisible(".zgc"));
     await e.ctx.close();
     const s = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/pay/${OPEN}?scenario=`, { role: "staff" });
