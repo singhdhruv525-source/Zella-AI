@@ -974,8 +974,6 @@ flowchart LR
   bo["Back off: 8 seconds after a call,<br/>15 minutes for a queue whose count doesn't fall"] -.- disp
 ```
 
-Known gap: the back off also holds back a newly due item (REQ-AUT-11 not met yet).
-
 - **REQ-AUT-10** Workers are woken when work is due (on insert of due work, and once a minute as a safety net). The
   database calls the worker webhook only if that queue has due work.
 - **REQ-AUT-11 Back-off without starving new work.**
@@ -1174,8 +1172,6 @@ stateDiagram-v2
   Queued --> Skipped: a rule said no (reason)
   Queued --> testmode: live switch off
 ```
-
-Without a delivery receipt a text or email shows "Sent", never "Delivered" (REQ-MSG-12). "Answered" never means "contacted" (REQ-MSG-11).
 
 | Status | Meaning | Proof required |
 |---|---|---|
@@ -1755,8 +1751,6 @@ flowchart TD
   from -- yes --> inbox
   inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
 ```
-
-The email sender check is built, not applied (`sql/zella_inbound_email_sender.sql`).
 
 - **REQ-MSG-20** SMS replies: STOP and its variants opt out, START opts in, HELP sends help. Any other reply goes to
   the CRM inbox and pauses related sequences.
@@ -2741,8 +2735,6 @@ flowchart TD
   ch -- "pay as you go" --> pg["The AI keeps answering; each minute is billed<br/>at the business's rate at the end of the cycle,<br/>within the monthly spending limit"]
 ```
 
-Alerts go out at 80% and 100%. Texts and emails follow their own rule at 100% (D-43): confirmations and reminders continue within a 5% buffer, and everything stops at 105%. Payments are not live yet.
-
 | ID | Requirement |
 |---|---|
 | REQ-BIL-21 | **Alerts at 80% and 100%** of minutes, texts and emails, in the app and by email to the business owner. |
@@ -2853,7 +2845,7 @@ flowchart LR
   crm["app.zellavoice.com/app:<br/>business CRM, session and membership"]
   adm["admin.zellavoice.com:<br/>platform admin, session, platform permission and MFA"]
   cust["Customer pages (reschedule, waitlist,<br/>unsubscribe, continue plan, status):<br/>signed token or none, no CRM or admin code"]
-  crm --> api["RPCs and row security reads only"]
+  crm --> api["RPCs for reads and writes;<br/>row security protected reads;<br/>no direct writes to server-only tables"]
   adm --> api
   cust --> api
   api --> db[("Postgres")]
@@ -3147,8 +3139,6 @@ flowchart TD
   on1 --> live(["The channel acts in the real world"])
   off1 --> dry(["Dry run: records what would have happened"])
 ```
-
-Built and tested on an isolated copy, not applied (docs/SCHEMA_STATUS.md).
 
 Built and tested on an isolated copy, **not applied** (docs/SCHEMA_STATUS.md). The database decides each rule; the
 admin screens only ask (NN-6). Writes the API roles (`service_role`, `authenticated`, `anon`, `authenticator`) send
