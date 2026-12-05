@@ -552,7 +552,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
 - What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants) and,
   for each file's second run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
   no customer rows, so whether a rollback keeps customer data (DB-4) is tested by each file's own suite, not here. A
-  security suite that exits without running any test is a failure of its own.
+  security suite that exits without running any test is a failure of its own, and so is a test whose database copy
+  failed (it ran nowhere, so it is never read as failing on production). The suite copies only under the run's own
+  prefix (`ZSEC_FROM` without `ZSEC_PREFIX` is refused).
 - The texting files follow the order above: registration, sender, range guard, inbound (the sender after contact
   window).
 - Where two pending files change the same production function and neither accepts the other's version, one of them

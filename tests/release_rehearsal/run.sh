@@ -190,7 +190,13 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$SUITE" > "$1" 2>&1; rc=$?
   grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
-  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ]; then
+  # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
+  # the failed list (failing on the base too, it would read as "already fails on production" and be ignored)
+  local nr
+  nr=$(grep -E '^FAIL (copy [^ ]+ for |restore for )' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )([a-z0-9_]+).*/\2/' | sort -u)
+  for t in $nr; do fail "security suite on $2: $t did not run (its database copy failed)"; done
+  if [ -n "$nr" ]; then grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"; fi
+  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi

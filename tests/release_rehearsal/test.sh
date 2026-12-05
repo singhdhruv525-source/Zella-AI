@@ -127,6 +127,21 @@ if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 1): 
 else bad "security: a suite with no result was not reported (exit $CODE)"; show security_refused; fi
 cleaned "security"
 
+# 12. a test whose database copy fails runs neither on the base nor after: never read as "already fails on production"
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=1 \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_copy_failed/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: fixture_never_ran did not run (its database copy failed)"; then
+  ok "security: a test whose copy fails is a failure of its own, never hidden as failing on production"
+else bad "security: a test that never ran was hidden (exit $CODE)"; show security_copy_failed; fi
+cleaned "security copy"
+
+# 13. tests/security/run.sh copying from a database needs its own prefix: with the shared default (zsec_), its "drop
+# database if exists" before each copy could drop another run's copy of the same test
+OUT2=$(ZSEC_FROM=zrr_never_created "$REPO/tests/security/run.sh" 2>&1); CODE=$?
+if [ "$CODE" != 0 ] && grep -q "REFUSED: ZSEC_FROM needs its own ZSEC_PREFIX" <<< "$OUT2" && ! grep -q "^PASS\|^FAIL" <<< "$OUT2"; then
+  ok "security suite: copying without its own prefix is refused before any database is dropped or copied"
+else bad "security suite: ZSEC_FROM ran with the shared prefix (exit $CODE)"; echo "$OUT2" | head -5; fi
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
