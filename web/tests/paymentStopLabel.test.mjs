@@ -29,3 +29,12 @@ test("the follow-up and callback screens use it", () => {
   assert.match(callbacks, /pausedForPayment\(c, data\.stop\)/);
   assert.match(callbacks, /pausedForPayment\(cb, stop\)/);
 });
+
+test("the phone callback queue shows the same label as the desktop table", () => {
+  // CodeAnt #682: the phone rows were drawn without the pause label (UX-1, UX-14: status always has a word)
+  const callbacks = readFileSync(new URL("../src/BusinessCallbacks.jsx", import.meta.url), "utf8");
+  const phone = callbacks.slice(callbacks.indexOf('<ul className="pn-list pn-swipes">'), callbacks.indexOf('<section className="ba-panel">'));
+  assert.ok(phone.length > 0, "the phone branch is there");
+  assert.match(phone, /const paused = pausedForPayment\(c, data\.stop\);/);
+  assert.match(phone, /\{paused && <small>\{PAYMENT_PAUSED\}<\/small>\}/, "its own line, so it isn't cut off");
+});
