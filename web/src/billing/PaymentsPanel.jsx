@@ -97,7 +97,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // promise of an automatic charge is shown until it has loaded
   const apKnown = typeof autopay?.on === "boolean";
   const apOn = apKnown && autopay.on;
-  const offLead = autopayOffLead({ pastDue: sub?.status === "past_due" });
+  const offLead = autopayOffLead({ status: sub?.status, periodEnd: sub?.current_period_end, now: Date.now() });
   const canSwitch = Boolean(apKnown && autopay.subscribed !== false && autopay.payments_live !== false && api.autopaySet);
   const needCard = ask?.on && (autopay?.has_card === false || !card);
   // a payment opens its own CRM page when the CRM gives the way (owner, 27 Nov 2026); else it opens here
@@ -107,7 +107,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // (owner decision, 27 Nov 2026)
   const openInvoices = invoices.filter((i) => i.payable);
   const nextAmount = overview?.plan?.price_cents;
-  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount))
+  const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount)) && !(apKnown && !apOn && offLead.stopped)
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
     ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn })
     : null;
@@ -118,7 +118,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
-          : <>Your plan renews on <strong>{renews}</strong>.{offLead && !nextLine && <> {offLead}</>}</>}</p>
+          : offLead.stopped ? offLead.text
+          : <>Your plan renews on <strong>{renews}</strong>.{offLead.text && !nextLine && <> {offLead.text}</>}</>}</p>
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>

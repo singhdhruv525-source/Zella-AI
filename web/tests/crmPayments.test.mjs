@@ -209,9 +209,29 @@ test("the Payments panel shows the D-137 rule, never a due date the page adds da
 
 test("Auto pay off lead: the renewal deadline only while it is still ahead; a late bill never reads 'pay by then' (UX-1)", async () => {
   const { autopayOffLead } = await import("../src/billing/payState.js");
-  assert.equal(autopayOffLead({ pastDue: false }), "Pay your bill by then to keep your service on.");
-  assert.equal(autopayOffLead({ pastDue: true }), null, "past due: the alert below says what to do, no deadline in the past");
+  const later = { periodEnd: "2099-01-01T00:00:00Z", now: Date.parse("2027-01-01T00:00:00Z") };
+  assert.equal(autopayOffLead({ status: "active", ...later }).text, "Pay your bill by then to keep your service on.");
+  assert.equal(autopayOffLead({ status: "past_due", ...later }).text, null, "past due: the alert below says what to do, no deadline in the past");
   const { readFileSync } = await import("node:fs");
-  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /autopayOffLead\(\{ pastDue: sub\?\.status === "past_due" \}\)/);
-  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /\{offLead && !nextLine && /, "the deadline is said once: the Next payment line carries it when shown");
+  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /autopayOffLead\(\{ status: sub\?\.status, periodEnd: sub\?\.current_period_end, now: Date\.now\(\) \}\)/);
+  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /\{offLead\.text && !nextLine && /, "the deadline is said once: the Next payment line carries it when shown");
+});
+
+// Lead review of #702 (5 Dec 2026): with Auto pay off, a renewal date that passed unpaid usually leaves the subscription
+// "active" (the payment stop's reason renewal_unpaid, #691), not past_due. The date decides: never a deadline in the past.
+test("Auto pay off, renewal date passed unpaid while still active: says service is stopped, never 'pay by then' (D-137, UX-1)", async () => {
+  const { autopayOffLead } = await import("../src/billing/payState.js");
+  const now = Date.parse("2027-01-06T12:00:00Z");
+  const STOPPED = "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on.";
+  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-05T12:00:00Z", now }), { stopped: true, text: STOPPED });
+  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-06T12:00:00Z", now }), { stopped: true, text: STOPPED }, "on the renewal moment itself");
+  assert.deepEqual(autopayOffLead({ status: "past_due", periodEnd: "2027-01-05T12:00:00Z", now }), { stopped: true, text: STOPPED });
+  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "2027-01-07T12:00:00Z", now }), { stopped: false, text: "Pay your bill by then to keep your service on." });
+  assert.deepEqual(autopayOffLead({ status: "past_due", periodEnd: "2027-01-07T12:00:00Z", now }), { stopped: false, text: null }, "past due before renewal: the alert says what to do");
+  assert.deepEqual(autopayOffLead({ status: "active", periodEnd: "not a date", now }), { stopped: false, text: null }, "an unreadable date: no deadline and no claim");
+  assert.doesNotMatch(STOPPED, DASH);
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /!\(apKnown && !apOn && offLead\.stopped\)/, "no Next payment line with a past deadline once stopped");
+  assert.match(src, /: offLead\.stopped \? offLead\.text/, "the stopped words replace the renewal line");
 });

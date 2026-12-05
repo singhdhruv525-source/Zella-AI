@@ -295,10 +295,12 @@ async function shot(page, look, width, state, axeSource) {
       const pending = await t.page.locator(".zpay-note:has-text('Turning Auto pay off')").count();
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false"
         && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && (await t.page.locator(".zpay-lead").innerText()).includes("Your plan renews on")
-        // D-137: the renewal date is the deadline while it is ahead; a past due bill never reads "pay by then" (UX-1)
-        && ((await t.page.locator(".zpay-alert").count()) ? !(await t.page.locator(".zpay-lead").innerText()).includes("by then")
-          : (await t.page.locator(".zpay-lead").innerText()).includes("Pay your bill by then to keep your service on")));
+      // D-137: the renewal date is the deadline while it is ahead; once it has passed unpaid (the stand in's renewal date,
+      // 30 Nov 2026) service is stopped; a deadline in the past is never shown (UX-1, lead review of #702)
+      const lead = await t.page.locator(".zpay-lead").innerText();
+      const ended = Date.parse("2026-11-30T00:00:00Z") <= Date.now();
+      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && !lead.includes("by then") === ((await t.page.locator(".zpay-alert").count()) > 0 || ended)
+        && (ended ? lead === "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on." : lead.includes("Your plan renews on")), lead);
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion

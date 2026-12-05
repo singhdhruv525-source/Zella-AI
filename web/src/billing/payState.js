@@ -14,10 +14,15 @@ export function autopayOffRule() {
   return "Your bill is ready 7 days before your renewal date. Service stops on your renewal date until the bill is paid.";
 }
 
-// "How you pay" with Auto pay off: the renewal date is the deadline only while it is ahead. A past due bill gets no
-// deadline in the past; the alert under it says what to do (UX-1).
-export function autopayOffLead({ pastDue }) {
-  return pastDue ? null : "Pay your bill by then to keep your service on.";
+// "How you pay" with Auto pay off (D-137): the renewal date is the deadline only while it is ahead. Once it has passed
+// the bill is unpaid (only a paid plan bill moves the renewal date) and service is stopped, even while the subscription
+// still reads "active" (the payment stop's reason renewal_unpaid, #691); the date decides, never a deadline in the past
+// (UX-1). Past due before the renewal date: no deadline; the alert under it says what to do.
+export function autopayOffLead({ status, periodEnd, now }) {
+  const end = Date.parse(periodEnd ?? "");
+  if (!Number.isFinite(end)) return { stopped: false, text: null };
+  if (end <= now) return { stopped: true, text: "Your bill wasn't paid by your renewal date, so service is stopped. Pay it now to switch it back on." };
+  return { stopped: false, text: status === "past_due" ? null : "Pay your bill by then to keep your service on." };
 }
 
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
