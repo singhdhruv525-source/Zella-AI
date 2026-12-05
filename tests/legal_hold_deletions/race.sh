@@ -80,14 +80,14 @@ run_gated() {
 }
 
 # 1. dispatch in flight, then the hold
-run_gated "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000001')" "" "$(hold 1)"
+run_gated "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000001', (select claim_seq from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000001'))" "" "$(hold 1)"
 r=$(q "select status || '/' || (dispatched_at is not null) from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000001'")
 a=$(q "select new_data ->> 'deletions_may_have_been_sent' from public.audit_logs where action = 'business.legal_hold_placed' and business_id = '$(B 1)'")
 [ $WAITED = 1 ] && [ "$r" = "sending/true" ] && [ "$a" = 1 ] && ok "a dispatch in flight, then a hold: the hold waits and counts the row as may have been sent (alerted), never cancels it" \
   || bad "dispatch then hold: waited=$WAITED row $r, counted as may have been sent: $a"
 
 # 2. hold in flight, then the dispatch
-run_gated "$(hold 2)" "" "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000002')"; d=$OUTB
+run_gated "$(hold 2)" "" "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000002', (select claim_seq from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000002'))"; d=$OUTB
 r=$(q "select status || '/' || coalesce(last_error, '') || '/' || (dispatched_at is null) from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000002'")
 [ $WAITED = 1 ] && [ "$d" = not_sending ] && [ "$r" = "cancelled/legal_hold/true" ] && ok "a hold in flight, then a dispatch: the dispatch waits and is refused; the row never goes out" \
   || bad "hold then dispatch: waited=$WAITED answer $d, row $r"
@@ -103,7 +103,7 @@ r=$(q "select status from public.provider_deletions where external_id = 'zr-4'")
 [ $WAITED = 1 ] && [ "$r" = cancelled ] && ok "a hold in flight, then a deletion queued: it waits, sees the hold and is stored cancelled" || bad "hold then queue: waited=$WAITED the row is $r"
 
 # 5. the worker paused between "go" and its request; a hold is placed in that pause
-g=$(q "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000051') || public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000052')")
+g=$(q "select public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000051', (select claim_seq from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000051')) || public.zella_provider_deletion_dispatch('e3000000-0000-0000-0000-000000000052', (select claim_seq from public.provider_deletions where id = 'e3000000-0000-0000-0000-000000000052'))")
 H5=$(q "select public.zella_legal_hold_place('$SEC', '$(B 5)', 'Counsel asked') ->> 'id'")
 r=$(q "select string_agg(external_id || '=' || status, ',' order by external_id) from public.provider_deletions where business_id = '$(B 5)'")
 a=$(q "select (new_data ->> 'deletions_may_have_been_sent') || '/' || (new_data ->> 'deletions_cancelled') from public.audit_logs where action = 'business.legal_hold_placed' and business_id = '$(B 5)'")

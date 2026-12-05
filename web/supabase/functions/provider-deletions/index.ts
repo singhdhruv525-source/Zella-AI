@@ -31,10 +31,11 @@ export async function runOnce(deps: Deps, hasKey: boolean) {
     let outcome: "done" | "not_found" | "failed" = "failed", error: string | null = null;
     if (r.provider !== "vapi" || r.kind !== "call" || !/^[A-Za-z0-9_-]{1,200}$/.test(r.external_id)) error = "unsupported";
     else {
-      // the database lets each request go, under the legal hold lock; anything but "go" (a hold, a cancelled row, no
-      // answer) sends nothing and records nothing: an unanswered row is claimed again after 10 minutes, without using up
-      // an attempt (the claim counts an attempt only when the previous one reached Vapi)
-      const go = await deps.rpc("zella_provider_deletion_dispatch", { p_id: r.id });
+      // the database lets each request go, under the legal hold lock, and only for this claim's number; anything but
+      // "go" (a hold, a cancelled row, a claim taken over meanwhile, no answer) sends nothing and records nothing: an
+      // unanswered row is claimed again after 10 minutes, without using up an attempt (the claim counts an attempt only
+      // when the previous one reached Vapi)
+      const go = await deps.rpc("zella_provider_deletion_dispatch", { p_id: r.id, p_claim: r.claim ?? null });
       if (!go.ok || go.data !== "go") { out.held++; continue; }
       try {
         const status = await deps.vapiDelete(r.external_id);

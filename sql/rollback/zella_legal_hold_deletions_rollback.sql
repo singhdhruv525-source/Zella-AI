@@ -41,7 +41,7 @@ begin
   select pg_get_constraintdef(oid) into c from pg_constraint where conrelid = 'public.provider_deletions'::regclass and conname = 'provider_deletions_status_check';
   select pg_get_triggerdef(oid) into t from pg_trigger where tgrelid = 'public.provider_deletions'::regclass and tgname = 'zella_provider_deletion_hold';
   if h = '36b7984955df89696bdd811d92048c21' and rh = 'aa01a2b3657bb4827a934d2f2e4a7275' and ch = 'e4051e6ce14eb53580f892df4b359e82' and to_regprocedure('public.zella_provider_deletion_hold_trg()') is null
-     and to_regprocedure('public.zella_provider_deletion_dispatch(uuid)') is null
+     and to_regprocedure('public.zella_provider_deletion_dispatch(uuid,bigint)') is null
      and to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)') is null
      and to_regprocedure('public.zella_provider_deletion_result(uuid,text,text,bigint)') is null and t is null and c not like '%cancelled%'
      and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'provider_deletions'
@@ -63,9 +63,9 @@ begin
      or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_retry(uuid,uuid,text)'))) <> '556be9cbbed527505cd526270871e753' then
     raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_retry(uuid,uuid,text) has changed since the migration';
   end if;
-  if to_regprocedure('public.zella_provider_deletion_dispatch(uuid)') is null
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_dispatch(uuid)'))) <> '2899e8219011a2e42372296422b62d0f' then
-    raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_dispatch(uuid) has changed since the migration';
+  if to_regprocedure('public.zella_provider_deletion_dispatch(uuid,bigint)') is null
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_provider_deletion_dispatch(uuid,bigint)'))) <> 'acf22a8df2b09da073c233716a3fc774' then
+    raise exception 'ROLLBACK_DRIFT: zella_provider_deletion_dispatch(uuid,bigint) has changed since the migration';
   end if;
   if t is distinct from trg then raise exception 'ROLLBACK_DRIFT: the trigger zella_provider_deletion_hold has changed since the migration'; end if;
   if c is distinct from chk then raise exception 'ROLLBACK_DRIFT: provider_deletions_status_check has changed since the migration'; end if;
@@ -93,7 +93,7 @@ begin
   if md5(pg_get_functiondef(cs::regprocedure)) <> 'e4051e6ce14eb53580f892df4b359e82' then raise exception 'ROLLBACK_DRIFT: % was not restored exactly', cs; end if;
   drop trigger if exists zella_provider_deletion_hold on public.provider_deletions;
   drop function if exists public.zella_provider_deletion_hold_trg();
-  drop function if exists public.zella_provider_deletion_dispatch(uuid);
+  drop function if exists public.zella_provider_deletion_dispatch(uuid, bigint);
   drop function if exists public.zella_provider_deletion_retry(uuid, uuid, text);
   drop function if exists public.zella_provider_deletion_result(uuid, text, text, bigint);
   alter table public.provider_deletions drop column if exists dispatched_at;

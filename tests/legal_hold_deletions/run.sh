@@ -7,7 +7,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=zpr_legal_hold_del_$$
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB"
 # on any exit: drop this run's own database, also while a session of a failed race is still connected (WITH (FORCE)
 # ends connections to this database only). A cleanup that fails is reported and fails the run; never hidden.
 cleanup() {
@@ -17,7 +16,9 @@ cleanup() {
   fi
   exit $rc
 }
+# set before the database is created (CodeAnt on #232), so a build that stops halfway is cleaned up too
 trap cleanup EXIT
+"$REPO/tests/lib/build_live.sh" "$DB"
 F="$REPO/sql/zella_legal_hold_deletions.sql"; RB="$REPO/sql/rollback/zella_legal_hold_deletions_rollback.sql"
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 if "${P[@]}" -f "$HERE/test.sql" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
@@ -41,7 +42,10 @@ insert into public.provider_deletions (provider, object_kind, external_id, busin
   ('vapi', 'call', 'zp-r', '$RLB', 'retention', 'queued', 0),
   -- the worker-first window (review on #232): the earlier claim ran this row's counter up to 12 while the new worker
   -- sent nothing
-  ('vapi', 'call', 'zp-w', '$OB', 'retention', 'sending', 12);
+  ('vapi', 'call', 'zp-w', '$OB', 'retention', 'sending', 12),
+  -- the earlier result function left a tenth failure as failed, never claimed again (CodeAnt on #232): a dead letter on
+  -- apply, unless its business is on hold (then cancelled)
+  ('vapi', 'call', 'zp-d', '$OB', 'retention', 'failed', 10), ('vapi', 'call', 'zp-dh', '$HB', 'retention', 'failed', 10);
 SQL
 # read committed only: at repeatable read the file refuses and changes nothing
 out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$F"; } | "${P[@]}" -f - 2>&1) && { echo "FAIL the file ran at repeatable read"; exit 1; }
@@ -78,9 +82,26 @@ rm -f "${TMPDIR:-/tmp}/zlhd_mig.$$"; wait $GPID 2> /dev/null || true
 echo "PASS while a release is held open at a known point, the file waits on legal_holds (seen in pg_locks), then applies after it"
 "${P[@]}" -f "$F"
 r=$("${P[@]}" -c "select string_agg(external_id || '=' || status || '/' || (dispatched_at is not null), ',' order by external_id) from public.provider_deletions where external_id like 'zp-%'")
-[ "$r" = "zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true,zp-w=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
+[ "$r" = "zp-d=dead_letter/false,zp-dh=cancelled/false,zp-f=cancelled/false,zp-o=queued/false,zp-q=cancelled/false,zp-r=queued/false,zp-s=sending/true,zp-w=sending/true" ] || { echo "FAIL a hold placed before the file: $r"; exit 1; }
 echo "PASS a hold placed before the file: its queued and failed deletions are cancelled on apply, a claimed one counts as may have been sent, other businesses untouched"
 echo "PASS a release in progress while the file applies: the file waits for it, and the released business's deletion stays queued"
+# D-111 (CodeAnt on #232): the claimed row of a business already on hold may have been sent: applying the file raises
+# the same urgent alert as placing a hold, once (the file ran twice above), naming the business and the count only
+a=$("${P[@]}" -c "select count(*) || '/' || coalesce(max(severity), '') || '/' || coalesce(max(meta ->> 'may_have_been_sent'), '') from public.platform_alerts
+  where kind = 'provider_deletion_sent_before_hold' and business_id = '$HB' and status <> 'resolved'")
+o=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id is distinct from '$HB'")
+[ "$a" = "1/urgent/1" ] && [ "$o" = 0 ] || { echo "FAIL a hold placed before the file: may-have-been-sent alert $a, others $o"; exit 1; }
+echo "PASS a hold placed before the file: its claimed deletion raises one urgent may-have-been-sent alert on apply, no other business"
+# this setup's own alert is removed, so test.sql's "no alert for another business" checks only its own businesses
+"${P[@]}" -c "delete from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = '$HB'" > /dev/null
+# a tenth failure left as failed by the earlier result function is a dead letter with its alert, and an owner puts it back
+DID=$("${P[@]}" -c "select id from public.provider_deletions where external_id = 'zp-d'")
+d=$("${P[@]}" -c "select last_error like 'attempts_exhausted%' from public.provider_deletions where id = '$DID'")
+a=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'provider_deletion_failed' and dedupe_key = '$DID' and detail like 'Stopped after 10 attempts%'")
+t=$("${P[@]}" -c "select public.zella_provider_deletion_retry('$HO', '$DID', 'Checked at Vapi')")
+[ "$d" = t ] && [ "$a" = 1 ] && [ "$t" = queued ] || { echo "FAIL a tenth failure before the file: error $d, alerts $a, retry $t"; exit 1; }
+"${P[@]}" -c "delete from public.provider_deletions where id = '$DID'" > /dev/null
+echo "PASS a tenth failure left as failed before the file becomes a dead letter with its alert on apply, and an owner puts it back"
 "${P[@]}" -f "$HERE/test.sql"
 # the worker's claim hands out rows only while vapi_deletion_live is on: switched on here, in this run's own throwaway
 # database (created above by build_live.sh, dropped on exit; .coderabbit.yaml exception); race.sh only checks it
@@ -91,7 +112,11 @@ echo "PASS a release in progress while the file applies: the file waits for it, 
 "${P[@]}" -c "update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where external_id = 'zp-w'" > /dev/null
 WC=$("${P[@]}" -c "select x ->> 'claim' from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' = 'zp-w'")
 WID=$("${P[@]}" -c "select id from public.provider_deletions where external_id = 'zp-w'")
-"${P[@]}" -c "select public.zella_provider_deletion_dispatch('$WID'), public.zella_provider_deletion_result('$WID', 'failed', 'vapi 503', $WC)" > /dev/null
+# a worker holding an earlier claim of this row is never let go (CodeAnt on #232): 'stale', nothing stamped
+s=$("${P[@]}" -c "select public.zella_provider_deletion_dispatch('$WID', $WC - 1) || '/' || (dispatched_attempt is not distinct from 12) from public.provider_deletions where id = '$WID'")
+[ "$s" = "stale/true" ] || { echo "FAIL a stale claim was let go: $s"; exit 1; }
+echo "PASS the dispatch step answers 'stale' to a worker holding an earlier claim, stamping nothing"
+"${P[@]}" -c "select public.zella_provider_deletion_dispatch('$WID', $WC), public.zella_provider_deletion_result('$WID', 'failed', 'vapi 503', $WC)" > /dev/null
 w=$("${P[@]}" -c "select status || '/' || attempts from public.provider_deletions where id = '$WID'")
 a=$("${P[@]}" -c "select count(*) from public.platform_alerts where kind = 'provider_deletion_failed' and dedupe_key = '$WID' and detail like 'Stopped after 10 attempts%'")
 t=$("${P[@]}" -c "select public.zella_provider_deletion_retry('$HO', '$WID', 'Checked at Vapi')")
@@ -146,7 +171,7 @@ echo "PASS rollback twice restores production's structure exactly"
 "${P[@]}" -f "$F"
 echo "PASS applies again after the rollback"
 # a changed function stops the file, and nothing changes
-"${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef('public.zella_provider_deletion_dispatch(uuid)'::regprocedure), 'begin', 'begin perform 1;'); end \$\$"
+"${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef('public.zella_provider_deletion_dispatch(uuid,bigint)'::regprocedure), 'begin', 'begin perform 1;'); end \$\$"
 drifted=$(fp)
 out=$("${P[@]}" -f "$F" 2>&1) && { echo "FAIL the file ran over a changed dispatch function"; exit 1; }
 [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(fp)" = "$drifted" ] || { echo "FAIL forward drift: $out"; exit 1; }

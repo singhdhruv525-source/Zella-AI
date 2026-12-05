@@ -74,15 +74,15 @@ begin
   -- the worker asks right before each request (zella_provider_deletion_dispatch, server only): B's claimed row may go
   -- and is stamped; A's cancelled row may not; a row of A claimed before the hold and never let go is cancelled
   -- by the dispatch step itself and never goes out
-  assert not has_function_privilege('authenticated', 'public.zella_provider_deletion_dispatch(uuid)', 'execute')
-     and not has_function_privilege('anon', 'public.zella_provider_deletion_dispatch(uuid)', 'execute'), 'dispatch is callable by people';
+  assert not has_function_privilege('authenticated', 'public.zella_provider_deletion_dispatch(uuid,bigint)', 'execute')
+     and not has_function_privilege('anon', 'public.zella_provider_deletion_dispatch(uuid,bigint)', 'execute'), 'dispatch is callable by people';
   select id into st from public.provider_deletions where external_id = 'zt-b1';
-  assert public.zella_provider_deletion_dispatch(st::uuid) = 'go', 'B''s claimed row was not let go';
+  assert public.zella_provider_deletion_dispatch(st::uuid, (select claim_seq from public.provider_deletions where id = st::uuid)) = 'go', 'B''s claimed row was not let go';
   assert (select dispatched_at is not null from public.provider_deletions where external_id = 'zt-b1'), 'the dispatch was not stamped';
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a7') = 'not_sending', 'a cancelled row was let go';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a7', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000a7')) = 'not_sending', 'a cancelled row was let go';
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
     ('d3000000-0000-0000-0000-0000000000a8', 'vapi', 'call', 'zt-a8', 'd2000000-0000-0000-0000-00000000000a', 'retention', 'sending', 1);
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a8') = 'cancelled', 'a row of a business on hold was let go';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000a8', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000a8')) = 'cancelled', 'a row of a business on hold was let go';
   select status || '/' || last_error into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000a8';
   assert st = 'cancelled/legal_hold', 'the refused dispatch: ' || st;
 
@@ -130,7 +130,7 @@ begin
   select status || '/' || attempts into st from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1';
   assert st = 'sending/1', 'claims that never reached Vapi used up attempts: ' || st;
   -- its own request counts: let go, answered failed (nothing outstanding then), the next claim is attempt 2
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1') = 'go', 'e1 not let go';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1')) = 'go', 'e1 not let go';
   perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-0000000000e1', 'failed', 'vapi 503');
   assert (select status = 'failed' and dispatched_attempt is null from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1'),
     'a recorded failed answer leaves an outstanding request';
@@ -147,14 +147,14 @@ begin
            where action = 'business.legal_hold_placed' and business_id = 'd2000000-0000-0000-0000-00000000000e'), 'E counts';
   assert not exists (select 1 from public.platform_alerts where kind = 'provider_deletion_sent_before_hold' and business_id = 'd2000000-0000-0000-0000-00000000000e'), 'E alerted';
   perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', h, 'Counsel released it');
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1') = 'not_sending', 'a cancelled retry was let go after the release';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000e1', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000e1')) = 'not_sending', 'a cancelled retry was let go after the release';
 
   -- 3. a reclaim after a lost answer, then a hold: cancelled and alerted as may have been sent (the earlier request is
   --    still out); its late answer is recorded truthfully: done stays done, failed stays cancelled
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
     ('d3000000-0000-0000-0000-0000000000f1', 'vapi', 'call', 'zt-f1', 'd2000000-0000-0000-0000-00000000000f', 'retention', 'sending', 1),
     ('d3000000-0000-0000-0000-0000000000f2', 'vapi', 'call', 'zt-f2', 'd2000000-0000-0000-0000-00000000000f', 'retention', 'sending', 1);
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f1') || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f2') = 'gogo', 'f not let go';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f1', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000f1')) || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-0000000000f2', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-0000000000f2')) = 'gogo', 'f not let go';
   update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where business_id = 'd2000000-0000-0000-0000-00000000000f';
   perform public.zella_provider_deletions_claim(100);
   select string_agg(external_id || '=' || attempts || '/' || dispatched_attempt, ',' order by external_id) into st
@@ -174,7 +174,7 @@ begin
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
     ('d3000000-0000-0000-0000-000000000101', 'vapi', 'call', 'zt-g1', 'd2000000-0000-0000-0000-000000000010', 'retention', 'sending', 1),
     ('d3000000-0000-0000-0000-000000000102', 'vapi', 'call', 'zt-g2', 'd2000000-0000-0000-0000-000000000010', 'retention', 'sending', 1);
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000101'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000102');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000101', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000101')), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000102', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000102'));
   v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000010', 'Counsel asked');
   assert (select bool_and(status = 'sending' and held_at is not null) from public.provider_deletions where business_id = 'd2000000-0000-0000-0000-000000000010'), 'G not left in flight and marked held';
   perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
@@ -207,7 +207,7 @@ begin
   perform public.zella_provider_deletions_claim(100);
   assert (select string_agg(external_id || '=' || attempts, ',' order by external_id) from public.provider_deletions
            where business_id = 'd2000000-0000-0000-0000-000000000011') = 'zt-k1=10,zt-k2=12', 'K claims';
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000111') || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000112') = 'gogo', 'K not let go';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000111', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000111')) || public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000112', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000112')) = 'gogo', 'K not let go';
   perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000111', 'failed', 'vapi 503'),
           public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000112', 'failed', 'vapi 500');
   select string_agg(external_id || '=' || status || '/' || last_error, ',' order by external_id) into st from public.provider_deletions
@@ -245,7 +245,7 @@ begin
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
     ('d3000000-0000-0000-0000-000000000121', 'vapi', 'call', 'zt-l1', 'd2000000-0000-0000-0000-000000000012', 'retention', 'dead_letter', 10),
     ('d3000000-0000-0000-0000-000000000122', 'vapi', 'call', 'zt-l2', 'd2000000-0000-0000-0000-000000000012', 'retention', 'sending', 10);
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000122');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000122', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000122'));
   v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000012', 'Counsel asked');
   assert (select status from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000121') = 'cancelled', 'a hold left a dead letter';
   perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000122', 'failed', 'vapi 503');
@@ -262,12 +262,12 @@ begin
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts) values
     ('d3000000-0000-0000-0000-000000000131', 'vapi', 'call', 'zt-m1', 'd2000000-0000-0000-0000-000000000013', 'retention', 'sending', 1),
     ('d3000000-0000-0000-0000-000000000132', 'vapi', 'call', 'zt-m2', 'd2000000-0000-0000-0000-000000000013', 'retention', 'sending', 1);
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000132');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000131')), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000132', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000132'));
   v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000013', 'Counsel asked');
   perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
   update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where business_id = 'd2000000-0000-0000-0000-000000000013';
   assert not exists (select 1 from jsonb_array_elements(public.zella_provider_deletions_claim(100)) x where x ->> 'external_id' like 'zt-m%'), 'a held row was claimed again';
-  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131') = 'held', 'a held row was let go again';
+  assert public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000131', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000131')) = 'held', 'a held row was let go again';
   assert (select status = 'sending' and held_at is not null from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000131'), 'the refused dispatch changed the row';
   assert public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000131', 'done', null) = 'done', 'the late done was not recorded';
   assert public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000132', 'Asked counsel; send it again') = 'queued', 'an owner retry of a held row';
@@ -309,8 +309,8 @@ begin
   v := public.zella_provider_deletions_claim(100);
   select (x ->> 'claim')::bigint into c1 from jsonb_array_elements(v) x where x ->> 'external_id' = 'zt-n1';
   assert c1 is not null, 'the claim does not hand out its number';
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000141'), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000142'),
-          public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000143');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000141', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000141')), public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000142', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000142')),
+          public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000143', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000143'));
   v := public.zella_legal_hold_place('d1000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000014', 'Counsel asked');
   perform public.zella_legal_hold_release('d1000000-0000-0000-0000-000000000003', (v ->> 'id')::uuid, 'Counsel released it');
   perform public.zella_provider_deletion_retry('d1000000-0000-0000-0000-000000000003', x, 'Asked counsel; send it again')
@@ -338,12 +338,12 @@ begin
   insert into public.provider_deletions (id, provider, object_kind, external_id, business_id, reason, status, attempts, next_attempt_at) values
     ('d3000000-0000-0000-0000-000000000151', 'vapi', 'call', 'zt-p1', 'd2000000-0000-0000-0000-000000000015', 'retention', 'failed', 9, now() - interval '1 minute');
   perform public.zella_provider_deletions_claim(100);
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000151'));
   update public.provider_deletions set next_attempt_at = now() - interval '11 minutes' where external_id = 'zt-p1';
   v := public.zella_provider_deletions_claim(100);
   select (x ->> 'claim')::bigint into c2 from jsonb_array_elements(v) x where x ->> 'external_id' = 'zt-p1';
   assert (select attempts from public.provider_deletions where external_id = 'zt-p1') = 11, 'a reclaim after a lost go is attempt 11';
-  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151');
+  perform public.zella_provider_deletion_dispatch('d3000000-0000-0000-0000-000000000151', (select claim_seq from public.provider_deletions where id = 'd3000000-0000-0000-0000-000000000151'));
   perform public.zella_provider_deletion_result('d3000000-0000-0000-0000-000000000151', 'failed', 'vapi 503', c2);
   assert (select status from public.provider_deletions where external_id = 'zt-p1') = 'dead_letter', 'a lost go at the cap was not a dead letter';
 end $$;

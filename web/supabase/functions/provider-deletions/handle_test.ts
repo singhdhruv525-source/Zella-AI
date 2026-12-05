@@ -80,3 +80,19 @@ Deno.test("each result carries its claim's number, so a late answer is never cou
   await runOnce(deps, true);
   assertEquals(results, [{ p_id: "1", p_outcome: "done", p_error: null, p_claim: 41 }, { p_id: "2", p_outcome: "failed", p_error: "vapi 500", p_claim: 42 }]);
 });
+Deno.test("the dispatch step is asked with the claim's number; a stale claim sends nothing and records nothing", async () => {
+  // CodeAnt on #232: a worker whose claim timed out and was reclaimed meanwhile must never send a second request
+  const dispatched: Record<string, unknown>[] = [], results: Record<string, unknown>[] = [], deleted: string[] = [];
+  const rows = [{ ...R("1", "c1"), claim: 7 }, { ...R("2", "c2"), claim: 8 }];
+  const deps: Deps = {
+    rpc: async (fn, args) => {
+      if (fn === "zella_provider_deletions_claim") return { ok: true, data: rows };
+      if (fn === "zella_provider_deletion_dispatch") { dispatched.push(args); return { ok: true, data: args.p_id === "2" ? "stale" : "go" }; }
+      results.push(args); return { ok: true, data: args.p_outcome };
+    },
+    vapiDelete: async (id) => { deleted.push(id); return 200; },
+  };
+  assertEquals(await runOnce(deps, true), { done: 1, not_found: 0, failed: 0, unrecorded: 0, held: 1 });
+  assertEquals(dispatched, [{ p_id: "1", p_claim: 7 }, { p_id: "2", p_claim: 8 }]);
+  assertEquals([deleted, results.map((r) => r.p_id)], [["c1"], ["1"]]);
+});
