@@ -685,6 +685,12 @@ const server = http.createServer(async (req, res) => {
     const ctype = String(req.headers["content-type"] ?? "");
     const body = raw.length && ctype.includes("json") ? JSON.parse(raw.toString()) : raw.length ? raw : null;
     let out;
+    // what Supabase does after a schema change (NOTIFY pgrst, 'reload schema'): a journey that applies or rolls back a
+    // migration on the test database asks for it. Server key only; nothing else changes.
+    if (url.pathname === "/rest/v1/__reload_schema" && req.method === "POST") {
+      if (claims?.role !== "service_role") { res.writeHead(401, { ...cors, "content-type": "application/json" }); return res.end('{"message":"server key only"}'); }
+      catalog = null; res.writeHead(204, cors); return res.end();
+    }
     if (url.pathname.startsWith("/rest/v1/")) out = await rest(req, url, claims, body);
     else if (url.pathname.startsWith("/auth/v1/")) out = await auth(req, url, claims, body);
     else if (url.pathname.startsWith("/storage/v1/")) out = await storage(req, url, body, claims, raw);
