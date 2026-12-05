@@ -9,8 +9,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}; DB=${ZPG_DB:-zpr_checkins_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB"
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1)
-"$REPO/tests/lib/build_live.sh" "$DB" --until zella_checkins_one_per_visit
+# the cleanup is set before the build, so a build that fails after creating the database still drops it
 trap 'psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d postgres -qc "drop database if exists $DB" > /dev/null 2>&1' EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" --until zella_checkins_one_per_visit
 F="$REPO/sql/zella_checkins_one_per_visit.sql"; RB="$REPO/sql/rollback/zella_checkins_one_per_visit_rollback.sql"
 T="$HERE/behavior.sql"
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
@@ -44,7 +45,12 @@ checkin() { # id, kind
     values ('$1', 'c2000000-0000-0000-0000-000000000010', 'c2000000-0000-0000-0000-000000000011',
             'c2000000-0000-0000-0000-000000000012', '$2', 'sms', now());"; }
 { echo "begin;"; checkin c2000000-0000-0000-0000-000000000031 feedback_request; echo "select pg_sleep(2); commit;"; } | "${P[@]}" -f - > /dev/null &
-first=$!; sleep 0.5
+first=$!
+# the second starts only once the first holds the lock: its insert is done and it is sleeping inside its transaction
+for _ in $(seq 100); do
+  [ "$("${P[@]}" -c "select count(*) from pg_stat_activity where datname = '$DB' and state = 'active' and query like '%pg_sleep(2)%' and pid <> pg_backend_pid()")" = 1 ] && break
+  sleep 0.1
+done
 checkin c2000000-0000-0000-0000-000000000032 post_appointment_follow_up | "${P[@]}" -f - > /dev/null
 wait "$first"
 got=$("${P[@]}" -c "select string_agg(kind || '=' || status, ',' order by id) from public.followup_tasks where business_id = 'c2000000-0000-0000-0000-000000000010'
