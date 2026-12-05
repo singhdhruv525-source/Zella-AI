@@ -94,7 +94,7 @@ Not found (no record anywhere).
 | [D-73](#d-73) | 4 Dec 2026 | Open | Bills | open question (ARCHITECTURE §23.2) |
 | [D-74](#d-74) | 4 Dec 2026 | Decided | A failed add-on renewal | main (merged), ARCHITECTURE §17.3 |
 | [D-75](#d-75) | 4 Dec 2026 | Open | Backend questions on limits | open question (ARCHITECTURE §23.2) |
-| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-76](#d-76) | 5 Dec 2026 | Decided on a branch (open on main; reconfirmed 5 Dec 2026) | What callers hear while service is stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-77](#d-77) | 4 Dec 2026 | Decided | Smaller plans and the web CRM | main (merged), ARCHITECTURE REQ-MOB-01a |
 | [D-78](#d-78) | 4 Dec 2026 | Open | Web CRM access after a downgrade to Nova or Core | open question (ARCHITECTURE §23.2) |
 | [D-79](#d-79) | 4 Dec 2026 | Decided | Who approves Custom prices, discounts and trials | main (merged), rulebook header, ARCHITECTURE §23.2 |
@@ -155,19 +155,19 @@ Not found (no record anywhere).
 | [D-134](#d-134) | 5 Dec 2026 | Decided (being recorded) | Sample data in the release rehearsal | branch stacked on [#284](https://github.com/singhdhruv525-source/Zella-AI/pull/284) (open), being recorded by another agent |
 | [D-135](#d-135) | 5 Dec 2026 | Decided | Erasing a customer clears the "why they left" note | being built on top of [#680](https://github.com/singhdhruv525-source/Zella-AI/pull/680) (open) |
 | [D-136](#d-136) | 5 Dec 2026 | Decided (refined by D-142) | Stripe charges only when automatic payment is on | not built; a payments review is checking the code |
-| [D-137](#d-137) | 5 Dec 2026 | Decided | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
-| [D-138](#d-138) | 5 Dec 2026 | Decided | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
+| [D-137](#d-137) | 5 Dec 2026 | Decided (changed by D-218) | Automatic payment off: service stops at renewal until paid | not built; a payments PR will implement it |
+| [D-138](#d-138) | 5 Dec 2026 | Decided (updated by D-218) | Prepaid: the renewal bill is issued 7 days early | not built; payments PR |
 | [D-139](#d-139) | 5 Dec 2026 | Decided | Erasing a customer removes everything | not built yet |
 | [D-140](#d-140) | 5 Dec 2026 | Decided | Automatic payment on by default | not built; payments PR |
 | [D-141](#d-141) | 5 Dec 2026 | Decided | No auto top-up without automatic payment | not built; payments PR |
 | [D-142](#d-142) | 5 Dec 2026 | Decided (refines D-136) | Service keeps running during Stripe's charge window | not built; payments PR |
-| [D-143](#d-143) | 5 Dec 2026 | Decided | Plan change inside the 7 days before renewal | not built; payments PR |
-| [D-144](#d-144) | 5 Dec 2026 | Decided | Upgrade after the next bill was paid early | not built; payments PR |
+| [D-143](#d-143) | 5 Dec 2026 | Decided (changed by D-218) | Plan change inside the 7 days before renewal | not built; payments PR |
+| [D-144](#d-144) | 5 Dec 2026 | Decided (changed by D-218) | Upgrade after the next bill was paid early Changed by D-218: "the next bill paid early" now means the early prepaid checkout was paid. | not built; payments PR |
 | [D-145](#d-145) | 5 Dec 2026 | Decided | Business invitation switch until launch | not built yet |
 | [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
-| [D-149](#d-149) | 5 Dec 2026 | Decided | Every screen is built by a 4-step team | working process for every screen; no PR |
+| [D-149](#d-149) | 5 Dec 2026 | Decided (reconfirmed 5 Dec 2026) | Every screen is built by a 4-step team | working process for every screen; no PR |
 | [D-150](#d-150) | 5 Dec 2026 | Decided | No admin invitations to a business stopped for non-payment | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-151](#d-151) | 5 Dec 2026 | Decided | Owner told when a Zella Voice admin invites someone | being built in R8 of the #169 rebuild ([#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open)) |
 | [D-152](#d-152) | 5 Dec 2026 | Decided | What staff see while a business is paused for payment | not built yet |
@@ -219,6 +219,24 @@ Not found (no record anywhere).
 | [D-198](#d-198) | 5 Dec 2026 | Decided | One-time hand edit of the call intelligence workflow | [#717](https://github.com/singhdhruv525-source/Zella-AI/pull/717) (open) |
 | [D-199](#d-199) | 5 Dec 2026 | Decided | "Send again" changes nothing unless emails are on at the last check | [#704](https://github.com/singhdhruv525-source/Zella-AI/pull/704) (open) |
 | [D-200](#d-200) | 5 Dec 2026 | Decided | Unpaid pay-as-you-go usage never stops service on its own | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) |
+| [D-201](#d-201) | 5 Dec 2026 | Decided | The renewal hour belongs to the new period | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open) |
+| [D-202](#d-202) | 5 Dec 2026 | Decided | Wording for an uncollectible plan bill | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-203](#d-203) | 5 Dec 2026 | Decided | Revoke default function grants to anon and authenticated | queued as a small PR; not built yet |
+| [D-204](#d-204) | 5 Dec 2026 | Decided | Entry-point authentication gaps fixed after the payment-stop series | queued after the payment-stop PRs |
+| [D-205](#d-205) | 5 Dec 2026 | Open (held) | One Vapi assistant per business for outbound calls (G-45) | held; nothing built |
+| [D-206](#d-206) | 5 Dec 2026 | Decided | Add-on packs can't be bought while paused | not built yet |
+| [D-207](#d-207) | 5 Dec 2026 | Decided | Contact support from the payment alert | not built yet |
+| [D-208](#d-208) | 5 Dec 2026 | Decided | Sweep the remaining CRM pages before the payment stop is switched on | follow-up PR, not built yet |
+| [D-209](#d-209) | 5 Dec 2026 | Decided | No customer texts or emails while paused | not built yet |
+| [D-210](#d-210) | 5 Dec 2026 | Decided (updated by D-217) | No pack purchases or auto reload while paused | not built yet |
+| [D-211](#d-211) | 5 Dec 2026 | Decided | An invitation sent before the pause can still be accepted | not built yet |
+| [D-212](#d-212) | 5 Dec 2026 | Decided | Cancelling invitations and disconnecting integrations while paused | not built yet |
+| [D-213](#d-213) | 5 Dec 2026 | Decided | The owner can change the fallback number while paused | not built yet |
+| [D-214](#d-214) | 5 Dec 2026 | Decided (changed by D-218) | No early-bill promise in the Auto pay off dialog yet | [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open) |
+| [D-215](#d-215) | 5 Dec 2026 | Decided | Social and review replies count as customer messages while paused | not built yet |
+| [D-216](#d-216) | 5 Dec 2026 | Decided (updated by D-217) | Choosing a plan to resume while paused | not built yet |
+| [D-217](#d-217) | 5 Dec 2026 | Decided | A paused business resumes through a prepaid checkout | its own PR after the payment-stop series; not built yet |
+| [D-218](#d-218) | 5 Dec 2026 | Decided | The early bill is the same prepaid checkout | not built; payments PR |
 
 ## Each decision
 
@@ -524,7 +542,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-76
 
-**What callers hear while service is stopped for non-payment.** The call is forwarded to the business's own number, through the path the call gate already has (R12). Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+**What callers hear while service is stopped for non-payment.** During a payment stop, calls go to the fallback number given at creation or sign-up, through the path the call gate already has (R12). The owner reconfirmed this on 5 Dec 2026. Main still lists it as open. _(5 Dec 2026; Decided on a branch (open on main; reconfirmed 5 Dec 2026); rules: BIL-6, P1; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-77
 
@@ -768,11 +786,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-137
 
-**Automatic payment off: service stops at renewal until paid.** With automatic payment off, service stops on the renewal date if the new plan invoice is unpaid and resumes as soon as it is paid. The owner chose this knowing such a business is off at each renewal until it pays. Refined by D-138 (the bill can be paid 7 days early). _(5 Dec 2026; Decided; rules: BIL-6; not built; a payments PR will implement it)_
+**Automatic payment off: service stops at renewal until paid.** With automatic payment off, service stops on the renewal date if the new plan invoice is unpaid and resumes as soon as it is paid. The owner chose this knowing such a business is off at each renewal until it pays. Refined by D-138 (the bill can be paid 7 days early). Changed by D-218: there is no plan bill; "unpaid" now means the prepaid checkout was not completed by the renewal date. _(5 Dec 2026; Decided (changed by D-218); rules: BIL-6; not built; a payments PR will implement it)_
 
 ### D-138
 
-**Prepaid: the renewal bill is issued 7 days early.** Zella Voice is prepaid. With automatic payment off, next period's plan bill is issued 7 days before renewal and can be paid then; unpaid on the renewal date means service stops until paid (D-137). Replaces the 27 Nov 2026 "no paying early" rule for the plan renewal bill. _(5 Dec 2026; Decided; rules: BIL-6; not built; payments PR)_ Owner's words: "it's a prepaid service" (5 Dec 2026).
+**Prepaid: the renewal bill is issued 7 days early.** Zella Voice is prepaid. With automatic payment off, next period's plan bill is issued 7 days before renewal and can be paid then; unpaid on the renewal date means service stops until paid (D-137). Replaces the 27 Nov 2026 "no paying early" rule for the plan renewal bill. Updated by D-218: the early bill is the same prepaid checkout as D-217, not a separate plan bill. _(5 Dec 2026; Decided (updated by D-218); rules: BIL-6; not built; payments PR)_ Owner's words: "it's a prepaid service" (5 Dec 2026).
 
 ### D-139
 
@@ -792,11 +810,11 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-143
 
-**Plan change inside the 7 days before renewal.** With automatic payment off, a plan change inside the 7 days before renewal voids the early bill and issues a new one for the new plan. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8; not built; payments PR)_
+**Plan change inside the 7 days before renewal.** With automatic payment off, a plan change inside the 7 days before renewal voids the early bill and issues a new one for the new plan. Changed by D-218: there is no early bill to void; the owner picks the plan inside the checkout. _(5 Dec 2026; Decided (changed by D-218); rules: BIL-3, BIL-8; not built; payments PR)_
 
 ### D-144
 
-**Upgrade after the next bill was paid early.** With automatic payment off and the next period's bill already paid early (D-138), an upgrade or an extra line before renewal is allowed at once, prorated. The difference for the rest of the period is paid at the same time as the change. _(5 Dec 2026; Decided; rules: BIL-3, BIL-8; not built; payments PR)_ Owner's words: "build prorate for that, the amount will be calculated on that and the rest of the amount he will pay at the same time" (5 Dec 2026).
+**Upgrade after the next bill was paid early Changed by D-218: "the next bill paid early" now means the early prepaid checkout was paid..** With automatic payment off and the next period's bill already paid early (D-138), an upgrade or an extra line before renewal is allowed at once, prorated. The difference for the rest of the period is paid at the same time as the change. _(5 Dec 2026; Decided (changed by D-218); rules: BIL-3, BIL-8; not built; payments PR)_ Owner's words: "build prorate for that, the amount will be calculated on that and the rest of the amount he will pay at the same time" (5 Dec 2026).
 
 ### D-145
 
@@ -816,7 +834,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-149
 
-**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided; rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
+**Every screen is built by a 4-step team.** Reconfirms the owner's instructions of 2 Dec and 4 Dec 2026. Every screen is built in this order: (1) an owner-controls reviewer, a senior SaaS admin with 30 years of experience acting as the owner, says what to add, build or remove; (2) a dashboard designer designs it with the dashboard-design plugin, the superpowers skills, the Zella Voice theme and design rules, and UXKIN for phone; (3) UX and content (frontend-design plugin) writes every word and makes a clickable phone and desktop mock-up that the owner approves; (4) a backend engineer and a frontend builder build exactly the approved mock-up, then the designer and the reviewer check the real screen against it. _(5 Dec 2026; Decided (reconfirmed 5 Dec 2026); rules: UX-7, UX-21, AGT-7; working process for every screen; no PR)_ Owner's words: "this will be your team from now" (5 Dec 2026).
 
 ### D-150
 
@@ -828,7 +846,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-152
 
-**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's own phone. Your owner has the details." No money or billing details. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
+**What staff see while a business is paused for payment.** Staff, managers and viewers of a business paused for payment see a simple notice: "Service is paused. Calls are going to the business's fallback number. Your owner has the details." (updated 5 Dec 2026; it said "own phone"). No money or billing details; the stop's reason is shown to owners and admins only. _(5 Dec 2026; Decided; rules: TEN-9, UX-1, UX-10; not built yet)_
 
 ### D-153
 
@@ -1022,6 +1040,78 @@ This number was never given to a decision. _(Not used; none)_
 
 **Unpaid pay-as-you-go usage never stops service on its own.** Unpaid pay-as-you-go usage alone never stops a business's service. Only an unpaid plan bill does (D-137). Unpaid usage gets the normal unpaid-invoice reminders. Payments question Q-8. _(5 Dec 2026; Decided; rules: BIL-5, BIL-6, P1; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open))_
 
+### D-201
+
+**The renewal hour belongs to the new period.** When a business has paid its early bill, the renewal hour uses the new period and is never charged as overage. With automatic payment on, usage after the renewal moment is moved into the new period once Stripe confirms the payment. G-44 is a go-live blocker. Since D-218 the early bill is the early prepaid checkout. _(5 Dec 2026; Decided; rules: BIL-3, BIL-4; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) (design) and [#703](https://github.com/singhdhruv525-source/Zella-AI/pull/703) (open))_
+
+### D-202
+
+**Wording for an uncollectible plan bill.** An uncollectible plan bill shows "This bill can't be paid here. Contact Zella Voice support and we'll sort it out with you." The owner's words are kept as given. What they commit Zella Voice to: support takes the contact and works through the bill with the business; they promise no outcome (no refund, write-off or restored service), in line with BRD-5. Since D-217, a paused business's way back is the prepaid checkout on its billing page, so this sentence is for a plan bill that can't be collected, with Contact support as the main action (D-207). _(5 Dec 2026; Decided; rules: BIL-6, BRD-5, UX-10; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+
+### D-203
+
+**Revoke default function grants to anon and authenticated.** The fix that revokes supabase_admin's default function grants from anon and authenticated, and adds those grants to the version fingerprint, goes into the small pull request queue. Applying it to production needs its own approval. _(5 Dec 2026; Decided; rules: SEC-6, SEC-7, NN-4; queued as a small PR; not built yet)_
+
+### D-204
+
+**Entry-point authentication gaps fixed after the payment-stop series.** The gaps found by the entry-point authentication sweep are fixed as small pull requests after the payment-stop series. _(5 Dec 2026; Decided; rules: SEC-11, BE-1; queued after the payment-stop PRs)_
+
+### D-205
+
+**One Vapi assistant per business for outbound calls (G-45).** Outbound calls use one shared Vapi assistant and number today. The owner's plan is one personal Vapi assistant per business; the scope question is held until the current work is done. _(5 Dec 2026; Open (held); rules: COM-11, TEN-11, AI-10; held; nothing built)_
+
+### D-206
+
+**Add-on packs can't be bought while paused.** While a business is paused for non-payment, the Buy button for add-on packs is hidden, with a line saying it comes back once the bill is paid. _(5 Dec 2026; Decided; rules: BIL-6, UX-1, UX-3; not built yet)_
+
+### D-207
+
+**Contact support from the payment alert.** A paused business's owner or admin gets a Contact support button in the payment alert, pre-filled "Billing: paused for payment". It is the main action for an uncollectible bill (D-202). _(5 Dec 2026; Decided; rules: BIL-6, UX-7, UX-10; not built yet)_
+
+### D-208
+
+**Sweep the remaining CRM pages before the payment stop is switched on.** The CRM pages not yet updated for the payment stop are swept in a follow-up pull request. The payment-stop switch (D-125) stays off until every page is swept; meanwhile those pages show a plain refusal ("Nothing was saved"). _(5 Dec 2026; Decided; rules: ARC-8, UX-1, UX-10; follow-up PR, not built yet)_
+
+### D-209
+
+**No customer texts or emails while paused.** While a business is paused for non-payment, Zella Voice refuses every customer-facing text and email, including a manual "Send again". Only what keeps opt-outs and consent right still goes (NN-8). A business that forwards its own number can still call or text from its own phone, outside Zella Voice. _(5 Dec 2026; Decided; rules: BIL-6, NN-8, COM-1; not built yet)_
+
+### D-210
+
+**No pack purchases or auto reload while paused.** While a business is paused for non-payment, the server refuses add-on pack purchases and auto reload. Zella Voice is prepaid, so the only payments are the plan bill, or choosing and paying a plan to continue with (D-216). Makes D-206 a server rule, not only a hidden button. Updated by D-217: a standalone pack purchase stays refused, but add-ons can be chosen inside the prepaid checkout. _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, NN-6, UX-3; not built yet)_
+
+### D-211
+
+**An invitation sent before the pause can still be accepted.** An invitation sent before the business was paused can still be accepted while it is paused, and the person joins with view-only access. New invitations stay refused (D-132, D-150). _(5 Dec 2026; Decided; rules: BIL-6, TEN-9; not built yet)_
+
+### D-212
+
+**Cancelling invitations and disconnecting integrations while paused.** While paused, cancelling a pending invitation and disconnecting a calendar or another integration are allowed. Adds to the list of actions D-124 and D-132 keep open. _(5 Dec 2026; Decided; rules: BIL-6, SEC-1; not built yet)_
+
+### D-213
+
+**The owner can change the fallback number while paused.** While paused, the business owner can change the fallback number, through one narrow control; it is the number callers reach during the stop (D-76). _(5 Dec 2026; Decided; rules: BIL-6, P1; not built yet)_
+
+### D-214
+
+**No early-bill promise in the Auto pay off dialog yet.** The Auto pay off dialog drops "Your bill is ready to pay 7 days before your renewal date" until the early bill (D-138) is built. Changed by D-218: what waits to be built is the early prepaid checkout, so the dialog names no early bill until that checkout exists. _(5 Dec 2026; Decided (changed by D-218); rules: NN-11, BIZ-5, UX-2; [#702](https://github.com/singhdhruv525-source/Zella-AI/pull/702) (open))_
+
+### D-215
+
+**Social and review replies count as customer messages while paused.** Under D-209, replies to social messages and public review replies are customer messages, so Zella Voice refuses them while a business is paused for non-payment. _(5 Dec 2026; Decided; rules: BIL-6, NN-8; not built yet)_
+
+### D-216
+
+**Choosing a plan to resume while paused.** While paused for non-payment, the owner's billing page shows the three plans. The owner chooses one and pays, and service resumes on the chosen plan. The plan bill, or a chosen plan, are the only payments while paused; add-on packs are not. Updated by D-217: the way back is a prepaid checkout (Core, Nova, Apex and Custom plus add-ons), not paying an invoice. _(5 Dec 2026; Decided (updated by D-217); rules: BIL-6, BIL-8; not built yet)_
+
+### D-217
+
+**A paused business resumes through a prepaid checkout.** A paused business resumes through a prepaid checkout on its billing page, not by paying an invoice. The checkout shows Core, Nova, Apex and Custom plus add-ons, with a running total. Paying resumes service at once on the chosen plan, a downgrade included (an exception to D-160 while paused). The payment emails link straight to the billing page. A standalone pack purchase stays refused while paused (D-210), but add-ons can be chosen inside the checkout. Updates D-210 and D-216. Designed by payments lead 2, as its own pull request after the payment-stop series. _(5 Dec 2026; Decided; rules: BIL-6, BIL-8, NN-9; its own PR after the payment-stop series; not built yet)_ Owner's words: "It's a prepaid service, so there will be no bill. The customer pays first, then the services run. If auto charge is not enabled, he goes to the billing option, or gets our email and clicks it, which takes him straight to the billing page. It shows all the plans and also the add-ons. He selects, the amount adds up accordingly, then he pays and services resume. At checkout the three plans are shown along with Custom, and he can choose add-ons and everything." (5 Dec 2026, as relayed by the main session).
+
+### D-218
+
+**The early bill is the same prepaid checkout.** With automatic payment off (and the business not paused), from 7 days before renewal the billing page offers the same prepaid checkout as D-217 (plans including Custom, plus add-ons, with a running total), and Zella Voice emails a link to it. Paying before the renewal date keeps service running on the chosen plan. There is no separate plan bill. Updates D-138. Changes D-137 (unpaid now means the checkout was not completed by the renewal date), D-143 (no early bill to void; the plan is chosen inside the checkout), D-144 (the early payment is the checkout) and D-214 (the dialog names no early bill until the checkout is built). _(5 Dec 2026; Decided; rules: BIL-6, BIL-8, NN-9; not built; payments PR)_
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1102,9 +1192,9 @@ in another row: D-25 and D-63 (`BIL-6`), D-2 and D-23 (`COM-4`), D-23, D-41 and 
 
 | Rule | Decisions | Proposed wording |
 |---|---|---|
-| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-140 to D-144, D-152 to D-154, D-197, D-200, D-76, D-150 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, the next period's plan bill is issued 7 days before renewal and can be paid then; a plan change in those 7 days voids it and issues a new one; once it is paid, an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; unpaid on the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything, except what D-124 and D-132 allow: opt-outs and consent, paying and billing, sign-in, two step setup and the person's own profile, marking notifications read, support tickets, customer data requests, exports, cancellation and deletion requests, and removing or deactivating a member (team invitations are refused, also when a Zella Voice admin sends them); its staff, managers and viewers see only that service is paused, with no billing details. Turning automatic payment back on charges the open bill at once. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as the plan invoice is paid. With automatic payment on, the final notice email and text go out the day before Stripe's last automatic card retry; with it off, they are never sent. Unpaid pay-as-you-go usage alone never stops service; it gets the normal unpaid-invoice reminders. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
+| `BIL-6` | D-112, D-123 to D-126, D-132, D-136 to D-138, D-218, D-140 to D-144, D-152 to D-154, D-197, D-200, D-76, D-150, D-206, D-207, D-209 to D-213, D-215 to D-217 | Replace the rule with: "`BIL-6` **Prepaid plans; an unpaid plan stops service.** Zella Voice is prepaid. Automatic payment is on by default; turning it off asks the business owner for a reason, and turns auto top-up off too. With automatic payment on, Stripe charges at renewal and service keeps running during the charge window (about 1 hour); it stops at once if the charge fails. With it off, there is no plan bill: from 7 days before renewal the billing page offers the prepaid checkout (plans and add-ons, running total) and Zella Voice emails a link to it; paying before the renewal date keeps service running on the chosen plan, and once it is paid an upgrade or extra line before renewal starts at once with a prorated difference paid with the change; a checkout not paid by the renewal date means service stops. While stopped, every automation and the AI receptionist are off, a caller is forwarded to the business's fallback number, and the business can sign in, see its data and pay but can't add or change anything, except what D-124 and D-132 allow: opt-outs and consent, paying and billing, sign-in, two step setup and the person's own profile, marking notifications read, support tickets, customer data requests, exports, cancellation and deletion requests, and removing or deactivating a member (team invitations are refused, also when a Zella Voice admin sends them); no customer text or email goes out, a manual send included (social and review replies too), except what keeps opt-outs and consent right; the way back is a prepaid checkout on the billing page (Core, Nova, Apex or Custom, with add-ons chosen inside it), which resumes service at once on the chosen plan, a downgrade included; a standalone pack purchase and auto reload are refused; cancelling a pending invitation, disconnecting a calendar or integration, and the owner changing the fallback number stay allowed, and an invitation sent before the pause can still be accepted, view only; the owner and admins get a Contact support action in the payment alert; its staff, managers and viewers see only that service is paused, with no billing details. Turning automatic payment back on charges the open bill at once. A Zella Voice owner may give a goodwill grace period of any length, another Zella Voice admin at most 2 days, audited. Service resumes as soon as the plan invoice is paid. With automatic payment on, the final notice email and text go out the day before Stripe's last automatic card retry; with it off, they are never sent. Unpaid pay-as-you-go usage alone never stops service; it gets the normal unpaid-invoice reminders. The stop sits behind its own live switch. Data is never deleted for non-payment inside the export window." |
 | `COM-4` | D-103, D-104, D-192, D-195 | Replace the third bullet with: "**Platform ceiling values set so far** (owner, 5 Dec 2026): at most 2 call attempts per sequence, each followed by at most one message, and at most 1 after-visit check-in per visit, for every business. Unprompted messages per day: the platform ceiling is still open (D-38); until the owner sets it, the existing fallback default of one per customer per business per day applies. Attempts reset, giving the AI up to 2 more calls, only when staff explicitly reschedule a callback whose attempts are used up (audited); an AI or worker reschedule never resets them. Applying the 2-attempt limit also turns automatic AI calls off on open callbacks that have used all their attempts, except one whose final attempt is in progress." |
-| `BIL-8` | D-64, D-105, D-106, D-127, D-143, D-144, D-156, D-159 to D-162, D-182 | Replace the two sentences "The business owner changes plan and add-ons in the CRM, and Zella Voice admins can change them too (owner, 4 Dec 2026). Upgrades start at once with a prorated charge, plus the difference in setup fee, that the owner confirms first; downgrades start at the next billing period." with: "The business owner changes plan and add-ons in the CRM or the app. A Zella Voice admin starts an upgrade only when the business asked, with the reason noted; the prorated bill (plus the difference in setup fee) is generated at once and the business owner pays it immediately; the plan changes only when it is paid. If Stripe permanently refuses that bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Only the business owner downgrades, from their own CRM or app, and a downgrade takes effect from the next billing period; a downgrade over the new plan's limits shows what is lost and the charge for keeping extras before the owner accepts." And add, after the list of limits: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. A released number returned to a business counts toward its plan's number limit like any other number. With automatic payment off, a plan change in the 7 days before renewal voids the early bill and issues a new one, and an upgrade or extra line after that bill is paid starts at once with the prorated difference paid with the change. A paid add-on lost in a downgrade stops at the change unless the owner keeps it as a paid add-on. An owner approving a number purchase sees its monthly cost and the business's plan room." |
+| `BIL-8` | D-64, D-105, D-106, D-127, D-143, D-144, D-156, D-159 to D-162, D-182, D-218 | Replace the two sentences "The business owner changes plan and add-ons in the CRM, and Zella Voice admins can change them too (owner, 4 Dec 2026). Upgrades start at once with a prorated charge, plus the difference in setup fee, that the owner confirms first; downgrades start at the next billing period." with: "The business owner changes plan and add-ons in the CRM or the app. A Zella Voice admin starts an upgrade only when the business asked, with the reason noted; the prorated bill (plus the difference in setup fee) is generated at once and the business owner pays it immediately; the plan changes only when it is paid. If Stripe permanently refuses that bill, the upgrade is not granted: the business stays on its paid plan with service on, a person is alerted with the exact amount, and the upgrade completes once it is paid. Only the business owner downgrades, from their own CRM or app, and a downgrade takes effect from the next billing period; a downgrade over the new plan's limits shows what is lost and the charge for keeping extras before the owner accepts." And add, after the list of limits: "Calls at the same time and the auto-reload spending cap come from the plan (Core, Nova, Apex from the price list; Custom set per business by a Zella Voice owner); only a Zella Voice owner raises the cap for one business, audited. A released number returned to a business counts toward its plan's number limit like any other number. With automatic payment off, the plan for the next period is chosen inside the prepaid checkout offered from 7 days before renewal, and an upgrade or extra line after that checkout is paid starts at once with the prorated difference paid with the change. A paid add-on lost in a downgrade stops at the change unless the owner keeps it as a paid add-on. An owner approving a number purchase sees its monthly cost and the business's plan room." |
 | `AI-19` | D-96, D-147, D-191 | Add: "The AI model's name is shown only to Zella Voice platform admins, never in the business CRM, the business app, or to callers and customers. Zella Voice admins may change a business's model from the admin dashboard (after the evaluation set passes, `AI-15`). Applied migration files that already name a model stay unchanged as history (`DB-7`); new files and live code name none." |
 | `TEN-9` | D-66, D-86, D-90, D-91, D-94, D-115, D-152, D-160, D-163, D-172, D-173, D-181, D-183 | Add: "Only managers, admins and owners assign work; staff never assign or claim records. Billing audit records are hidden from staff and viewers. No member of a business, owners included, ever sees Zella Voice's costs or profit. Zella Voice admins set a member's role up to Manager only, never change or deactivate a business Admin, and the business owner is told of every role change they make. Only the business owner buys add-ons, downgrades the plan, connects Google and sets closed days. While the business is paused for payment, staff, managers and viewers see only that service is paused, with no billing details." |
 | `TEN-3 / TEN-15` | D-166, D-167, D-169 | Add to `TEN-3`: "This holds for every request, automation, workflow, scheduled job, webhook and background task: the business comes from trusted records, never from a business ID in the payload, which is only a clue to check. Every related record and every action must belong to that same business; a mismatch is refused, recorded and alerted. Code that uses the service role checks this explicitly, because that credential bypasses row security, and uses the least privilege needed." Add to `TEN-15`: "Every such scenario has a test with mixed records from two businesses and a diagram in `docs/TENANT_ISOLATION_AUDIT.md`. A dedicated tenant isolation specialist reviews every change that touches tenant data, row security, SECURITY DEFINER functions, worker envelopes, webhooks or service role use, and keeps the suite complete. (D-166, a callback linked only to a call of its own business, is already covered by `TEN-5`.)" D-167 also touches `TEN-4` and `TEN-11`, which already say identity is derived and never taken from a request body or the model; no change is proposed to them. Its background-work part is in the `TEN-13` row. |
