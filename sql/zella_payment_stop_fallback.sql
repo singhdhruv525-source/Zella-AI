@@ -34,7 +34,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop_notify_due(integer)": ["5104596d6c441451f5a4f575d1f42448", "a190009ddd5e641f04f932f173023c9b"],
+    "public.zella_payment_stop_notify_due(integer)": ["b5b60ebef9ca75f380451c7299e61814", "25a0e7ec185928cdc6111045f5d3312e"],
     "public.zella_payment_stop_state(uuid)": ["5c18e5d16c84b5208e9823b8166c86a9", "03249354dd2563a3d79a6b7f3eec03c8"]
   }';
 begin
@@ -65,11 +65,16 @@ declare
   v_live boolean := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'payment_stop_live'), false);
 begin
   for r in select c.business_id from (
-             select s.business_id, coalesce(s.past_due_since, s.status_changed_at) as since from public.subscriptions s
+             -- the start as the one check gives it (an unpaid renewal with auto pay off keeps the renewal moment)
+             select s.business_id, case when s.provider = 'stripe' and s.metadata ->> 'collection_method' = 'send_invoice'
+                                             and s.current_period_end is not null and now() >= s.current_period_end
+                                        then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
+               from public.subscriptions s
               where s.status in ('past_due', 'paused_nonpayment')
              union all   -- zella_payment_stop_renewal: automatic payment off, the renewal moment passed (D-137)
              select s.business_id, s.current_period_end from public.subscriptions s
               where s.provider = 'stripe' and s.status in ('active', 'renewal_due') and (s.metadata ->> 'collection_method') = 'send_invoice'
+                and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)   -- the check rejects these
                 and s.current_period_end <= now()) c
             where not exists (select 1 from public.payment_stop_notices x
                                where x.business_id = c.business_id and x.stop_since = c.since
