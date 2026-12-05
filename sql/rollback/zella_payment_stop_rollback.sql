@@ -3,9 +3,9 @@
 -- payment_stop_events is dropped only when it is empty; a record with rows is kept, with a notice (DB-4: nothing
 -- recorded is deleted). Refuses while the switch is on (ROLLBACK_SWITCH_ON: an owner turns it off first), while a
 -- request to turn it on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version
--- (ROLLBACK_DRIFT); nothing changes then. Safe to run twice. Read committed only,
--- under the zella_schema_change lock. Roll back the later R12 parts that use the check first (each refuses otherwise).
--- Verify: tests/payment_stop/run.sh.
+-- (ROLLBACK_DRIFT), and while another function still asks the check (ROLLBACK_IN_USE: roll back the later R12 parts
+-- first); nothing changes then. Safe to run twice. Read committed only,
+-- under the zella_schema_change lock. -- Verify: tests/payment_stop/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -14,7 +14,7 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
-declare f record;
+declare f record; v_users text;
   owned constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
     "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
@@ -28,6 +28,13 @@ begin
   if to_regclass('public.platform_settings') is not null
      and exists (select 1 from public.platform_settings where key = 'payment_stop_live' and value = 'true'::jsonb) then
     raise exception 'ROLLBACK_SWITCH_ON: payment_stop_live is on; an owner turns it off first';
+  end if;
+  -- a later part (R12b to R12e) that still asks the check is rolled back first: without it, its writes would fail
+  select string_agg(p.oid::regprocedure::text, ', ') into v_users from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname not in ('zella_payment_stop', 'zella_payment_stop_note')
+     and p.prosrc ~ 'zella_payment_stop(_note)?\s*\(';
+  if v_users is not null then
+    raise exception 'ROLLBACK_IN_USE: roll back what uses the check first: %', v_users;
   end if;
   -- a request to turn it on that is still waiting can't outlive its switch
   if to_regclass('public.live_switch_requests') is not null and exists (select 1 from public.live_switch_requests

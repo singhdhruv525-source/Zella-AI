@@ -87,6 +87,9 @@ q "update public.subscriptions set status = 'past_due', past_due_since = now() w
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
 srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OFF', 'Test over')" > /dev/null
 [ "$(setting)" = false ] && ok "one owner turns it off" || bad "off $(setting)"
+q "create function public.zella_test_uses_stop(b uuid) returns jsonb language sql as \$\$ select public.zella_payment_stop(b) \$\$" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_IN_USE*zella_test_uses_stop* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses while another function still asks the check (later R12 parts first)" || bad "in use"
+q "drop function public.zella_test_uses_stop(uuid)" > /dev/null
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 2 ] && ok "rollback refuses repeatable read" || bad "rb isolation"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 0 ] \
   && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] && ok "rollback removes the switch and functions, keeps the records it has" || bad "rollback $(fns) $(setting)"

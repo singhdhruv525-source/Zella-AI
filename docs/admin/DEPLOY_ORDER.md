@@ -502,5 +502,6 @@ turns the stop on.
 3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
 
-Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last. It refuses while the switch is on or
+Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
+later part still asks the check). It refuses while the switch is on or
 a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
