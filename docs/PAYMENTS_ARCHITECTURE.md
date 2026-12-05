@@ -75,6 +75,11 @@ Contents (Part A): [A1 Overview](#a1-the-overview-in-plain-words) · [A2 Owner d
 | **D-137 (5 Dec 2026)** | automatic payment OFF: service stops **on the renewal date** if the new plan bill is unpaid, and comes back as soon as it is paid | A7, A8 | not built (G-01, G-02) |
 | **D-138 (5 Dec 2026)** | "It's a prepaid service." Automatic payment OFF: the next period's plan bill is issued **7 days before the renewal date**, with the email and reminders, and can be paid then. Paid by the renewal date means no break. This replaces the 27 Nov "no paying early" rule **for the plan's renewal bill** | A7 | proposed design (A7.2), not built (G-03) |
 
+| **D-140 (5 Dec 2026)** | automatic payment is ON by default at onboarding; turning it off asks the owner for a reason, stored and audited; one line says why on helps: no break at renewal | A7.1 | not built (G-21) |
+| **D-141 (5 Dec 2026)** | with automatic payment off, auto reload is off too: nothing is charged automatically | A10 | not built (G-22) |
+| **D-142 (5 Dec 2026)** | with automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails | A7.1, A8 | built as decided (no change) |
+| **D-143 (5 Dec 2026)** | a plan change inside the 7 days before renewal, with automatic payment off, voids the early bill and issues a new one for the new plan: the old bill is voided first, never two payable bills at once; a payment on a voided bill is refunded automatically and alerted; the owner is emailed the new bill | A7.3 | not built (G-23) |
+
 The 27 Nov 2026 rule "no paying before Stripe has made the renewal invoice" still holds for everything else (packs are
 bought when wanted; there is no "pay ahead" for usage).
 
@@ -188,12 +193,12 @@ sequenceDiagram
   BO->>PG: tick "I agree", press Pay
   PG->>API: checkout_start (business, page key, packs, auto pay, consent hash)
   API->>DB: zella_owner_billing_checkout_start AS THE OWNER (owner check, plan, price, consent words rebuilt)
-  DB-->>API: checkout (one open per business; same key and selection = same checkout)
+  DB-->>API: checkout (one open per business, same key and selection = same checkout)
   API->>DB: queue customer, product, prices, session (each its own key)
   API->>ST: send each stored command (Idempotency-Key = its key)
   API->>ST: GET the session: ours? this business? open? custom? amount = ours? same mode?
   API-->>PG: client_secret + publishable key (memory only)
-  PG->>ST: Stripe.js mounts card fields; createPaymentMethod (no charge); confirm
+  PG->>ST: Stripe.js mounts card fields, createPaymentMethod (no charge), confirm
   Note over PG,ST: 3-D Secure opens in Stripe's own frame
   PG->>PG: "Confirming your payment" (never "paid")
   ST->>WH: checkout.session.completed, invoice.paid (signed)
@@ -227,10 +232,10 @@ sequenceDiagram
   BO->>ST: card saved in Stripe's fields (3-D Secure if asked)
   ST-->>DB: checkout.session.completed + the $0 first invoice (fetched, bound)
   DB->>DB: subscription "trial", trial allowances
-  DB->>ST: setup fee as a pending invoice item (key setupfee:<checkout>)
+  DB->>ST: setup fee as a pending invoice item (key setupfee:{checkout})
   ST-->>DB: customer.subscription.trial_will_end (2 days before) → reminder
   alt owner cancels in the trial
-    DB->>ST: DELETE the subscription (key cancelnow:<subscription>:<version>), nothing charged
+    DB->>ST: DELETE the subscription (key cancelnow:{subscription}:{version}), nothing charged
   else trial ends, charge succeeds
     ST-->>DB: invoice.paid (plan + setup fee) → active, first period
   else charge fails
@@ -250,8 +255,10 @@ sequenceDiagram
 | When the plan bill exists | Stripe makes it on the renewal date | **7 days before the renewal date** (D-138, A7.2) |
 | Who pays | Stripe charges the saved card, then retries (days 2, 3 and 4) | the owner, with Pay now in the email or the CRM |
 | Paid by the renewal date | (charged on it) | no break in service |
-| Unpaid on the renewal date | service stops when Stripe's charge fails (about an hour after renewal, G-04) | **service stops on the renewal date** (D-137) |
+| Unpaid on the renewal date | service keeps running during Stripe's charge window (about an hour) and stops at once only if the charge fails (D-142) | **service stops on the renewal date** (D-137) |
 | Comes back | as soon as the current plan bill is paid | as soon as the current plan bill is paid |
+| Turning it off | | asks the owner for a reason, stored and audited; the dialog says "Automatic payment avoids a break at renewal" (D-140) |
+| Auto reload | allowed, as set by the owner | off: nothing is charged automatically (D-141) |
 
 ```mermaid
 flowchart TD
@@ -276,12 +283,12 @@ Three ways were weighed:
 
 | Option | How | Double billing avoided by | Weak points |
 |---|---|---|---|
-| **A, recommended: prepaid bill + credit on the renewal invoice** | 7 days before renewal our worker creates a one-off invoice for the next period's plan price (`send_invoice`, due on the renewal date). At renewal Stripe makes its usual subscription invoice as a draft; the worker adds one negative invoice item "Paid in advance" for exactly what the prepaid bill collected, so the renewal invoice nets to $0 plus any pay-as-you-go | one credit per renewal invoice, keyed; the prepaid bill is voided when it is still unpaid at renewal, so only one bill can ever be paid | the worker must act while the renewal draft is open (about an hour); a fallback is needed when it was finalized first (below) |
-| B: pause collection + our own bill | the subscription's own invoices are voided by Stripe (`pause_collection: void`); every plan bill is ours | Stripe never collects its own invoices | upgrades and extras invoices would also be voided; pay-as-you-go moves to our bill; Smart Retries lost |
-| C: shift Stripe's billing date 7 days earlier | Stripe's period runs 7 days ahead of the service period | one subscription invoice per period | turning auto pay on or off must move Stripe's billing anchor (trial tricks, proration); service and Stripe periods differ |
+| **A, chosen: early bill + credit item made with it** | 7 days before renewal our worker creates a one-off invoice for the next period's plan price (`send_invoice`, due on the renewal date) **and**, in the same chain, a negative pending invoice item for the same amount on the subscription. At renewal Stripe puts that item on its usual renewal invoice, which totals $0 (plus any pay-as-you-go) | the renewal invoice is always $0 for the plan; the early bill is the only plan bill that can be paid | the credit item must be removed before any other invoice for that subscription can sweep it up (a plan change, an extra line, a cancel, auto pay turned on), see the rules below |
+| B: credit added to the renewal draft | add the negative item only after the early bill is paid, while Stripe's renewal draft is open | one credit per renewal invoice | depends on our worker acting inside Stripe's draft hour; needs a fallback when it doesn't |
+| C: customer balance, pause collection, or shifting Stripe's billing date | a credit balance; Stripe voiding its own invoices; Stripe's period running 7 days ahead | as named | a balance can be used up by an upgrade invoice; pausing voids upgrade and extra invoices too; shifting dates breaks on every auto pay change |
 
-**Option A in steps** (all keys deterministic; `<sub>` is the Stripe subscription id, `<period>` our next billing
-period's start as Unix seconds):
+Option A replaces the first draft's option B (5 Dec 2026, review with the backend engineer): it doesn't depend on
+the worker's timing.
 
 ```mermaid
 sequenceDiagram
@@ -290,47 +297,86 @@ sequenceDiagram
   participant WK as billing-worker
   participant ST as Stripe
   actor BO as Business owner
-  Note over DB: 7 days before the renewal date, auto pay OFF, no prepaid bill for this period yet
-  DB->>DB: one prepaid_bills row (unique business + period) · outbox commands
-  WK->>ST: POST /v1/invoiceitems (plan price, metadata period) · key prepay:<sub>:<period>:item
-  WK->>ST: POST /v1/invoices (send_invoice, due_date = renewal, pending items: this one only) · key prepay:<sub>:<period>:invoice
-  WK->>ST: POST /v1/invoices/:id/finalize · key prepay:<sub>:<period>:finalize
-  ST-->>DB: invoice.finalized → our "Your plan bill" email (§6.11), in-app notice
-  Note over DB: reminders 3 days and 1 day before the renewal date, while unpaid (email keys email:prepay:<bill>:d3, :d1)
+  Note over DB: 7 days before the renewal date, auto pay OFF, no early bill for this period yet
+  DB->>DB: one prepaid_bills row (unique business + period, version 1) · outbox chain
+  WK->>ST: POST /v1/invoiceitems (plan price, metadata prepaid bill, no subscription) · key prepay:{sub}:{period}:v1:item
+  WK->>ST: POST /v1/invoices (send_invoice, due on the renewal date, only this item) · key prepay:{sub}:{period}:v1:invoice
+  WK->>ST: POST /v1/invoices/{id}/finalize · key prepay:{sub}:{period}:v1:finalize
+  WK->>ST: POST /v1/invoiceitems (minus the plan price, subscription = ours, pending) · key prepay:{sub}:{period}:v1:credit
+  ST-->>DB: invoice.finalized → "Your plan bill" email (owner-paid words), in-app notice
+  Note over DB: reminders 3 days and 1 day before the renewal date, while unpaid
   BO->>ST: Pay now (the bill's own PaymentIntent, our page)
-  ST-->>DB: invoice.paid (fetched, bound to the prepaid_bills row) → "paid in advance", receipt
-  Note over ST: renewal date: Stripe makes the subscription invoice as a draft
-  ST-->>DB: invoice.created (draft, billing_reason subscription_cycle)
-  alt prepaid bill paid
-    WK->>ST: POST /v1/invoiceitems (minus the amount paid, invoice = the draft) · key prepaid_credit:<renewal invoice>
-    ST-->>DB: renewal invoice finalized at $0 (plus pay-as-you-go) → paid → new period, no break
-  else prepaid bill still unpaid
-    WK->>ST: POST /v1/invoices/:id/void (the prepaid bill) · key prepay_void:<prepaid invoice>
-    Note over DB: the renewal invoice is now the one bill; service stops (D-137) until it is paid
+  ST-->>DB: invoice.paid (manual, fetched, bound to the prepaid_bills row) → "Paid in advance", receipt
+  Note over ST: renewal date: Stripe's renewal invoice = plan price + our credit item = $0 (plus pay-as-you-go)
+  ST-->>DB: invoice.paid ($0, subscription_cycle)
+  alt early bill paid
+    DB->>DB: new period, new allowances, no break
+  else early bill unpaid
+    DB->>DB: no new period: the stop holds from the renewal moment (D-137) · paying the early bill later opens the period at once
   end
 ```
 
 Rules that make it safe:
-- **One bill can be paid, never two.** The prepaid bill and the renewal invoice are tied by our `prepaid_bills` row
-  (unique business + period). Pay now refuses the prepaid bill once the renewal draft exists. A void that Stripe refuses
-  because the bill was paid that second follows the paid path (credit), never a second charge.
-- **Draft finalized before the credit was added** (the worker was late): the renewal invoice is open for the full
-  amount while the prepaid bill is paid. The worker voids that renewal invoice (`renewal_void:<renewal invoice>`); if
-  Stripe already took a payment for it (auto pay switched on meanwhile), the second payment is refunded at once as an
-  error refund (`refund:<id>`, kind `error`) with an urgent alert. Sandbox proof needed (A18).
-- **The binding check** accepts the credit line only as our own invoice item at its stored negative amount
-  (`zella_stripe_bind_lines` already compares signed amounts).
-- **Plan changes in the 7 days**: an upgrade's own prorated invoice is unchanged. If the plan price changed after the
-  prepaid bill was issued, the renewal invoice nets to the difference. Owner question Q-4 (A17): refuse plan changes in
-  the window, or reissue the prepaid bill.
-- **Auto pay turned on in the window**: an unpaid prepaid bill is voided at once (Stripe charges at renewal); a paid one
-  stays and still becomes the credit. **Turned off in the window**: the prepaid bill is issued at once, due on the
-  renewal date.
-- **Auto pay ON is unchanged**: no prepaid bill; Stripe charges at renewal.
-- **Emails**: the prepaid bill uses the invoice email (C1) with owner-paid words, then reminders at 3 days and 1 day
-  before ("Pay by <date> to keep your service on"), "Paid in advance, thank you" on payment, and on the renewal date,
-  if unpaid, "Your service is paused until your bill is paid". Every email names the renewal date on the business's
-  own clock (`DB-10`).
+- **One payable plan bill.** The early bill is the only plan bill with money due; Stripe's renewal invoice is $0 for the
+  plan. The `prepaid_bills` row (unique business + period, with a version) ties them together.
+- **The grant.** `subscription_cycle` with a $0 plan line opens the new period only when the period's early bill is
+  paid. The early bill's own `invoice.paid` (billing reason `manual`, a new grant bound to the `prepaid_bills` row and
+  amount) opens it at once when the renewal has already passed.
+- **No stop in the gap.** Between the renewal moment and Stripe's $0 renewal invoice (about an hour) the period has not
+  moved yet: the stop check treats "early bill for the next period paid" as not stopped.
+- **The credit item never lands anywhere else.** Before any other invoice for the subscription can be created (a plan
+  change, an extra line, a final invoice after a cancel, auto pay turned on), the worker deletes the pending credit item
+  (`DELETE /v1/invoiceitems/{id}`, key `prepay_credit_delete:{item}`) and voids or reissues the early bill. If Stripe
+  says the item is already on an invoice (renewal already happened), the change waits for the next period.
+- **Auto pay turned on in the window**: an unpaid early bill is voided and its credit deleted (Stripe charges at
+  renewal, D-136); a paid one stays, with its credit. **Turned off in the window**: the early bill is issued at once.
+- **Cancel at period end in the window**: void the early bill and delete its credit; a paid one is refunded (A12, kind
+  `plan_prepay`, no approval needed: no service was given).
+- **Emails.** The early bill uses the invoice email (C1) with owner-paid words; reminders at 3 days and 1 day before
+  ("Pay by {date} to keep your service on"); "Paid in advance, thank you" on payment; on the renewal date, if unpaid,
+  "Your service is paused until your bill is paid". No invoice or "paid" email for the $0 renewal invoice. Dates on the
+  business's own clock (`DB-10`).
+- **Auto pay ON is unchanged**: no early bill; Stripe charges at renewal.
+- **Sandbox proofs** (A18): a subscription-scoped pending negative item lands on the renewal invoice; a $0
+  `send_invoice` renewal invoice is marked paid without an email; deleting a pending item; voiding an open one-off
+  invoice; what Stripe answers when a PaymentIntent is processing on a bill we void.
+
+### A7.3 A plan change inside the 7 days (D-143): proposed design, not built
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Admin or owner
+  participant DB as Postgres
+  participant WK as billing-worker
+  participant ST as Stripe
+  actor BO as Business owner
+  A->>DB: plan change confirmed, auto pay OFF, early bill v1 issued and unpaid
+  DB->>DB: lock the prepaid_bills row · status replacing · Pay now refuses BILL_REPLACED
+  DB->>DB: outbox void v1 and delete its credit item · keys prepay_void:{old invoice}, prepay_credit_delete:{item}
+  WK->>ST: POST /v1/invoices/{old}/void
+  alt Stripe voided it
+    ST-->>DB: invoice.voided (fetched) → v1 void
+    DB->>DB: only now: outbox item, invoice, finalize, credit for v2 · keys prepay:{sub}:{period}:v2:item, :invoice, :finalize, :credit
+    WK->>ST: create and finalize v2 (the new plan's price, due on the renewal date)
+    ST-->>DB: invoice.finalized → email "Your new plan bill, it replaces the earlier one"
+  else Stripe refused: v1 was paid a moment before
+    ST-->>DB: invoice.paid for v1 → v1 stays paid, nothing is voided
+    DB->>DB: the difference: a new bill for the extra (key prepay:{sub}:{period}:diff) or a refund of the excess (key refund:{refund id}, kind plan_change)
+  end
+  Note over DB,ST: a payment that still lands on a voided bill → refunded at once (key refund:{refund id}, kind error) + urgent alert
+```
+
+- **Never two payable bills.** The new bill is created only by the after-void step, after Stripe confirmed the void, and
+  the `prepaid_bills` row (unique business + period, with a version number) is locked for the whole change. Pay now
+  always reads the row's current version.
+- **Idempotent.** Each version has its own keys (`:v<n>:`); a repeated plan-change confirm finds the row already
+  `replacing` and does nothing; a void retried after a lost reply reuses its key.
+- **Paid at the same moment.** Stripe refuses to void a paid invoice; the paid bill wins and only the difference moves.
+  A payment Stripe reports on a bill our record holds as void is refunded automatically and alerted (`refund:` key,
+  never blind; the refund flow of A12 with kind `error`, no owner approval needed because nothing was owed).
+- **Emails.** The new bill's email says it replaces the earlier one and gives the same renewal date; the reminders
+  follow the new bill.
 
 ---
 
@@ -346,11 +392,11 @@ stateDiagram-v2
   stopped --> alert_30: 30 days unpaid
   alert_30: alert for a person · nothing cancelled or deleted automatically
   note right of stopped
-    one check: zella_payment_stop(business) (#671)
-    calls forward to the business's own number (#679)
-    automations pause, nothing dropped (#682)
-    members read only, exceptions D-124 and D-132 (#676)
-    banner, notice, Pay now (#683)
+    one check: zella_payment_stop(business) (PR 671)
+    calls forward to the business's own number (PR 679)
+    automations pause, nothing dropped (PR 682)
+    members read only, exceptions D-124 and D-132 (PR 676)
+    banner, notice, Pay now (PR 683)
     a live call is never cut (BIL-5)
     switch payment_stop_live off = dry run only (D-125)
   end note
@@ -382,7 +428,7 @@ sequenceDiagram
   WH->>DB: store once
   DB->>DB: fetch, bind → subscription active, past_due_since cleared, new period opened
   DB->>DB: zella_payment_stop answers "not stopped": calls, automations, writes back at once
-  DB-->>BO: "Payment received. Your service is fully back on." (notice; email when email is live)
+  DB-->>BO: "Payment received. Your service is fully back on." (notice, and email when email is live)
 ```
 
 Only the **current** period's plan bill resumes service. An older period's bill, paid late, is recorded only
@@ -405,7 +451,7 @@ sequenceDiagram
   else balance at the owner's threshold, auto reload on
     U->>DB: zella_billing_maybe_reload: settings row lock + advisory lock + one pending reload index + monthly cap
   end
-  DB->>DB: outbox PaymentIntent (saved card, off_session) · key pack:<purchase> or reload:<purchase>
+  DB->>DB: outbox PaymentIntent (saved card, off_session) · key pack:{purchase} or reload:{purchase}
   WK->>ST: POST /v1/payment_intents
   alt succeeded
     ST-->>DB: payment_intent.succeeded → bound (ours, amount, customer) → pack granted once, ledger
@@ -414,8 +460,8 @@ sequenceDiagram
   end
 ```
 
-Built, off (`sql/zella_stripe_packs.sql`, `sql/zella_stripe_owner_pay.sql`). Owner question Q-2 (A17): auto reload
-charges the saved card automatically; should it run when automatic payment is OFF (D-136 says Stripe charges nothing)?
+Built, off (`sql/zella_stripe_packs.sql`, `sql/zella_stripe_owner_pay.sql`). **D-141:** with automatic payment off,
+auto reload is off too; nothing is charged automatically (not built, G-22). Buying a pack by pressing Buy stays allowed.
 
 ---
 
@@ -431,15 +477,15 @@ sequenceDiagram
   participant ST as Stripe
   ZA->>DB: zella_admin_plan_change_start (new plan version)
   alt upgrade
-    WK->>ST: POST /v1/invoices/create_preview (proration_date T) · key preview:<change>:<T>
+    WK->>ST: POST /v1/invoices/create_preview (proration_date T) · key preview:{change}:<T>
     ST-->>DB: prorated amount, valid 15 minutes
     BO->>DB: zella_owner_plan_change_confirm (sees the exact amount)
-    WK->>ST: POST /v1/subscriptions/:id (new Price, always_invoice, proration_date T, pending_if_incomplete) · key upgrade:<change>
+    WK->>ST: POST /v1/subscriptions/:id (new Price, always_invoice, proration_date T, pending_if_incomplete) · key upgrade:{change}
     ST-->>DB: invoice.paid (subscription_update) = the preview → new plan now, prorated extra allowance
-    Note over ST: unpaid: Stripe drops the pending update; the plan stays
+    Note over ST: unpaid: Stripe drops the pending update, the plan stays
   else downgrade
-    WK->>ST: POST /v1/subscription_schedules (next phase lower Price) · key downgrade:<change>
-    Note over DB: the lower plan starts at the period end; no refund now
+    WK->>ST: POST /v1/subscription_schedules (next phase lower Price) · key downgrade:{change}
+    Note over DB: the lower plan starts at the period end, no refund now
   end
 ```
 
@@ -460,9 +506,9 @@ sequenceDiagram
   participant ST as Stripe
   BO->>DB: zella_owner_refund_request (key, second confirmation) → eligibility re-checked, amount reserved
   ZO->>DB: zella_admin_refund_decide (reason) → eligibility checked again
-  DB->>DB: outbox POST /v1/refunds · key refund:<refund id>
+  DB->>DB: outbox POST /v1/refunds · key refund:{refund id}
   WK->>ST: send
-  ST-->>DB: refund.created / refund.updated → settled once, ledger refund:<stripe id>
+  ST-->>DB: refund.created / refund.updated → settled once, ledger refund:{stripe id}
   Note over ST,DB: a refund made in Stripe's Dashboard is recorded, audited and raises an urgent alert
 ```
 
@@ -478,7 +524,7 @@ Refund button and the admin approval screen.
 ```mermaid
 stateDiagram-v2
   [*] --> open: charge.dispute.created (fetched)
-  open --> open: dispute.updated · funds_withdrawn (ledger dispute:<id>:withdrawn)
+  open --> open: dispute.updated · funds_withdrawn (ledger dispute:{id}:withdrawn)
   open --> won: dispute.closed won → funds_reinstated
   open --> lost: dispute.closed lost → loss posted
   won --> [*]: restore the saved state if no other dispute is open
@@ -506,7 +552,7 @@ flowchart LR
     k2["owner check first ·<br/>passes the key on"]
   end
   subgraph DB["Postgres"]
-    k3["the operation's own row:<br/>checkout selection key k&lt;md5&gt;-n ·<br/>pack purchase key · refund key ·<br/>auto pay version"]
+    k3["the operation's own row:<br/>checkout selection key k-md5-n ·<br/>pack purchase key · refund key ·<br/>auto pay version"]
     ob[("billing_outbox<br/>unique idempotency_key ·<br/>stored body · lease 2 min")]
     ib[("billing_events (inbox)<br/>unique provider + event id")]
     gr["grant: binding check ·<br/>ledger_operation_keys ·<br/>unique payment per Stripe id"]
@@ -677,10 +723,10 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 
 | # | Severity | In plain words | Proposed fix |
 |---|---|---|---|
-| G-01 | High | With automatic payment off, service keeps running for 3 days after the renewal date while the bill is unpaid. The owner decided it stops on the renewal date (D-137). | In the one stop check (`zella_payment_stop`, #671): also stopped when the subscription is `send_invoice` and the current period's plan bill is open or unpaid from the renewal moment. Tests for on, off, paid early, paid late. |
+| G-01 | High | With automatic payment off, service keeps running for 3 days after the renewal date while the bill is unpaid. The owner decided it stops on the renewal date (D-137). | In the one stop check (`zella_payment_stop`, #671): also stopped (reason `renewal_unpaid`) when the subscription is `send_invoice`, active, not cancelling, and `now() >= current_period_end` (only a paid plan bill moves the period), **unless the early bill for the next period is paid** (A7.2, the gap before Stripe's $0 renewal invoice). Tests for on, off, paid early, paid late, the one-hour gap. |
 | G-02 | High | An old daily job marks a business past due 2 days after its period ends, separately from Stripe. Two rules can disagree (`ARC-7`, `NN-6`). | Remove Stripe subscriptions from the second loop of `zella_check_renewals` (`provider = 'stripe'` excluded); keep it for any non-Stripe rows. |
-| G-03 | High | The 7-day prepaid bill (D-138) is not built. Without it an auto-off business is stopped at every renewal. | Build A7.2 option A: `prepaid_bills` table, scheduler 7 days before each renewal, outbox commands with the keys in §8.1, the credit on the renewal draft, the void and the late-finalize fallback, the emails and reminders. Sandbox proofs first (A18). |
-| G-04 | Medium | With automatic payment on, a card that fails is only known about an hour after renewal; service runs meanwhile. | Accept (Stripe's behavior; D-136 says service stops when the charge fails) or stop at renewal until paid. Owner question Q-3. |
+| G-03 | High | The 7-day early bill (D-138) is not built. Without it an auto-off business is stopped at every renewal. | Build A7.2 option A: `prepaid_bills` table, scheduler 7 days before each renewal, the outbox chain (item, invoice, finalize, credit item) with the keys in §8.1, the grant rules, the credit-removal rule, the emails and reminders. Sandbox proofs first (A18). |
+| G-04 | Closed by D-142 | With automatic payment on, service keeps running during Stripe's charge window and stops at once only if the charge fails. | Nothing to build; keep a test that the stop starts on `invoice.payment_failed`, not at renewal. |
 | G-05 | High | Emails and screens say untrue things: "we'll charge your Visa" when auto pay is off; "your receptionist is not paused"; "keeps answering calls"; "pauses 5 days after it's due"; "due in 3 days". | One pass over every billing email (A3, B1, C1, D1, D3 to D5, H1), the in-app notices in `sql/zella_stripe_renewals.sql`, the auto pay dialog and its words: "Service stops on your renewal date until the bill is paid" (D-137), and the 7-day bill (D-138). Pass `autoPayOn` from the triggers. |
 | G-06 | Medium | If Stripe ever sent a second, different event for the first invoice, the first-payment grant would run again and could switch a business that is now past due back to active without payment. | In `zella_stripe_grant_subscription_create`: return at once when the checkout is already `paid`. Test with a replayed first invoice after a failed renewal. |
 | G-07 | High | The built pause still waits 5 days (`zella_billing_nonpayment_sweep`), against D-63. | Merged with the payment stop (#671 to #683): the stop is at once; the sweep's 5-day pause is retired in the same chain. |
@@ -696,25 +742,29 @@ untrue about money or service; **Medium** = wrong in an edge case or against an 
 | G-17 | Low | Stripe field styles carry raw fallback values and a fixed radius. | Read the radius and font from tokens; keep fallbacks only for a missing token. |
 | G-18 | Medium | An event that keeps failing holds every later event for the same subscription (including the payment that would resume service) for up to 7 days; an alert fires after 5 attempts. | Keep the order rule; page a person at once for a held money event and add a runbook line. |
 | G-19 | Medium | A renewal paid at Stripe but quarantined (for example a coupon or tax line we didn't create) leaves a paying business stopped. | Keep quarantining, but alert urgently with "paid but held" and let an admin release it after checking. |
+| G-24 | Low | The legacy `zella_check_renewals` first loop moves Stripe subscriptions to `renewal_due` 3 days ahead, while the renewal notice (B1) sweep reads only `active`: B1 can be skipped. | Skip `provider = 'stripe'` in both loops of `zella_check_renewals` (with G-02). |
 | G-20 | Low | The 30 day unpaid alert repeats; nothing is cancelled (correct), but there is no runbook entry. | Add the runbook line (`OBS-2`). |
+| G-21 | Medium | D-140: turning automatic payment off must ask for a reason, stored and audited, and the dialog must say why on helps. | `zella_owner_autopay_set` takes a reason (required when turning off, 3 to 300 characters) into the audit entry; the dialog adds the reason field and the line "Automatic payment avoids a break at renewal." Onboarding keeps the switch on by default. |
+| G-22 | High | D-141: auto reload still charges the saved card when automatic payment is off. | `zella_billing_maybe_reload` returns at once when the subscription is `send_invoice` (or the owner's desired auto pay is off); turning auto pay off also turns the owner's auto reload settings off, audited, with a notice; the settings screen says why. |
+| G-23 | High | D-143: a plan change inside the 7 days must void the early bill and issue a new one, race-free. | Build A7.3 with G-03: the `prepaid_bills` version, the void-then-reissue chain, the paid-meanwhile path, the automatic refund of a payment on a voided bill, the email. |
 
-**Owner questions (for the main session to ask):**
+**Owner questions:**
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q-1 | Should onboarding recommend automatic payment ON, so businesses avoid a stop at each renewal? | (a) keep the switch on by default and add one line saying why; (b) also ask for a reason when turning it off; (c) no change | (a) |
-| Q-2 | Auto reload charges the saved card automatically. With automatic payment OFF, should it still run? | (a) off while auto pay is off; (b) allowed, with its own consent; (c) no change | (a), to match D-136 |
-| Q-3 | With automatic payment ON, should service stop at the renewal moment until Stripe's charge succeeds (about an hour), or only once it fails? | (a) only once it fails (today); (b) at renewal | (a) |
-| Q-4 | Plan change inside the 7 days before renewal, with auto pay off and a prepaid bill issued: | (a) refuse until renewal; (b) reissue the prepaid bill | (a) |
-| Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | (a) yes; (b) longer; (c) never | (a) |
+| # | Question | Answer |
+|---|---|---|
+| Q-1 | Recommend automatic payment ON at onboarding? | **D-140:** on by default; turning it off asks for a reason (stored, audited); one line on why on helps (G-21) |
+| Q-2 | Auto reload with automatic payment OFF? | **D-141:** off too; nothing is charged automatically (G-22) |
+| Q-3 | Stop at renewal or only when the charge fails (auto pay ON)? | **D-142:** only when the charge fails (G-04 closed) |
+| Q-4 | Plan change inside the 7 days, auto pay OFF? | **D-143:** void the early bill and issue a new one (G-23, A7.3) |
+| Q-5 | D-121: release a checkout stuck "preparing" after 1 hour? | **waiting for the owner**; recommendation (a) yes |
 
 ---
 
 ## A18. What could not be verified
 
-- **Stripe's behavior**: `docs.stripe.com` could not be reached from this session. Everything Stripe does in A7.2 (a
-  negative invoice item on a subscription draft, voiding an unpaid one-off invoice, how long a draft stays open, the
-  Dashboard setting for owner-paid invoices past due) needs a sandbox proof with the owner's test keys (§16.8).
+- **Stripe's behavior**: `docs.stripe.com` could not be reached from this session. Everything Stripe does in A7.2 and A7.3 (a
+  pending negative invoice item landing on the renewal invoice, a $0 renewal invoice paid without an email, deleting a
+  pending item, voiding an open one-off invoice, the Dashboard setting for owner-paid invoices past due) needs a sandbox proof with the owner's test keys (§16.8).
 - **The CSP on real pages** with Stripe.js and the Address Element: only the stand-in was used.
 - **Contrast at 2x**: the repository's pixel contrast check assumes a 1x screenshot, so the 2x screenshots were checked
   by eye; the contrast numbers come from a 1x run of the same harness.
@@ -2163,9 +2213,9 @@ stateDiagram-v2
 | Price for a plan version | `POST /v1/prices` | `price:<business_plans id>` | one per version | search by `metadata.plan_version_id` |
 | First checkout / trial | `POST /v1/checkout/sessions` | `checkout:<checkout id>` (checked against the code 5 Dec 2026) | one open session per business | session by stored id |
 | Trial setup fee | `POST /v1/invoiceitems` (pending, on the subscription) | `setupfee:<checkout id>` | one per checkout | the subscription's pending items |
-| Prepaid plan bill, auto pay off (D-138; **not built**, A7.2) | `POST /v1/invoiceitems`, `POST /v1/invoices`, `POST /v1/invoices/:id/finalize` | `prepay:<subscription>:<period start>:item`, `:invoice`, `:finalize` | one `prepaid_bills` row per business and period | invoices by `metadata.prepaid_bill_id` |
-| Credit for a paid prepaid bill on the renewal draft (**not built**) | `POST /v1/invoiceitems` (negative, `invoice` = the draft) | `prepaid_credit:<renewal invoice id>` | one per renewal invoice | the draft's lines |
-| Void an unpaid prepaid bill at renewal, or a renewal invoice finalized before its credit (**not built**) | `POST /v1/invoices/:id/void` | `prepay_void:<prepaid invoice id>`, `renewal_void:<renewal invoice id>` | one per invoice | the invoice |
+| Early plan bill, auto pay off (D-138; **not built**, A7.2) | `POST /v1/invoiceitems`, `POST /v1/invoices`, `POST /v1/invoices/:id/finalize` | `prepay:<subscription>:<period>:v<n>:item`, `:invoice`, `:finalize` | one `prepaid_bills` row per business and period, a version per reissue (D-143) | invoices by `metadata.prepaid_bill_id` |
+| Its credit item on the subscription (**not built**) | `POST /v1/invoiceitems` (negative, pending, `subscription`) | `prepay:<subscription>:<period>:v<n>:credit` | one per version | the subscription's pending items, then the renewal invoice's lines |
+| Removing them (plan change, auto pay on, cancel; **not built**) | `POST /v1/invoices/:id/void`, `DELETE /v1/invoiceitems/:id` | `prepay_void:<early invoice id>`, `prepay_credit_delete:<item id>` | one per invoice or item | the invoice, the pending items |
 | Pack bought by the owner | Checkout (payment) or `POST /v1/payment_intents` | `pack:<purchase id>` | one per purchase | PaymentIntent by `metadata.purchase_id` |
 | Pack finished by the owner (bank confirmation, another card) | none: the same PaymentIntent is confirmed in Stripe's form | (no POST of ours) | the same purchase, back to pending once | the PaymentIntent by `metadata.purchase_id` |
 | Pay now on an open invoice | none: the invoice's own PaymentIntent is confirmed in Stripe's form | (no POST of ours) | the invoice's one intent | the invoice and its intent |
