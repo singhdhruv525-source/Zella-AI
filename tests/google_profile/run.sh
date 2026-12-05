@@ -288,6 +288,13 @@ GA5=$(q "select id from public.reviews where external_id = 'ga5'"); GA6=$(q "sel
 ATT6=$(q "select post_attempts from public.reviews where id = '$GA6'")   # before the claim
 check "the worker claims both" "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga5,ga6"
 check "one passes the final check before the owner disconnects" "$(svc "select public.zella_review_post_begin('$GA5') ->> 'go'")" "true"
+# a refused token for another reply of the business (CodeAnt on #270) never voids a reply already past the final check:
+# it may be at Google, so it keeps its claim and its result is recorded (ARC-4); the one not yet past it goes back.
+# Tried inside a transaction that is undone, so the disconnect below starts from the same state.
+check "a refused token keeps a reply past the final check and voids only the one that isn't" \
+  "$(q "do \$\$ begin perform public.zella_google_profile_refused('$A', 'invalid_grant');
+        raise exception 'R=%', (select string_agg(external_id || ':' || status, ',' order by external_id) from public.reviews where id in ('$GA5', '$GA6'));
+        end \$\$" 2>&1 | sed -n 's/.*R=//p')" "ga5:posting,ga6:approved"
 
 # ------------------------------------------------------------------ disconnect
 dis() { svc "select public.zella_google_profile_disconnect('$1', '$2')::text"; }
