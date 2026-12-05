@@ -13,7 +13,8 @@
 //        and the person's own Google accounts and locations listed with their own token and saved as the choices
 //   POST { action: "candidates", business_id }    the choices again (as the person), for a page reload within 30 minutes
 //   POST { action: "link", candidate_id }         the owner's pick (as the person); the database checks everything
-//   POST { action: "disconnect", business_id }    the database disconnects and hands the token back once; it is revoked
+//   POST { action: "disconnect", business_id }    the two-step sign-in asked as the person, then the database disconnects
+//        and hands the token back once; it is revoked
 //        at Google and Google's answer recorded (a failure is audited and alerted, and said truthfully)
 // Thin adapter (ARC-3): authenticate, ask the database, call Google with a time limit, report, answer in short names.
 // Google's own error text, the keys and any token never leave it. verify_jwt is off (config.toml): Google's redirect
@@ -193,7 +194,12 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     return failed(v?.code === "LOCATION_LINKED_ELSEWHERE" ? "linked_elsewhere" : "try_again");
   }
 
-  // disconnect: the database checks the owner (the person from the sign-in) and hands the token back once
+  // disconnect: the two-step sign-in asked as the person (their own token, so it counts; D-90.1), then the database
+  // checks the owner (the person from the sign-in) and hands the token back once. Unlike connecting, a suspended or
+  // cancelled business's owner may still disconnect.
+  const twoStep = await asPerson("zella_mfa_satisfied", {});
+  if (!twoStep.ok) return failed(twoStep.error);
+  if (twoStep.value !== true) return failed("two_step_required");
   const theirs = await business(biz); if (theirs) return theirs;
   const r = await asServer("zella_google_profile_disconnect", { p_user_id: who.id, p_business_id: biz });
   if (!r.ok) return failed(r.error);
