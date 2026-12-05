@@ -112,7 +112,7 @@ is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownersh
 `sql/zella_admin_member_role.sql` (#169 rebuild R7).
 
 A Zella Voice admin with `businesses.manage` can also invite a staff member (admin, manager, staff or viewer, never an
-owner) from the admin business page, resend a staff invitation or cancel it, each with a reason, under the business
+owner) from the admin business page, send a staff invitation again or cancel it, each with a reason, under the business
 app's limits (14 days, one open invitation per email held by the unique index `business_invitations_one_open_staff`,
 the shared 20 an hour and 60 a day counters, the plan's seats). The email goes only through the invitation emails
 switch (D-113, D-145). Every active owner of the business is told in the app, one notification each with no name or

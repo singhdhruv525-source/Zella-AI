@@ -85,7 +85,7 @@ Deno.test("no audit row of their own (the database records staff_invited, staff_
   assertEquals([a.member_invite({}), a.member_invite_resend({}), a.member_invite_cancel({})], [null, null, null]);
 });
 
-Deno.test("one name for the action: Resend invitation, never Send again (R8 words H, BRD-4)", () => {
-  assertEquals(STAFF_INVITE_ERRORS.ALREADY_INVITED[0], "This email already has an open invitation. Use Resend invitation on it instead. Nothing was saved.");
-  for (const [words] of Object.values(STAFF_INVITE_ERRORS)) assertEquals(/send again/i.test(words), false, words);
+Deno.test("one name for the action: Send again, as docs/DESIGN_SYSTEM.md says for resending a message (BRD-4)", () => {
+  assertEquals(STAFF_INVITE_ERRORS.ALREADY_INVITED[0], "This email already has an open invitation. Use Send again on it instead. Nothing was saved.");
+  for (const [words] of Object.values(STAFF_INVITE_ERRORS)) assertEquals(/resend/i.test(words), false, words);
 });

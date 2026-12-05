@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Resend invitation and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
+# Send again and Cancel for a staff invitation from the admin business page (#169 rebuild R8,
 # docs/admin/PR169_REBUILD_PLAN.md item 7; D-113, D-115; TEN-3, TEN-7, SEC-7, SEC-18, DB-8, DB-13, NN-3),
 # sql/zella_admin_staff_invite_manage.sql on top of sql/zella_admin_staff_invite.sql.
 # Checks: before (no functions); needs the invite file; refuses repeatable read; applies, twice; who may (businesses.manage
 # only; support, read only, a business's own owner, signed in and signed out refused); the invitation must belong to the
 # business named (TEN-3, TEN-7); never an owner invitation (D-115); a reason; only an open one (pending, sent, failed,
-# expired); Resend invitation: reopened for 14 days with its error and reminders cleared, not within 10 minutes of an email that
+# expired); Send again: reopened for 14 days with its error and reminders cleared, not within 10 minutes of an email that
 # went out, never next to another open invitation for that email, the shared 20 an hour and 60 a day counters; Cancel:
 # revoked, so its link stops working; each audited once with the status before (no email address); rollback exact and
 # twice, keeping every row; drift refused.
@@ -55,7 +55,7 @@ OWN=$(mk "$A" owner.a@staffmanage.test pending owner)
   && ok "the owner's invitation isn't changed here (it has its own Resend and Cancel, D-115)" || bad "owner"
 [ "$(resend "${U}3" "$A" "$SENT" short)/$(cancel "${U}3" "$A" "$SENT" short)" = "REASON_REQUIRED/REASON_REQUIRED" ] && ok "a reason of 10 to 300 characters is needed" || bad "reason"
 
-# Resend invitation
+# Send again
 JUST=$(mk "$A" just@staffmanage.test sent viewer "now() - interval '2 minutes'")
 [ "$(resend "${U}3" "$A" "$JUST")" = RESEND_TOO_SOON ] && [ "$(st "$JUST")" = sent ] && ok "not within 10 minutes of an email that went out (RESEND_TOO_SOON)" || bad "too soon"
 FAILED=$(mk "$A" failed@staffmanage.test failed staff "now() - interval '1 minute'")
