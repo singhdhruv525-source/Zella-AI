@@ -27,6 +27,7 @@
 -- Verify: tests/billing_email_fixes/run.sh, _shared/billingEmails_test.ts, web/tests/businessEmails.test.mjs.
 -- Rollback: sql/rollback/zella_billing_email_fixes_rollback.sql (exact). Needs the owner's approval (NN-4).
 begin;
+select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- the billing chain lock: one apply or rollback of the chain at a time (docs/admin/DEPLOY_ORDER.md)
 
 do $$
 declare s text; d text;

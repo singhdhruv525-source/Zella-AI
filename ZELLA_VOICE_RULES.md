@@ -11,11 +11,12 @@ commits and incidents can cite it (for example "breaks `TEN-2`").
 apply them on their own.
 
 **Who "the owner" is** (owner, 2 Dec 2026): in this rulebook and in `docs/ARCHITECTURE.md`, "the owner" means the
-Zella Voice owner **or the owner's partner**. Either of them may give any approval this rulebook reserves for the
+Zella Voice owner **or the owner's partner**. **Both are owners** (owner, 4 Dec 2026, D-80): Zella Voice has two owners, and "an owner" means either of them. Either of them may give any approval this rulebook reserves for the
 owner, except that turning a live switch on needs both of them: one asks, the other approves (when another admin
 asks, both of them approve). Either of them may turn a live switch off; other admins may only ask for it to be turned
-off, which alerts both. No other platform admin approves a live switch, a number order, a number move between
-businesses, a discount above 10% or anything that costs money; they may ask and do the daily work. Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
+off, which alerts both. No other platform admin approves a live switch, a number order (except a self signed-up business's first number,
+bought at once once the business has paid and passed the ID check, owner 4 Dec 2026), a number move between
+businesses or anything that costs money; they may ask and do the daily work. **Custom prices, plan-fee discounts and turning on a trial** (owner, 4 Dec 2026, D-79) are approved by an approver: either of the two Zella Voice owners or an admin an owner chose (`approvals.decide`; a trial also needs `billing.manage`), never for their own request. Approving never shows costs, margins or profit warnings, which stay with the two owners (D-72). Business owners and their roles (`TEN-9`) are a different thing and are not changed by this.
 
 **Companion:** `docs/ARCHITECTURE.md` is the required design. This rulebook and the architecture must always agree;
 a change to one updates the other in the same pull request. References like (§6) point to architecture sections.
@@ -73,7 +74,7 @@ flowchart LR
 - `BIZ-6` **We are not a law firm, clinic or bank.** We never give legal, medical or financial advice, and never claim regulatory compliance we haven't been certified for.
 - `BIZ-7` **Prices, plans, discounts and contracts are set only by the owner.** No agent invents a price, plan, trial length or promise.
 - `BIZ-8` **Launch scope (§22, §23).** United States only at launch; the platform stays multi-country ready, but no other country's calling or messaging is enabled until its rules are reviewed. Lower-risk industries launch first; regulated industries (healthcare, dental, legal, financial services, insurance, childcare) launch only after legal review, with their stricter settings.
-- `BIZ-9` **Onboarding (§10.3).** Businesses are created by the Zella Voice team in the platform admin for now. Self-service signup is a later phase. No demo or sample data is ever loaded into production.
+- `BIZ-9` **Onboarding (§10.3).** A business starts in one of two ways: created by the Zella Voice team in the platform admin, or by **self sign-up** in the Zella Voice app or on the website (owner, 4 Dec 2026). Either way, no number is bought until the owner's identity is verified, a plan is chosen and payment is confirmed (while payments are live; a self sign-up's first number is then bought at once, owner 4 Dec 2026), and nothing goes live or calls, texts or emails a customer until every go live check passes, including the test calls on that number (`SUP-4`). Regulated industries are created by the team until their legal review (`BIZ-8`). No demo or sample data is ever loaded into production.
 
 ---
 
@@ -123,7 +124,7 @@ flowchart TD
   Q3 -- no --> Q4{Can it be undone<br/>in one step?}
   Q4 -- no --> ASK
   Q4 -- yes --> GO([Do it, test it,<br/>report exactly])
-  ASK --> AP{Owner or partner approves<br/>this exact action?<br/>Switch on: one asks,<br/>the other approves}
+  ASK --> AP{Either owner approves<br/>this exact action?<br/>Switch on: one asks,<br/>the other approves}
   AP -- no --> STOP([Don't do it])
   AP -- yes --> BK[Back up] --> DO[Do exactly that] --> VF[Verify and record] --> GO2([Report with evidence])
 ```
@@ -346,7 +347,7 @@ flowchart LR
   Each class has its own access rules.
 - `PRV-3` **Sensitive personal data** is visible only to owners, admins and managers (staff by owner opt-in), never in sensitive industries' staff views, never in logs, never in AI prompts beyond what the task needs, never in exports without an audit record.
 - `PRV-4` **Retention defaults** (configurable per platform and industry; the owner may shorten, lengthening needs owner approval; **legal review before launch**, since some regulated industries may need longer periods for certain records):
-  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c);
+  - call recordings: 90 days (owner, 18 Nov 2026; ARCHITECTURE §23.1c); a plan or add-on may set its own period from the owner's price list (Nova 30 days, Apex 90 days, Custom and the longer storage add-on 1 year; ARCHITECTURE §17.0, §17.3), which is the owner's approval for that longer period;
   - transcripts: 90 days;
   - message bodies: 2 years;
   - audit and security logs: 7 years, unless the applicable legal policy requires otherwise;
@@ -479,7 +480,7 @@ flowchart TD
 - `AI-19` **Model, voice and provider names come from settings.** Never hard-coded, never invented.
 - `AI-20` **Transfers (§11).** Each business sets its transfer destinations when it is created (owner by default, or the people it names, with hours). If a transfer fails, the AI returns to the caller, says the person is unavailable, offers a message or callback, creates **one** urgent callback and notifies staff. It never says a transfer succeeded when it did not.
 - `AI-21` **Voicemail (§11).** A caller may leave a voicemail instead of talking to the AI. The caller is told it is recorded. Voicemails are private to the business, transcribed, kept 30 days, and create one callback task. Call recording is separate and stays off until legal review.
-- `AI-22` **Languages (§11).** The receptionist speaks the languages the business's plan includes (English, Spanish or both). Templates, scripts and knowledge exist per language, with a fallback to the business's primary language. Only the Zella Voice team (platform admins with businesses.manage) sets or changes a business's languages, within its plan. Business owners and staff can see them but cannot change them; the server refuses the change.
+- `AI-22` **Languages (§11).** The receptionist speaks the languages the business's plan includes (English, Spanish or both; both are included in every plan at no extra cost, owner 4 Dec 2026). Templates, scripts and knowledge exist per language, with a fallback to the business's primary language. Only the Zella Voice team (platform admins with businesses.manage) sets or changes a business's languages, within its plan. Business owners and staff can see them but cannot change them; the server refuses the change.
 - `AI-23` **Knowledge drafts (§16).** When the receptionist can't answer, the AI may draft an answer from the business's own information only. A person reviews, edits and publishes it; drafts are never used until approved. AI drafting has a per-business budget with alerts; reaching it never affects the core receptionist.
 - `AI-24` **Silent callers (owner, 25 Nov 2026).** If the caller says nothing for 1 minute, the receptionist says a short, polite goodbye and ends the call (REQ-VOX-13). The assistant config ends the call after 60 seconds of silence, with the goodbye spoken first (`sql/zella_silence_timeout.sql`, built, not applied yet; see `docs/VOICE_RELIABILITY.md`).
 - `AI-25` **No card or bank details (owner, 27 Nov 2026; `NN-9`).** For every business, and no business can change it: the receptionist never asks for, reads back or records payment card numbers, security codes or bank details. If a caller starts to give them, it politely stops them and says the business will send a secure payment link or have a staff member follow up (REQ-VOX-14; `sql/zella_no_card_details.sql`, built, not applied yet).
@@ -618,7 +619,7 @@ stateDiagram-v2
 - `UX-21` Every screen works at **360 px** and **1280 px+** with no sideways page scroll; tables scroll inside themselves.
 - `UX-22` **Performance budget** on a mid-range phone over 4G: largest content in under 2.5 s, interaction response under 200 ms, layout shift under 0.1. Customer-facing link pages ship without the admin code.
 - `UX-23` Lists over 50 rows paginate or virtualise.
-- `UX-24` **Owners on the move (§40).** The CRM installs to the phone's home screen and sends push notifications for urgent items, with SMS and email as fallback. A push notification's payload carries no personal data, only a title and a link to the item; the browser's push service still sees its timing and size (§39). The phone layout puts Today, Callbacks, Inbox and Calendar first; every urgent notification opens the exact item.
+- `UX-24` **Owners on the move (§40).** Owners and their team use the **Zella Voice app** from the App Store and Google Play (owner, 4 Dec 2026), on the same backend as the web CRM, which stays available and installable. Urgent items come as push notifications, with SMS and email as fallback. A push notification's payload carries no personal data, only a title and a link to the item; the push service still sees its timing and size (§39). The phone layout puts Today, Callbacks, Inbox and Calendar first; every urgent notification opens the exact item. The app decides nothing: every rule is a database function, exactly as for the web.
 
 ---
 
@@ -629,7 +630,7 @@ stateDiagram-v2
 - `BRD-3` **American English**, consistent spelling and terms across app, emails, texts and the AI's speech.
 - `BRD-4` **One label per state**, defined once and reused everywhere.
 - `BRD-5` **No promises we can't keep**: no "guaranteed", no "never miss a call" if a provider can be down, no compliance claims.
-- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
+- `BRD-6` **No dashes or hyphens anywhere people read text** (owner, 14 Nov 2026): screens, emails, texts, notifications and what the AI receptionist says. A pause becomes a full stop or a comma, a range uses "to", compound words are written apart ("follow up", "auto reload"). **Exception (owner, 4 Dec 2026):** only these standard billing words keep their hyphen: add-on, add-ons, one-time, 6-digit, 5-day and sign-in. Long dashes stay banned everywhere. The full rule is in `docs/DESIGN_SYSTEM.md` (Writing), and `npm run lint` checks the app's text.
 
 ---
 
@@ -653,11 +654,11 @@ flowchart LR
 - `BIL-3` **Charges are idempotent:** the same event never bills twice.
 - `BIL-4` **Customers are never charged for our failures** (dropped calls, provider outages, duplicate events).
 - `BIL-5` **Limits are humane:** warn at 80% and 100% of a limit; never cut off a live call mid-sentence; the owner chooses what happens at the limit.
-- `BIL-6` **Payment failure follows a published grace policy**: warnings, then read-only, then suspension. Data is never deleted for non-payment inside the grace and export window.
+- `BIL-6` **A failed plan payment stops service at once** (owner, 4 Dec 2026; replaces the grace policy of warnings, then read-only, then suspension): when a business's plan payment fails, everything stops immediately, the AI receptionist answering calls included. The owner chose this knowing it changes the old grace policy and affects promise P1. Service resumes as soon as the current period's invoice is paid. Data is never deleted for non-payment inside the export window.
 - `BIL-7` **Money amounts are integers in minor units with currency**, displayed in the business's locale.
-- `BIL-8` **Plans decide quantities (§17.1).** When the owner creates plans, each plan sets the business's limits: AI minutes, callbacks, call attempts per sequence, lead-call sequences, texts and emails, AI messaging, AI drafts, team seats, phone numbers, locations, languages and premium features. Plans never raise the platform contact ceiling (`COM-4`). Each business's plan is set at Create Business within the owner's commercial policy (ARCHITECTURE §17, D-41); where a plan sets no value, the documented defaults apply.
+- `BIL-8` **Plans decide quantities (§17.1).** Zella Voice sells ready plans (Core, Nova, Apex), whose values come only from the owner's published price list, and Custom plans for bigger businesses, which take effect only after an approver approves them (owner, 4 Dec 2026; who approves: the header above, D-79). Every plan includes the CRM. Each plan sets the business's limits: AI minutes, callbacks, call attempts per sequence, lead-call sequences, texts and emails, AI messaging, AI drafts, team seats, phone numbers, locations, languages and premium features. Plans never raise the platform contact ceiling (`COM-4`). The business owner changes plan and add-ons in the CRM, and Zella Voice admins can change them too (owner, 4 Dec 2026). Upgrades start at once with a prorated charge, plus the difference in setup fee, that the owner confirms first; downgrades start at the next billing period. Where a plan sets no value, the documented defaults apply.
 - `BIL-9` **Everything is metered from day one.** Voice minutes, messages and AI usage are recorded per business with estimated cost, so plans can be applied later without rework.
-- `BIL-10` **Refund eligibility and plan changes are decided by the server** under the published policy (§17.9); a greyed-out button is never the control. Real charges, refunds and auto-reloads run only through the payment provider and only after the owner switches payments on.
+- `BIL-10` **Refund eligibility and plan changes are decided by the server** under the published policy (§17.9): the plan fee is refundable within 24 hours of payment, the setup fee and unused packs too if onboarding work hasn't started, and usage is never refunded; upgrades start at once with a prorated charge, downgrades at the next billing period (owner, 4 Dec 2026); a greyed-out button is never the control. Real charges, refunds and auto-reloads run only through the payment provider and only after the owner switches payments on.
 
 ---
 

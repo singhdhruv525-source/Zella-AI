@@ -18,7 +18,8 @@ industry "$BA" beauty-salon; industry "$BB" beauty-salon; industry "$BC" beauty-
 plan "$BA" apex 3 > /dev/null; plan "$BB" apex 3 > /dev/null; plan "$BC" apex 1 > /dev/null
 member "$BA" "${U}01" owner > /dev/null; member "$BA" "${U}02" admin > /dev/null
 member "$BB" "${U}06" owner > /dev/null; member "$BC" "${U}04" owner > /dev/null
-for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
+# owner decision (4 Dec 2026): this file comes after sql/zella_stripe_owner_pay.sql, which needs the email fixes chain
+for f in "${LOC_FILES[@]}" zella_location_number_billing zella_plan_limits_closed zella_email_intents_one_queue zella_billing_email_fixes zella_stripe_embedded_checkout zella_stripe_owner_pay; do apply $f || { bad "needs $f: $(apply_err $f)"; loc_done; exit 1; }; done
 
 if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
   apply_cycle $R
