@@ -178,7 +178,8 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
     // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
     const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found, p_google_subject: id.subject });
-    if (!list.ok) return failed(list.error);
+    // the connection is already saved: say so, so the page never says nothing changed
+    if (!list.ok) return json({ ok: false, error: list.error, saved: true }, STATUS[list.error] ?? 400);
     return json({ ok: true, business_id: s.b, candidates: list.value }, 200);
   }
 
