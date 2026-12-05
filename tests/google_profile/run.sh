@@ -191,6 +191,15 @@ check "bad items are dropped (4 of 6 kept)" "$(q "select count(*) from public.go
 check "the owner sees the list, with which ones can be linked" \
   "$(as $OA "select string_agg((e ->> 'title') || ':' || (e ->> 'can_link') || ':' || coalesce(e ->> 'reason', '-'), ',' order by e ->> 'title') from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e")" \
   "Shop A:true:-,Shop A2:false:not_verified,Shop A3:false:google_role,Shop A4:true:-"
+# a profile somewhere else than the business is flagged, never blocked (owner review of #271): the page asks the owner
+# to look before linking. Only when the business has a city; Shop A has an address without it, Shop A4 none
+q "update public.businesses set city = 'Springfield', state = 'IL' where id = '$A'" > /dev/null
+check "a profile whose address doesn't name the business's city is flagged, with the business's place" \
+  "$(as $OA "select string_agg((e ->> 'title') || ':' || (e ->> 'other_place') || ':' || coalesce(e ->> 'business_place', '-'), ',' order by e ->> 'title') from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where e ->> 'title' in ('Shop A', 'Shop A4')")" \
+  "Shop A:true:Springfield, IL,Shop A4:false:Springfield, IL"
+q "update public.businesses set city = null, state = null where id = '$A'" > /dev/null
+check "with no city on the business nothing is flagged" \
+  "$(as $OA "select count(*)::text from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where (e ->> 'other_place')::boolean")" "0"
 check "the list carries no Google account or location numbers" \
   "$(as $OA "select count(*)::text from jsonb_array_elements(public.zella_google_profile_candidates('$A')) e where e ? 'location_id' or e ? 'account_id'")" "0"
 has "an admin of A can't see it" "$(as $AA "select public.zella_google_profile_candidates('$A')::text")" "NOT_ALLOWED"
