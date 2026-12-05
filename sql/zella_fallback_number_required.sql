@@ -1,0 +1,118 @@
+-- Zella Voice: the database enforces the fallback number (owner decisions D-126 and D-131 of 5 Dec 2026, option A
+-- relayed by the main session; REQ-BIL-34; rules NN-6, ARC-2, ARC-7, P1).
+-- Purpose: every live business has a valid fallback number, the number its callers are forwarded to when the AI
+-- receptionist can't take a call (usage limits, a failed payment, D-76). Before this file only the edge function's
+-- Finish setup checked it, and nothing stopped a later write from clearing it. Now, for every writer (the edge, admin
+-- call routing, the setup sync, the server key), checked on write only:
+--   1. the owner invitation (business_invitations, role owner), which Finish setup creates, is refused while the
+--      business has no valid fallback number: creation can't finish without one;
+--   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one;
+--   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
+--      cleared or made invalid, and that receptionist's settings can't be deleted while it holds the number.
+-- All three refuse with FALLBACK_NUMBER_REQUIRED. "Valid" is the call gate's rule (sql/zella_call_limits.sql): the
+-- receptionist's escalation_rules.fallback_number in E.164 (zella_strict_e164), never a Zella Voice number and never
+-- the business line that forwards to Zella Voice (the call would loop).
+-- Existing rows are never checked: a live business that has no number today keeps working and its other settings still
+-- save; there is no constraint that would fail on it. DEPLOY_ORDER has the read only query that lists those businesses,
+-- run before the apply (with the owner's approval) so each gets a number.
+--   zella_fallback_number(business, value)   the business's valid fallback number, or null (server only)
+--   zella_fallback_number_guard()            trigger function for the three checks
+-- Who can do what after it: no grant changes; both functions are server only (SEC-7).
+-- Dependencies: sql/zella_call_limits.sql (applied: zella_strict_e164, zella_business_for_number).
+-- Version guard (DB-3): both functions absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
+-- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
+-- Verify: tests/fallback_number_required/run.sh. Rollback: sql/rollback/zella_fallback_number_required_rollback.sql.
+-- Needs the owner's approval before it is applied to production (NN-4).
+begin;
+do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+do $$
+declare f record;
+  owned constant jsonb := '{
+    "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
+    "public.zella_fallback_number_guard()": "15ef0482679c3677ecac9033a894dd5a"
+  }';
+begin
+  if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_call_limits.sql first';
+  end if;
+  for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop
+    if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
+      raise exception 'VERSION_MISMATCH: % exists and is not this file''s version', f.sig;
+    end if;
+  end loop;
+end $$;
+
+-- the number a value would forward to, by the call gate's rule (ARC-7), or null
+create or replace function public.zella_fallback_number(p_business uuid, p_raw text default null) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare v_raw text := p_raw; v_number text;
+begin
+  if p_raw is null then
+    select cfg.escalation_rules ->> 'fallback_number' into v_raw
+      from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
+     where ag.business_id = p_business and ag.is_default limit 1;
+  end if;
+  v_number := public.zella_strict_e164(v_raw);
+  if v_number is not null and (public.zella_business_for_number(v_number, null, null) is not null
+      or exists (select 1 from public.businesses b where b.id = p_business
+                  and public.zella_strict_e164(b.setup_data #>> '{integrations,phone,forward_from}') = v_number)) then
+    return null;
+  end if;
+  return v_number;
+end $$;
+revoke all on function public.zella_fallback_number(uuid, text) from public, anon, authenticated;
+grant execute on function public.zella_fallback_number(uuid, text) to service_role;
+
+create or replace function public.zella_fallback_number_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_business uuid; v_default boolean;
+begin
+  if tg_table_name = 'business_invitations' then
+    if new.role = 'owner' and public.zella_fallback_number(new.business_id) is null then
+      raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'Save a valid fallback number before the owner is invited.';
+    end if;
+    return new;
+  end if;
+  if tg_table_name = 'businesses' then
+    if new.onboarding_status = 'active' and (tg_op = 'INSERT' or old.onboarding_status is distinct from 'active')
+       and public.zella_fallback_number(new.id) is null then
+      raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A business goes live only with a valid fallback number.';
+    end if;
+    return new;
+  end if;
+  -- ai_agent_configs: only the default receptionist of a live business
+  select ag.business_id, ag.is_default into v_business, v_default from public.ai_agents ag where ag.id = old.agent_id;
+  if not coalesce(v_default, false)
+     or not exists (select 1 from public.businesses b where b.id = v_business and b.onboarding_status = 'active') then
+    return coalesce(new, old);
+  end if;
+  if tg_op = 'DELETE' then
+    if public.zella_fallback_number(v_business, coalesce(old.escalation_rules ->> 'fallback_number', '')) is not null then
+      raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s receptionist settings keep its fallback number.';
+    end if;
+    return old;
+  end if;
+  -- a changed number must be valid; an unchanged one (even a missing one today) never blocks other edits
+  if (new.escalation_rules ->> 'fallback_number') is distinct from (old.escalation_rules ->> 'fallback_number')
+     and public.zella_fallback_number(v_business, coalesce(new.escalation_rules ->> 'fallback_number', '')) is null then
+    raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s fallback number can be replaced, never cleared.';
+  end if;
+  return new;
+end $$;
+revoke all on function public.zella_fallback_number_guard() from public, anon, authenticated, service_role;
+
+drop trigger if exists zella_fallback_number_guard on public.business_invitations;
+create trigger zella_fallback_number_guard before insert on public.business_invitations
+  for each row execute function public.zella_fallback_number_guard();
+drop trigger if exists zella_fallback_number_guard on public.businesses;
+create trigger zella_fallback_number_guard before insert or update of onboarding_status on public.businesses
+  for each row execute function public.zella_fallback_number_guard();
+drop trigger if exists zella_fallback_number_guard on public.ai_agent_configs;
+create trigger zella_fallback_number_guard before update of escalation_rules or delete on public.ai_agent_configs
+  for each row execute function public.zella_fallback_number_guard();
+commit;

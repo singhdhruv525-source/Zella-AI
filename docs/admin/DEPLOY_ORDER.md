@@ -158,6 +158,37 @@ The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 
 area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
 the previous web build first.
 
+## Fallback number enforced by the database (owner decisions D-126 and D-131, 5 Dec 2026)
+
+`sql/zella_fallback_number_required.sql` is built, not applied. Each step needs the owner's approval on its own, with a
+backup before and proof after (`NN-4`, `DEC-1`).
+
+1. Before the apply, run this read only query on production (with the owner's approval). It lists the live businesses
+   whose default receptionist has no valid fallback number (missing, not E.164, a Zella Voice number, or the business
+   line that forwards to Zella Voice, by the call gate's rule). The file never blocks them (it checks on write only),
+   but each should get a number, through admin call routing, before the payment stop is switched on.
+
+   ```sql
+-- fallback-verify-start
+select b.id, b.name from public.businesses b
+  left join lateral (select public.zella_strict_e164(cfg.escalation_rules ->> 'fallback_number') as n
+                       from public.ai_agents ag join public.ai_agent_configs cfg on cfg.agent_id = ag.id
+                      where ag.business_id = b.id and ag.is_default limit 1) f on true
+ where b.onboarding_status = 'active'
+   and (f.n is null or public.zella_business_for_number(f.n, null, null) is not null
+        or f.n = public.zella_strict_e164(b.setup_data #>> '{integrations,phone,forward_from}'))
+ order by b.name;
+-- fallback-verify-end
+   ```
+
+2. Apply `sql/zella_fallback_number_required.sql` (needs only `sql/zella_call_limits.sql`, applied). From then on the
+   owner invitation, going live, and clearing or invalidating a live business's number are refused with
+   `FALLBACK_NUMBER_REQUIRED` for every writer. Verify: `select count(*) from pg_trigger where tgname =
+   'zella_fallback_number_guard';` gives 3.
+
+Rollback: `sql/rollback/zella_fallback_number_required_rollback.sql` (drops the three triggers and two functions; no row
+changes).
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
