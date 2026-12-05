@@ -20,9 +20,10 @@ let fails = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " - " + detail : ""}`); if (!ok) fails++; };
 const failures = () => fails;
 
-// A browser context whose Supabase calls go to the stand in. deviceScaleFactor 1, as the brief's screenshots need.
-async function context(browser, width, height = 900) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+// A browser context whose Supabase calls go to the stand in. deviceScaleFactor 1 by default, as the brief's screenshots
+// need; a journey that wants sharper screenshots passes its own scale.
+async function context(browser, width, height = 900, scale = 1) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
   await ctx.route((url) => ["http:", "https:"].includes(url.protocol), async (route) => {
     const req = route.request(); const url = new URL(req.url());
     if (url.hostname !== "zlocal.supabase.co") return ["localhost", "127.0.0.1", "fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname) ? route.continue() : route.fulfill({ status: 200, body: "" });
