@@ -381,6 +381,8 @@
     "pricing.version_published": "Published a price list",
     "pricing.version_restored": "Restored an earlier price list",
     "pricing.version_scheduled": "Scheduled a price list",
+    "privacy.erased_notes_cleared": "Cleared notes left by earlier customer erasures",
+    "privacy.erased_notes_dry_run": "Counted notes left by earlier customer erasures",
     "privacy_call_content_changed": "Changed call content privacy",
     "privileged_delete": "Deleted a protected record",
     "privileged_insert": "Added a protected record",

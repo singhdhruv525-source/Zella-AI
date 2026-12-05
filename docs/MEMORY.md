@@ -653,6 +653,10 @@ most often needed:
   commit and a failed sync stays a warning with the same words. The transfer and fallback rule now lives only in the
   database (`zella_setup_transfer_patch`, `zella_setup_fallback_patch`); automations get their status from
   `zella_setup_automation_status`, with `ZELLA_AUTOMATIONS_START_ON_SAVE` passed in by the edge (the switch is unchanged).
+- **Emergency alerts and team texts (owner, 4 Dec 2026):** an emergency reaches the business by email from Zella Voice
+  and the in-app pop-up, never by text. All other urgent alerts keep today's texts to team members who turned text
+  alerts on, from the Zella Voice platform number. While texting is off, each such alert is recorded as a dry run with
+  its reason, never left to expire (`sql/zella_staff_sms_dry_run.sql`, built, not applied).
 - **Emergencies and passing calls to a person (owner decisions D-81 and D-83, 4 Dec 2026):** while passing calls to
   a person is off, an emergency is never transferred, also at the provider's destination check (D-81). While it is on and
   the business is closed, an emergency still tries the on call person; if nobody answers, the emergency email, the app
