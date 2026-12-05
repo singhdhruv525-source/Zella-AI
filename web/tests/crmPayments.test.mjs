@@ -179,3 +179,39 @@ test("the old /pay addresses redirect into the CRM's own payment pages, keeping 
   assert.equal(payRedirect("/pay/invoice/%E0%A4%A", ""), "/app/settings/billing/invoices");
   assert.equal(payRedirect("/pay/invoice/a%2Fb", ""), "/app/settings/billing/pay/a%2Fb", "an odd id stays one path part (the page refuses it)");
 });
+
+// D-137 and D-138 (owner, 5 Dec 2026): with Auto pay off the plan bill is ready 7 days before the renewal date, and
+// service stops on the renewal date if it is unpaid. No screen may say "5 days after it's due" or "due 3 days after
+// renewal" (architecture v2, G-05).
+test("Auto pay off words: the bill comes 7 days early and service stops on the renewal date if unpaid (D-137, D-138)", async () => {
+  const { autopayOffRule, nextPaymentLine } = await import("../src/billing/payState.js");
+  const rule = autopayOffRule();
+  assert.match(rule, /7 days before your renewal date/);
+  assert.match(rule, /Service stops on your renewal date until the bill is paid\./, "the lead's words (A7.1, G-05)");
+  assert.doesNotMatch(rule, /5 days|after it's due|AI receptionist/);
+  assert.doesNotMatch(rule, /email/i, "no promise of an email while billing emails are held");
+  assert.doesNotMatch(rule, DASH);
+  const off = nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: true, apOn: false });
+  assert.equal(off, "Next payment: $249.00 on Jan 5, 2027. Auto pay is off. Pay it by Jan 5, 2027 to keep your service on.");
+  assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: true, apOn: true }), "Next payment: $249.00 on Jan 5, 2027. Auto pay is on.");
+  assert.equal(nextPaymentLine({ amount: "$249.00", date: "Jan 5, 2027", apKnown: false }), "Next payment: $249.00 on Jan 5, 2027.", "not known: amount and date only");
+  for (const w of [off]) assert.doesNotMatch(w, DASH);
+});
+
+test("the Payments panel shows the D-137 rule, never a due date the page adds days to, nor the old 5 day pause", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /5 days after it's due/);
+  assert.doesNotMatch(src, /days_until_due/, "the page never computes a due date from Stripe's days_until_due");
+  assert.doesNotMatch(src, /Your next invoice is due/);
+  assert.match(src, /autopayOffRule\(\)/, "the Auto pay off dialog states the rule");
+});
+
+test("Auto pay off lead: the renewal deadline only while it is still ahead; a late bill never reads 'pay by then' (UX-1)", async () => {
+  const { autopayOffLead } = await import("../src/billing/payState.js");
+  assert.equal(autopayOffLead({ pastDue: false }), "Pay your bill by then to keep your service on.");
+  assert.equal(autopayOffLead({ pastDue: true }), null, "past due: the alert below says what to do, no deadline in the past");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /autopayOffLead\(\{ pastDue: sub\?\.status === "past_due" \}\)/);
+  assert.match(readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8"), /\{offLead && !nextLine && /, "the deadline is said once: the Next payment line carries it when shown");
+});

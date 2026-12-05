@@ -284,15 +284,21 @@ async function shot(page, look, width, state, axeSource) {
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion
       check(`${tag}: turning it off asks first, saying what changes`, (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Turn Auto pay off?")
-        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself."));
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("You'll pay each bill yourself.")
+        // D-137 and D-138 (owner, 5 Dec 2026): the bill 7 days early, service stops on the renewal date if unpaid
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("7 days before your renewal date")
+        && (await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("Service stops on your renewal date until the bill is paid.")
+        && !(await t.page.locator("[role=dialog]:has-text('Auto pay')").innerText()).includes("5 days"));
       await shot(t.page, look, width, "autopay-confirm-off", axeSource);
       await t.page.click("[role=dialog]:has-text('Auto pay') button:has-text('Turn off')");
       await t.page.waitForSelector(".zpay-note:has-text('Turning Auto pay off')", { timeout: 5000 }).catch(() => {});
       const pending = await t.page.locator(".zpay-note:has-text('Turning Auto pay off')").count();
       await t.page.waitForFunction(() => document.querySelector(".zpay-autopay [role=switch]")?.getAttribute("aria-checked") === "false"
         && !document.querySelector(".zpay-note"), null, { timeout: 15000 }).catch(() => {});
-      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && (await t.page.locator(".zpay-lead").innerText()).includes("Your next invoice is due")
-        && (await t.page.locator(".zpay-lead").innerText()).includes("Pay now"));
+      check(`${tag}: off only after Stripe's change came back (pending first)`, pending === 1 && (await t.page.locator(".zpay-lead").innerText()).includes("Your plan renews on")
+        // D-137: the renewal date is the deadline while it is ahead; a past due bill never reads "pay by then" (UX-1)
+        && ((await t.page.locator(".zpay-alert").count()) ? !(await t.page.locator(".zpay-lead").innerText()).includes("by then")
+          : (await t.page.locator(".zpay-lead").innerText()).includes("Pay your bill by then to keep your service on")));
       await shot(t.page, look, width, "autopay-off", axeSource);
       await t.page.click(".zpay-autopay [role=switch]");
       await t.page.waitForSelector("[role=dialog]:has-text('Auto pay')", { timeout: 5000 }).catch(() => {}); await t.page.waitForTimeout(500);   // the dialog's opening motion

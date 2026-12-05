@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
+import { autopayOffLead, autopayOffRule, autopayWords, invoiceAsPayment, nextPaymentLine, packAnswer } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -23,7 +23,6 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone
 const RES = { minutes: "AI minutes", texts: "texts", emails: "emails" };
 const STATUS = { paid: ["good", "Paid"], open: ["heads", "Open"], payment_failed: ["urgent", "Payment failed"], void: ["info", "Cancelled"], uncollectible: ["urgent", "Unpaid"] };
 const cardLine = (c) => { const w = cardWords(c); return w ? `${w.brand} •••• ${w.last4}` : null; };
-const plusDays = (iso, n) => (iso ? new Date(new Date(iso).getTime() + n * 86400000).toISOString() : null);
 const words = (err) => err?.words ?? err?.message ?? "Something went wrong. Please try again.";
 
 export default function PaymentsPanel({ api, businessId, cardReturned = false, onOpenInvoice, onOpenPack }) {
@@ -98,7 +97,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   // promise of an automatic charge is shown until it has loaded
   const apKnown = typeof autopay?.on === "boolean";
   const apOn = apKnown && autopay.on;
-  const due = active ? day(plusDays(sub.current_period_end, Number(autopay?.days_until_due ?? 3))) : null;
+  const offLead = autopayOffLead({ pastDue: sub?.status === "past_due" });
   const canSwitch = Boolean(apKnown && autopay.subscribed !== false && autopay.payments_live !== false && api.autopaySet);
   const needCard = ask?.on && (autopay?.has_card === false || !card);
   // a payment opens its own CRM page when the CRM gives the way (owner, 27 Nov 2026); else it opens here
@@ -110,7 +109,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
   const nextAmount = overview?.plan?.price_cents;
   const nextLine = active && !openInvoices.length && Number.isFinite(Number(nextAmount))
     // Auto pay not known (the lookup failed): the amount and date only, never "off" or a deadline (review round 3)
-    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn, due })
+    ? nextPaymentLine({ amount: formatMoney(nextAmount, overview?.plan?.currency ?? "usd"), date: day(sub.current_period_end), apKnown, apOn })
     : null;
   return (
     <div className="zpay">
@@ -119,7 +118,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
         <p className="zpay-lead">{!renews ? "Your plan's renewal date appears here once your first payment is confirmed."
           : !apKnown ? <>Your plan renews on <strong>{renews}</strong>.</>
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
-          : <>Your next invoice is due <strong>{due}</strong>. Pay it with <strong>Pay now</strong> below.</>}</p>
+          : <>Your plan renews on <strong>{renews}</strong>.{offLead && !nextLine && <> {offLead}</>}</>}</p>
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>
@@ -157,7 +156,7 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, o
           <div className="zpay-dialog">
             {ask.on
               ? <p>{needCard ? "Auto pay needs a saved card that works. Update your card first." : `We'll charge ${which ? `your ${which}` : "your saved card"} on each renewal date.`}</p>
-              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>An unpaid bill pauses your AI receptionist 5 days after it's due.</p></>}
+              : <><p>{autopayWords(autopay?.email_live === true).offText}</p><p>{autopayOffRule()}</p></>}
             {apError && <p className="ba-error" role="alert">{apError}</p>}
           </div>
         </Modal>
