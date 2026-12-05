@@ -67,7 +67,8 @@
 --      PRICE_LOCKED when another version is current; zella_plan_step_options adds each tier's published limits
 --      (concurrent_calls, crm_contacts, max_call_minutes, automation_runs, custom_fields, spend_limit_cents: "unlimited"
 --      when uncapped, absent when not set); zella_admin_plan_discount_set's retry (duplicate) and unchanged answers name
---      the approval of the discount they refer to, so one still waiting is never shown as saved.
+--      the approval of the discount they refer to, so one still waiting is never shown as saved. CodeAnt on #227: a
+--      below-minimum reason over 500 characters is refused (INVALID_PLAN, detail custom_below_minimum), never cut short.
 -- Dependencies: sql/zella_pricing_v11.sql ... sql/zella_pricing_versions.sql (docs/admin/DEPLOY_ORDER.md, Plans and
 -- offers steps 1 to 9; built, not applied: apply them first). This is step 9a.
 -- Who can do what after it: billing.manage saves Core, Nova and Apex from the price list and asks for Custom; only an
@@ -112,7 +113,7 @@ declare s text;
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "680ffdbcb38c74bd3f03a2be5741ad6a"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "e249097175c9ec79c86829444b61d75c"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
@@ -338,6 +339,15 @@ $o$      raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
 $o$, $n$      if x ->> 'code' = 'custom_below_minimum' then raise exception 'CUSTOM_REASON_REQUIRED'; end if;   -- zella_plan_step_guard
       raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
 $n$);
+-- CodeAnt on #227: the below-minimum reason is 5 to 500 characters once trimmed; a longer one is refused (INVALID_PLAN,
+-- detail custom_below_minimum), never cut short in the record
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+$o$    acks := acks || (x || jsonb_build_object('reason', left(trim(p_acknowledgements ->> (x ->> 'code')), 500)));
+$o$, $n$    if x ->> 'code' = 'custom_below_minimum' and length(trim(p_acknowledgements ->> (x ->> 'code'))) > 500 then   -- zella_plan_step_guard
+      raise exception 'INVALID_PLAN' using detail = '["custom_below_minimum"]';
+    end if;
+    acks := acks || (x || jsonb_build_object('reason', left(trim(p_acknowledgements ->> (x ->> 'code')), 500)));
+$n$);
 -- CodeRabbit on #227: a standard tier withdraws only the waiting Custom request the admin confirmed (acknowledgement
 -- replace_pending_request = its id, as for a Custom price). A request sent meanwhile by another admin is refused with
 -- PENDING_REQUEST_EXISTS (its id in the detail) and nothing is saved. Saves are serialized per business by the row lock above.
@@ -526,7 +536,7 @@ declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "680ffdbcb38c74bd3f03a2be5741ad6a",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "e249097175c9ec79c86829444b61d75c",
     "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "2e447fd831f96b62a2c12cb6b79f2599",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",

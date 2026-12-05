@@ -121,8 +121,10 @@ export function reasonPromptFor(state, id) {
 
 export function approvalReasonError(text) {
   const t = String(text ?? "").trim();
-  if (t.length < 5) return "Write a reason of at least 5 characters.";
-  if (t.length > 500) return "Keep the reason to 500 characters.";
+  // counted in characters, as the database's length() counts them, never UTF-16 units (CodeAnt on #227)
+  const n = [...t].length;
+  if (n < 5) return "Write a reason of at least 5 characters.";
+  if (n > 500) return "Keep the reason to 500 characters.";
   return "";
 }
 

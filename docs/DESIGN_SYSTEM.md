@@ -339,7 +339,8 @@ the server's body with the facts, one action. Playful headlines are fine for lea
 celebrations; money, service, error, urgent and security kinds read plainly (`SERIOUS` in `web/src/zellaVoice.js`),
 and urgent notifications show the server's own title. The AI receptionist is "it", never "she".
 
-**Mechanics.** No dashes or hyphens in text ("follow up", "sign in", "six digit code", "5 minute mark", "1 hour
+**Mechanics.** No dashes or hyphens in text, except the owner's billing words listed above (add-on, one-time,
+6-digit, 5-day, sign-in) ("follow up", "sign in" as a verb, "6-digit code", "5 minute mark", "1 hour
 arrival window"). US spelling ("canceled", "inquiry", "color", "gray", "license", "favor", "takeout", "traveler").
 "Zella Voice" in full, always. Sentence case. A line joining facts uses commas, not middle dots ("Incoming call, Nov
 16, 2:49 PM"); a dot stays only between links in a footer. Write plurals out ("3 calls", not "call(s)") and "a

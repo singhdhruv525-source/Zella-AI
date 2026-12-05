@@ -6,7 +6,7 @@ import { formatInstant, viewerZone } from "./lib/time";
 import { tierLabel } from "./lib/tiers.js";
 import {
   PLAN_KEYS, approvedTermsChanged, belowMinimum, belowMinimumText, bodyKey, customFormErrors, customFormFrom, customSavePayload, customStatusView, discountForSummary,
-  evaluatePayload, marginView, needsWithdrawConfirm, pendingNotice, sizeOf, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
+  evaluatePayload, marginView, needsWithdrawConfirm, pendingNotice, readOnlyStart, sizeOf, phoneBarView, priceListChanged, primaryAction, readPlanInfo, readySavePayload, refusalView, saveAcknowledgements, saveResultView, sentWhen, summaryView,
 } from "./plan/planModel.js";
 import { PlanCards } from "./plan/PlanCards";
 import { CustomForm } from "./plan/CustomForm";
@@ -97,6 +97,8 @@ const langsOf = (l) => (Array.isArray(l) && l.length ? [...l].sort() : ["en"]);
 
 // where the step starts: a Custom request still to act on, the plan in force, or nothing chosen (no plan is preselected)
 function startChoice(info) {
+  // read only: the plan in force, never a request waiting (CodeAnt on #227)
+  if (info.readOnlyReason !== null) return readOnlyStart(info)?.choice ?? { tier: "", interval: "monthly", languages: ["en"], trial: false };
   const p = info.plan, r = info.customRequest;
   const open = r && (r.status === "pending" || r.status === "declined");
   if (open && (!p || p.tier === "custom")) {
@@ -110,6 +112,7 @@ function startChoice(info) {
 }
 
 function startCustom(info) {
+  if (info.readOnlyReason !== null && info.plan?.tier === "custom") return customFormFrom(info.plan, null, "");
   const r = info.customRequest;
   if (r && (r.status === "pending" || r.status === "declined") && r.values) return customFormFrom(r.values, null, r.below_minimum_reason ?? "");
   if (info.plan?.tier === "custom") return customFormFrom(info.plan, null, r?.status === "approved" ? r.below_minimum_reason ?? "" : "");
@@ -148,7 +151,9 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   const readOnly = info.readOnlyReason !== null;
   const { tier, interval, languages, trial } = choice;
   const isCustom = tier === "custom";
-  const status = customStatusView({ customRequest: info.customRequest, pending: info.pending, plan: info.plan });
+  // read only with a Custom plan in force: its terms are the plan, whatever request waits (shown in the notice)
+  const status = readOnly && info.plan?.tier === "custom" ? { status: "approved", title: "Approved", text: "These terms are this business's plan." }
+    : customStatusView({ customRequest: info.customRequest, pending: info.pending, plan: info.plan });
   // approved Custom terms with another billing, languages or trial: a new request, never the approved total
   const approvedValues = info.plan?.tier === "custom" ? info.plan : null;
   const termsChanged = isCustom && status.status === "approved" && approvedTermsChanged(approvedValues, { interval, languages, trial });
@@ -223,6 +228,8 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     // with Reload (UX-1, UX-2; CodeRabbit on #227)
     if (r.state === "unknown") { lookup.current++; setDialog(null); setSaid({ kind: "lost", text: r.text }); return; }
     if (r.state === "declined") { held.current = null; setDialog(null); setSaid({ kind: "refused", text: r.text }); onReload?.(); return; }
+    // approved meanwhile: the plan is read again to show what is in force; nothing moves on (CodeAnt on #227)
+    if (r.state === "decided") { held.current = null; setDialog(null); setSaid({ kind: "done", text: r.text }); onReload?.(); return; }
     held.current = null; last.current = null; setDialog(null);
     settled.current = true; onDraft?.(null);
     setSaid({ kind: "done", text: r.text });
@@ -320,7 +327,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
   if (info.readOnlyReason === "checkout_in_progress") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">A Stripe payment for this business is still in progress. Reload once it finishes or expires.</Banner>);
   if (info.readOnlyReason === "unverified") banners.push(<Banner key="ro" icon="lock" title="You can view this plan but not change it yet.">How this business pays couldn't be checked, so the plan can't be changed here. Reload to try again.</Banner>);
   // a Custom request waiting while another plan is chosen stays in view, with no cost in it (CodeRabbit on #227)
-  const waitingNote = pendingNotice(info, tier);
+  const waitingNote = pendingNotice(info, tier, readOnly);
   if (waitingNote) {
     banners.push(<Banner key="cr" tone="info" icon="schedule" title={waitingNote.title}
       action={!readOnly ? <button type="button" className="owner-secondary-button" disabled={busy} onClick={() => pick({ tier: "custom" })}>View the request</button> : null}>{waitingNote.text}</Banner>);

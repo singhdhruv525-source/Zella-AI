@@ -38,7 +38,9 @@ function people() {   // safe to run again: the test approver stays the database
       where not exists (select 1 from public.platform_admins a where a.user_id = x.u);
     insert into public.platform_role_permissions (role, permission) values ('billing_admin', 'billing.view'), ('billing_admin', 'billing.manage') on conflict do nothing`);
 }
-// one business with one waiting Custom request (nothing else waits, so it is the card shown)
+// one business with one waiting Custom request (nothing else waits, so it is the card shown). The check needs an
+// empty queue, so it withdraws every other waiting request: run it only on a test database of its own (README), never
+// a shared one (CodeAnt on #227)
 function oneRequest(kind) {
   k.sql(`set session_replication_role = replica;
     update public.custom_plan_requests set status = 'withdrawn' where status = 'pending';

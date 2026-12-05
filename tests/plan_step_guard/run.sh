@@ -543,6 +543,14 @@ G=$(as 3 "select public.zella_admin_plan_get('$BA')")
 [ "$("${P[@]}" -c "begin; set local session_replication_role = replica; delete from public.pricing_plan_limits l using public.pricing_plans p where p.plan_code = l.plan_code and p.catalog_version = l.catalog_version and p.tier = 'core' and l.limit_key = 'concurrent_calls' and p.catalog_version = 'v11';
    select (public.zella_plan_step_options() #> '{plans,0,monthly}') ? 'concurrent_calls'; rollback;")" = f ] && ok "a limit the price list doesn't set is absent, never 0" || bad "absent limit"
 
+# CodeAnt on #227: the below-minimum reason is 5 to 500 characters; a longer one is refused, never cut short
+BLR=$(mk 'Test Step Long Reason')
+[ "$(as 3 "select public.zella_admin_plan_save('$BLR', '$SMALL', '{\"custom_below_minimum\": \"$(printf 'z%.0s' $(seq 1 501))\"}', 'key-long-0001')")" = INVALID_PLAN ] \
+  && [ "$(q "select count(*) from public.custom_plan_requests where business_id = '$BLR'")" = 0 ] && ok "a below-minimum reason over 500 characters is refused (INVALID_PLAN), nothing saved" || bad "501 character reason accepted"
+R500=$(as 3 "select public.zella_admin_plan_save('$BLR', '$SMALL', '{\"custom_below_minimum\": \"$(printf 'z%.0s' $(seq 1 500))\"}', 'key-long-0002') ->> 'request_id'")
+[ "$(q "select length(a ->> 'reason') from public.custom_plan_requests c, jsonb_array_elements(c.acknowledged_warnings) a where c.id = '$R500' and a ->> 'code' = 'custom_below_minimum'")" = 500 ] \
+  && ok "a reason of exactly 500 characters is kept whole" || bad "500 character reason: $R500"
+
 # the rollback with no archive table: it refuses while this file's helpers are installed (it would drop helpers the
 # installed functions still call) and changes nothing
 q "alter table public.zella_function_archive rename to zella_function_archive_moved" > /dev/null

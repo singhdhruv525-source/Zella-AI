@@ -5,8 +5,9 @@
 // sql/zella_plan_step_guard.sql, and refuses every other request (503), except Google Fonts (read only) so icons draw.
 // Nothing is sent: no email, no text, no call, no payment.
 //
-// Checks: no page errors; at 390 no sideways page scroll and every target at least 44px; what each save sends (Core,
-// Nova and Apex only their four choices); refusals and lost answers in words; the step up check finishes the save.
+// Checks: no page errors; at 390 no sideways page scroll and every target at least 44px; what a Nova save sends (its
+// choices, the two prices and the price list version; Core and Apex payloads are checked in web/tests/planStep.test.mjs);
+// refusals and lost answers in words; the step up check finishes the save.
 //
 // Run from the repository root (web/node_modules installed):  node tests/browser/plan-step.cjs [outDir]
 const { chromium } = require("playwright");
@@ -157,6 +158,12 @@ const S = {
   remountsave: { info: BASE, gate: true, mid: { ...BASE, plan: novaPlan(1), versions: versions(1) } },
   // a discount approved while the step is open shows once the plan is read again; a percent typed stays as typed
   discountrefresh: { info: { ...BASE, plan: novaPlan(2), versions: versions(2) }, discountLater: true },
+  // ---- CodeAnt review on 26951402 ----
+  // read only with a Custom plan in force and a newer Custom request waiting: the plan in force, its saved prices
+  rocustom: { info: { ...BASE, stripe_managed: true, read_only_reason: "stripe_managed", plan: { ...novaPlan(1), ...CUSTOM_VALUES, version: 1, catalog_version: "v11" },
+    versions: [{ ...versions(1)[0], tier: "custom", price_cents: 290000 }], custom_request: REQ_B, pending_request: PENDING_B } },
+  // a retried Custom request answers "already approved": read again, never saved and continued
+  retryapproved: { info: BASE, save: ["dupapproved"] },
 };
 
 function evaluate(values, noCosts = false) {
@@ -236,7 +243,8 @@ async function open(browser, name, phone) {
       log.answered = (log.answered ?? 0) + 1;
       const next = saves.shift() ?? "saved";
       if (next === "lost") return route.abort("failed");
-      if (next === "odd") return json({ result: "something else" });   // an answer with no result the page can read
+      if (next === "odd") return json({ result: "something else" });
+      if (next === "dupapproved") return json({ result: "duplicate", request_id: "r1", status: "approved" });   // an answer with no result the page can read
       // the real rule (backend 38f94335): a Custom request needs custom_reason, 5 to 1,000 characters
       if (body.p_values.tier === "custom" && !(String(body.p_values.custom_reason ?? "").trim().length >= 5)) return refuse("INVALID_PLAN", '["custom_reason"]');
       if (next === "saved") return json(body.p_values.tier === "custom" ? { result: "pending_approval", request_id: "r2", status: "pending" } : { result: "saved", plan_id: "p9", version: 1, catalog_version: "v11" });
@@ -279,7 +287,7 @@ async function act(page, name, phone) {
   if (name === "compare") await page.getByRole("button", { name: /Compare plans/ }).click();
   if (name === "addons") await pickTier("Core");
   if (name === "trialrefused") await page.getByRole("switch").click();
-  if (name === "custom" || name === "wizarddraftcustom") {
+  if (name === "custom" || name === "wizarddraftcustom" || name === "retryapproved") {
     await pickTier("Custom");
     const fill = async (label, v) => { await page.getByLabel(label, { exact: true }).fill(v); };
     await fill("Price per month", "2,900"); await fill("Setup fee", "1,999"); await fill("Overage rate", "0.30");
@@ -297,10 +305,10 @@ async function act(page, name, phone) {
     await page.getByLabel("AI minutes", { exact: true }).fill("2600");
   }
   if (["mfa", "lost", "saved", "trialrefused", "pricechanged", "withdraw", "withdrawmeanwhile", "checkoutrefused", "busylock", "wizardretry", "wizardstale", "wizardrefresh", "wizarddraft", "wizarddraftcustom",
-    "becamereadonly", "withdrawlookup", "twowarnings", "remountsave"].includes(name)
+    "becamereadonly", "withdrawlookup", "twowarnings", "remountsave", "retryapproved"].includes(name)
     || name === "replace" || name === "replacechanged" || name === "replacelost") {
     await page.waitForTimeout(450);
-    const label = ["replace", "replacechanged", "replacelost", "wizarddraftcustom"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
+    const label = ["replace", "replacechanged", "replacelost", "wizarddraftcustom", "retryapproved"].includes(name) ? "Send for approval" : phone ? "Save and continue" : "Save plan and continue";
     const bar = phone || S[name].wizard;   // the wizard at 1280 gives the step under 900px: the pinned bar
     await page.locator(bar ? ".ps-bar .owner-primary-button" : ".ps-summary .owner-primary-button").filter({ hasText: bar && label === "Save plan and continue" ? "Save and continue" : label }).click();
     await page.waitForTimeout(600);
@@ -717,6 +725,17 @@ async function finish(ctx, errors, label) {
           check(`${label}: a percent typed and not requested stays as typed after a read`, (await pct.inputValue()) === "7", await pct.inputValue());
           await pct.fill("5");
         }
+        if (name === "rocustom") {
+          const sum = await page.locator(".ps-summary").innerText();
+          check(`${label}: read only, the Custom plan in force with its saved prices, not the waiting request`, /\$2,900\.00\/month/.test(sum) && /Due at signup/.test(sum) && !/Waiting for approval\./.test(sum), sum.replace(/\s+/g, " ").slice(0, 200));
+          check(`${label}: the waiting request is named in the notice, with nothing about saving`, /A Custom request is waiting for approval\./.test(text) && /Sent on Dec 4, 2026 at 11:05 AM\./.test(text) && !/Saving another plan here/.test(text));
+        }
+        if (name === "retryapproved") {
+          await page.waitForTimeout(600);
+          const t2 = await page.locator("body").innerText();
+          check(`${label}: a retry answering "already approved" reads the plan again and never moves on`, /That request was already approved\. The plan is read again to show what is in force\./.test(t2)
+            && (await page.evaluate(() => document.body.dataset.continued)) === undefined && log.gets >= 2, `gets ${log.gets}`);
+        }
         if (name === "nolist") check(`${label}: no price list in words, never a connection problem`, /No price list is published yet\. Tell the Zella Voice owner\./.test(text) && !/Check your connection/.test(text));
         if (name === "compare") check(`${label}: compare from the server's values, blank never 0`, /Overage rate/.test(text) && !/>0</.test(await page.locator(".ps .owner-table").innerHTML()));
         // the published limits (zella_plan_step_options): calls at the same time and CRM contacts, unlimited in words
@@ -732,6 +751,9 @@ async function finish(ctx, errors, label) {
           if (phone) await layoutChecks(page, `${label} (dialog open)`);
           await settled(page);
           await page.screenshot({ path: path.join(OUT, `${name}-${phone ? "phone" : "desktop"}.png`) });
+          // CodeAnt on #227: the code field gets its own spacing and size (input.ps-code)
+          const codeStyle = await page.getByLabel("6-digit code").evaluate((el) => getComputedStyle(el).letterSpacing);
+          check(`${label}: the code field has its letter spacing`, codeStyle !== "normal" && parseFloat(codeStyle) > 0, codeStyle);
           await page.getByLabel("6-digit code").fill("123456");
           await page.getByRole("button", { name: "Confirm and save" }).click();
           await page.waitForTimeout(900);
@@ -773,6 +795,10 @@ async function finish(ctx, errors, label) {
           await page.keyboard.press("Tab");
           const ring = await page.evaluate(() => { const el = document.activeElement; return { text: el.innerText.trim(), checked: el.getAttribute("aria-checked"), visible: el.matches(":focus-visible"), shadow: getComputedStyle(el).boxShadow }; });
           check(`${label}: the selected language keeps its focus ring`, /English$/.test(ring.text) && ring.checked === "true" && ring.visible && /0px 0px 0px 3px/.test(ring.shadow), JSON.stringify(ring));
+          // CodeAnt on #227: a solid outline in the primary color as well (the ring alone is faint)
+          const outline = await page.evaluate(() => { const st = getComputedStyle(document.activeElement); const probe = document.createElement("span"); probe.style.color = "var(--zella-primary)"; document.activeElement.parentElement.append(probe);
+            const primary = getComputedStyle(probe).color; probe.remove(); return { style: st.outlineStyle, width: st.outlineWidth, color: st.outlineColor, primary }; });
+          check(`${label}: keyboard focus has a solid 2px outline in the primary color`, outline.style === "solid" && outline.width === "2px" && outline.color === outline.primary && /^rgb\(/.test(outline.color), JSON.stringify(outline));
           // forced colors drop the shadow: the focus outline stays (CodeRabbit on #227, UX-17)
           await page.emulateMedia({ forcedColors: "active" });
           const forced = await page.evaluate(() => { const st = getComputedStyle(document.activeElement); return { style: st.outlineStyle, width: st.outlineWidth }; });

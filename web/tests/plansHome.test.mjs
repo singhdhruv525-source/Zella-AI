@@ -340,3 +340,12 @@ test("the approval reason field never carries one request's reason to another", 
   const s = src("admin/PlansHome.jsx");
   assert.match(s, /reasonPromptFor\(\{ reasonFor, reason, reasonError \}, item\.id\)/);
 });
+
+// CodeAnt on #227: the reason is counted in characters as the database counts them (length()), not UTF-16 units
+test("the approver's reason is counted in characters, as the database counts it", () => {
+  assert.equal(approvalReasonError("\u{1F600}\u{1F600}\u{1F600}"), "Write a reason of at least 5 characters.");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(5)), "");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(501)), "Keep the reason to 500 characters.");
+  assert.equal(approvalReasonError("\u{1F600}".repeat(500)), "");
+});
+

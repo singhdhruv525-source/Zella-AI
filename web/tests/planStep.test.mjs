@@ -200,7 +200,8 @@ test("save results: saved, duplicate and pending_approval each say what happened
   assert.equal(p.state, "pending");
   assert.match(p.text, /Sent for approval\. Nothing takes effect until an approver \(a Zella Voice owner or an admin the owners chose\) approves it\./);
   assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "pending" }).state, "pending");
-  assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "approved" }).state, "saved");
+  // approved meanwhile: read again, never "saved" (another plan may be in force since; CodeAnt on #227)
+  assert.equal(saveResultView({ result: "duplicate", request_id: "r1", status: "approved" }).state, "decided");
   assert.equal(saveResultView({}).state, "unknown");
   assert.equal(saveResultView({}).text, "We couldn't confirm the save. Reload to see what was saved.");
 });
@@ -786,7 +787,9 @@ test("a waiting Custom request is named while another plan is in force", () => {
   const info = { plan: { tier: "nova" }, pending: { id: "r", requested_at: "2026-12-04T15:42:00Z" } };
   const n = pendingNotice(info, "nova");
   assert.match(n.title, /A Custom request is waiting for approval\./);
-  assert.match(n.text, /^Sent on Dec 4, 2026 at \d+:42 [AP]M\. Nova stays this business's plan until an approver decides\./);
+  // the time as the viewer's zone shows it (any zone, half-hour ones included; CodeAnt on #227)
+  const at = formatInstant("2026-12-04T15:42:00Z", viewerZone());
+  assert.ok(n.text.startsWith(`Sent on ${at}. Nova stays this business's plan until an approver decides.`), n.text);
   assert.equal(pendingNotice(info, "custom"), null, "the Custom form shows it");
   assert.equal(pendingNotice({ plan: { tier: "nova" }, pending: null }, "nova"), null);
   assert.equal(pendingNotice({ plan: null, pending: info.pending }, "nova").title, "A Custom request is waiting for approval.");
@@ -831,3 +834,50 @@ test("the step's wiring for the review round: warning dialog per code, focus in 
   assert.match(c, /@media \(forced-colors: active\) \{[^}]*\.ps :focus-visible \{[^}]*outline:/);
   assert.match(c, /scroll-margin-bottom: calc\([^;]*env\(safe-area-inset-bottom\)/);
 });
+
+// ---------- CodeAnt review on PR #227 (26951402) ----------
+import { formatInstant, viewerZone } from "../src/lib/time.js";
+import { readOnlyStart } from "../src/plan/planModel.js";
+
+// a retried Custom request that was approved meanwhile: never "saved and continue" (another plan may be in force since);
+// the plan is read again and the step shows what is in force
+test("a retry answering an approved Custom request reads the plan again instead of saying it is saved", () => {
+  const r = saveResultView({ result: "duplicate", request_id: "r1", status: "approved" });
+  assert.notEqual(r.state, "saved");
+  assert.equal(r.state, "decided");
+  assert.equal(r.text, "That request was already approved. The plan is read again to show what is in force.");
+});
+
+// read only, the step shows the plan in force, even a Custom plan with a newer Custom request waiting
+test("read only, the step starts from the plan in force and its saved terms", () => {
+  const plan = { tier: "custom", billing_interval: "monthly", languages: ["en"], trial_enabled: false, price_cents: 290000, setup_fee_cents: 199900 };
+  const st = readOnlyStart({ plan, customRequest: { id: "r2", status: "pending", values: { billing_interval: "yearly" } }, pending: { id: "r2" } });
+  assert.deepEqual(st.choice, { tier: "custom", interval: "monthly", languages: ["en"], trial: false });
+  assert.equal(st.customStatus, "approved");
+  assert.equal(readOnlyStart({ plan: null, customRequest: null, pending: null }), null);
+  const s = summaryView({ options: readPlanInfo(RAW).options, tier: "custom", interval: "monthly", languages: ["en"], customStatus: st.customStatus, customValues: plan });
+  assert.equal(s.amounts.planFee, 290000);
+});
+
+test("the MFA code field's own style matches the field (input.ps-code)", () => {
+  const c = css().replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(c, /input\.ps-code \{[^}]*letter-spacing/);
+  assert.doesNotMatch(c, /\.ps-code input/);
+});
+
+test("keyboard focus: a solid primary outline as well as the ring; forced colors keep their own outline", () => {
+  const c = css().replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(c, /\.ps :focus-visible \{ outline: 2px solid var\(--zella-primary\); outline-offset: 2px; box-shadow: var\(--zella-focus\); \}/);
+  assert.match(c, /@media \(forced-colors: active\) \{[^}]*\.ps :focus-visible \{[^}]*CanvasText/);
+});
+
+test("a below-minimum reason the server refuses as too long says which field (CodeAnt on #227)", () => {
+  const v = refusalView({ message: "INVALID_PLAN", code: "P0001", details: '["custom_below_minimum"]' });
+  assert.equal(v.text, "Check the reason below the minimum (500 characters at most). Nothing was saved.");
+});
+
+test("read only with a Custom plan in force, the notice names it as the current Custom plan", () => {
+  const n = pendingNotice({ plan: { tier: "custom" }, pending: { id: "r", requested_at: "2026-12-04T17:05:00Z" } }, "custom", true);
+  assert.match(n.text, /The current Custom plan stays this business's plan until an approver decides\.$/);
+});
+

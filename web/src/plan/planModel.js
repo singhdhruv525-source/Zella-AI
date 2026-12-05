@@ -84,6 +84,15 @@ const noPriceList = (o) => Boolean(o) && typeof o === "object" && (o.catalog_ver
 // the step's identity: a new plan version or a new or decided Custom request starts the step again from the server
 export const stepKey = (info) => `${info?.plan?.version ?? ""}:${info?.customRequest?.id ?? ""}:${info?.customRequest?.status ?? ""}`;
 
+// Read only, the step shows the plan in force with its saved terms, never a request waiting (that can't be acted on
+// here; CodeAnt on #227). Null without a plan (nothing chosen).
+export function readOnlyStart({ plan }) {
+  if (!plan || !PLAN_KEYS.includes(plan.tier)) return null;
+  const langs = Array.isArray(plan.languages) && plan.languages.length ? [...plan.languages].sort() : ["en"];
+  return { choice: { tier: plan.tier, interval: plan.billing_interval === "yearly" ? "yearly" : "monthly", languages: langs, trial: plan.trial_enabled === true },
+    customStatus: plan.tier === "custom" ? "approved" : null };
+}
+
 // the step body's identity: stepKey, and whether it can be edited. Losing edit access (Stripe, a checkout, a permission)
 // starts the body again from what the server holds, so no unsaved choice (a trial, a draft) shows as the plan; an
 // ordinary editable refresh keeps the body and its draft (CodeRabbit on #227)
@@ -100,13 +109,16 @@ export function approvedTermsChanged(values, { interval, languages, trial }) {
 
 // a Custom request waiting while another plan is chosen: said on the page, with when it was sent, and that the plan in
 // force stays until an approver decides (CodeRabbit on #227). No cost or price in it.
-export function pendingNotice(info, tier) {
+// Read only (readOnly true) it shows whatever plan is chosen, a Custom plan in force included, and says nothing about
+// saving here.
+export function pendingNotice(info, tier, readOnly = false) {
   const p = info?.pending;
-  if (!p?.id || tier === "custom") return null;
+  if (!p?.id || (tier === "custom" && !readOnly)) return null;
   const sent = p.requested_at ? formatInstant(p.requested_at, viewerZone()) : "";
-  const stays = info.plan && PLAN_KEYS.includes(info.plan.tier) ? ` ${tierLabel(info.plan.tier)} stays this business's plan until an approver decides.` : " No plan is saved until an approver decides.";
+  const inForce = info.plan?.tier === "custom" ? "The current Custom plan" : info.plan ? tierLabel(info.plan.tier) : "";
+  const stays = info.plan && PLAN_KEYS.includes(info.plan.tier) ? ` ${inForce} stays this business's plan until an approver decides.` : " No plan is saved until an approver decides.";
   return { title: "A Custom request is waiting for approval.",
-    text: `${sent ? `Sent on ${sent}.` : ""}${stays} Saving another plan here withdraws the request, and you are asked first.`.trim() };
+    text: `${sent ? `Sent on ${sent}.` : ""}${stays}${readOnly ? "" : " Saving another plan here withdraws the request, and you are asked first."}`.trim() };
 }
 
 // saving Core, Nova or Apex withdraws a waiting Custom request on the server: the admin confirms it first
@@ -502,7 +514,8 @@ export function primaryAction({ phase, readOnly = false, tier = "", dirty = fals
 const FIELD_TEXT = { tier: "plan", billing_interval: "billing", price_cents: "price", setup_fee_cents: "setup fee", minutes: "AI minutes", texts: "texts",
   emails: "emails", team_seats: "users", phone_numbers: "phone numbers", locations: "locations", languages: "languages", trial_enabled: "free trial",
   overage_cents_per_minute: "extra minute rate", business_users: "business's users", business_locations: "business's locations",
-  business_minutes_per_month: "business's AI minutes per month", custom_reason: "why Custom" };
+  business_minutes_per_month: "business's AI minutes per month", custom_reason: "why Custom",
+  custom_below_minimum: "reason below the minimum (500 characters at most)" };
 export const WARNING_TEXT = {
   loss: "This plan loses money.",
   below_target_margin: "The estimated margin is below the target.",
@@ -563,7 +576,9 @@ export function saveResultView(data) {
   const pending = { state: "pending", text: "Sent for approval. Nothing takes effect until an approver (a Zella Voice owner or an admin the owners chose) approves it." };
   if (data?.result === "pending_approval") return data.withdrawn_request_id ? { ...pending, text: `${pending.text} It replaces the request that was waiting.` } : pending;
   if (data?.result === "duplicate" && data.request_id) {
-    if (data.status === "approved") return { state: "saved", text: "This Custom plan was already approved." };
+    // approved meanwhile: another plan may be in force since, so the plan is read again, never "saved and continue"
+    // (CodeAnt on #227)
+    if (data.status === "approved") return { state: "decided", text: "That request was already approved. The plan is read again to show what is in force." };
     if (data.status === "pending") return pending;
     if (data.status === "declined") return { state: "declined", text: "That request was declined. Change the terms and send them again." };
     if (data.status === "withdrawn") return { state: "declined", text: "That request was withdrawn. Send the terms again to ask for approval." };

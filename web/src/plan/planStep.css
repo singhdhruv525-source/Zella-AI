@@ -18,7 +18,9 @@
 html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0px) + var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }
 @media (max-width: 600px) { .owner-content .ps { --ps-bleed: 15px; } }
 .ps *, .ps *::before, .ps *::after { box-sizing: border-box; }
-.ps :focus-visible { outline: none; box-shadow: var(--zella-focus); }
+/* a solid primary outline keyboard users can see on any surface (3:1 or more, WCAG 2.4.13), with the theme's ring
+   around it (CodeAnt on #227) */
+.ps :focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; box-shadow: var(--zella-focus); }
 /* forced colors drop shadows: a system-colored outline keeps focus visible and apart from selection (UX-17) */
 @media (forced-colors: active) { .ps :focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; } }
 .ps-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -201,7 +203,7 @@ html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0
 .ps-said p { margin: 0; }
 .ps-said button { margin-top: var(--zella-space-2); }
 .ps-bar, .ps-phone-note { display: none; }
-.ps-code input { letter-spacing: 0.3em; font-size: var(--zella-text-xl); }
+input.ps-code { letter-spacing: 0.3em; font-size: var(--zella-text-xl); }
 
 /* narrow: one column and the scroll snap track */
 @container ps (max-width: 640px) {
