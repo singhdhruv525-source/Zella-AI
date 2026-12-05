@@ -75,6 +75,10 @@ CSU_DEF=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
 q "do \$\$ begin execute (select definition from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = '$CSU'); end \$\$" > /dev/null || bad "old handler"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses while the subscription handler does not record collection_method (apply owner-pay first), changing nothing" || bad "handler prerequisite: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# CodeAnt round 2 on #691: only an exact handler version that writes it counts, never the text in a comment
+q "do \$\$ begin execute replace((select definition from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = '$CSU'), 'AS \$function\$', 'AS \$function\$ /* ''collection_method'' is only mentioned here */'); end \$\$" > /dev/null || bad "comment handler"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(fp)" = "$FP0" ] \
+  && ok "a handler that only mentions collection_method (in a comment) is refused too: exact versions only" || bad "comment handler accepted"
 q "$CSU_DEF" > /dev/null || bad "handler put back"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"

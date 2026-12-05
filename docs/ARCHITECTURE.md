@@ -2546,7 +2546,7 @@ renewal moment), so there is no second notice and never "payment failed"; a bill
 `past_due`. The notice job skips rows the check rejects (cancelling at period end), so they can't fill its batch. The
 7-day early bill (D-138, G-03) extends this check when it is built. The file needs `sql/zella_stripe_owner_pay.sql`
 first: its `customer.subscription.updated` handler is the only writer of `collection_method`, so the file refuses
-(`VERSION_MISMATCH`) until that handler records it.
+(`VERSION_MISMATCH`) unless that handler is exactly owner-pay's or `zella_extra_line_money_rules.sql`'s version.
 **One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
 applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
 `renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule

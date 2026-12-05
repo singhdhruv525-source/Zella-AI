@@ -623,8 +623,10 @@ turns the stop on.
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    **It also needs the billing chain to `sql/zella_stripe_owner_pay.sql` applied first:** that file's
    `customer.subscription.updated` handler is the only writer of the subscription's `collection_method`, which this
-   check reads. Before it, the file refuses with `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because with
-   the older handler automatic payment off would never be recorded and so would never stop.
+   check reads. The file accepts only that handler exactly as owner-pay (`9042c946…`) or
+   `sql/zella_extra_line_money_rules.sql` (`e6430626…`) makes it; with any other version it refuses with
+   `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
+   so would never stop. A later file that changes the handler adds its version here.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.

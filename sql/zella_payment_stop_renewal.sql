@@ -32,7 +32,8 @@
 -- sql/zella_payment_stop_notice.sql (R12e), built, not applied; and sql/zella_stripe_owner_pay.sql (the billing chain),
 -- whose customer.subscription.updated handler is the only writer of the subscription's collection_method, which this
 -- file reads. With an older handler auto pay off would never be recorded, so it would never stop: the file refuses
--- (VERSION_MISMATCH) until that handler records collection_method (CodeAnt on #691). Version guard (DB-3): each function is exactly the
+-- (VERSION_MISMATCH) unless the handler is exactly owner-pay's or extra_line_money_rules' version, both of which write
+-- it (CodeAnt on #691). Version guard (DB-3): each function is exactly the
 -- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Read
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
@@ -57,10 +58,13 @@ begin
   if to_regclass('public.payment_stop_events') is null or to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql, sql/zella_payment_stop_automations.sql and sql/zella_payment_stop_notice.sql first';
   end if;
-  -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler as
-  -- sql/zella_stripe_owner_pay.sql makes it (or a later version that keeps recording it)
+  -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler, exactly as
+  -- sql/zella_stripe_owner_pay.sql (9042c946...) or sql/zella_extra_line_money_rules.sql (e6430626...) makes it, both
+  -- of which write it to the subscription's metadata. Any other version fails closed, even one that mentions it
+  -- (CodeAnt round 2 on #691); a later file that changes the handler adds its md5 here.
   if to_regprocedure('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)') is null
-     or position($k$'collection_method'$k$ in pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = 0 then
+     or md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure))
+        not in ('9042c946437586ef1d83865854cb3221', 'e64306267ea6a37c57961973e2575d95') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first (its customer.subscription.updated handler records collection_method, which this file reads)';
   end if;
   for s in select jsonb_object_keys(known) loop
