@@ -382,6 +382,9 @@ q "insert into public.reviews (business_id, provider, external_id, rating, body,
    ('$A', 'google', 'gnull', 5, 'Old one', 'approved', 'Thanks', now())" > /dev/null
 W1=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")
 check "a waiting reply of unknown origin is counted when no profile is usable" "$((W1 - W0))" "1"
+# the page can tell a reply of unknown origin (it never posts, D-90.3 option A) from one that waits for its profile
+check "the list says which Google reviews have an unknown origin" \
+  "$(as $OA "select string_agg((e ->> 'origin_known'), ',') from jsonb_array_elements(public.zella_reviews_list('$A', 'approved') -> 'reviews') e where e ->> 'author_name' is null and e ->> 'body' = 'Old one'")" "false"
 q "delete from public.reviews where business_id = '$A' and external_id = 'gnull'" > /dev/null
 live false
 
