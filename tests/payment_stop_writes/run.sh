@@ -130,6 +130,10 @@ q "update public.subscriptions set status = 'active', past_due_since = null wher
 [ "$(app "$MA" "update public.blocked_times set title = 'Paid' where id = '$BT'")" = "" ] && [ "$(q "select title from public.blocked_times where id = '$BT'")" = Paid ] && [ "$(sweep true "$A" "$MA" allowed)" = "" ] && ok "paid: every guarded table takes writes again at once" || bad "paid"
 
 # rollback
+# CodeAnt on #676 (P1): never while the stop is switched on (the guard gone, the switch still on), nor while a request
+# to turn it on waits; under the switch's own lock
+switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rb while on: $(trg)"
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_payment_stop_guard* ]] && ok "R12a's rollback refuses while the guard exists" || bad "R12a rb"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses repeatable read" || bad "rb iso"
@@ -139,7 +143,17 @@ q "update public.subscriptions set status = 'past_due', past_due_since = now() w
 switch true
 [ "$(app "$MA" "update public.customers set first_name = 'Sam' where business_id = '$A'")" = "" ] && ok "after the rollback nothing is refused" || bad "after rb"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "applies again after the rollback" || bad "reapply"
+# CodeAnt on #676 (P2): a re-run checks each existing trigger (this guard, enabled, before insert, update and delete, each
+# row) instead of skipping it: a disabled one, or one pointing elsewhere, stops the file
+q "alter table public.blocked_times disable trigger zella_payment_stop_guard" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*blocked_times* ]] && ok "a re-run refuses a disabled guard trigger (it is never counted as installed)" || bad "disabled trigger accepted"
+q "alter table public.blocked_times enable trigger zella_payment_stop_guard; drop trigger zella_payment_stop_guard on public.blocked_times;
+   create trigger zella_payment_stop_guard before insert on public.blocked_times for each row execute function public.zella_payment_stop_guard()" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*blocked_times* ]] && ok "a re-run refuses a guard trigger on the wrong events" || bad "wrong events accepted"
+q "drop trigger zella_payment_stop_guard on public.blocked_times" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(trg)" = 89 ] && ok "a missing trigger is put back by a re-run" || bad "missing not put back"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop_guard()'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed guard" || bad "drift apply"
+switch false   # the drift check comes after the switch check
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(trg)" = 89 ] && ok "rollback refuses a changed guard, changing nothing" || bad "drift rb"
 finish

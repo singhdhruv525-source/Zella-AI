@@ -84,6 +84,11 @@ R=$(call +15125550201 call-paid-1); [[ "$(js outcome "$R")" != forward && "$(js 
 switch false
 [[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_payment_stop_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE*zella_call_gate* ]] && ok "R12a's rollback refuses while the gate asks its check" || bad "R12a rb"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$RB" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$M1" ] && ok "rollback refuses repeatable read" || bad "rb iso"
+# CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
+# report enforcement this part no longer gives); under the switch's own lock
+SW0=$(fp); switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fp)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
+switch false
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$PROD" ] && ok "rollback restores production's two functions exactly" || bad "rb $(fp)"
 [ "$(q "select convalidated from pg_constraint where conname = 'assistant_deliveries_outcome_check'")" = f ] && [ "$(q "select count(*) from public.assistant_deliveries where outcome like '%_payment'")" -ge 3 ] \
   && ok "the call history is kept (the outcome check is back, not valid for those rows)" || bad "rb check"
