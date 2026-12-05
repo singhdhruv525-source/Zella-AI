@@ -1,0 +1,104 @@
+-- Phone messages (zella_ai_voice, action 'message') are linked to an existing customer only on a real match (owner
+-- decision D-128). Run on an ISOLATED database only, through tests/message_caller_match/run.sh. Made up people and
+-- numbers (+1555555xxxx); everything is rolled back. One PASS line per check.
+\set ON_ERROR_STOP on
+begin;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('0a100000-0000-0000-0000-0000000000a1', 'Message Match A', 'UTC', true, 'active'),
+  ('0a100000-0000-0000-0000-0000000000a2', 'Message Match B', 'UTC', true, 'active');
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0a100000-0000-0000-0000-0000000000c1', '0a100000-0000-0000-0000-0000000000a1', 'Ana', 'López', '+15555550401'),
+  ('0a100000-0000-0000-0000-0000000000c2', '0a100000-0000-0000-0000-0000000000a1', 'Solo', null, '+15555550402'),
+  ('0a100000-0000-0000-0000-0000000000c3', '0a100000-0000-0000-0000-0000000000a1', 'Twin', 'One', '+15555550403'),
+  ('0a100000-0000-0000-0000-0000000000c4', '0a100000-0000-0000-0000-0000000000a1', 'Twin', 'Two', '(555) 555-0403'),
+  -- another business's customer: never matched or touched by business A's calls
+  ('0a100000-0000-0000-0000-0000000000c9', '0a100000-0000-0000-0000-0000000000a2', 'Ben', 'Ruiz', '+15555550404');
+insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values
+  ('0a100000-0000-0000-0000-0000000000d1', '0a100000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550499', 'msg-match-call-1'),
+  ('0a100000-0000-0000-0000-0000000000d2', '0a100000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550401', 'msg-match-call-2');
+
+create function pg_temp.check(p_ok boolean, p_name text) returns text language plpgsql as $$
+begin
+  if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
+  return 'PASS ' || p_name;
+end $$;
+create temp table r (k text primary key, v jsonb);
+create function pg_temp.msg(p_key text, p_call text, p_args jsonb) returns void language sql as $$
+  insert into r values (p_key, public.zella_ai_voice(p_call, '0a100000-0000-0000-0000-0000000000a1', 'message', p_args));
+$$;
+create function pg_temp.linked(p_key text) returns uuid language sql as $$
+  select m.customer_id from public.call_messages m where m.id = (select (v ->> 'message_id')::uuid from r where k = p_key);
+$$;
+create function pg_temp.lead_of(p_key text) returns boolean language sql as $$   -- linked to a new 'phone message' lead
+  select exists (select 1 from public.customers c where c.id = pg_temp.linked(p_key) and c.source = 'phone message');
+$$;
+
+-- 1. the finding: an unrecognized caller says Ana's number with a wrong name
+select pg_temp.msg('wrong', 'msg-match-call-1', '{"message": "Please call me back", "name": "Bob Smith", "phone": "+15555550401"}');
+select pg_temp.check(pg_temp.linked('wrong') is distinct from '0a100000-0000-0000-0000-0000000000c1',
+                     'a customer''s number with a wrong name doesn''t put the message on that customer');
+select pg_temp.check(pg_temp.lead_of('wrong'), 'it goes to a new phone message lead instead');
+select pg_temp.check(exists (select 1 from public.duplicate_reviews d where d.business_id = '0a100000-0000-0000-0000-0000000000a1'
+                       and d.customer_id = '0a100000-0000-0000-0000-0000000000c1' and d.incoming ->> 'customer_id' = pg_temp.linked('wrong')::text
+                       and d.status = 'open'),
+                     'the new lead is flagged in duplicate review against the customer whose number matched');
+select pg_temp.check(exists (select 1 from public.crm_tasks t where t.customer_id = pg_temp.linked('wrong') and t.kind = 'duplicate_review'),
+                     'staff get a duplicate review task on the new lead');
+select pg_temp.check((select first_name = 'Ana' and last_name = 'López' from public.customers where id = '0a100000-0000-0000-0000-0000000000c1'),
+                     'the existing customer is unchanged');
+-- the number the caller gave is kept on the lead's notes, the review and the callback, never in its phone field, so
+-- the real customer's number still matches only them (D-128, owner 5 Dec 2026)
+select pg_temp.check((select phone is null and notes like '%+15555550401%' from public.customers where id = pg_temp.linked('wrong')),
+                     'the new lead keeps the number given in its notes, not its phone field');
+select pg_temp.check((select d.incoming ->> 'phone' = '+15555550401' from public.duplicate_reviews d where d.incoming ->> 'customer_id' = pg_temp.linked('wrong')::text),
+                     'the duplicate review keeps the number given');
+select pg_temp.check(exists (select 1 from public.callbacks cb where cb.business_id = '0a100000-0000-0000-0000-0000000000a1'
+                       and cb.contact_number = '+15555550401' and cb.call_id = '0a100000-0000-0000-0000-0000000000d1'
+                       and cb.customer_id is distinct from '0a100000-0000-0000-0000-0000000000c1'),
+                     'the callback goes to the number given, not on the existing customer');
+select pg_temp.check((select count(*) = 1 from public.customers c where c.business_id = '0a100000-0000-0000-0000-0000000000a1'
+                       and public.zella_digits(c.phone) = public.zella_digits('+15555550401')),
+                     'the customer''s number still belongs to that customer alone');
+
+-- 2. the number and the full name match (case, accents and spaces ignored): linked
+select pg_temp.msg('full', 'msg-match-call-1', '{"message": "Moving my visit", "name": "  ana   LOPEZ ", "phone": "+1 555 555 0401"}');
+select pg_temp.check(pg_temp.linked('full') = '0a100000-0000-0000-0000-0000000000c1', 'the number and full name of a customer link the message to them');
+-- 3. first name only: not enough
+select pg_temp.msg('first', 'msg-match-call-1', '{"message": "Hello", "name": "Ana", "phone": "+15555550401"}');
+select pg_temp.check(pg_temp.lead_of('first'), 'the number and first name only make a new lead');
+-- 4. no name given: not enough
+select pg_temp.msg('noname', 'msg-match-call-1', '{"message": "Hello there", "phone": "+15555550401"}');
+select pg_temp.check(pg_temp.lead_of('noname'), 'the number with no name makes a new lead');
+-- 5. a customer with no last name on file can't be matched by name
+select pg_temp.msg('solo', 'msg-match-call-1', '{"message": "Hello there", "name": "Solo", "phone": "+15555550402"}');
+select pg_temp.check(pg_temp.lead_of('solo'), 'a customer without a last name on file is never matched by name');
+-- 6. a number two customers share: never linked to either; reviewed against nobody in particular
+select pg_temp.msg('twin', 'msg-match-call-1', '{"message": "Hello there", "name": "Twin One", "phone": "+15555550403"}');
+select pg_temp.check(pg_temp.lead_of('twin'), 'a number two customers share makes a new lead');
+-- 7. another business's customer: business A's call never reaches them
+select pg_temp.msg('other', 'msg-match-call-1', '{"message": "Hello there", "name": "Ben Ruiz", "phone": "+15555550404"}');
+select pg_temp.check(pg_temp.linked('other') is null, 'another business''s customer''s number and name link nothing');
+select pg_temp.check(not exists (select 1 from public.customers where business_id = '0a100000-0000-0000-0000-0000000000a2' and id <> '0a100000-0000-0000-0000-0000000000c9')
+                     and not exists (select 1 from public.duplicate_reviews where business_id = '0a100000-0000-0000-0000-0000000000a2'),
+                     'nothing is written to the other business');
+-- 8. a number nobody has: unlinked, as before, and no lead
+select count(*) as before_leads from public.customers where source = 'phone message' \gset
+select pg_temp.msg('unknown', 'msg-match-call-1', '{"message": "Hello there", "name": "New Person", "phone": "+15555550488"}');
+select pg_temp.check(pg_temp.linked('unknown') is null and (select count(*) from public.customers where source = 'phone message') = :before_leads,
+                     'a number nobody has stays unlinked and makes no lead');
+-- 9. recognized by caller ID, giving their own number or none: linked as before
+select pg_temp.msg('known', 'msg-match-call-2', '{"message": "It is Ana again"}');
+select pg_temp.check(pg_temp.linked('known') = '0a100000-0000-0000-0000-0000000000c1', 'a caller recognized by caller ID is linked as before');
+-- 10. recognized by caller ID but giving another customer's number: the rule applies to that number
+select pg_temp.msg('knownother', 'msg-match-call-2', '{"message": "For my neighbour", "name": "Someone", "phone": "+15555550402"}');
+select pg_temp.check(pg_temp.lead_of('knownother'), 'a recognized caller giving another customer''s number gets the same check');
+
+-- 11. the caller hears the same thing whatever matched (AI-5, SEC-21)
+select pg_temp.check((select count(distinct v ->> 'say') = 1 and bool_and(v ->> 'status' = 'message_saved') from r),
+                     'every answer is the same, linked or not');
+-- 12. nobody but the database owner calls the matching function
+select pg_temp.check(not has_function_privilege('authenticated', 'public.zella_message_customer(uuid,text,text,text)', 'execute')
+                     and not has_function_privilege('anon', 'public.zella_message_customer(uuid,text,text,text)', 'execute')
+                     and not has_function_privilege('service_role', 'public.zella_message_customer(uuid,text,text,text)', 'execute'),
+                     'signed-in people, the public and the server key can''t call the matching function');
+rollback;

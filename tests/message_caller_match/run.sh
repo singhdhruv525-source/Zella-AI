@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# sql/zella_message_caller_match.sql (owner decision D-128) on an ISOLATED copy of production's structure
+# (tests/lib/build_live.sh), never production. Made up people and numbers only; nothing calls a provider. Checks:
+#   - before the migration the behavior test fails (a customer's number with a wrong name puts the message on them);
+#   - the migration refuses any isolation level but read committed, applies, and applies again;
+#   - the behavior test passes (tests/message_caller_match/behavior.sql); zella_ai_voice's grants and owner unchanged;
+#   - it also applies over PR #235's and the emergency alert email file's versions of zella_ai_voice, and its rollback
+#     restores each exactly;
+#   - the migration (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT) refuse a drifted function;
+#   - the rollback, run twice through sql/rollback/run.sh, restores production's definition exactly, drops the new
+#     function and empties its archive rows; the behavior test then fails again; the migration applies again.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB="zmcm_$$"
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+MIG="$REPO/sql/zella_message_caller_match.sql"; RB="$REPO/sql/rollback/zella_message_caller_match_rollback.sql"
+cleanup() { "${P[@]}" -d postgres -c "drop database if exists $DB" > /dev/null 2>&1; }
+trap cleanup EXIT
+"$REPO/tests/lib/build_live.sh" "$DB" || { echo "FAIL build"; exit 1; }
+fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+q() { "${P[@]}" -d "$DB" -c "$1"; }
+fp() { q "select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure)) || ' ' || (to_regprocedure('public.zella_message_customer(uuid,text,text,text)') is not null)"; }
+acl() { q "select p.proowner::regrole || ' ' || coalesce(p.proacl::text, '') from pg_proc p where p.oid = 'public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure"; }
+behavior() { "${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1; }
+rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null 2>&1; }
+FINDING="FAILED: a customer's number with a wrong name doesn't put the message on that customer"
+PROD="923639e65151324cdeb431e26367fea1 false"
+before=$(fp); before_acl=$(acl)
+[ "$before" = "$PROD" ] && ok "the copy runs production's zella_ai_voice" || bad "unexpected starting version $before"
+out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "before: a customer's number with a wrong name puts the message on them (the finding)" || bad "before: behavior test did not fail as expected"
+
+out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG"; } | "${P[@]}" -d "$DB" -f - 2>&1)
+[[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
+"${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
+after=$(fp)
+[ "$after" = "bcddacf1889975780264237bab39b70b true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
+"${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
+[ "$(acl)" = "$before_acl" ] && ok "grants and owner of zella_ai_voice unchanged ($before_acl)" || bad "grants changed: $(acl)"
+
+out=$(behavior); code=$?
+echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
+n=$(echo "$out" | grep -c '^PASS ')
+[ $code -eq 0 ] && [ "$n" = "21" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+
+# drift is refused by the migration and the rollback
+q "create or replace function public.zella_message_customer(p_business_id uuid, p_caller_id text, p_phone text, p_name text) returns uuid language sql security definer set search_path = '' as 'select null::uuid'" > /dev/null
+drift=$(fp); dmd5=$(q "select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure))")
+out=$("${P[@]}" -d "$DB" -f "$MIG" 2>&1); [[ "$out" == *VERSION_MISMATCH* ]] && ok "the migration refuses a drifted function (VERSION_MISMATCH)" || bad "migration drift: $out"
+out=$("$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q 2>&1)
+[[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" = "$drift" ] && [ "$(q "select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure))")" = "$dmd5" ] \
+  && ok "the rollback refuses a drifted function (ROLLBACK_DRIFT), nothing changed" || bad "rollback drift: $out"
+q "drop function public.zella_message_customer(uuid, text, text, text)" > /dev/null
+"${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again over the removed drift" || bad "reapply after drift: $(fp)"
+
+rollback && rollback && ok "the rollback runs twice" || bad "rollback"
+[ "$(fp)" = "$before" ] && ok "the rollback restores production's zella_ai_voice exactly and drops the new function" || bad "fingerprint after rollback: $(fp)"
+[ "$(acl)" = "$before_acl" ] && ok "grants and owner unchanged after the rollback" || bad "grants after rollback: $(acl)"
+[ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_message_caller_match'")" = "0" ] && ok "the rollback leaves no archive rows" || bad "archive rows left"
+out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after the rollback the finding is back (behavior test fails)" || bad "after rollback: behavior test did not fail"
+
+# the pending versions on main: PR #235's, then the emergency alert email file's
+for step in zella_tool_policy_shared zella_emergency_alert_email; do
+  "${P[@]}" -d "$DB" -f "$REPO/sql/$step.sql" > /dev/null 2>&1 || { bad "could not apply $step"; continue; }
+  base=$(fp)
+  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "21" ] \
+    && ok "applies over $step's version and the behavior test passes" || bad "over $step: $(fp)"
+  rollback && [ "$(fp)" = "$base" ] && ok "the rollback restores $step's version exactly" || bad "rollback over $step: $(fp)"
+done
+"${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
+
+echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

@@ -502,3 +502,25 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Phone messages from callers not recognized by caller ID (owner decision D-128, 5 Dec 2026)
+
+`sql/zella_message_caller_match.sql` is built, not applied. It changes one block of `zella_ai_voice` (the message
+action) and adds the server only function `zella_message_customer`. No edge function, workflow, web or voice
+assistant change goes with it: the `take_message` tool keeps its fields. Each step needs the owner's approval on its
+own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure));`
+   must be `923639e65151324cdeb431e26367fea1` (production), `d1b0fa83bce646e586692ad4d95a442b` (after
+   `sql/zella_tool_policy_shared.sql`) or `1e2176ba3a7f0d4f1b6fcadeba49e341` (after `sql/zella_emergency_alert_email.sql`).
+   Any other value: stop and report (the file refuses anyway). If those two files are to be applied, apply them first.
+2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `bcddacf1889975780264237bab39b70b`,
+   `45de27c32c97345278605dbf07e92d16` or `703db07e1c4d1382be2560a00199dd77` respectively, and
+   `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
+   `aab31acfdb13f07f83ac3ada314f8ea3`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql ...` (refuses if either
+   function changed since; brings back linking by the number alone). Leads and duplicate reviews it created stay for
+   staff to resolve.
+4. Later, a separate approved step (D-128 6a): `take_message` gets fields for a booking confirmation code, date, time
+   and service; a matching confirmation code then counts as a detail. It changes the live assistant's tool, so it needs
+   the AI evaluation set first (`AI-15`).
