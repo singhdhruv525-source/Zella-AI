@@ -1,5 +1,5 @@
 -- Zella Voice: a business links its Google Business Profile only by its owner signing in to Google (owner decisions
--- D-87 and D-90, 4 Dec 2026; plan docs/plans/2026-12-04-google-profile-sign-in.md, approved by the owner; replaces the
+-- D-87 and D-90, 4 Dec 2026; plan docs/plans/2026-12-04-google-profile-sign-in.md (pull request #265), approved by the owner; replaces the
 -- approach of PR #212). Database part only (PR 1 of 4): no Google call, no secret, reviews_live stays off.
 --
 -- Why: review_sources held Google account and location numbers typed by an owner or admin, checked only for format,
@@ -298,13 +298,16 @@ begin
 end $fn$;
 
 -- server only: what Google listed for the owner's own token; bad items are dropped, at most 100, kept 30 minutes
-create or replace function public.zella_google_profile_candidates_save(p_user_id uuid, p_business_id uuid, p_items jsonb) returns jsonb
+-- p_google_subject: the Google account whose token fetched the list. A list from an earlier sign-in, finishing after a
+-- newer one with another account, is refused (STALE_SIGN_IN): a location is offered only under the account that listed it.
+create or replace function public.zella_google_profile_candidates_save(p_user_id uuid, p_business_id uuid, p_items jsonb, p_google_subject text) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
-declare v_conn uuid;
+declare v_conn uuid; v_subject text;
 begin
   if not public.zella_google_profile_owner_ok(p_user_id, p_business_id) then raise exception 'NOT_ALLOWED'; end if;
-  select id into v_conn from public.google_profile_connections where business_id = p_business_id and status = 'connected';
+  select id, google_subject_hash into v_conn, v_subject from public.google_profile_connections where business_id = p_business_id and status = 'connected' for update;
   if v_conn is null then raise exception 'NOT_CONNECTED'; end if;
+  if v_subject is distinct from encode(sha256(convert_to(coalesce(p_google_subject, ''), 'UTF8')), 'hex') then raise exception 'STALE_SIGN_IN'; end if;
   if jsonb_typeof(p_items) is distinct from 'array' then raise exception 'BAD_REQUEST'; end if;
   delete from public.google_profile_candidates where business_id = p_business_id;
   insert into public.google_profile_candidates (business_id, connection_id, account_id, location_id, title, address_line, google_verified, google_role, expires_at)
@@ -374,6 +377,8 @@ language plpgsql security definer set search_path = public as $fn$
 declare v_conn public.google_profile_connections; v_token text;
 begin
   if not public.zella_google_profile_owner_ok(p_user_id, p_business_id) then raise exception 'NOT_ALLOWED'; end if;
+  -- the business row first, as zella_google_profile_connection_save takes it, so the two never wait on each other
+  perform 1 from public.businesses where id = p_business_id for update;
   select * into v_conn from public.google_profile_connections where business_id = p_business_id for update;
   if v_conn.id is null or v_conn.status = 'disconnected' then return jsonb_build_object('disconnected', true, 'token', null); end if;
   if v_conn.vault_secret_name is not null then
@@ -435,6 +440,10 @@ begin
     if v_conn.status <> 'connected' then return v_conn.status; end if;
     update public.google_profile_connections set status = 'needs_reconnect', last_error = p_reason, updated_at = now() where id = v_conn.id;
     update public.review_sources set claimed_at = null, waiting_since = coalesce(waiting_since, now()), updated_at = now() where business_id = p_business_id;
+    -- a reply claimed for posting when Google refused goes back to approved with its attempt given back: a refused
+    -- sign-in never counts toward the 5 tries, so it waits for the owner to connect again (D-90.3)
+    update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+     where business_id = p_business_id and provider = 'google' and status = 'posting';
     insert into public.audit_logs (business_id, action, entity_type, entity_id, new_data)
     values (p_business_id, 'google_profile.token_refused', 'google_profile_connection', v_conn.id, jsonb_build_object('reason', p_reason));
     begin
@@ -541,7 +550,7 @@ end $fn$;
 revoke all on function public.zella_google_profile_mask_email(text), public.zella_google_profile_owner_ok(uuid, uuid),
   public.zella_google_profile_usable(uuid), public.zella_google_profile_can_connect(uuid),
   public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text), public.zella_google_profile_candidates(uuid),
-  public.zella_google_profile_candidates_save(uuid, uuid, jsonb), public.zella_google_profile_link(uuid),
+  public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_link(uuid),
   public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
   public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
@@ -549,7 +558,7 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text), public.zella_google_profile_candidates(uuid),
-  public.zella_google_profile_candidates_save(uuid, uuid, jsonb), public.zella_google_profile_disconnect(uuid, uuid),
+  public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
   public.zella_google_profile_refused(uuid, text), public.zella_google_profile_expire_waiting() to service_role;
 

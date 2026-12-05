@@ -176,7 +176,8 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     if (!saved.ok) return failed(saved.error);
     const found = await listProfiles(t.body.access_token);
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
-    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found });
+    // with the Google account that fetched it: a late list from an earlier sign-in is refused (STALE_SIGN_IN)
+    const list = await asServer("zella_google_profile_candidates_save", { p_user_id: s.u, p_business_id: s.b, p_items: found, p_google_subject: id.subject });
     if (!list.ok) return failed(list.error);
     return json({ ok: true, business_id: s.b, candidates: list.value }, 200);
   }
@@ -200,7 +201,8 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
   const twoStep = await asPerson("zella_mfa_satisfied", {});
   if (!twoStep.ok) return failed(twoStep.error);
   if (twoStep.value !== true) return failed("two_step_required");
-  const theirs = await business(biz); if (theirs) return theirs;
+  // no per business limit here: it would be used up before the database says this person is the owner (the per
+  // person limit above still applies, and a disconnect changes nothing once disconnected)
   const r = await asServer("zella_google_profile_disconnect", { p_user_id: who.id, p_business_id: biz });
   if (!r.ok) return failed(r.error);
   const tokenBack = asObject(r.value)?.token;
