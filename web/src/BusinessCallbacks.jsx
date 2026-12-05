@@ -275,6 +275,9 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
               const writable = !closed && !stopped;
               const blocked = optedOut(person);
               const late = active === "overdue" || (active === "now" && new Date(c.due_at).getTime() < now);
+              // the same label as the desktop table (UX-1, UX-14). On its own line, with the row's width (no time beside
+              // it), so the words are never cut off on a 360 px screen; the time is in the callback's details.
+              const paused = pausedForPayment(c, data.stop);
               const actions = closed ? [] : [
                 c.contact_number && !blocked && { key: "call", label: "Call", icon: "call", tone: "call", href: `tel:${c.contact_number}`, onClick: () => callNow(c) },
                 writable && { key: "called", label: "Called", icon: "check", tone: "done", onClick: () => setOpen({ cb: c, finishing: true }) },
@@ -285,8 +288,8 @@ export function CallbacksPage({ workspace, refreshKey, onNotice, onOpenPerson, o
                     {writable && <button type="button" className="pn-check" aria-label={`Mark ${name} called`} onClick={() => setOpen({ cb: c, finishing: true })} />}
                     <button type="button" className="pn-item" aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}>
                       {closed && <span className="pn-lead" aria-hidden="true">{initials(name)}</span>}
-                      <span className="pn-main"><strong>{name}</strong><small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
-                      <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>
+                      <span className="pn-main"><strong>{name}</strong>{paused && <small>{PAYMENT_PAUSED}</small>}<small>{[CB_REASON[c.reason] ?? "Call back", blocked ? "Do not contact" : "", c.summary].filter(Boolean).join(", ")}</small></span>
+                      {!paused && <span className={`pn-meta wide ${late ? "late" : ""}`}>{closed ? timeAgo(c.completed_at ?? c.updated_at) : late ? "Overdue" : when(c.due_at, tz)}</span>}
                     </button>
                     <button type="button" className="pn-more" aria-label={`More for ${name}`} aria-haspopup="dialog" onClick={() => setOpen({ cb: c })}><Icon name="more_horiz" /></button>
                   </div>

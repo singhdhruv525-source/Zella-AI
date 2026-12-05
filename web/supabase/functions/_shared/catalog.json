@@ -610,6 +610,7 @@
     "support_plan_change_request": "A business asked for a plan change",
     "support_urgent_ticket": "Urgent support request",
     "tenant_leak": "Data boundary check failed",
+    "tenant_mismatch": "Request across businesses refused",
     "trial_ended": "Trial ended",
     "usage_allowance_unknown": "Calls stopped: minutes allowance unknown",
     "usage_missing_duration": "Usage missing duration",

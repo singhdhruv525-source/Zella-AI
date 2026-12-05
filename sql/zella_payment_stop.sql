@@ -38,7 +38,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-    "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
+    "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
   if to_regclass('public.live_switch_catalog') is null or to_regprocedure('public.zella_platform_is_approver(uuid)') is null
@@ -64,10 +64,13 @@ create table if not exists public.payment_stop_events (
   mode text not null check (mode in ('dry_run', 'stopped')),
   counts jsonb not null default '{}'::jsonb,
   first_at timestamptz not null default now(),
-  last_at timestamptz not null default now()
+  last_at timestamptz not null default now(),
+  ended_at timestamptz
 );
+-- the stop being over is recorded, not left to look current (CodeAnt on #671): set by the first check after it ended
+alter table public.payment_stop_events add column if not exists ended_at timestamptz;
 comment on table public.payment_stop_events is
-  'Zella Voice failed payment stop: one row per business for its current stop; dry_run while payment_stop_live is off (sql/zella_payment_stop.sql)';
+  'Zella Voice failed payment stop: one row per business for its latest stop; ended_at set by the first check after it ended (null while it lasts); dry_run while payment_stop_live is off (sql/zella_payment_stop.sql)';
 alter table public.payment_stop_events enable row level security;
 revoke all on table public.payment_stop_events from public, anon, authenticated, service_role;
 grant select on table public.payment_stop_events to service_role;
@@ -97,13 +100,17 @@ declare v jsonb; v_mode text; v_since timestamptz;
 begin
   if p_area is null or p_area not in ('calls', 'automations', 'writes') then raise exception 'BAD_AREA'; end if;
   v := public.zella_payment_stop(p_business);
-  if not (v ->> 'stopped')::boolean then return v; end if;
+  if not (v ->> 'stopped')::boolean then
+    -- the stop is over (paid): its record says so at the first check after it, counts kept as history (CodeAnt on #671)
+    update public.payment_stop_events set ended_at = now() where business_id = p_business and ended_at is null;
+    return v;
+  end if;
   v_mode := case when (v ->> 'enforced')::boolean then 'stopped' else 'dry_run' end;
   v_since := (v ->> 'since')::timestamptz;
   insert into public.payment_stop_events as e (business_id, reason, stop_since, mode, counts)
   values (p_business, v ->> 'reason', v_since, v_mode, jsonb_build_object(v_mode, jsonb_build_object(p_area, 1)))
   on conflict (business_id) do update set
-    reason = excluded.reason, mode = excluded.mode, last_at = now(),
+    reason = excluded.reason, mode = excluded.mode, last_at = now(), ended_at = null,
     -- a new failed payment (another start) begins a new record
     first_at = case when e.stop_since = excluded.stop_since then e.first_at else now() end,
     counts = case when e.stop_since = excluded.stop_since

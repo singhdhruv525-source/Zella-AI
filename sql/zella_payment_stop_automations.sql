@@ -33,7 +33,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; d text;
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-                           "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"}';
+                           "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   for s in select jsonb_object_keys(r12a) loop
     if to_regprocedure(s) is null or md5(pg_get_functiondef(to_regprocedure(s))) <> r12a ->> s then

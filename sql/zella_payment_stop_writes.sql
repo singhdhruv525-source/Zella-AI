@@ -41,7 +41,7 @@ do $$
 declare f record;
   want constant jsonb := '{
     "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-    "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"
+    "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
   for f in select key as sig, value #>> '{}' as md from jsonb_each(want) loop
@@ -50,7 +50,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> 'c89793fc43099c9358865fcd69ad8ca0' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '9b44da76341bb427d81df1a9080fb8b2' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
 end $$;
@@ -302,6 +302,8 @@ begin
   if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer)\(' then
     return coalesce(new, old);
   end if;
+  -- counted for a dry run; a refused write rolls back with its count, so while enforced writes are refused, not counted
+  -- (calls and automations, never refused by an error, are; CodeAnt on #676)
   v := public.zella_payment_stop_note(v_business, 'writes');
   if (v ->> 'enforced')::boolean then
     raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
@@ -323,12 +325,18 @@ end $$;
 revoke all on function public.zella_payment_stop_guard() from public, anon, authenticated, service_role;
 
 do $$
-declare t text;
+declare t text; g record;
 begin
   for t in select table_name from public.payment_stop_tables where guarded order by table_name loop
-    if not exists (select 1 from pg_trigger where tgrelid = ('public.' || quote_ident(t))::regclass and tgname = 'zella_payment_stop_guard') then
+    select tg.tgfoid, tg.tgenabled, tg.tgtype into g from pg_trigger tg
+     where tg.tgrelid = ('public.' || quote_ident(t))::regclass and tg.tgname = 'zella_payment_stop_guard';
+    if not found then
       execute format('create trigger zella_payment_stop_guard before insert or update or delete on public.%I
                       for each row execute function public.zella_payment_stop_guard()', t);
+    -- an existing one counts only if it is this guard, enabled, before insert, update and delete, for each row
+    -- (tgtype 31 = row 1 + before 2 + insert 4 + delete 8 + update 16); anything else stops the file (CodeAnt on #676)
+    elsif g.tgfoid <> 'public.zella_payment_stop_guard()'::regprocedure or g.tgenabled <> 'O' or g.tgtype <> 31 then
+      raise exception 'VERSION_MISMATCH: the zella_payment_stop_guard trigger on public.% is disabled or not this file''s (drop it and run again)', t;
     end if;
   end loop;
 end $$;
