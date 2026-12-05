@@ -15,6 +15,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     isActiveMember: async () => false,
     protectedMember: async () => false,
     paymentStopEnforced: async () => false,
+    adminMade: async () => true,
     inviteNewUser: async (email) => { calls.push(`invite:${email}`); return { id: "u-new", email }; },
     sendSignInLink: async (email) => { calls.push(`link:${email}`); },
     finalize: async (_i, actor, user, existing) => { calls.push(`finalize:${actor}:${user}:${existing}`); return "sent"; },
@@ -392,4 +393,18 @@ Deno.test("platform admin mode with resend: refused before anything, the admin p
   const { deps, calls } = fake({}, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true });
   assertEquals([r.status, r.body.code, calls], [400, "RESEND_NOT_HERE", []]);
+});
+
+// CodeAnt on #705: pending isn't proof of where an invitation came from; the admin path emails only one made on the
+// admin business page (its staff_invited audit row by platform_admin), before any switch check, email or finalize
+Deno.test("platform admin mode: a business app invitation is refused before anything (NOT_ADMIN_INVITATION)", async () => {
+  const { deps, calls } = fake({ adminMade: async (i) => { calls.push(`origin:${i}`); return false; } }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code, calls], [409, "NOT_ADMIN_INVITATION", ["origin:i1"]]);
+});
+
+Deno.test("platform admin mode: an origin that can't be read sends nothing (fails closed)", async () => {
+  const { deps, calls } = fake({ adminMade: async () => { throw new Error("down"); } }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.status, r.body.code, calls], [503, "ORIGIN_UNKNOWN", []]);
 });

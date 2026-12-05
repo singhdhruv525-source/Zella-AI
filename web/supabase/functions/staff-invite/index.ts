@@ -108,6 +108,12 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw error;
       return data?.role === "owner" || data?.role === "admin";
     },
+    async adminMade(invitationId, businessId) {
+      const { data, error } = await admin.from("audit_logs").select("id").eq("business_id", businessId).eq("entity_type", "business_invitation").eq("entity_id", invitationId)
+        .eq("action", "staff_invited").eq("new_data->>by", "platform_admin").limit(1);
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
     async paymentStopEnforced(businessId) {
       const { data, error } = await admin.rpc("zella_payment_stop_note", { p_business: businessId, p_area: "writes" });
       if (error) throw error;

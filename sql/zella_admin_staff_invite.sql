@@ -24,7 +24,8 @@
 --      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
 --      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,
 --      EXPIRED, NOT_ALLOWED (an owner invitation, or an Admin one: D-173), BUSINESS_CLOSED, EMAIL_MISMATCH,
---      ALREADY_MEMBER; otherwise 'sent',
+--      ALREADY_MEMBER, MEMBER_ROLE_PROTECTED, and NOT_ADMIN_INVITATION for one the business app made (no staff_invited audit
+--      row by platform_admin); otherwise 'sent',
 --      tied to that account, audit staff_invitation.sent by the admin (no email address).
 --   4. zella_team_capacity_trg (the seat check every invitation insert runs, the business app's included) holds the
 --      business row before it counts, so every writer takes a business's seats one at a time (DB-9; CodeAnt on #705).
@@ -55,7 +56,7 @@ do $$
 declare s text; n integer;
   owned constant jsonb := '{
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "ea956bd245fb0655c3a1727c8e779fad",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "b329cfe2935f02ebd343f8cf53fb04d9"
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "ed138daceb7113cadefa659cec0efb2f"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -165,6 +166,12 @@ begin
                and m.role in ('owner', 'admin')) then
     return 'MEMBER_ROLE_PROTECTED';
   end if;
+  -- only an invitation made on the admin business page: its staff_invited audit row, by platform_admin, written in the
+  -- same transaction as the invitation (CodeAnt on #705). A business app invitation is finished by the business app.
+  if not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
+                   and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin') then
+    return 'NOT_ADMIN_INVITATION';
+  end if;
   update public.business_invitations set status = 'sent', auth_user_id = p_auth_user, last_error = null, updated_at = now() where id = i.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'staff_invitation.sent', 'business_invitation', i.id, jsonb_build_object('status', i.status),
@@ -197,7 +204,7 @@ create unique index if not exists business_invitations_one_open_staff on public.
 
 do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'ea956bd245fb0655c3a1727c8e779fad'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'b329cfe2935f02ebd343f8cf53fb04d9'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> 'ed138daceb7113cadefa659cec0efb2f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

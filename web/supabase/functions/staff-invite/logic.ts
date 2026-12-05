@@ -23,6 +23,8 @@ export interface Deps {
   // #169 rebuild R8 (D-150): the failed payment stop is enforced for this business (zella_payment_stop_note, #671),
   // asked by the admin path right before Auth
   paymentStopEnforced(businessId: string): Promise<boolean>;
+  // #169 rebuild R8: the invitation was made on the admin business page (its staff_invited audit row, by platform_admin)
+  adminMade(invitationId: string, businessId: string): Promise<boolean>;
   inviteNewUser(email: string, name: string | null): Promise<AuthUser>;      // Supabase invitation email (new or never-confirmed account)
   sendSignInLink(email: string): Promise<void>;                               // email link for an existing account
   finalize(invitationId: string, actorId: string, userId: string, existing: boolean): Promise<string>;
@@ -59,6 +61,7 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   ALREADY_MEMBER: [409, "That person is already on your team."],
   NOT_FOUND: [404, "Invitation not found"],
   // the admin finalizer only (sql/zella_admin_staff_invite.sql): an owner or Admin of the business, whatever their status
+  NOT_ADMIN_INVITATION: [409, "This invitation was made in the business's own app, so it's sent from there."],
   MEMBER_ROLE_PROTECTED: [409, "This person is an owner or Admin of this business, so this invitation can't be used. Cancel it. Their role didn't change."],
 };
 
@@ -116,6 +119,12 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     // zella_admin_staff_invite_resend, which hold the 10 minute wait and the shared limits); anything else needs Send
     // again, so posting an invitation id again can't skip those rules (CodeAnt on #705)
     if (invitation.status !== "pending") return err(409, "This invitation needs Send again on the row. Nothing was sent.", "RESEND_NEEDED");
+    // pending isn't proof of origin: only an invitation made on the admin business page is sent from here; the admin
+    // finalizer checks it again (CodeAnt on #705). One that can't be checked sends nothing.
+    let adminMade: boolean | null = null;
+    try { adminMade = await deps.adminMade(invitation.id, invitation.business_id); } catch { adminMade = null; }
+    if (adminMade === null) return err(503, "Zella Voice couldn't check where this invitation was made, so nothing was sent. Try again in a few minutes.", "ORIGIN_UNKNOWN");
+    if (!adminMade) return err(409, "This invitation was made in the business's own app, so it's sent from there. Nothing was sent.", "NOT_ADMIN_INVITATION");
   } else {
     // The caller must run this business, checked here and never taken from the request (and again when finishing).
     const role = await deps.callerRole(invitation.business_id, callerId);

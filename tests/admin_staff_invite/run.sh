@@ -176,6 +176,14 @@ PROT=$(q "insert into public.business_invitations (business_id, email, owner_nam
 [ "$(fin "${U}3" "$PROT" "$SA")" = MEMBER_ROLE_PROTECTED ] && [ "$(q "select status || '/' || coalesce(auth_user_id::text, '-') from public.business_invitations where id = '$PROT'")" = "pending/-" ] \
   && ok "finalizer: never for someone who is an owner or Admin of this business, whatever their status; nothing changes" || bad "fin protected: $(fin "${U}3" "$PROT" "$SA")"
 q "update public.business_invitations set status = 'revoked' where id = '$PROT'" > /dev/null
+# only an invitation made on the admin business page (its staff_invited audit row, by platform_admin) is finalized
+# here: a business app invitation in the same state is refused and nothing changes (CodeAnt on #705)
+APPU=${U}8
+APPINV=$(q "insert into auth.users (id, email, invited_at) values ('$APPU', 'app.made@staffinvite.test', now());
+  insert into public.business_invitations (business_id, email, owner_name, invited_by, status, role, expires_at) values ('$A', 'app.made@staffinvite.test', 'App made', '$O', 'pending', 'staff', now() + interval '14 days') returning id" | tail -1)
+[ "$(fin "${U}3" "$APPINV" "$APPU")/$(q "select status || '/' || coalesce(auth_user_id::text, '-') from public.business_invitations where id = '$APPINV'")" = "NOT_ADMIN_INVITATION/pending/-" ] \
+  && ok "finalizer: a business app invitation isn't finalized as an admin send; nothing changes" || bad "fin app made: $(fin "${U}3" "$APPINV" "$APPU")"
+q "update public.business_invitations set status = 'revoked' where id = '$APPINV'" > /dev/null
 [ "$(fin "${U}3" "$ID" "$NEWU")" = sent ] && [ "$(q "select status || '/' || auth_user_id from public.business_invitations where id = '$ID'")" = "sent/$NEWU" ] \
   && ok "finalizer: sent, tied to the account of that email" || bad "fin sent"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.sent' and entity_id = '$ID' and user_id = '${U}3' and business_id = '$A' and new_data ->> 'by' = 'platform_admin'
