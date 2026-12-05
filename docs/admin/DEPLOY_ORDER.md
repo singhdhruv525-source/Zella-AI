@@ -256,9 +256,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   5 Dec 2026): `zella_live_switches` before `zella_texting_sender` (`zella_prepare_sms`), `zella_usage_month` before
   `zella_plan_limits_closed` and then `zella_extra_number_capacity` (`zella_entitlement_allows`),
   `zella_plan_catalog_lock` before `zella_stripe_plan_guard` (`zella_admin_plan_save`, `zella_admin_plan_get`), and
-  `zella_email_action_buttons` before `zella_live_switches` (`zella_prepare_email`). Each keeps both files' behavior.
-  `zella_email_emergency_ack` and `zella_email_switch_on_cutoff` (`zella_claim_platform_emails`) are not rebuilt yet:
-  see the table below.
+  `zella_email_action_buttons` before `zella_live_switches` (`zella_prepare_email`), and `zella_email_emergency_ack`
+  before `zella_email_switch_on_cutoff` (`zella_claim_platform_emails`, owner decision D-110 below). Each keeps both
+  files' behavior.
 
 **Result on origin/main (e4430847, 5 Dec 2026, `--keep-going`): FAILED.** 93 of 114 files apply, run twice and roll
 back exactly (with the 11 declared keeps), and apply again to the same state. 21 files fail at their apply (10 causes;
@@ -282,7 +282,7 @@ pending files. Nothing was fixed here; each needs its own pull request:
 | `zella_email_texting_registration` | apply | needs the `claude/fix-texting-sender` version of `zella_admin_set_texting_registration`, not main's |
 | `zella_industry_launch_gate` | security suite | `capabilities`, `presets_v2` and `store_orders` (`tests/security`) pass on production and fail with `INDUSTRY_NOT_LAUNCHED` after it (checked with this file alone): their fixtures create businesses in industries that are not launched. The tests or the fixtures need updating; which is the owner's decision |
 
-**Result on `claude/pending-migration-conflicts` (5 Dec 2026, `--keep-going`): FAILED, 100 of 114 files apply**, run
+**Result on `claude/pending-migration-conflicts` (5 Dec 2026, `--keep-going`): FAILED, 101 of 114 files apply**, run
 twice and roll back exactly (with the 11 declared keeps), and apply again to the same state; no security test that
 passes on production fails after the pending files (the same 10 fail on production's own state). Fixed there, each
 with its own tests:
@@ -298,7 +298,14 @@ with its own tests:
   refused (`INDUSTRY_NOT_LAUNCHED`). `call_privacy`, `caller_and_courtesy` and `record_files` also stop at
   `INDUSTRY_NOT_LAUNCHED` after the gate, but they already fail on production's own state.
 
-Still failing (14), each waiting for its own pull request or decision:
+- `zella_email_switch_on_cutoff` (owner decision **D-110**, 5 Dec 2026): it now makes two exact edits to
+  `zella_claim_platform_emails`, on production's claim (37785b05…, giving f05db377…, the same as before) or on
+  `zella_email_emergency_ack`'s (7d8b8b82…, giving 88d2e239…). The emergency file's withdrawal runs first, so an
+  emergency email (M6) queued while email was off whose call was acknowledged afterwards ends withdrawn ("the
+  emergency call was acknowledged") once email is switched on: never sent as a stale alert, never a dry run. Every
+  other email queued before the switch still finishes as a dry run. Checked in `tests/waiting_emails/run.sh`.
+
+Still failing (13), each waiting for its own pull request:
 
 | File | Cause |
 |---|---|
@@ -306,7 +313,6 @@ Still failing (14), each waiting for its own pull request or decision:
 | `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
 | `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
 | `zella_email_texting_registration` | fixed in pull request #277, not merged |
-| `zella_email_switch_on_cutoff` | new, seen once `zella_email_emergency_ack` applies: both replace `zella_claim_platform_emails` in full and change the same statements (the dry run update and the claim's selection). Combining them needs a decision: an M6 email that was queued before email was switched on and whose call was then acknowledged ends either as withdrawn (suppressed) or as a dry run. Not rebuilt here; the owner decides |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
 production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending

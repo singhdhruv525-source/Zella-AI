@@ -114,6 +114,31 @@ srv "select count(*) from public.zella_claim_platform_emails(20)" > /dev/null
 [ -z "$GOT" ] && [ "$(q "select status from public.platform_emails where dedupe_key = 'email:M6:$CX:${U}01'")" = suppressed ] \
   && ok "M6: a call acknowledged between the withdrawal and the claim is not handed over; the next run withdraws it (NN-11)" || bad "M6 race: claimed \"$GOT\""
 
+# ---- owner decision D-110 (5 Dec 2026), sql/zella_email_switch_on_cutoff.sql after this file in deploy order: an M6
+# queued while email was off whose call was acknowledged afterwards ends WITHDRAWN once email is switched on, never a
+# stale alert and never a dry run; an M6 still unacknowledged that was queued before the switch keeps the cutoff's
+# dry run. The cutoff file applies on this file's claim (7d8b8b82...) and its rollback gives that claim back exactly.
+CLAIM=public.zella_claim_platform_emails\(integer\)
+cmd5() { q "select md5(pg_get_functiondef('$CLAIM'::regprocedure))"; }
+for i in 1 2; do "${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" > /dev/null 2>&1 || bad "D-110: switch on cutoff apply $i: $("${P[@]}" -f "$REPO/sql/zella_email_switch_on_cutoff.sql" 2>&1 | grep -m1 ERROR)"; done
+[ "$(cmd5)" = 88d2e239aac2de58ba2e4ca5ba740bca ] && ok "D-110: the switch on cutoff applies twice on this file's claim (deploy order)" || bad "D-110: claim version $(cmd5)"
+CY=$(call "$BA" emergency 20); CZ=$(call "$BA" emergency 20)
+for c in "$CY" "$CZ"; do
+  srv "select public.zella_queue_platform_email('$BA', 'M6', 'email:M6:$c:${U}01', 'person1@locations.test', 'An emergency call still needs a person', '<p>x</p>', \$t\$$TA6\$t\$, true, '${U}01', '{}')" > /dev/null
+done
+q "update public.platform_emails set created_at = now() - interval '5 minutes' where dedupe_key in ('email:M6:$CY:${U}01', 'email:M6:$CZ:${U}01')" > /dev/null
+q "update public.calls set escalation_acknowledged_at = now() where id = '$CY'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('email_live', 'true') on conflict (key) do update set value = excluded.value" > /dev/null
+GOT=$(srv "select coalesce(string_agg(dedupe_key, ','), '') from public.zella_claim_platform_emails(20) where code = 'M6'")
+q "update public.platform_settings set value = 'false' where key = 'email_live'" > /dev/null
+st() { q "select status || '/' || coalesce(last_error, '') from public.platform_emails where dedupe_key = 'email:M6:$1:${U}01'"; }
+[ -z "$GOT" ] && [ "$(st "$CY")" = "suppressed/withdrawn: the emergency call was acknowledged" ] \
+  && ok "D-110: queued while email was off, acknowledged after: withdrawn (already acknowledged) once email is on, never sent, not a dry run" || bad "D-110: acknowledged M6 $(st "$CY"), claimed \"$GOT\""
+[ "$(st "$CZ")" = "dry_run/Queued before email was switched on" ] && ok "D-110: an unacknowledged M6 queued before the switch keeps the cutoff's dry run" || bad "D-110: unacknowledged M6 $(st "$CZ")"
+for i in 1 2; do "${P[@]}" -f "$REPO/sql/rollback/zella_email_switch_on_cutoff_rollback.sql" > /dev/null 2>&1 || bad "D-110: cutoff rollback $i: $("${P[@]}" -f "$REPO/sql/rollback/zella_email_switch_on_cutoff_rollback.sql" 2>&1 | grep -m1 ERROR)"; done
+[ "$(cmd5)" = 7d8b8b82c46c970be4c654fcb7903d3b ] && [ -z "$(q "select key from public.platform_settings where key = 'email_live_on_at'")" ] \
+  && ok "D-110: the cutoff's rollback (twice) gives this file's claim back exactly" || bad "D-110: rollback claim $(cmd5)"
+
 # ---- M8: a number move approved, to the losing business's owners only; never the receiving business
 q "insert into public.business_phone_numbers (business_id, e164, status) values ('$BA', '+15555550199', 'active'), ('$BA', '+15555550198', 'active')" > /dev/null
 N1=$(q "select id from public.business_phone_numbers where e164 = '+15555550199'"); N2=$(q "select id from public.business_phone_numbers where e164 = '+15555550198'")
