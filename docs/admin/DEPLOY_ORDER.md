@@ -211,6 +211,12 @@ after (`NN-4`, `DEC-1`). Each file refuses to run on the wrong state (`VERSION_M
     read committed (`ISOLATION_REQUIRED`) and take the billing chain lock
     (`pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0))`) first, so an apply and a rollback that overlap
     run one after the other.
+    Before applying (read only): run `tests/plan_step_guard/pre_apply_check.sql`. It lists each waiting Custom request
+    that lacks what 9a requires (the business's size and "Why Custom"), with what it lacks, and changes nothing. After
+    9a such a request can't be approved as it is. For each one, the owner decides before 9a: approve or decline it now,
+    or decline it with a note asking for the request to be sent again with the size and the reason. Apply 9a only when
+    the check returns no rows. A missing below-minimum reason alone is not listed: from 9a the approver can write it
+    while approving.
 10. Deploy `owner-provision-business` (the new actions answer `{ "available": false }` or `NOT_INSTALLED` until their
     file is applied, so it may also go before step 1).
 11. Deploy the web app (the plan step reads step 9a's answer; without it the step is read only).

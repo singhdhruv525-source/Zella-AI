@@ -104,7 +104,7 @@ declare s text;
   changed constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": ["4471415fa820f2989957f50521a6d2f5", "8374ce32766ae16d1f6f23f7edf5b098"],
     "public.zella_plan_evaluate(jsonb)": ["5600b52b78fae899728f2b7ec97b22d8", "8e8aac29b2af7049ff42563941865d39"],
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "4036f3154a517a2dc598f89f1f752306"],
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": ["6447fcf1487134aa0b22cc1b07c6911d", "65b6bd65651fc42bca38fbd48ef7495e"],
     "public.zella_admin_plan_get(uuid)": ["667ee782ea52c23eee80b8efb94aaf3f", "f69e75dc15d056a321086ab9bdbbe42a"],
     "public.zella_admin_custom_plan_decide(uuid,text,text)": ["165fca3d1e636f76ff5651154a3cb00b", "2e447fd831f96b62a2c12cb6b79f2599"],
     "public.zella_admin_approvals_page(jsonb)": ["e1fc20f4c526a7c089919d8db004019b", "464d1b21630557eff78caeba16f14e64"],
@@ -300,6 +300,18 @@ $o$      raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
 $o$, $n$      if x ->> 'code' = 'custom_below_minimum' then raise exception 'CUSTOM_REASON_REQUIRED'; end if;   -- zella_plan_step_guard
       raise exception 'WARNING_NOT_ACKNOWLEDGED' using detail = x ->> 'code';
 $n$);
+-- CodeRabbit on #227: a standard tier withdraws only the waiting Custom request the admin confirmed (acknowledgement
+-- replace_pending_request = its id, as for a Custom price). A request sent meanwhile by another admin is refused with
+-- PENDING_REQUEST_EXISTS (its id in the detail) and nothing is saved. Saves are serialized per business by the row lock above.
+select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
+$o$  v_withdrawn := public.zella_custom_plan_withdraw(p_business_id, auth.uid(), 'standard_plan_saved');
+$o$, $n$  select id into v_pending from public.custom_plan_requests where business_id = p_business_id and status = 'pending'
+   order by requested_at desc limit 1;   /* zella_plan_step_guard: the withdrawal is bound to the confirmed request */
+  if v_pending is not null and coalesce(p_acknowledgements ->> 'replace_pending_request', '') is distinct from v_pending::text then
+    raise exception 'PENDING_REQUEST_EXISTS' using detail = v_pending::text;
+  end if;
+  v_withdrawn := public.zella_custom_plan_withdraw(p_business_id, auth.uid(), 'standard_plan_saved');
+$n$);
 select pg_temp.zella_plan_step_swap('public.zella_admin_plan_save(uuid,jsonb,jsonb,text)', '6447fcf1487134aa0b22cc1b07c6911d',
   $o$jsonb_build_object('values', v, 'acknowledged_warnings',$o$,
   $n$jsonb_build_object('values', v, 'below_minimum_reason', (select a ->> 'reason' from jsonb_array_elements(acks) a
@@ -462,7 +474,7 @@ declare s text;
   made constant jsonb := '{
     "public.zella_plan_evaluate_internal(jsonb)": "8374ce32766ae16d1f6f23f7edf5b098",
     "public.zella_plan_evaluate(jsonb)": "8e8aac29b2af7049ff42563941865d39",
-    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "4036f3154a517a2dc598f89f1f752306",
+    "public.zella_admin_plan_save(uuid,jsonb,jsonb,text)": "65b6bd65651fc42bca38fbd48ef7495e",
     "public.zella_admin_plan_get(uuid)": "f69e75dc15d056a321086ab9bdbbe42a",
     "public.zella_admin_custom_plan_decide(uuid,text,text)": "2e447fd831f96b62a2c12cb6b79f2599",
     "public.zella_admin_approvals_page(jsonb)": "464d1b21630557eff78caeba16f14e64",

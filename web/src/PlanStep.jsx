@@ -213,6 +213,8 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
 
   function refused(v) {
     if (v.kind === "mfa") { setDialog({ type: "mfa" }); return; }
+    // a Core, Nova or Apex save names the request it withdraws; one sent meanwhile is asked about first (PR #227 review)
+    if (v.kind === "replace" && last.current?.payload?.tier !== "custom") { askWithdraw(v.requestId || null); return; }
     if (v.kind === "replace") { askReplace(v.requestId || null); return; }
     if (v.kind === "warning") { setDialog({ type: "warning", code: v.code }); return; }
     setDialog(null);
@@ -235,13 +237,24 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
     }, () => lost("We couldn't check which Custom request is waiting. Reload to try again. Nothing was sent."));
   }
 
+  // Withdraw asks about exactly the request the server named (sent meanwhile), once it is read again
+  function askWithdraw(id) {
+    setDialog(null);
+    const lost = (text) => setSaid({ kind: "refused", text, reload: true });
+    loadPlanInfo(businessId).then((raw) => {
+      const p = raw.denied ? null : readPlanInfo(raw).pending;
+      if (p?.id && (!id || p.id === id)) setDialog({ type: "withdraw", id: p.id });
+      else lost("The waiting Custom request changed. Reload to see it. Nothing was saved.");
+    }, () => lost("We couldn't check which Custom request is waiting. Reload to try again. Nothing was saved."));
+  }
+
   function onAction() {
     if (action.disabled || busy) return;
     if (action.kind === "continue") { onContinue?.(false); return; }
     if (!isCustom) {
       const body = readySavePayload(choice, info.options);
       // the server withdraws a waiting Custom request when a ready plan is saved: asked first, never silently
-      if (needsWithdrawConfirm(info, tier)) { last.current = { payload: body, acks: {} }; setDialog({ type: "withdraw" }); return; }
+      if (needsWithdrawConfirm(info, tier)) { last.current = { payload: body, acks: {} }; setDialog({ type: "withdraw", id: info.pending.id }); return; }
       send(body, {});
       return;
     }
@@ -308,7 +321,7 @@ function PlanStepBody({ businessId, businessName, info, onSaved, onDirty, onRelo
       )}
       {dialog?.type === "withdraw" && (
         <WithdrawDialog plan={tierLabel(tier)} busy={busy} onKeep={() => { setDialog(null); setSaid({ kind: "refused", text: "Kept the waiting request. Nothing was saved." }); }}
-          onSave={() => last.current && send(last.current.payload, last.current.acks)} />
+          onSave={() => last.current && send(last.current.payload, saveAcknowledgements({ warnings: last.current.acks, replaceId: dialog.id }))} />
       )}
       {dialog?.type === "mfa" && (
         <MfaDialog onCancel={cancelled} onVerified={async () => { setDialog(null); if (last.current) await send(last.current.payload, last.current.acks); }} />

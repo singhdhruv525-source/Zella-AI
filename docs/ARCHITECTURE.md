@@ -2098,7 +2098,10 @@ This supersedes the hand typed form and the separate review screen for Core, Nov
     `setup_fee_cents` the card showed. The server fills in every limit.
   - If the price list changed while the page was open, the server refuses with `PRICE_LOCKED`. The step then shows
     "The price list changed" and reloads the list.
-  - Saving one of these while a Custom request waits withdraws that request, so the step asks first.
+  - Saving one of these while a Custom request waits withdraws that request, so the step asks first. The save names
+    the request it withdraws (`replace_pending_request`), and the server withdraws only that one. If another request
+    is waiting (sent meanwhile by another admin), the server refuses with `PENDING_REQUEST_EXISTS` and its id, nothing
+    is saved, and the step reads it and asks about that one (PR #227 review).
   - "2 months free" shows only when the yearly price is exactly ten months; otherwise it shows the real saving, or
     nothing.
 - **Custom** is a form below the cards, sent as a request an approver approves (`zella_can_approve`; see the plan
