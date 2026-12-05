@@ -365,8 +365,8 @@ async function shot(page, look, width, state, axeSource) {
   // open (focus shows the paused alert); a failed read keeps it, with the UX writer's stale line; paid in another tab,
   // the alert goes (UX-1, NN-6)
   {
-    let answer = { paused: false, since: null, reason: null };
-    const r = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: () => answer });
+    let answer = { paused: false, since: null, reason: null }, reads = 0;
+    const r = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: () => { reads++; return answer; } });
     await r.page.waitForSelector(".zpay-lead", { timeout: 10000 }).catch(() => {});
     const before = await r.page.locator(".zpay-alert.is-danger").count();
     answer = { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" };
@@ -385,6 +385,14 @@ async function shot(page, look, width, state, axeSource) {
     await r.page.waitForFunction(() => !document.querySelector(".zpay-alert.is-danger") && !document.querySelector(".zpay-stale"), null, { timeout: 5000 }).catch(() => {});
     check("refresh: paid in another tab: Check again clears the alert and the stale line", (await r.page.locator(".zpay-alert.is-danger").count()) === 0
       && (await r.page.locator(".zpay-stale").count()) === 0);
+    // lead's limit: no read while the tab is hidden (the CRM banner reads on its own focus and timer, so this uses the
+    // visibility event, which only the panel listens to); visible again, one read
+    const setVis = (v) => r.page.evaluate((x) => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => x }); document.dispatchEvent(new Event("visibilitychange")); }, v);
+    await r.page.waitForTimeout(500); const n0 = reads;
+    await setVis("hidden"); await r.page.waitForTimeout(800);
+    const hiddenReads = reads - n0;
+    await setVis("visible"); await r.page.waitForTimeout(800);
+    check("refresh: no read while the tab is hidden; one read when it is visible again", hiddenReads === 0 && reads - n0 === 1, JSON.stringify({ hiddenReads, visible: reads - n0 }));
     check("refresh: no page errors", r.errors.length === 0, r.errors.join("; "));
     await r.ctx.close();
   }
