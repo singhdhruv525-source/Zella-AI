@@ -239,7 +239,7 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
 ## 4. Open problems
 
 - **The pending migrations don't all apply together (release rehearsal, 5 Dec 2026):** `tests/release_rehearsal/run.sh`
-  on origin/main (bcc1d044) applies 104 of the 122 pending files in deploy order (`docs/admin/deploy-order.txt`), each
+  on origin/main (9156f3f7) applies 105 of the 123 pending files in deploy order (`docs/admin/deploy-order.txt`), each
   run twice, rolled back exactly and applied again. 18 fail at their apply, from 8 causes: `zella_business_email_send`
   is written for a `zella_prepare_email` that production no longer has; three pairs of pending files change the same
   production function and neither accepts the other's version (`zella_usage_month` and `zella_plan_limits_closed`,

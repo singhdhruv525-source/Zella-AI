@@ -536,7 +536,7 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `zella_texting_sender` (`zella_prepare_sms`) is built on `zella_live_switches` then `zella_contact_window` (#237) and
   comes right after contact window. Which one is rebuilt is the owner's decision.
 
-**Result on origin/main (bcc1d044, 5 Dec 2026, `--keep-going`): FAILED** (420 checks passed, 21 failed). 104 of 122
+**Result on origin/main (9156f3f7, 5 Dec 2026, `--keep-going`): FAILED** (424 checks passed, 21 failed). 105 of 123
 files apply, run twice, roll back exactly (with the 11 declared keeps), and apply again to the same state; the schema
 after every rollback equals the start. 18 files fail at their apply (8 causes; the other 9 fail because a file they
 build on failed), and 3 security tests that pass on production fail after the pending files. Before the rollbacks the
