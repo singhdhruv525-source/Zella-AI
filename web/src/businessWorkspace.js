@@ -11,7 +11,12 @@ export function makeTerm(workspace) {
   return (key) => workspace?.terminology?.[key] || FALLBACK_TERMS[key] || key;
 }
 
-export function receptionistState(workspace) {
+// stop: zella_payment_stop_state (R12e). While the failed payment stop is enforced the receptionist isn't answering, so
+// it never reads as Online (UX-1, NN-11).
+export function receptionistState(workspace, stop) {
+  if (stop?.paused) {
+    return { label: "Paused for payment", tone: "warning", live: false, note: "Calls are being forwarded to your own phone until the plan is paid." };
+  }
   const status = workspace.receptionist?.status;
   if (status === "active" && workspace.phone_connected) return { label: "Online", tone: "success", live: true };
   if (status === "paused") return { label: "Paused", tone: "warning", live: false };

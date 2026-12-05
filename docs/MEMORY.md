@@ -583,6 +583,10 @@ most often needed:
   during an enforced payment stop, so the five message only functions pause automations; skips read `message_only`, and
   the CRM shows "Paused: plan payment needed" for those made during the stop. Required follow-up, logged in
   SCHEMA_STATUS and DEPLOY_ORDER: record `payment_stopped` once the messaging chains are applied.
+- **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
+  admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
+  a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
+  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped.
 - **After the CodeRabbit review of #214 (owner, 4 Dec 2026):** the new `BIZ-9` wording is accepted (no number bought
   before identity, plan and payment; nothing live or contacting customers before every go live check, including the test
   calls on that number); the owner's merge of #214 is the written approval. Screens show 10 standard automations per
