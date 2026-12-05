@@ -143,7 +143,7 @@ flowchart LR
     frames[Stripe's card and address fields<br/>Stripe's iframes · js.stripe.com]
   end
   subgraph E["2 · Edge functions: thin adapters"]
-    api[billing-api<br/>size limit · rate limit · sign in ·<br/>owner check in the database first]
+    api[billing-api<br/>size limit · rate limit · sign in ·<br/>owner check in the database<br/>one migration check runs before it, G-10]
     wh[billing-webhook<br/>size limit · HMAC over raw bytes ·<br/>5 minute window · mode check]
     wk[billing-worker<br/>secret header · restricted key]
   end
@@ -166,7 +166,7 @@ flowchart LR
 
 | Boundary | What crosses | What protects it | Built? |
 |---|---|---|---|
-| Browser → billing-api | the action, our ids, the consent hash, an idempotency key | 4 KB body limit, per-person rate limit, the owner's own sign in checked by the database function first (`TEN-3`, `TEN-4`) | built, off (G-10, G-11) |
+| Browser → billing-api | the action, our ids, the consent hash, an idempotency key | 4 KB body limit, per-person rate limit, the owner's own sign in checked by the database function first (`TEN-3`, `TEN-4`), except one server-key migration check that `checkout_start` runs before it (G-10) | built, off (G-10, G-11) |
 | billing-api → browser | the client secret of a session or PaymentIntent we checked is ours, the publishable key | binding checks before any secret leaves; never stored or logged | built, off |
 | Browser → Stripe | the card, typed into Stripe's frames | Stripe.js only from `js.stripe.com/clover`, enforcing CSP on the pay pages | built, off (G-13, G-14) |
 | Stripe → billing-webhook | signed events | HMAC SHA-256 over the raw body, every `v1`, constant time, 5 minute window, 500 KB limit, mode check | built, off (G-12) |
@@ -1868,10 +1868,11 @@ same glass checkout (`GlassCheckout.jsx`) and its motion; "paid" shows only when
   `/app/settings/billing/invoices?card=updated`. Owner only: anyone else, and an invoice of another business, get the
   same "couldn't open" page (the server refuses too).
 - **When Pay now appears, and no paying early (owner decision, 27 Nov 2026; for the plan's renewal bill with Auto pay
-  off, replaced by D-138 on 5 Dec 2026: the bill is issued and payable 7 days before the renewal date, A7.2).** Pay now appears only once Stripe has
-  made the period's invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe
-  charges it, so Pay now appears only if that charge fails. **Paying before the renewal invoice exists is not allowed**
-  and no screen offers it. When nothing is open the overview shows, as information only, "Next payment: $249 on
+  off, replaced by D-138 on 5 Dec 2026, A7.2).** Built today: Pay now appears only once Stripe has made the period's
+  invoice: with Auto pay off, at the renewal date, due within 3 days; with Auto pay on, Stripe charges it, so Pay now
+  appears only if that charge fails, and paying before the renewal invoice exists is not offered. **Changing (D-138, not
+  built):** with Auto pay off, the plan's early bill is issued 7 days before the renewal date and Pay now appears on it
+  from then; with Auto pay on nothing changes. Paying early stays not allowed for anything else. When nothing is open the overview shows, as information only, "Next payment: $249 on
   <date>" with the Auto pay status.
 - **Stripe's hosted invoice page is an error fallback only (owner decision, 27 Nov 2026).** The CRM shows no "On
   Stripe" link on the invoice rows and no "Pay on Stripe's invoice page" line under the checkout. Only when Stripe.js
@@ -2242,7 +2243,7 @@ stateDiagram-v2
 | Extra line ended / put back | `POST /v1/subscriptions/:id` (quantity, proration none) | `extra_end:<line>`, `extra_revert:<line>` | one per line | the subscription's items |
 | Downgrade | `POST /v1/subscription_schedules` | `downgrade:<change id>` | one scheduled change per subscription | the subscription's schedule |
 | Cancel / continue | `POST /v1/subscriptions/:id` | `cancel:<subscription id>:<desired version>:<attempt>` | one outbox row per subscription; latest choice wins | fetch the subscription |
-| Trial cancel now | `DELETE /v1/subscriptions/:id` | `cancelnow:<subscription id>:<cancel version>` | — | fetch the subscription |
+| Trial cancel now | `DELETE /v1/subscriptions/:id` | `cancelnow:<subscription id>:<cancel version>` | one per cancel version | fetch the subscription |
 | Refund | `POST /v1/refunds` | `refund:<refund id>` | reserved amount ≤ captured | refunds of the PaymentIntent by `metadata.refund_id` |
 
 **Rules for every grant (webhook side)**

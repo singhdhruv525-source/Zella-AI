@@ -27,8 +27,12 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
   invoice can never be paid twice; once it is paid, both show "Paid".
 - Every unpaid invoice is shown in the app with a **Pay now** button (red banner on the Today page when one is due or
   overdue), whatever the choice.
-- An invoice not paid by its due date follows the failed-payment path (section D): reminders, final notice, pause on
-  day 5, restored as soon as it is paid.
+- Built today: an invoice not paid by its due date follows the failed-payment path (section D): reminders, final
+  notice, pause on day 5, restored as soon as it is paid. **Replaced (D-63, D-137, D-138; 5 Dec 2026, not built):**
+  service stops at the first failed charge (auto-debit on) or on the renewal date while the plan bill is unpaid
+  (auto-debit off), and is restored as soon as it is paid. The day 4 final notice (D4) and the day 5 pause (D5) of
+  section D and the day 4/day 5 path in the tests list below change with it (`docs/PAYMENTS_ARCHITECTURE.md` A7, A8, G-05,
+  G-07).
 
 ## 3. Every email, by moment
 
@@ -75,8 +79,8 @@ can turn it off in Settings › Billing › Emails).
 | D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
 | D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
 | D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
-| D4 | Final notice | the day before the pause (day 4) | "service pauses tomorrow", pay link | M |
-| D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
+| D4 | Final notice (built today; changes with D-63, D-137: there is no later pause to warn about) | the day before the pause (day 4) | "service pauses tomorrow", pay link | M |
+| D5 | Service paused (built today; retired with the 5-day pause, D-63: D1 says service stopped) | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
 | D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
@@ -217,7 +221,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 - SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
 - One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.
+- Auto-debit off (built today; replaced by D-137 and D-138): invoice due in 3 days, overdue path on day 4, pause on day 5.
 - Renewal notice: auto-debit text with a working card; auto-debit-off text; payment-needed text with no card or a failed last charge.
 - Mismatch held; bounce recorded and alerted; optional email off → not sent, mandatory → always sent.
 - Stripe sandbox proof that Stripe itself sends no customer email, except its expiring card email if the owner chooses that for B2 (then Zella Voice's B2 stays disabled, and the test checks that it is never sent).
