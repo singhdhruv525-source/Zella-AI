@@ -44,7 +44,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "e37530f309fac2a61ba82a2480abebca",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)": "0539232664653088356b034498b7e831",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -73,8 +73,7 @@ declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invita
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
-  -- every check first without a lock, then the shared counters, then the business row and the invitation: the business
-  -- app's order (counters, then the seat check's business lock), so the two paths can't deadlock (CodeAnt on #705)
+  -- every check first without a lock (a refusal here holds nothing and counts nothing); the locks come after them
   select * into i from public.business_invitations where id = p_invitation;
   -- the business that owns the row, never only the one the page named (TEN-3)
   if i.id is null or i.business_id is distinct from p_business then raise exception 'NOT_FOUND'; end if;
@@ -107,8 +106,8 @@ begin
   end if;
   -- one lock order for every invitation writer: the invitation, then the hour and day counters (as zella_invite_staff and,
   -- after #722, zella_staff_invite_resend count them), then the business row, as the seat check holds it for every
-  -- writer. So no two paths can deadlock (CodeAnt on #705). The invitation is read again under its lock; a change meanwhile is answered, never
-  -- overwritten
+  -- writer, so no two paths can deadlock (CodeAnt on #705). The invitation is read again under its lock; a change
+  -- meanwhile is answered, never overwritten
   select * into x from public.business_invitations where id = i.id for update;
   if x.status is distinct from i.status or x.invited_at is distinct from i.invited_at or x.business_id is distinct from p_business then raise exception 'CLOSED'; end if;
   if not public.zella_rate_limit('invite:business:' || i.business_id::text || ':h', 20, 3600)
@@ -160,7 +159,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> 'e37530f309fac2a61ba82a2480abebca'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)'::regprocedure)) <> '0539232664653088356b034498b7e831'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

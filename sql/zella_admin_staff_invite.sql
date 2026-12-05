@@ -76,11 +76,14 @@ begin
   if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('3cfa845dc9e75f1bc7ad6dd6b30dfe03', 'a282dbdebfd1fdbc1132f8c909d3e609') then
     raise exception 'VERSION_MISMATCH: zella_team_capacity_trg is not the version this file was written against';
   end if;
-  -- an index of that name must be exactly this file's unique index; anything else stops the file (CodeAnt on #705)
+  -- an index of that name must be exactly this file's unique index, valid, ready and live (never a failed build);
+  -- anything else stops the file and a person resolves it (CodeAnt on #705)
   if to_regclass('public.business_invitations_one_open_staff') is not null
-     and pg_get_indexdef(to_regclass('public.business_invitations_one_open_staff')) is distinct from
-         'CREATE UNIQUE INDEX business_invitations_one_open_staff ON public.business_invitations USING btree (business_id, lower(email)) WHERE ((status = ANY (ARRAY[''pending''::text, ''sent''::text])) AND (role <> ''owner''::text))' then
-    raise exception 'INDEX_MISMATCH: an index named business_invitations_one_open_staff exists but is not this file''s unique index';
+     and (not exists (select 1 from pg_index x where x.indexrelid = to_regclass('public.business_invitations_one_open_staff')
+                        and x.indisvalid and x.indisready and x.indislive)
+          or pg_get_indexdef(to_regclass('public.business_invitations_one_open_staff')) is distinct from
+         'CREATE UNIQUE INDEX business_invitations_one_open_staff ON public.business_invitations USING btree (business_id, lower(email)) WHERE ((status = ANY (ARRAY[''pending''::text, ''sent''::text])) AND (role <> ''owner''::text))') then
+    raise exception 'INDEX_MISMATCH: an index named business_invitations_one_open_staff exists but is not this file''s valid unique index';
   end if;
   -- the index below needs no two open staff invitations for one business and email; never resolved by guessing
   if to_regclass('public.business_invitations_one_open_staff') is null then

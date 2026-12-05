@@ -45,6 +45,11 @@ q "update public.business_invitations set status = 'revoked' where business_id =
 q "create index business_invitations_one_open_staff on public.business_invitations (business_id)" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"INDEX_MISMATCH"* ]] && [ "$(fns)" = 0 ] && ok "stops when an index of that name isn't this file's unique index, changing nothing" || bad "index mismatch: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 q "drop index public.business_invitations_one_open_staff" > /dev/null
+# the right definition but not valid or not ready (a failed build): never taken as the guarantee (CodeAnt on #705)
+q "create unique index business_invitations_one_open_staff on public.business_invitations (business_id, lower(email)) where status in ('pending', 'sent') and role <> 'owner';
+   update pg_index set indisvalid = false where indexrelid = 'public.business_invitations_one_open_staff'::regclass" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"INDEX_MISMATCH"* ]] && [ "$(fns)" = 0 ] && ok "stops when that index is not valid or not ready, changing nothing" || bad "invalid index: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "drop index public.business_invitations_one_open_staff" > /dev/null
 
 TRG() { q "select md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure))"; }
 TRG0=$(TRG)   # production's seat check
