@@ -1179,6 +1179,8 @@
 .ao-panel > :first-child:not(.owner-panel-heading) { margin-top: 18px; }
 .ao-panel > .owner-table-wrap + * { margin-top: 12px; }
 @media (max-width: 860px) { .ao-panel > :not(.owner-panel-heading):not(.owner-table-wrap) { margin-left: 14px; margin-right: 14px; } }
+/* a panel's actions go under its title on a phone, never past the screen edge (UX-21) */
+@media (max-width: 560px) { .ao-panel > .owner-panel-heading { flex-wrap: wrap; } }
 
 /* Batch 2: last-updated time, stale-data warning, verify confirmation */
 .op-updated { font-size: 12px; align-self: center; white-space: nowrap; }

@@ -487,3 +487,21 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Number requests while ordering is off (owner decisions A1 and A4; #169 rebuild R1)
+
+Each step needs its own approval (`NN-4`); none turns `number_orders_enabled` on.
+
+1. `sql/zella_number_order_approvers.sql` (AI and phone, step 1 above). This file changes that file's claim, so it
+   comes after it.
+2. `sql/zella_number_order_requests_off.sql`. Read committed only, under the schema change lock; it refuses
+   (`VERSION_MISMATCH`) any other version of the two functions.
+3. Deploy `owner-provision-business` (`providers.ts`: a request is recorded while ordering is off, typed REQUEST).
+   Deployed before step 2, a request while ordering is off is recorded too, and the claim is still refused by the edge
+   while ordering is off; the database refusal starts at step 2.
+4. The web build (AI and phone, Numbers: "Ask to buy a number" and "Ask to release a number", the typed number, the
+   outcome words).
+
+Rollback: the previous web build, the previous edge function, then
+`sql/rollback/zella_number_order_requests_off_rollback.sql` (before `zella_number_order_approvers_rollback.sql`).
+Requests recorded while ordering was off stay as orders waiting for an owner; nothing is bought.

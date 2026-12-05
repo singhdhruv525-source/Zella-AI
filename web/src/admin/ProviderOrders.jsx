@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { callOwnerFunction } from "../CreateBusinessWizard";
-import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, orderActions, ordersBlocked } from "./numberOrders";
+import { ORDER_KIND as KIND, ORDER_STATUS as STATUS, REQUEST_WORD, orderActions, ordersBlocked, requestOutcome, typedNumber } from "./numberOrders";
 import { DataTable, ErrorNote, Facts, NotAvailable, Panel, Pill, can, useLoad, useOptions, when } from "./adminOps";
 import { GuardConfirm, ReasonConfirm } from "../ui/ConfirmPopup";
 import { isPlatformOwner } from "../lib/platformOwner.js";
@@ -8,8 +8,9 @@ import { isPlatformOwner } from "../lib/platformOwner.js";
 // AI and phone > Numbers, Orders and moves: buying and releasing numbers through Telnyx and Vapi, one approved order
 // at a time; and the providers' own error logs, shown on Providers (owner-provision-business providers.ts,
 // sql/zella_number_orders.sql, sql/zella_number_order_approvers.sql). An admin with telephony.manage asks; the owner or
-// the partner, never the one who asked, approves (AA1), and only then is the provider called. Off until both keys are set and an owner switches number orders on; the server refuses everything until
-// then, whatever this page shows.
+// the partner, never the one who asked, approves (AA1), and only then is the provider called. Asking is recorded while ordering is off (owner decision A4);
+// approving, buying and releasing stay off until both keys are set and an owner switches number orders on, and the
+// database refuses to place an order until then, whatever this page shows.
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16).padStart(8, "0").slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, "0")}`);
 
@@ -25,15 +26,15 @@ export default function ProviderOrders({ me, say = () => {}, errors = true }) {
     <>
       <Panel title="Buy and release numbers" description="An admin asks, either Zella Voice owner approves, and only then is Telnyx or Vapi called. If no one decides within 48 hours, both are reminded again; nothing approves itself. Every step is in the audit log."
         action={manage && o && <span className="ao-actions">
-          <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "purchase", key: newKey() })}>Buy a number</button>
-          <button type="button" className="owner-secondary-button" disabled={Boolean(blocked)} onClick={() => setDialog({ kind: "release", key: newKey() })}>Release a number</button>
+          <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "purchase", key: newKey() })}>Ask to buy a number</button>
+          <button type="button" className="owner-secondary-button" onClick={() => setDialog({ kind: "release", key: newKey() })}>Ask to release a number</button>
         </span>}>
         <ErrorNote error={data.error} onRetry={data.reload} />
         {o && (
           <>
             <Facts rows={[["Telnyx key", o.telnyx ? "Added" : "Not added"], ["Vapi key", o.vapi ? "Added" : "Not added"],
               ["Number orders", o.enabled ? "On" : "Off"], ["Bought numbers added to Vapi", o.vapiImport ? "Yes" : "No, the Vapi credential for Telnyx isn't set"]]} />
-            {blocked && <NotAvailable title="Not connected yet" tip="Number ordering switch (number_orders_enabled)">{blocked} Until then nothing is bought, released or sent to a provider.</NotAvailable>}
+            {blocked && <NotAvailable title={o.telnyx && o.vapi ? "Number ordering is off" : "Not connected yet"} tip="Number ordering switch (number_orders_enabled)">{blocked} Until then nothing is bought, released or sent to a provider. Requests are still recorded for an owner to decide once it is on.</NotAvailable>}
             <DataTable rows={o.orders} empty="No number orders yet." columns={[
               ["Number", (r) => r.e164], ["Order", (r) => KIND[r.kind]], ["For", (r) => r.business_name ?? "None"],
               ["Status", (r) => <Pill tone={STATUS[r.status]?.[1]}>{STATUS[r.status]?.[0] ?? r.status}</Pill>],
@@ -116,13 +117,12 @@ export function OrderDialog({ dialog, onClose, onDone }) {
     catch (e) { setSearching(e.message); }
   }
   return (
-    <ReasonConfirm title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={buy ? "BUY" : "RELEASE"} danger={!buy}
+    <ReasonConfirm title={buy ? "Ask to buy a number" : "Ask to release a number"} icon={buy ? "add_call" : "phone_disabled"} word={REQUEST_WORD[dialog.kind]} danger={!buy}
       confirmLabel="Send for approval" onClose={onClose}
       onConfirm={async (reason) => {
-        const e164 = f.e164.replace(/[\s()-]/g, "");
-        if (!/^\+[1-9]\d{7,14}$/.test(e164)) throw new Error(buy ? "Search and choose a number first." : "Enter the number with its country code, like +15551234567.");
-        await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: buy ? "BUY" : "RELEASE", key: dialog.key });
-        onDone("Sent. Either Zella Voice owner approves it before anything is bought or released.");
+        const e164 = typedNumber(f.e164);
+        if (!e164) throw new Error(buy ? "Enter the number with its country code, or search and choose one." : "Enter the number with its country code, like +15551234567.");
+        onDone(requestOutcome(await callOwnerFunction("number_order_request", { kind: dialog.kind, e164, businessId: f.businessId || null, vapiPhoneNumberId: f.vapiPhoneNumberId || null, reason, confirm: REQUEST_WORD[dialog.kind], key: dialog.key })));
       }}>
       <div className="ao-form">
         {buy ? (
@@ -131,9 +131,13 @@ export function OrderDialog({ dialog, onClose, onDone }) {
               <span className="ao-actions"><input value={f.areaCode} onChange={set("areaCode")} inputMode="numeric" maxLength={3} placeholder="415" />
                 <button type="button" className="owner-secondary-button" onClick={search}>Search</button></span></label>
             {searching && <p className="op-muted" role="status">{searching}</p>}
-            {found?.length > 0 && <label className="owner-field"><span>Number</span>
-              <select value={f.e164} onChange={set("e164")}><option value="">Choose…</option>
+            {found?.length > 0 && <label className="owner-field"><span>Choose a number from the search</span>
+              <select value={found.some((n) => n.e164 === f.e164) ? f.e164 : ""} onChange={set("e164")}><option value="">Choose…</option>
                 {found.map((n) => <option key={n.e164} value={n.e164}>{n.e164}{n.region ? `, ${n.region}` : ""}{n.monthly ? `, ${n.monthly} ${n.currency ?? ""} a month` : ""}</option>)}</select></label>}
+            {/* a request doesn't need ordering on (A4): the number can be typed when searching isn't available */}
+            <label className="owner-field"><span>Or type the number, with its country code</span>
+              <input value={f.e164} onChange={set("e164")} inputMode="tel" maxLength={20} placeholder="+15551234567" autoComplete="off" /></label>
+            <p className="op-muted">Searching needs number ordering on. Nothing is bought until a Zella Voice owner who didn't ask approves it.</p>
             <label className="owner-field"><span>For business (optional)</span>
               <select value={f.businessId} onChange={set("businessId")}><option value="">None yet</option>
                 {(options.data?.businesses ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>

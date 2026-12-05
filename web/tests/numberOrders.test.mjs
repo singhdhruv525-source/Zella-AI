@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ORDER_STATUS, orderActions, ordersBlocked } from "../src/admin/numberOrders.js";
 
 test("ordering is off until both keys are added, then until the owner switches it on", () => {
@@ -43,4 +44,37 @@ test("the server's can_resolve wins: the partner records an outcome too, not onl
   const row = { status: "needs_check", requested_by: "a" };
   assert.equal(orderActions({ ...row, can_resolve: true }, { you: "p", owner: false, manage: true, blocked: "" }).resolve, true);
   assert.equal(orderActions({ ...row, can_resolve: false }, { you: "o", owner: true, manage: true, blocked: "" }).resolve, false);
+});
+
+// #169 rebuild R1: owner decisions A1 and A4 (1 Dec 2026)
+test("asking for a number is typed as REQUEST, a release as RELEASE (A1)", async () => {
+  const { REQUEST_WORD } = await import("../src/admin/numberOrders.js");
+  assert.deepEqual(REQUEST_WORD, { purchase: "REQUEST", release: "RELEASE" });
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /"BUY"/);
+  assert.match(page, /word=\{REQUEST_WORD\[dialog\.kind\]\}/);
+  assert.match(page, /confirm: REQUEST_WORD\[dialog\.kind\]/);
+});
+
+test("a request while ordering is off says it was recorded and nothing is bought; only a readable answer counts (A4)", async () => {
+  const { requestOutcome } = await import("../src/admin/numberOrders.js");
+  const off = "Recorded as a request. Number ordering isn't on, so nothing is bought or released until it is on and a Zella Voice owner approves it.";
+  assert.equal(requestOutcome({ order: { status: "requested" }, ordering: { live: false, message: off } }), off);
+  assert.match(requestOutcome({ order: { status: "requested" }, ordering: { live: true, message: null } }), /^Sent\. Either Zella Voice owner approves it/);
+  // an older server without `ordering`: never claims ordering is on or off
+  assert.match(requestOutcome({ order: { status: "requested" } }), /^Sent\. Either Zella Voice owner approves it/);
+  for (const bad of [null, {}, { order: {} }, { order: { status: "cancelled" } }]) {
+    assert.throws(() => requestOutcome(bad), /isn't known whether the request was recorded/, JSON.stringify(bad));
+  }
+});
+
+test("while ordering is off an admin can still ask, typing the number; approving stays off (A4)", async () => {
+  const { typedNumber } = await import("../src/admin/numberOrders.js");
+  assert.equal(typedNumber(" +1 (415) 555-0123 "), "+14155550123");
+  assert.equal(typedNumber("4155550123"), "");
+  const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
+  // the two ask buttons no longer wait for ordering to be on; Approve still does (orderActions' approve)
+  assert.doesNotMatch(page, /disabled=\{Boolean\(blocked\)\} onClick=\{\(\) => setDialog\(\{ kind:/);
+  assert.match(page, /requestOutcome\(await callOwnerFunction\("number_order_request"/);
+  assert.match(page, /typedNumber\(f\.e164\)/);
 });

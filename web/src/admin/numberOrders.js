@@ -26,3 +26,22 @@ export function orderActions(row, { you, owner, manage, blocked }) {
   const decide = typeof row.can_decide === "boolean" ? row.can_decide : Boolean(owner) && row.requested_by !== you;
   return { approve: decide && !blocked, reject: decide, cancel: Boolean(manage) && (row.requested_by === you || Boolean(owner)), resolve };
 }
+
+// What the admin types to ask (owner decision A1, 1 Dec 2026): a request, never a purchase. The server checks it too.
+export const REQUEST_WORD = { purchase: "REQUEST", release: "RELEASE" };
+
+// A number as typed, in the form the server takes (+ and 8 to 15 digits), or "" when it isn't one.
+export function typedNumber(v) {
+  const e = String(v ?? "").replace(/[\s()-]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(e) ? e : "";
+}
+
+// What to tell the admin after number_order_request (A4: recorded while ordering is off). Only an answer that names a
+// requested order counts; anything else isn't known to have been recorded (UX-2, NN-11).
+export function requestOutcome(r) {
+  if (!r?.order || typeof r.order !== "object" || r.order.status !== "requested") {
+    throw new Error("The answer couldn't be read, so it isn't known whether the request was recorded. Reload the page to check before asking again.");
+  }
+  if (r.ordering && r.ordering.live === false && r.ordering.message) return r.ordering.message;
+  return "Sent. Either Zella Voice owner approves it before anything is bought or released.";
+}
