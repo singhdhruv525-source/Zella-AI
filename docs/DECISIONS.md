@@ -163,7 +163,7 @@ Not found (no record anywhere).
 | [D-142](#d-142) | 5 Dec 2026 | Decided | Service keeps running during Stripe's charge window | not built; payments PR |
 | [D-143](#d-143) | 5 Dec 2026 | Decided | Plan change inside the 7 days before renewal | not built; payments PR |
 | [D-144](#d-144) | 5 Dec 2026 | Decided | Upgrade after the next bill was paid early | not built; payments PR |
-| [D-145](#d-145) | n/a | Reserved (answer pending) | Business invitation switch | none yet |
+| [D-145](#d-145) | 5 Dec 2026 | Decided | Business invitation switch until launch | not built yet |
 | [D-146](#d-146) | 5 Dec 2026 | Decided | Zella Voice admin invitations always send | not built yet |
 | [D-147](#d-147) | 5 Dec 2026 | Decided | Zella Voice admins may change a business's AI model | not built yet |
 | [D-148](#d-148) | 5 Dec 2026 | Decided | Admin dashboard first, then the CRM redesign | working plan (agents' conduct notes); no PR |
@@ -748,7 +748,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-145
 
-**Business invitation switch.** Reserved by the main session for the owner's answer on the business invitation switch. Not decided yet. _(Reserved (answer pending); rules: ARC-8; none yet)_
+**Business invitation switch until launch.** Business invitation emails stay behind their switch (D-113) only until launch. While the switch is off, invitations are saved but not emailed, and the screen says so; staff use Resend once it is on. At launch the owner turns the switch on once, and from then on business invitations always send. _(5 Dec 2026; Decided; rules: ARC-8, NN-3, UX-1, UX-2; not built yet)_
 
 ### D-146
 
@@ -771,7 +771,6 @@ These are for the main session to settle. Nothing here was given a number by thi
 - D-37 and D-55: not used in any document on main or any remote branch (checked 5 Dec 2026). Either skipped or
   lost; mark them "not used" or recover them.
 - D-130: never used (confirmed by the main session).
-- D-145: reserved for the owner's answer on the business invitation switch; not decided yet.
 
 **Conflicts or open overlaps between decisions**
 
