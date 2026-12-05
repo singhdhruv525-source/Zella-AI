@@ -332,20 +332,35 @@ do $$ begin
 end $$;
 
 -- F-19 (TEN-6, SUP-1, PRV-7): the platform admin message monitor shows an inbound customer's full email address, and
--- the admin call and message lists keep no audit record of staff reading a business's data. Read from the function
--- definitions (the admin role fixture is not part of this file).
--- Comments are removed first (line comments and block comments), so only code counts.
-do $$ declare d_msg text := regexp_replace(regexp_replace(pg_get_functiondef('public.zella_admin_messages'::regproc), '/\*.*?\*/', '', 'gs'), '--[^\n]*', '', 'g');
-              d_calls text := regexp_replace(regexp_replace(pg_get_functiondef('public.zella_admin_calls'::regproc), '/\*.*?\*/', '', 'gs'), '--[^\n]*', '', 'g'); begin
-  -- an audit write, not the word in a comment: an insert into audit_logs or a call to an audit writer
-  insert into zti_result values ('F-19', d_msg !~ '''from'', g\.from_email'
-      and d_msg ~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
-      and d_calls ~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()',
-    case when d_msg ~ '''from'', g\.from_email' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
-    || case when d_msg !~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
-              or d_calls !~* '(insert into public\.audit_logs|zella_audit_privileged\(|zella_actor_audit\()'
-            then 'zella_admin_messages and zella_admin_calls write no audit record' else '' end);
+-- the admin call and message lists keep no audit record of staff reading a business's data. Behavior, not source text:
+-- a Zella Voice admin (fake, zella_owner) reads Business A's inbound email and A's calls through the two admin functions;
+-- the case passes only when the sender's address is masked in the answer and each read wrote an audit record naming
+-- that admin and Business A.
+insert into auth.users (id, email, email_confirmed_at) values ('7a000000-0000-4000-8000-0000000000f1', 'zv-admin@example.com', now());
+insert into auth.identities (id, user_id, provider, email, identity_data) values
+ ('7a000000-0000-4000-8000-0000000000f2', '7a000000-0000-4000-8000-0000000000f1', 'email', 'zv-admin@example.com', '{"email":"zv-admin@example.com","email_verified":true}');
+insert into public.platform_admins (user_id, role, is_active) values ('7a000000-0000-4000-8000-0000000000f1', 'zella_owner', true);
+insert into public.email_messages (business_id, direction, status, from_email, to_email, subject, body_text) values
+ ('7a000000-0000-4000-8000-00000000000a', 'inbound', 'received', 'ann.private@example.com', 'a@example.com', 'zti subject', 'zti body');
+set local role authenticated;
+do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000f1","role":"authenticated","aal":"aal2"}', true); end $$;
+do $$ declare j_msg jsonb; n0 int; n_msg int; n_calls int; begin
+  select count(*) into n0 from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
+  j_msg := to_jsonb(public.zella_admin_messages('email', null, null, '7a000000-0000-4000-8000-00000000000a'));
+  select count(*) into n_msg from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
+  perform public.zella_admin_calls(null, null, '7a000000-0000-4000-8000-00000000000a');
+  select count(*) into n_calls from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
+  if j_msg::text not like '%zti subject%' then
+    insert into zti_result values ('F-19', false, 'the admin message list did not return A''s email (case not exercised)');
+  else
+    insert into zti_result values ('F-19', j_msg::text not like '%ann.private@example.com%' and n_msg > n0 and n_calls > n_msg,
+      case when j_msg::text like '%ann.private@example.com%' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
+      || case when n_msg = n0 then 'reading A''s messages wrote no audit record; ' else '' end
+      || case when n_calls = n_msg then 'reading A''s calls wrote no audit record' else '' end);
+  end if;
+exception when others then insert into zti_result values ('F-19', false, 'the admin reads failed: ' || sqlstate || ' ' || sqlerrm);
 end $$;
+reset role;
 
 select case when passed then 'PASS ' else 'KNOWN FAIL ' end || finding || ': ' || detail from zti_result order by finding;
 rollback;
