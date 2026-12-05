@@ -7,8 +7,14 @@ import { resendAt } from "./people";
 import { formatDate, formatDateTime } from "../ownerFormat";
 import { Card, Empty } from "./shared";
 import { ActionConfirm } from "../ui/ConfirmPopup";
+import { Icon } from "../BusinessUI";
+import { INVITATIONS_OFF_NOTE, invitationStatusWord } from "../copy/inviteOutcome";
 
-export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load }) {
+// inviteEmailsLive: the invitation emails switch as the page read it (true, false, or null when unknown; R6, D-145)
+// the lead phrase in the tone colour, the rest in body text (DESIGN_SYSTEM banners)
+const [OFF_LEAD, OFF_REST] = INVITATIONS_OFF_NOTE.split(/(?<=\.) /);
+
+export default function PeopleTab({ data, invitation, isCancelled, canManage, busy, setPending, businessId, load, inviteEmailsLive = null }) {
   // UI-06: last sign in and two step status, sent only to admins with businesses.manage
   const signIn = data.signInFactsAllowed === true;
   const [dialog, setDialog] = useState(null);
@@ -103,20 +109,25 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
         action={
           canManage && invitation && invitation.status !== "accepted" && !isCancelled && (
             <div className="bd-row-actions">
-              <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("resend")} disabled={busy || Boolean(retryAt)}
+              {/* D-168: Send again. While invitation emails are off it would email nothing, so it waits (the note says why) */}
+              <button type="button" className="owner-secondary-button op-small" onClick={() => setPending("resend")} disabled={busy || Boolean(retryAt) || inviteEmailsLive === false}
                 title={retryAt ? `Can be sent again at ${formatDateTime(retryAt)}` : undefined}>
-                Resend invitation
+                Send again
               </button>
               <button type="button" className="wiz-link-danger" onClick={() => setDialog("cancel")} disabled={busy}>Cancel invitation</button>
             </div>
           )
         }
       >
+        {/* owner review M2 on #704: the card says the switch is off, next to the invitations it is about (UX-1) */}
+        {inviteEmailsLive === false && (
+          <div className="banner-info" role="status"><Icon name="info" /><div><strong>{OFF_LEAD}</strong> {OFF_REST}</div></div>
+        )}
         {retryAt && canManage && <p className="op-muted bd-hint">An invitation went out a few minutes ago. It can be sent again at {formatDateTime(retryAt)}.</p>}
         {data.invitations.length ? (
           <div className="owner-table-wrap" tabIndex={0}>
             <table className="owner-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Sent</th><th>Expires</th><th>Last error</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Invited</th><th>Expires</th><th>Last error</th></tr></thead>
               <tbody>
                 {data.invitations.map((i) => (
                   <tr key={i.id}>
@@ -125,12 +136,12 @@ export default function PeopleTab({ data, invitation, isCancelled, canManage, bu
                     <td>{i.role === "owner" || !i.role ? "Owner" : i.role[0].toUpperCase() + i.role.slice(1)}</td>
                     <td>
                       <Pill tone={i.status === "accepted" ? "success" : i.status === "failed" || i.status === "expired" ? "danger" : "neutral"}>
-                        {i.status}
+                        {invitationStatusWord(i.status)}
                       </Pill>
                     </td>
                     <td>{formatDateTime(i.invited_at)}</td>
                     <td>{formatDate(i.expires_at)}</td>
-                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Resend invitation to try again." : "No problems"}</td>
+                    <td className="op-muted">{i.last_error ? "Didn't go through. Use Send again to try again." : "No problems"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -19,6 +19,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     fail: async (_i, e) => { calls.push(`fail:${e}`); return "failed"; },
     rateLimit: async () => true,
     emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: true }; },
+    appUrlSet: () => true,
     now: () => new Date("2026-11-04T12:00:00Z"),
     ...over,
   };
@@ -155,6 +156,26 @@ Deno.test("emails switched off: saved, nothing sent, nothing finalized, and the 
   const r = await sendInvitation(deps, OWNER, "i1");
   assertEquals(r, { status: 200, body: { sent: false, emailsOff: true } });
   assertEquals(calls, ["gate:u-owner"]);   // no Auth email, no sign in link, no finalize, no failure written
+});
+
+Deno.test("the switch can't be checked: nothing is sent, and the words say so plainly with Send again (D-168)", async () => {
+  const { deps } = fake({ emailGate: async () => { throw new Error("function missing"); } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals(r.body.error, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.");
+});
+
+// CodeAnt on #704 (staff-invite/index.ts): the app address is needed only for an email, so with emails off a missing
+// ZELLA_APP_URL still records the dry run and answers saved, not emailed; with emails on it refuses before any email
+Deno.test("no app address, emails off: the gate is asked and the answer is saved, not emailed", async () => {
+  const { deps, calls } = fake({ appUrlSet: () => false, emailGate: async (_i, actor) => { calls.push(`gate:${actor}`); return { live: false }; } });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-owner"]]);
+});
+
+Deno.test("no app address, emails on: refused before any email, nothing written", async () => {
+  const { deps, calls } = fake({ appUrlSet: () => false });
+  const r = await sendInvitation(deps, OWNER, "i1");
+  assertEquals([r.status, r.body.code, calls], [503, "APP_URL_MISSING", ["gate:u-owner"]]);
 });
 
 Deno.test("the switch can't be checked: nothing is sent (fails closed)", async () => {

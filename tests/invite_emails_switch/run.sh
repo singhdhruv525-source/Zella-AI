@@ -5,7 +5,7 @@
 # changes it; the gate (server only; an unknown invitation; off: a dry run recorded once on that invitation's business,
 # without the email address, and the answer says not live; on: live and nothing recorded); the switch is a normal live
 # switch (a direct write can't turn it on, two people turn it on, one turns it off); rollback (refuses while on and
-# while a request waits, keeps the dry run records, twice); drift refused.
+# while a request waits, and waits for the switch's lock; keeps the dry run records, twice); drift refused.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). Nothing is emailed. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zr6_invitegate}
 . "$REPO/tests/lib/aiphone_fixtures.sh"
@@ -65,6 +65,13 @@ ID2=$(srv "select public.zella_live_switch_request_on('${U}1', '$K', null, 'Ask 
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_REQUEST_WAITING* ]] && [ "$(fns)" = 1 ] && ok "rollback refuses while a request to turn it on waits" || bad "rollback request"
 srv "select public.zella_live_switch_cancel('${U}1', '$ID2')" > /dev/null
 
+# CodeAnt on #704: the rollback takes the switch's own lock (the one zella_live_switch_request_on and _decide take), so a
+# request can't slip in between its checks and the removal: while another session holds it, the rollback waits
+"${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_live_switch:$K:', 0)), pg_sleep(4)" > /dev/null 2>&1 & HOLD=$!
+sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -f "$RB" 2>&1)" == *"lock timeout"* ]] && [ "$(fns)/$(catalog)" = "1/1" ] \
+  && ok "rollback waits for the switch's lock (a request to turn it on can't slip in), changing nothing" || bad "rollback lock"
+wait "$HOLD"
 ROWS=$(q "select count(*) from public.audit_logs where action = 'invitation.email_dry_run'")
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(setting)/$(catalog)" = "0/none/0" ] && ok "rollback removes the gate and the switch" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(setting)/$(catalog)" = "0/none/0" ] && ok "rollback runs twice" || bad "second rollback"

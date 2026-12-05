@@ -90,7 +90,7 @@ test("raw server and provider text: never on screen, a plain sentence instead", 
   assert.doesNotMatch(d, /Invitation not sent: /);
   // R6 (D-145): the resend words moved to one place, copy/inviteOutcome.js, which the page uses
   assert.match(d, /runAction\("invitation_resend", ownerResendOutcome\)/);
-  assert.match(src("copy/inviteOutcome.js"), /`The invitation wasn't sent\. \$\{r\?\.invitationError \?\? "Try again\."\}`/);
+  assert.match(src("copy/inviteOutcome.js"), /`The invitation wasn't emailed\. \$\{r\?\.invitationError \?\? "Try again\."\}`/);
   assert.match(src("CreateBusinessWizard.jsx"), /The invitation wasn't sent\. \{result\.invitationError\}/);
   assert.doesNotMatch(src("wizard/OwnerStep.jsx"), /\{invitation\.last_error\}/, "last_error can hold raw server text");
   assert.match(src("wizard/OwnerStep.jsx"), /The last invitation didn't go through\. Finishing setup sends it again\./);
@@ -151,8 +151,9 @@ test("one label per state, US spelling", () => {
   assert.match(src("wizard/options.js"), /\["integrations_verified", "Connections verified"\]/);
   assert.equal(RUNG_LABELS.integrations_verified, "connections verified");
   const wiz = src("CreateBusinessWizard.jsx");
-  assert.doesNotMatch(wiz, /Retry invitation/, "the action is Resend invitation everywhere");
-  assert.match(wiz, /"Resend invitation"/);
+  // D-168 (owner, 5 Dec 2026): a button that sends something again says Send again, in both apps
+  assert.doesNotMatch(wiz, /Retry invitation|Resend invitation/, "the action is Send again everywhere");
+  assert.match(wiz, /"Send again"/);
   assert.doesNotMatch(wiz, /this client/);
   assert.doesNotMatch(src("wizard/setupData.js"), /Use Retry below|planStatus\.error/);
   assert.match(src("BusinessesPage.jsx"), /\} With a problem/);

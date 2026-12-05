@@ -56,7 +56,6 @@ Deno.serve(withCors(async (req: Request) => {
   });
   const { data: { user }, error: userError } = await caller.auth.getUser();
   if (userError || !user) return respond({ error: "Please sign in first" }, 401);
-  if (!appUrl) return respond({ error: "The app address (ZELLA_APP_URL) is not set, so the invitation link would not open. Ask the Zella Voice team." }, 503);
 
   let body: Record<string, unknown>;
   const read = await readJsonLimited(req, 8_000);   // SEC-12
@@ -113,6 +112,7 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw new Error(`zella_invite_email_gate: ${error.message}`);
       return data as { live: boolean };
     },
+    appUrlSet: () => appUrl !== "",
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };

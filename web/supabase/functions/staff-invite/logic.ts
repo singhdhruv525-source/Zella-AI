@@ -26,12 +26,15 @@ export interface Deps {
   // #169 rebuild R6 (D-113): the live switch auth_invite_emails_live, asked through zella_invite_email_gate, which records
   // a dry run on the invitation's business while it is off
   emailGate(invitationId: string, actorId: string): Promise<{ live: boolean }>;
+  // ZELLA_APP_URL is set: the email's link needs it, so it is checked only once an email would go out (CodeAnt on #704)
+  appUrlSet(): boolean;
   now(): Date;
 }
 
 export type Result = { status: number; body: Record<string, unknown> };
 // Invitation emails come from the Zella Voice sender, so they are capped here too (security audit 18 Nov 2026, M10):
 // one email per invitation a minute and 5 an hour, and 30 an hour per business. A counter that can't be checked refuses.
+export const APP_URL_MISSING = "The app address (ZELLA_APP_URL) is not set, so the invitation link would not open. Ask the Zella Voice team.";
 export const SEND_LIMITS = [["invitation", 1, 60], ["invitation", 5, 3600], ["business", 30, 3600]] as const;
 const err = (status: number, error: string, code?: string): Result => ({ status, body: code ? { error, code } : { error } });
 
@@ -79,9 +82,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   let gate: { live?: unknown } | null = null;
   try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; }
   if (!gate || typeof gate.live !== "boolean") {
-    return err(503, "The invitation is saved, but it couldn't be checked whether invitation emails are on, so no email was sent. Try Send again later.", "EMAIL_SWITCH_UNKNOWN");
+    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
   if (!gate.live) return { status: 200, body: { sent: false, emailsOff: true } };
+  // only an email needs the app address: refused here, before anything is sent or written
+  if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
 
   const email = String(invitation.email).trim().toLowerCase();
   let target: AuthUser | null;

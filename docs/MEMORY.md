@@ -117,10 +117,13 @@ types, no plans.
 
 **Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146, owner, 5 Dec 2026):** `auth_invite_emails_live`, a normal
 live switch added off by `sql/zella_invite_email_gate.sql` (built, not applied). `staff-invite` and the owner's invitation
-(Finish setup, Resend invitation in `owner-provision-business`) ask `zella_invite_email_gate` before calling Auth; while off
-nothing is emailed or claimed, the invitation stays as it was (never "sent"), a dry run `invitation.email_dry_run` is
-recorded, Finish setup still switches the business on, and the screen says "Saved, not emailed". The owner turns it on
-once at launch. Admin invitations (`admin_invite`) never ask it (D-146).
+(Finish setup, Send again in `owner-provision-business`) ask `zella_invite_email_gate` before calling Auth; while off
+nothing is emailed or claimed, the owner's invitation stays as it was (never "sent"; a Team page Send again re-dates a
+staff invitation through `zella_resend_invitation` first), a dry run `invitation.email_dry_run` is recorded, Finish
+setup still switches the business on, and the screens say "Saved, not emailed". With the switch off the app address
+check above doesn't apply: it is checked only when an email would go out, so setup finishes and activates without it.
+The owner turns it on once at launch. Admin invitations (`admin_invite`) never ask it (D-146). Action word: Send again
+(D-168); waits before sending again: owner 5 minutes, staff 10.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -5,7 +5,7 @@ import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
 import { humanize } from "./copy/labels";
-import { inviteOutcome } from "./copy/inviteOutcome";
+import { inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -277,7 +277,7 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
               {data.invites.map((i) => (
                 <li key={i.id}>
                   <span className="ba-thread-icon"><Icon name="mail" size="sm" /></span>
-                  <div><strong>{i.email}</strong><small>{words(i.role)}, invited {timeAgo(i.invited_at)}{i.status === "expired" ? ", expired" : ""}{i.last_error ? `, ${i.last_error}` : ""}</small></div>
+                  <div><strong>{i.email}</strong><small>{words(i.role)}, invited {timeAgo(i.invited_at)}{notEmailedYet(i.status)}{i.status === "expired" ? ", expired" : ""}{i.last_error ? `, ${i.last_error}` : ""}</small></div>
                   <div className="ba-thread-meta">
                     <button type="button" className="ba-btn sm" disabled={resending === i.id} onClick={() => resend(i)}>Send again</button>
                     <button type="button" className="ba-btn sm" disabled={resending === i.id} onClick={() => act("zella_cancel_invitation", { p_invitation_id: i.id }, "Invitation canceled.")}>Cancel</button>

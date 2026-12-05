@@ -215,3 +215,8 @@ Deno.test("askEmailGate: only a boolean live answer counts", async () => {
   assertEquals(await askEmailGate(() => Promise.reject(new Error("x"))), "unknown");
   assertEquals(await askEmailGate(() => { throw new Error("sync"); }), "unknown");
 });
+
+// UX writer S6 on #704: active voice, the same facts (BRD-2)
+Deno.test("switch can't be checked: the words say nothing was emailed or changed", () => {
+  assertEquals(EMAIL_SWITCH_UNKNOWN, "Zella Voice couldn't check whether invitation emails are on, so nothing was emailed or changed. Try again in a moment.");
+});

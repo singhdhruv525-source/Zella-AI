@@ -448,6 +448,14 @@ Deno.test("trackSetup: a new draft is recorded once it exists; other actions are
   assertEquals(other.log, []);
 });
 
+// CodeAnt on #704 (index.ts setup_finish): with invitation emails off the invitation is saved, not emailed (D-145), so
+// the owner invitation step is never recorded as done; the finish itself is done (the workspace is active)
+Deno.test("trackSetup: finishing with invitation emails off never marks the owner invitation step done", async () => {
+  const held = trackAdmin();
+  await trackSetup(held.admin, "setup_finish", { businessId: A }, async () => ({ businessId: A, completed: true, invitationStatus: "pending", emailsOff: true }));
+  assertEquals(held.log, ["zella_track_provisioning:finish:pending", "zella_track_provisioning:finish:done"]);
+});
+
 Deno.test("trackSetup: finishing records the owner invitation email as its own step", async () => {
   const ok = trackAdmin();
   await trackSetup(ok.admin, "setup_finish", { businessId: A }, async () => ({ businessId: A, completed: true, invitationStatus: "sent" }));
