@@ -78,7 +78,10 @@ async function open(browser, look, viewport, url, { video = null, role = "owner"
       const fn = u.pathname.includes("/rpc/") ? u.pathname.split("/rpc/")[1] : null;
       if (fn === "zella_my_workspaces") return route.fulfill({ json: [workspace(role)] });
       if (fn === "zella_workspace_navigation") return route.fulfill({ json: NAV(role) });
-      if (fn === "zella_payment_stop_state" && stop) return route.fulfill({ json: stop });   // the server's payment stop (#683)
+      // the server's payment stop (#683); a function answers each read afresh ("error" fails it), so a test can change it
+      const st = typeof stop === "function" ? stop() : stop;
+      if (fn === "zella_payment_stop_state" && st === "error") return route.fulfill({ status: 500, json: { code: "XX000", message: "stand in failure" } });
+      if (fn === "zella_payment_stop_state" && st) return route.fulfill({ json: st });
       return route.fulfill({ json: fn ? null : [], headers: { "content-range": "*/0" } });
     }
     hits.push(`${req.method()} ${u.hostname}${u.pathname}`);
@@ -357,6 +360,33 @@ async function shot(page, look, width, state, axeSource) {
       && oa[0].trim().endsWith(`Your bill wasn't paid by your renewal date, so your AI receptionist and automations are paused. Calls go to your own phone.`)
       && (await o.page.locator(".zpay-row[data-invoice='ZV-0042']").count()) === 1 && (await o.page.locator(".zpay-row button:has-text('Pay now')").count()) === 0, oa.join(" | "));
     await o.ctx.close();
+  }
+  // CodeAnt round 5 on #702: the stop is read again while the panel is open. The renewal passes unpaid with the panel
+  // open (focus shows the paused alert); a failed read keeps it, with the UX writer's stale line; paid in another tab,
+  // the alert goes (UX-1, NN-6)
+  {
+    let answer = { paused: false, since: null, reason: null };
+    const r = await open(browser, LOOKS[0], { width: 1440, height: 900 }, `/app/settings/billing/invoices?scenario=renewalunpaid`, { stop: () => answer });
+    await r.page.waitForSelector(".zpay-lead", { timeout: 10000 }).catch(() => {});
+    const before = await r.page.locator(".zpay-alert.is-danger").count();
+    answer = { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" };
+    await r.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await r.page.waitForSelector(".zpay-alert.is-danger", { timeout: 5000 }).catch(() => {});
+    check("refresh: the renewal passes unpaid while the panel is open: focus shows the paused alert", before === 0 && (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+      && (await r.page.locator(".zpay-lead").innerText()) === "Your renewal date was Nov 30, 2026.");
+    answer = "error";
+    await r.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await r.page.waitForSelector(".zpay-stale", { timeout: 5000 }).catch(() => {});
+    check("refresh: a failed read keeps the paused alert and says it may be out of date, with Check again", (await r.page.locator(".zpay-alert.is-danger").count()) === 1
+      && (await r.page.locator(".zpay-stale").innerText()).includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.")
+      && (await r.page.locator(".zpay-stale button:has-text('Check again')").count()) === 1);
+    answer = { paused: false, since: null, reason: null };
+    await r.page.click(".zpay-stale button:has-text('Check again')");
+    await r.page.waitForFunction(() => !document.querySelector(".zpay-alert.is-danger") && !document.querySelector(".zpay-stale"), null, { timeout: 5000 }).catch(() => {});
+    check("refresh: paid in another tab: Check again clears the alert and the stale line", (await r.page.locator(".zpay-alert.is-danger").count()) === 0
+      && (await r.page.locator(".zpay-stale").count()) === 0);
+    check("refresh: no page errors", r.errors.length === 0, r.errors.join("; "));
+    await r.ctx.close();
   }
   // turning Auto pay on with no saved card: the dialog offers Update card first, and nothing changes
   {

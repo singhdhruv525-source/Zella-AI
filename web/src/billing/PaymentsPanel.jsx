@@ -3,7 +3,7 @@ import { useCardUpdate } from "./useCardUpdate";
 import { Icon, Modal } from "../BusinessUI";
 import GlassCheckout from "./GlassCheckout";
 import { cardWords, formatMoney, keyIsSpent } from "./checkoutMachine";
-import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, stopAlert } from "./payState.js";
+import { autopayOffRule, autopayOffView, autopayWords, hasRenewalDate, invoiceAsPayment, nextPaymentLine, openBillState, packAnswer, pastDueLead, refreshedStop, stopAlert } from "./payState.js";
 import { mountCardFields } from "./stripeEmbedded";
 import { addonKeys, addonRows, addonStep, addonsTotal, consentHash, invoiceConsent, offerFrom, packConsent, toggle } from "./addons.js";
 import { AddonProgress } from "./ReceiptExtras";
@@ -24,6 +24,8 @@ const RES = { minutes: "AI minutes", texts: "texts", emails: "emails" };
 const STATUS = { paid: ["good", "Paid"], open: ["heads", "Open"], payment_failed: ["urgent", "Payment failed"], void: ["info", "Cancelled"], uncollectible: ["urgent", "Unpaid"] };
 const cardLine = (c) => { const w = cardWords(c); return w ? `${w.brand} •••• ${w.last4}` : null; };
 const words = (err) => err?.words ?? err?.message ?? "Something went wrong. Please try again.";
+
+const STOP_REFRESH_MS = 60_000;
 
 export default function PaymentsPanel({ api, businessId, cardReturned = false, loadStop, onOpenInvoice, onOpenPack }) {
   const [view, setView] = useState({ kind: "list" });
@@ -69,9 +71,35 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
     } catch (err) {
       apKey.current = null;
       setApError(words(err));
-    } finally { setApBusy(false); }
+    } finally { setApBusy(false); refreshStop(); }
   }
-  function load() { setData({ status: "loading" }); fetchAll().then(setData); }
+  // the server's payment stop, read again while the panel is open (CodeAnt round 5 on #702): on focus, every minute
+  // while the tab is visible, and after an Auto pay change. A failed read keeps the last answer, marked stale (UX-1).
+  const [stopStale, setStopStale] = useState(false);
+  const [stopBusy, setStopBusy] = useState(false);
+  const stopReading = useRef(false);
+  const lastStop = useRef(data);
+  lastStop.current = data;
+  async function refreshStop() {
+    if (!loadStop || stopReading.current) return;
+    stopReading.current = true; setStopBusy(true);
+    try {
+      const next = await loadStop().catch(() => null);
+      if (lastStop.current.status !== "ok") return;
+      const r = refreshedStop(lastStop.current.stop, next);
+      setData((d) => (d.status === "ok" ? { ...d, stop: r.stop } : d));
+      setStopStale(r.stale);
+    } finally { stopReading.current = false; setStopBusy(false); }
+  }
+  useEffect(() => {
+    if (!loadStop) return undefined;
+    const onVisible = () => { if (document.visibilityState === "visible") refreshStop(); };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") refreshStop(); }, STOP_REFRESH_MS);
+    return () => { window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
+  }, [businessId, Boolean(loadStop)]); // eslint-disable-line react-hooks/exhaustive-deps
+  function load() { setStopStale(false); setData({ status: "loading" }); fetchAll().then(setData); }
   useEffect(() => {
     let alive = true;
     fetchAll().then((d) => { if (alive) setData(d); });
@@ -132,6 +160,8 @@ export default function PaymentsPanel({ api, businessId, cardReturned = false, l
           : apOn ? <>Your plan renews on <strong>{renews}</strong>. We'll charge {which ? <>your <strong>{which}</strong></> : "the card you saved with Stripe"}.</>
           : offView.kind === "passed" || offView.kind === "pastdue" ? offView.text
           : <>Your plan renews on <strong>{renews}</strong>.{offView.text && <> {offView.text}</>}</>}</p>
+        {stopStale && <p className="zpay-alert zpay-stale" role="status"><Icon name="history" size="sm" /> We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date.
+          {" "}<button type="button" className="ba-link" disabled={stopBusy} onClick={refreshStop}>{stopBusy ? "Checking…" : "Check again"}</button></p>}
         <div className="zpay-autopay">
           <div className="zpay-autopay-text">
             <strong id="zpay-autopay-label">Auto pay</strong>

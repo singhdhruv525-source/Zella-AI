@@ -393,3 +393,25 @@ test("paused alert: a next step in every state an owner reaches while payments a
     }
   }
 });
+
+// CodeAnt round 5 on #702 (PaymentsPanel.jsx:38): the server's stop is read again while the panel is open (focus, a
+// visible tab every minute, after an Auto pay change). A read that fails keeps the last answer and marks it stale; it
+// never turns "paused" into "not paused" (UX-1, NN-6).
+test("payment stop refresh: a new answer replaces the old; a failed read keeps the last answer, marked stale", async () => {
+  const { refreshedStop } = await import("../src/billing/payState.js");
+  const paused = { paused: true, since: "2026-11-30T00:00:00Z", reason: "renewal_unpaid" }, clear = { paused: false, since: null, reason: null };
+  assert.deepEqual(refreshedStop(clear, paused), { stop: paused, stale: false }, "the renewal passed unpaid while the panel was open");
+  assert.deepEqual(refreshedStop(paused, clear), { stop: clear, stale: false }, "paid in another tab");
+  assert.deepEqual(refreshedStop(paused, null), { stop: paused, stale: true }, "a failed read keeps paused");
+  assert.deepEqual(refreshedStop(null, null), { stop: null, stale: false }, "never known stays not known, nothing claimed");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/billing/PaymentsPanel.jsx", import.meta.url), "utf8");
+  assert.match(src, /addEventListener\("visibilitychange", onVisible\)/);
+  assert.match(src, /addEventListener\("focus", onVisible\)/);
+  assert.match(src, /setInterval\(\(\) => \{ if \(document\.visibilityState === "visible"\) refreshStop\(\); \}, STOP_REFRESH_MS\)/);
+  assert.match(src, /const STOP_REFRESH_MS = 60_000;/);
+  assert.match(src, /finally \{ setApBusy\(false\); refreshStop\(\); \}/, "after an Auto pay change, the stop is read again");
+  // the UX writer's words (5 Dec 2026, item 13): stale data carries a warning (UX-1)
+  assert.ok(src.includes("We couldn't check just now whether your AI receptionist and automations are paused, so this may be out of date."));
+  assert.match(src, /\{stopBusy \? "Checking…" : "Check again"\}/);
+});

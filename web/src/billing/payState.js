@@ -85,6 +85,14 @@ export function pastDueLead({ periodEnd, now }) {
   return end <= now ? "was" : "renews";
 }
 
+// One more read of the server's payment stop while the panel is open (CodeAnt round 5 on #702): an answer replaces the
+// last one; a failed read (null) keeps the last answer and marks it stale, never "not paused" (UX-1, NN-6). Never known
+// stays not known.
+export function refreshedStop(prev, next) {
+  if (next && typeof next === "object") return { stop: next, stale: false };
+  return { stop: prev ?? null, stale: Boolean(prev) };
+}
+
 // The Billing overview's "Next payment" line (review round 3): with Auto pay unknown (its lookup failed) only the amount
 // and the date, never "off" or a deadline. With Auto pay off the deadline is the renewal date, already said in the lead
 // (the date once, UX writer, 5 Dec 2026). pastDue (the server's subscription status, never the browser's date): the
