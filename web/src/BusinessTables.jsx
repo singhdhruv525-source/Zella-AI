@@ -72,9 +72,11 @@ async function loadBoard(workspace, date, period) {
   return { ...data, today };
 }
 
-export function TablesPage({ workspace, refreshKey, onNotice, onBook }) {
+// stopped: the failed payment stop is enforced (R12e), so the database refuses members' writes (R12b) and every write
+// control here is hidden, as the shell's are; the banner says why (UX-3).
+export function TablesPage({ workspace, stopped = false, refreshKey, onNotice, onBook }) {
   const tz = workspace.timezone;
-  const canEdit = EDIT_ROLES.includes(workspace.role);
+  const canEdit = EDIT_ROLES.includes(workspace.role) && !stopped;
   const [date, setDate] = useState(() => todayIn(tz));
   const [serviceKey, setServiceKey] = useState("all");
   const [section, setSection] = useState("all");

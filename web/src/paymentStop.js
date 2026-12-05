@@ -20,14 +20,15 @@ export async function loadPaymentStop(client, businessId) {
 // on, D-125; nothing is shown while it is off). Owners get Pay now, which opens Billing and subscription, Invoices and
 // payments (the existing pay path). Admins get the same words and are told an owner pays: the pay page is the owner's
 // (TEN-9; main session, 5 Dec 2026). Managers, staff and viewers get a short notice with no money details (TEN-9).
-const LOOK_ONLY = "You can still look at everything, but nothing can be added or changed until then.";
+// the reason a write control is hidden, in the banner and on the pages that hide them (Calendar, Tables)
+export const PAYMENT_STOP_READ_ONLY = "You can still look at everything, but nothing can be added or changed until then.";
 export function paymentStopBanner(role, stop) {
   if (!stop?.paused) return null;
   if (role === "owner" || role === "admin") {
     return {
       kicker: "Action needed",
       title: "Your plan payment failed. Calls are being forwarded to your own phone.",
-      body: `Your AI receptionist has stopped answering and automations are paused until the payment is made. ${LOOK_ONLY}`
+      body: `Your AI receptionist has stopped answering and automations are paused until the payment is made. ${PAYMENT_STOP_READ_ONLY}`
         + (role === "admin" ? " An owner can pay on the Billing page." : ""),
       action: role === "owner" ? "Pay now" : null,
       page: role === "owner" ? "settings/billing/invoices" : null,
@@ -36,7 +37,7 @@ export function paymentStopBanner(role, stop) {
   return {
     kicker: "Service paused",
     title: "Calls are being forwarded to the business's own phone.",
-    body: `The AI receptionist and automations are paused until the Zella Voice plan is paid. ${LOOK_ONLY}`,
+    body: `The AI receptionist and automations are paused until the Zella Voice plan is paid. ${PAYMENT_STOP_READ_ONLY}`,
     action: null,
     page: null,
   };
