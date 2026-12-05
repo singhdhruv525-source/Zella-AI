@@ -64,7 +64,7 @@ Order: R1, R2, R3, then R12, then R4 to R8 and R10 (independent of each other ex
 | Q4, owner role from the admin page | **D-115:** role changes cover admin, manager, staff and viewer only; owner changes wait for ownership transfer (G4). |
 | Q5, overlapping closed days in the business app | **D-117:** overlapping closed periods are refused everywhere, on the admin page and in the business app, by one shared database rule. |
 | Q6, admin plan change | **D-116:** included as its own small pull request (R11), to the 4 Dec catalog-plan decision, built after #227 merges, reusing its options read. |
-| R12 questions | **D-123:** stop at once (one check). **D-76:** forward callers to the business's own number. **D-124:** refuse members' writes to every business data table, with the exceptions above. **D-125:** behind `payment_stop_live`, off, dry run while off, two-owner approval to turn on. |
+| R12 questions | **D-123:** stop at once (one check). **D-76:** forward callers to the business's own number. **D-124:** refuse members' writes to every business data table, with the exceptions above. **D-125:** behind `payment_stop_live`, off, dry run while off, two-owner approval to turn on. **D-126:** a fallback (forwarding) number is mandatory when a business is created; nothing new is built for a missing number: the gate keeps ending the call politely and raises a platform alert. |
 
 Also: R1 is #401, R2 #602, R3 #603, R4 #607.
 
@@ -87,9 +87,17 @@ R12 is split into small parts, each its own pull request, in this order:
 |---|---|---|---|
 | R12a. The switch, the check and the dry run | `payment_stop_live` in the live switch list (off; two owners to turn on, one to turn off, D-125); `zella_payment_stop(business)` (one check, D-123: the business's current plan subscription is `past_due`, or paused for non-payment; paying the current invoice ends it); `payment_stop_events` (server only, one row per business, stop and would-stop, with time and reason) written as a dry run while the switch is off | new SQL only | `zella_live_switches.sql` (built, not applied): the catalog row is added through its table, no function changed |
 | R12b. Members' writes refused | A write guard on every business data table the app writes (D-124), generated from one list in the migration, each table checked by a test; refuses `PAYMENT_REQUIRED` only while the switch is on; never refuses opt-outs and consent, billing and paying, sign-in, two-step setup or the person's own profile, the AI receptionist, webhooks, workers or Zella Voice admins | new SQL; the CRM's error words for `PAYMENT_REQUIRED` (functional only) | none replaced |
-| R12c. Calls forwarded | `zella_call_gate` stops a stopped business's calls while the switch is on, forwarded to its own number (D-76), whatever `usage_enforcement.calls` says; while off, records the would-stop | replaces `zella_call_gate` (production's `zella_call_limits.sql` version) | `zella_money_dates.sql` (built, not applied) also replaces it: whichever is applied second must be rebuilt against the other (owner's order needed) |
+| R12c. Calls forwarded | `zella_call_gate` stops a stopped business's calls while the switch is on, forwarded to its own number (D-76), whatever `usage_enforcement.calls` says; while off, records the would-stop | replaces `zella_call_gate` (production's `zella_call_limits.sql` version) | `zella_money_dates.sql` (built, not applied) also replaces it: R12c is applied first and money_dates, when rebuilt, accepts R12c's version (order below) |
 | R12d. Automations stopped | Texts, emails, callbacks and follow-up calls for a stopped business are skipped with the reason `payment_stopped` (`AUT-4`), never dropped | the five functions `zella_live_switches.sql` already changes for "message only" | built on `zella_live_switches.sql` and `zella_contact_window.sql` (combined, in progress): R12d waits for that combined pull request |
 | R12e. The alert, the notification and the pay path | A banner in the app and the CRM ("Calls aren't being answered because a payment failed. Pay now.") with the link to pay, one notification to owners and admins when the stop starts, read only state on screens that write | web (CRM: functional and truthful only, conduct 16), `staff_notifications` | none |
 
-Open for the owner before R12c: when a stopped business has **no number to forward to**, today's gate ends the call
-politely. Keep that, or answer with one fixed line and end?
+Decided (D-126, owner, 5 Dec 2026): a fallback (forwarding) number is mandatory when a business is created, so a
+stopped business always has a number to forward to. No new caller-facing behavior is built for a missing number. If it
+is missing anyway, R12c keeps the gate's safe behavior (it ends the call politely) and raises a platform alert. Check at
+build time (5 Dec 2026): the number is required by the edge function's Finish setup (`owner_invite.ts`) and shown in
+`zella_admin_setup_state`; no database constraint or creation function enforces it (reported to the main session).
+
+Apply order for `zella_call_gate` (engineering order from the main session, 5 Dec 2026, not an owner decision): R12c
+is built and guarded against production's call gate only (`zella_call_limits.sql`, md5 `90a0a69e…`) and applied
+first. `sql/zella_money_dates.sql` is blocked and must be rebuilt anyway (owner, 4 Dec 2026); when it is rebuilt it must
+accept R12c's call gate version and keep the payment stop.

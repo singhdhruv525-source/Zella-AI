@@ -644,7 +644,9 @@ most often needed:
   forwarded to the business's own number (D-76 decided); members' writes to every business data table are refused,
   while opt-outs and consent, paying and billing, sign-in, two-step setup and the person's own profile stay allowed
   (D-124); all of it behind the live switch `payment_stop_live`, off by default, recording a dry run only while off,
-  turned on with the two-owner approval (D-125).
+  turned on with the two-owner approval (D-125). **D-126:** a fallback (forwarding) number is mandatory when a
+  business is created, so a stopped business always has one; no new caller-facing behavior for a missing number; if it
+  is missing anyway, the call gate keeps ending the call politely and raises a platform alert (R12c).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
