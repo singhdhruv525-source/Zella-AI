@@ -117,7 +117,7 @@ export function requestView(r, { paymentsLive = null } = {}) {
   const v = { id: r.id, what: extraName(r.name), price: `${usdCents(r.price_cents)} a month`, label: "Status not known", tone: "neutral", next: "" };
   const set = (label, tone, next) => Object.assign(v, { label, tone, next });
   switch (r.status) {
-    case "requested": return set("Waiting for the owner or partner", "warning", "The owner or the partner approves or declines it. Nothing is charged.");
+    case "requested": return set("Waiting for either Zella Voice owner", "warning", "Either Zella Voice owner approves or declines it. Nothing is charged.");
     case "approved":
       if (r.location_id) return set("Added", "success", "Paid. On every monthly bill. The location goes live after its own checks.");
       if (paymentsLive === false) return set("Not added: payments are off", "neutral", "The approval was recorded as a dry run. Nothing is added or charged.");
@@ -132,8 +132,8 @@ export function requestView(r, { paymentsLive = null } = {}) {
 
 // One row of zella_extra_lines_requested (answered to the owner and the partner only, status requested).
 export function numberRequestView(x) {
-  return { id: x.line_id, what: x.what ?? "Extra number", price: `${usdCents(x.price_cents)} a month`, label: "Waiting for the owner or partner", tone: "warning",
-    next: "The owner or the partner approves or declines it. Nothing is charged." };
+  return { id: x.line_id, what: x.what ?? "Extra number", price: `${usdCents(x.price_cents)} a month`, label: "Waiting for either Zella Voice owner", tone: "warning",
+    next: "Either Zella Voice owner approves or declines it. Nothing is charged." };
 }
 
 // The server's own answer decides (AA1): can_decide, or for the approvers' numbers list, not their own request.
@@ -146,7 +146,7 @@ export function whoMayAct(item) {
   if (canDecide(item)) return "";
   if (item?.own_request === true || item?.mine === true) return "You asked for this, so the other approver decides.";
   if (item?.status && item.status !== "requested") return "";
-  return "Only the owner or the partner decides this.";
+  return "Only a Zella Voice owner decides this.";
 }
 
 // An invoice's documents: Stripe's PDF and Stripe's invoice page (MA4: Stripe's PDF for invoices); our receipt or
@@ -179,7 +179,7 @@ export function refusalWords(code) {
 // The owner's or the partner's approve or decline refused by the server, in words. null for anything else.
 const DECISION_REFUSED = {
   OWN_REQUEST: "You asked for this, so the other approver decides.",
-  APPROVER_REQUIRED: "Only the owner or the partner decides this, with two step sign in.",
+  APPROVER_REQUIRED: "Only a Zella Voice owner decides this, with two step sign in.",
   NOT_REQUESTED: "It was already decided. Reload to see where it is.",
   REQUEST_EXPIRED: "The request expired before a decision.",
   LOCATION_LIMIT_REACHED: "The plan allows no more locations.",
@@ -213,7 +213,7 @@ export function adminRequestView(r, zone = null) {
   const set = (label, tone, next) => Object.assign(v, { label, tone, next });
   const why = adminReasonWords(r.reason_code);
   switch (r.state) {
-    case "requested": return set("Waiting for the owner or partner", "warning", "The owner or the partner approves or declines it. Nothing is charged.");
+    case "requested": return set("Waiting for either Zella Voice owner", "warning", "Either Zella Voice owner approves or declines it. Nothing is charged.");
     case "waiting_for_confirm": return set("Waiting for the business owner to confirm", "info", "The business owner confirms Stripe's exact amount in Billing settings. Nothing is charged until then.");
     case "waiting_for_payment": return set("Waiting for payment", "info", `Added only when its invoice is paid.${payBy ? ` Not paid by ${payBy}, nothing is added.` : ""}`);
     case "failed": return set("Payment failed", "danger", `${why || "The payment failed."} Nothing was added.`);

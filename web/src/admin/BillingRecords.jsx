@@ -3,6 +3,7 @@ import { DISPUTE_STATUS, INVOICE_STATUS, REFUND_KIND, REFUND_STATUS, usd } from 
 import { NOT_BUILT, invoiceDocuments } from "../lib/extraLines.js";
 import { PaymentsExtras } from "../business/BillingExtras";
 import { DataTable, ErrorNote, Filters, Panel, Pill, Select, Tabs, can, rpc, useLoad, when } from "./adminOps";
+import { isPlatformOwner } from "../lib/platformOwner.js";
 
 // Admin > Plans & subscriptions: what Stripe charged and refunded, as Zella Voice recorded it from verified Stripe
 // events (docs/PAYMENTS_ARCHITECTURE.md §6.7, §6.8, §6.11). Read only, except the Zella Voice owner's refund decision,
@@ -46,7 +47,7 @@ export function Invoices({ onOpenBusiness, businessId = null }) {
 
 function Refunds({ me }) {
   // only the Zella Voice owner with billing.manage decides (the server checks the same); while unknown: read only
-  const mayDecide = me?.role === "zella_owner" && can(me, "billing.manage");
+  const mayDecide = isPlatformOwner(me) && can(me, "billing.manage");
   const [st, setSt] = useState("requested");
   const [deciding, setDeciding] = useState(null);
   const [reason, setReason] = useState("");
@@ -74,7 +75,7 @@ function Refunds({ me }) {
         ]} />
       {mayDecide && deciding && (
         <div className="wiz-section op-gap" role="group" aria-label="Refund decision">
-          <p><strong>{deciding.business_name}</strong>: {REFUND_KIND[deciding.kind] ?? deciding.kind}, {usd(deciding.amount_minor)}. Only the Zella Voice owner can decide; the rules are checked again.</p>
+          <p><strong>{deciding.business_name}</strong>: {REFUND_KIND[deciding.kind] ?? deciding.kind}, {usd(deciding.amount_minor)}. Only a Zella Voice owner can decide; the rules are checked again.</p>
           <label className="owner-field wiz-field-full"><span>Reason (kept in the audit log)</span>
             <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></label>
           {err && <div className="owner-form-error" role="alert">{err}</div>}
