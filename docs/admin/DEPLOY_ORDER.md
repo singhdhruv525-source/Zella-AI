@@ -596,9 +596,11 @@ its own, with a backup before and proof after (`NN-4`, `DEC-1`):
     limit 100;
    ```
 2. Apply `sql/zella_tenant_writer_links.sql` (read committed; it takes the schema change lock), outside busy hours.
-   Writes to the six tables wait for its whole transaction. Each new unique key `(business_id, id)` builds an index
-   while its table is locked against writes: `calls`, `customers` and `appointments` are live tables (the call path and
-   booking wait), which takes longer the more rows there are; check `select count(*) from public.calls;` (and
+   It locks the six tables and their parents against writes (never reads) for its whole transaction, taking the
+   locks together without waiting; if a table stays busy for 10 seconds it stops with `LOCK_BUSY` and changes nothing
+   (run it again later). Each parent gets a unique index on `(business_id, id)` (an index, not a constraint, so reads
+   on the call and booking paths never wait); `calls`, `customers` and `appointments` are live tables, and their writes
+   wait while the index is built, longer the more rows there are: check `select count(*) from public.calls;` (and
    customers, appointments) read only first. Nothing is refused; writes only wait. Verify: `select count(*) from
    pg_constraint where convalidated and conname in ('knowledge_gaps_business_call_fkey',
    'knowledge_gaps_business_customer_fkey', 'knowledge_gaps_business_item_fkey', 'knowledge_items_business_gap_fkey',

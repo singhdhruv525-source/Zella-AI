@@ -35,10 +35,10 @@
 --      Each is added NOT VALID and validated in this same file, only after the pre-apply check finds no mismatched
 --      row. One index per key, <key name without _fkey>_idx (DB-15). Existing keys on the id alone stay (DB-6; the
 --      composite foreign key program, group G7, removes them later).
---   4. The parents get unique (business_id, id), <table>_business_id_id_key: calls, customers, appointments,
---      knowledge_items, knowledge_gaps, spam_incidents, calendar_connections. Added only when missing; another
---      tenant isolation file (sql/zella_callback_call_tenant_fk.sql) adds calls_business_id_id_key with the same
---      definition, and either may come first.
+--   4. The parents get a unique index on (business_id, id), <table>_business_id_id_key (an index, not a constraint,
+--      so reads are never blocked): calls, customers, appointments, knowledge_items, knowledge_gaps, spam_incidents,
+--      calendar_connections. Added only when missing; sql/zella_callback_call_tenant_fk.sql adds
+--      calls_business_id_id_key with the same definition, and either may come first.
 --   F-16: the audit proposed clearing gap_id on a member's insert. zella_answer_knowledge_gap inserts the item with
 --   the signed in user's id set, so the knowledge guard cannot tell it from a member's own insert and would clear its
 --   gap_id too. The same business check closes the finding instead (tenant isolation specialist, 5 Dec 2026).
@@ -47,8 +47,9 @@
 -- PRE-APPLY CHECK (DB-5): counts, per link, rows naming a record of another business and rows naming a record that
 -- does not exist. If any exist, this file stops with REVIEW_NEEDED and changes nothing; it never rewrites customer
 -- data. The same query, read only, is in docs/admin/DEPLOY_ORDER.md ("Server writer links, part 1").
--- LOCKS: the six child tables are locked against writes (share row exclusive) for this transaction, and each parent
--- against writes while its unique index is built. Writes wait; nothing is refused.
+-- LOCKS: the six child tables and their parents (calls, customers, appointments, knowledge tables, spam incidents,
+-- calendar connections) are locked against writes (share row exclusive, never reads) for this transaction, taken
+-- together with NOWAIT; if they stay busy for 10 seconds the file stops with LOCK_BUSY and changes nothing.
 -- VERSION GUARD (DB-3): zella_tenant_link_guard is production's or this file's; the two triggers re-created are
 -- production's or this file's; every object this file adds is absent or exactly this file's.
 -- SAFE TO RUN TWICE (DB-2). WHO CAN DO WHAT AFTER: unchanged; a write naming another business's record is refused.
@@ -127,8 +128,8 @@ begin
     if to_regclass('public.' || r.child) is null or to_regclass('public.' || r.parent) is null then
       raise exception 'VERSION_MISMATCH: % or % is missing', r.child, r.parent;
     end if;
-    if exists (select 1 from pg_constraint where conname = r.parent || '_business_id_id_key' and conrelid = to_regclass('public.' || r.parent)
-                 and pg_get_constraintdef(oid) <> 'UNIQUE (business_id, id)')
+    if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = r.parent || '_business_id_id_key'
+                 and indexdef <> format('CREATE UNIQUE INDEX %s_business_id_id_key ON public.%s USING btree (business_id, id)', r.parent, r.parent))
        or exists (select 1 from pg_constraint where conname = r.fk and conrelid = to_regclass('public.' || r.child)
                  and pg_get_constraintdef(oid) <> format('FOREIGN KEY (business_id, %s) REFERENCES %s(business_id, id) ON DELETE %s', r.col, r.parent, r.on_delete))
        or exists (select 1 from pg_indexes where schemaname = 'public' and indexname = replace(r.fk, '_fkey', '_idx')
@@ -138,9 +139,27 @@ begin
   end loop;
 end $$;
 
--- the pre-apply check, with writes to the six tables held until this transaction ends so no row slips in after it
-lock table public.knowledge_gaps, public.knowledge_items, public.spam_list_entries, public.spam_incident_events,
-  public.blocked_times, public.callbacks in share row exclusive mode;
+-- the six tables and their parents locked against writes until this transaction ends, so no row slips in after the
+-- check; taken together without waiting while holding any of them (NOWAIT in a subtransaction, which lets go of a
+-- partial lock), as sql/zella_callback_call_tenant_fk.sql does. Reads are never blocked.
+do $$
+declare i integer := 0;
+begin
+  loop
+    begin
+      lock table public.knowledge_gaps, public.knowledge_items, public.spam_list_entries, public.spam_incident_events,
+        public.blocked_times, public.callbacks, public.calls, public.customers, public.appointments,
+        public.spam_incidents, public.calendar_connections in share row exclusive mode nowait;
+      exit;
+    exception when lock_not_available then
+      i := i + 1;
+      if i >= 100 then
+        raise exception 'LOCK_BUSY: a table this file changes stayed busy for 10 seconds. Nothing was changed; run this file again, outside busy hours.';
+      end if;
+      perform pg_sleep(0.1);
+    end;
+  end loop;
+end $$;
 do $$
 declare r record; v_other bigint; v_missing bigint; v_found text := '';
 begin
@@ -217,10 +236,10 @@ begin
       execute v_def;
     end if;
   end loop;
+  -- a unique index, not a unique constraint: adding a constraint would take an access exclusive lock and block reads
+  -- on the live call and booking paths; a foreign key can reference the index
   for r in select distinct parent from zt_writer_links loop
-    if not exists (select 1 from pg_constraint where conname = r.parent || '_business_id_id_key' and conrelid = to_regclass('public.' || r.parent)) then
-      execute format('alter table public.%I add constraint %I unique (business_id, id)', r.parent, r.parent || '_business_id_id_key');
-    end if;
+    execute format('create unique index if not exists %I on public.%I (business_id, id)', r.parent || '_business_id_id_key', r.parent);
   end loop;
   for r in select * from zt_writer_links loop
     if not exists (select 1 from pg_constraint where conname = r.fk and conrelid = to_regclass('public.' || r.child)) then

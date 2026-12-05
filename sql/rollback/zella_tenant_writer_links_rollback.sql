@@ -1,8 +1,8 @@
 -- Exact rollback of sql/zella_tenant_writer_links.sql (DB-4, NN-10): restores production's zella_tenant_link_guard
 -- (the customer, staff and member kinds only) and production's zz_tenant_links triggers on blocked_times and callbacks;
 -- drops the zz_tenant_links triggers on knowledge_gaps, knowledge_items, spam_list_entries and spam_incident_events,
--- the eight composite foreign keys and their indexes, and each <table>_business_id_id_key the file added that no other
--- foreign key uses now (one another tenant isolation file shares, such as calls_business_id_id_key, stays while its
+-- the eight composite foreign keys and their indexes, and each unique index <table>_business_id_id_key the file added
+-- that no other foreign key uses now (one another tenant isolation file shares, such as calls_business_id_id_key, stays while its
 -- key needs it). No rows are changed. After it, the F-02, F-04, F-09, F-15 and F-16 gaps are back.
 -- Refuses (ROLLBACK_DRIFT) and changes nothing when one of them differs from what the file adds, or when a trigger
 -- added later uses a link kind only the file's guard knows. Safe to run twice. Run with sql/rollback/run.sh, with the
@@ -54,8 +54,8 @@ begin
     end if;
   end loop;
   for r in select * from zt_writer_links loop
-    if exists (select 1 from pg_constraint where conname = r.parent || '_business_id_id_key' and conrelid = to_regclass('public.' || r.parent)
-                 and pg_get_constraintdef(oid) <> 'UNIQUE (business_id, id)')
+    if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = r.parent || '_business_id_id_key'
+                 and indexdef <> format('CREATE UNIQUE INDEX %s_business_id_id_key ON public.%s USING btree (business_id, id)', r.parent, r.parent))
        or exists (select 1 from pg_constraint where conname = r.fk and conrelid = to_regclass('public.' || r.child)
                  and pg_get_constraintdef(oid) <> format('FOREIGN KEY (business_id, %s) REFERENCES %s(business_id, id) ON DELETE %s', r.col, r.parent, r.on_delete))
        or exists (select 1 from pg_indexes where schemaname = 'public' and indexname = replace(r.fk, '_fkey', '_idx')
@@ -81,10 +81,9 @@ begin
   end loop;
   -- a parent key goes only when no foreign key uses it now (another file's may)
   for r in select distinct parent from zt_writer_links loop
-    if exists (select 1 from pg_constraint where conname = r.parent || '_business_id_id_key' and conrelid = to_regclass('public.' || r.parent))
-       and not exists (select 1 from pg_constraint f join pg_constraint u on u.conindid = f.conindid
-                        where u.conname = r.parent || '_business_id_id_key' and u.conrelid = to_regclass('public.' || r.parent) and f.contype = 'f') then
-      execute format('alter table public.%I drop constraint %I', r.parent, r.parent || '_business_id_id_key');
+    if to_regclass('public.' || r.parent || '_business_id_id_key') is not null
+       and not exists (select 1 from pg_constraint f where f.contype = 'f' and f.conindid = to_regclass('public.' || r.parent || '_business_id_id_key')) then
+      execute format('drop index public.%I', r.parent || '_business_id_id_key');
     end if;
   end loop;
   for r in select * from zt_writer_triggers where child not in ('blocked_times', 'callbacks') loop

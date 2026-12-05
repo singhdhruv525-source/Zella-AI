@@ -94,11 +94,22 @@ d=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
 
 # ---- a parent key another file's foreign key uses (sql/zella_callback_call_tenant_fk.sql adds calls_business_id_id_key) stays
 build
-"${P[@]}" -c "alter table public.calls add constraint calls_business_id_id_key unique (business_id, id);
+"${P[@]}" -c "create unique index calls_business_id_id_key on public.calls (business_id, id);
   alter table public.callbacks add constraint zt3_probe_call_fkey foreign key (business_id, call_id) references public.calls (business_id, id) on delete set null (call_id)" > /dev/null
 shared=$(fp)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && out=$(suite) && echo "$out" | grep -q '^PASS G3' && rollback > /dev/null 2>&1 && [ "$(fp)" = "$shared" ] \
   && ok "with another file's calls key and foreign key in place: applies, passes, and the rollback keeps that key" || bad "shared calls key: $(echo "$out" | grep -m1 ERROR)"
+
+# ---- a busy table: the file waits at most 10 seconds for its locks, never holding one while it waits (LOCK_BUSY)
+build
+psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qc "begin; lock table public.calls in share row exclusive mode; select pg_sleep(30); commit" > /dev/null 2>&1 &
+holder=$!
+for i in $(seq 1 50); do [ -n "$("${P[@]}" -c "select 1 from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'calls' and l.mode = 'ShareRowExclusiveLock' and l.granted")" ] && break; sleep 0.1; done
+out=$("${P[@]}" -f "$F" 2>&1); code=$?
+kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+"${P[@]}" -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()" > /dev/null
+[ $code -ne 0 ] && [ "$(echo "$out" | err)" = LOCK_BUSY ] && [ "$(fp)" = "$before" ] \
+  && ok "while calls is busy the migration stops with LOCK_BUSY after 10 seconds and changes nothing" || bad "busy table: code $code, $(echo "$out" | grep -m1 ERROR)"
 
 # ---- read committed and the schema change lock
 build
