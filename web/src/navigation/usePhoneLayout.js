@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { PHONE_QUERY } from "./phoneTabs.js";
 import { keyboardOpen, pullDistance, pullReleaseRefreshes } from "./phoneHelpers.js";
 
@@ -22,6 +22,12 @@ const REDUCED = mediaStore("(prefers-reduced-motion: reduce)");
 // True under 768 wide.
 export function usePhoneLayout() {
   return useSyncExternalStore(PHONE.subscribe, PHONE.get, () => false);
+}
+// True while a media query matches (for a layout that changes at another width than the phone layout's, such as the
+// call card's pinned Call back under 640 wide).
+export function useMatchMedia(query) {
+  const store = useMemo(() => mediaStore(query), [query]);
+  return useSyncExternalStore(store.subscribe, store.get, () => false);
 }
 export function useReducedMotion() {
   return useSyncExternalStore(REDUCED.subscribe, REDUCED.get, () => false);

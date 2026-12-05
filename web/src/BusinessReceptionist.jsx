@@ -6,7 +6,7 @@ import { Empty, Notice, friendly, orThrow, useLoad } from "./BusinessShared";
 import { PhoneField } from "./formFields";
 import { formatDay, formatTime } from "./businessTime";
 import { useEmergencyPolicy } from "./useEmergencyPolicy.js";
-import { handoverEmergencyNote } from "./emergencyPolicy.js";
+import { emergencyCheckNotice, handoverEmergencyNote } from "./emergencyPolicy.js";
 
 const SETTINGS_DIDNT_LOAD = "Your AI receptionist's settings didn't load. Try again.";
 
@@ -65,6 +65,13 @@ function Editor({ agent, base, onSaved }) {
   // how the server handles emergencies (UX-1): "always" once sql/zella_tool_policy_shared.sql is applied, "setting"
   // before (or after its rollback), "unknown" when it couldn't be asked, null while asking
   const [emergencyPolicy, recheckEmergencyPolicy] = useEmergencyPolicy();
+  // Try again on the notice below asks the server again (UX-1): checking while it waits, then its answer
+  const [policyRetry, setPolicyRetry] = useState({ checking: false, tries: 0 });
+  const checkNotice = emergencyCheckNotice(emergencyPolicy, policyRetry);
+  async function retryEmergencyPolicy() {
+    setPolicyRetry((r) => ({ checking: true, tries: r.tries + 1 }));
+    try { await recheckEmergencyPolicy(); } finally { setPolicyRetry((r) => ({ ...r, checking: false })); }
+  }
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e });
 
   async function saveAndCheck(event) {
@@ -148,7 +155,12 @@ function Editor({ agent, base, onSaved }) {
           )}
           {/* AI-4 (owner, 4 Dec 2026): said only when the server says so (zella_emergencies_always_on) */}
           {emergencyPolicy === "always" && <p className="ba-muted full">Emergencies are always treated as urgent: the call is flagged and the owners are alerted at once.</p>}
-          {emergencyPolicy === "unknown" && <p className="ba-muted full">How emergencies are handled couldn't be checked right now, so that setting isn't shown. Try again later.</p>}
+          {checkNotice && (
+            <div className="ba-banner full ba-check-notice" role="status" aria-live="polite">
+              <span><strong>{checkNotice.title}.</strong> {checkNotice.text}</span>
+              <button type="button" className="ba-btn sm" onClick={retryEmergencyPolicy} disabled={checkNotice.busy} aria-busy={checkNotice.busy || undefined}>{checkNotice.button}</button>
+            </div>
+          )}
           {emergencyPolicy === null && <p className="ba-muted full">Checking how emergencies are handled…</p>}
           {form.transfer_enabled && (
             <fieldset className="ba-fieldset full">
