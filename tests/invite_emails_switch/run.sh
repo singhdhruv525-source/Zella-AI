@@ -122,6 +122,19 @@ R1=$(row "$EXP"); H1=$(allhits)
 [ "$(SR "${U}8" "$EXP")" = TOO_MANY_EMAILS ] && [ "$(q "select hits from public.rate_limits where key = 'invite-email:invitation:$EXP:60'")" = 1 ] \
   && ok "D-199: a refused limit changes and counts nothing (the whole step rolls back)" || bad "limit refusal: $(SR "${U}8" "$EXP")"
 q "delete from public.rate_limits where key like 'invite-email:invitation:$EXP:%'" > /dev/null
+# CodeAnt on #704 (P2): with zella_date_cosmetics.sql applied, the day limit is the business's own day
+# (zella_rate_limit_day); the server step uses it when it is there, as that version of zella_resend_invitation does.
+# A stand-in records its calls here.
+q "create table public.zr_day (key text, max integer, business uuid);
+   create function public.zella_rate_limit_day(p_key text, p_max integer, p_business uuid) returns boolean language sql
+     as \$\$ insert into public.zr_day values (p_key, p_max, p_business) returning true \$\$" > /dev/null
+q "update public.business_invitations set status = 'failed' where id = '$EXP'" > /dev/null
+DH=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key = 'invite:business:$A:d'")
+[ "$(SR "${U}8" "$EXP")" = ok ] && [ "$(q "select count(*) from public.zr_day where key = 'invite:business:$A:d' and max = 60 and business = '$A'")" = 1 ] \
+  && [ "$(q "select coalesce(sum(hits), 0) from public.rate_limits where key = 'invite:business:$A:d'")" = "$DH" ] \
+  && ok "the day limit follows the business's own day (zella_rate_limit_day) when date cosmetics is applied" || bad "day limit: $(q "select count(*) from public.zr_day")"
+q "drop function public.zella_rate_limit_day(text, integer, uuid); drop table public.zr_day;
+   delete from public.rate_limits where key like 'invite-email:invitation:$EXP:%'" > /dev/null
 RON=$(row "$EXP")
 B4=$(dry "$INV")
 [ "$(gate "$INV" "'${U}1'" " ->> 'live'")" = true ] && [ "$(dry "$INV")" = "$B4" ] && ok "while on the answer is live and nothing is recorded" || bad "on answer"
