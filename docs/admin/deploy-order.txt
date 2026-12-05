@@ -145,4 +145,6 @@ zella_onboarding_pack_90_days
 zella_staff_sms_dry_run
 zella_partner_equal_owner
 zella_partner_equal_owner_pending
+# merged to main 5 Dec 2026 (#256): it needs only production's receiver
+zella_inbound_email_sender
 zella_money_dates
