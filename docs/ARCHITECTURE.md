@@ -2477,7 +2477,10 @@ moment, for a Stripe subscription with automatic payment off (`collection_method
 `current_period_end` has passed: only a paid plan bill moves the period, so this is the new bill being unpaid. Paying
 moves the period and ends the stop at once (D-136). Automatic payment on stops only when the charge fails (D-142). The
 notice says the bill is unpaid, never that a payment failed, and `zella_payment_stop_state` gives the reason to the
-banner. The 7-day early bill (D-138, G-03) extends this check when it is built.
+banner. If Stripe later marks that unpaid renewal bill past due, it is the same stop (reason `renewal_unpaid`, since the
+renewal moment), so there is no second notice and never "payment failed"; a bill past due inside the period stays
+`past_due`. The notice job skips rows the check rejects (cancelling at period end), so they can't fill its batch. The
+7-day early bill (D-138, G-03) extends this check when it is built.
 
 **Calls forwarded only when they are (D-76, D-126, G-37; `sql/zella_payment_stop_fallback.sql`, built, not applied).**
 `zella_payment_stop_state` also answers `has_fallback_number` while paused: true when the call gate

@@ -593,7 +593,8 @@ most often needed:
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
   renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
-  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. G-03 (the 7-day early
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Stripe later marking
+  the unpaid renewal past due keeps the same stop (no second notice). G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **G-37, calls forwarded only when they are (D-76, D-126; built, not applied):** `sql/zella_payment_stop_fallback.sql`
   adds `has_fallback_number` to `zella_payment_stop_state` (true only when `zella_call_gate` forwards the calls; false

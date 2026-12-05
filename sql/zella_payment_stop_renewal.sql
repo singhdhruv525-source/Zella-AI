@@ -11,6 +11,9 @@
 --      and the renewal grant, sql/zella_stripe_checkout.sql and sql/zella_stripe_renewals.sql), so the renewal moment
 --      passing means the new plan bill is unpaid, whenever Stripe's invoice events arrive. Paying moves the period and
 --      ends the stop at once. Automatic payment on is unchanged: it stops only when the charge fails (past_due, D-142).
+--      When Stripe later marks that unpaid renewal bill past due (past_due or paused_nonpayment), it is the same stop:
+--      reason renewal_unpaid, since the renewal moment, so no second notice says a payment failed (NN-11). A bill past
+--      due inside the period (the renewal moment not reached) stays past_due.
 --      A trial, a dispute (suspended_dispute), a non-Stripe subscription or a mode Stripe hasn't reported (Checkout
 --      charges automatically) is not stopped by this rule. The 7-day early bill (D-138, G-03) is not built yet: when it
 --      is, its file extends this check so a business whose early bill for the next period is paid is not stopped in
@@ -19,7 +22,8 @@
 --   3. zella_payment_stop_notify_due (R12e's version, archived first): also looks at Stripe subscriptions with
 --      automatic payment off whose renewal moment passed (the one check still decides), keyed on that moment, and
 --      the words say the plan bill is unpaid and service stopped on the renewal date, never that a payment failed
---      (NN-11). subscriptions_payment_stop_renewal_idx is the index it reads (DB-15).
+--      (NN-11). It reads each start the way the one check gives it and skips rows the check rejects (cancelling at
+--      period end), so they can't fill its batch. subscriptions_payment_stop_renewal_idx is the index it reads (DB-15).
 --   4. zella_payment_stop_state (R12d's version, archived first) also answers the reason (renewal_unpaid, past_due or
 --      paused_nonpayment) while paused, so the banner can say the right words (G-05 screens).
 -- Who can do what after it: unchanged. zella_payment_stop and the job are server only (SEC-7); zella_payment_stop_state
@@ -42,8 +46,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 do $$
 declare s text; d text;
   known constant jsonb := '{
-    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "813673f0127900cc9b20cf873ac65c90"],
-    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "5104596d6c441451f5a4f575d1f42448"],
+    "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "669c501322c63aa7c7a9a495f0ec4693"],
+    "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "b5b60ebef9ca75f380451c7299e61814"],
     "public.zella_payment_stop_state(uuid)": ["eda0102fbb76c48652a04c45eae1f231", "5c18e5d16c84b5208e9823b8166c86a9"]
   }';
 begin
@@ -72,17 +76,20 @@ alter table public.payment_stop_events add constraint payment_stop_events_reason
 -- 1. the one check (D-123, D-137, D-142)
 create or replace function public.zella_payment_stop(p_business uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare s public.subscriptions; v_reason text; v_since timestamptz;
+declare s public.subscriptions; v_reason text; v_since timestamptz; v_renewal boolean;
 begin
   select * into s from public.subscriptions x where x.business_id = p_business;
-  if s.status in ('past_due', 'paused_nonpayment') then
-    v_reason := s.status; v_since := coalesce(s.past_due_since, s.status_changed_at);
   /* zella_payment_stop_renewal (D-137): automatic payment off and the renewal moment passed with the new plan bill
      unpaid; only a paid plan bill moves current_period_end. G-03 (the 7-day early bill, D-138) extends this so a paid
      early bill for the period starting at current_period_end is not stopped. */
-  elsif s.provider = 'stripe' and s.status in ('active', 'renewal_due') and s.metadata ->> 'collection_method' = 'send_invoice'
-        and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)
-        and s.current_period_end is not null and now() >= s.current_period_end then
+  v_renewal := coalesce(s.provider = 'stripe' and s.metadata ->> 'collection_method' = 'send_invoice'
+        and s.current_period_end is not null and now() >= s.current_period_end, false);
+  if s.status in ('past_due', 'paused_nonpayment') then
+    v_reason := s.status; v_since := coalesce(s.past_due_since, s.status_changed_at);
+    -- Stripe marking that unpaid renewal bill past due later is the same stop, so it keeps its reason and start (never
+    -- a second, "payment failed" notice, NN-11)
+    if v_renewal then v_reason := 'renewal_unpaid'; v_since := s.current_period_end; end if;
+  elsif v_renewal and s.status in ('active', 'renewal_due') and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false) then
     v_reason := 'renewal_unpaid'; v_since := s.current_period_end;
   end if;
   return jsonb_build_object(
@@ -105,11 +112,16 @@ declare
   v_live boolean := coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'payment_stop_live'), false);
 begin
   for r in select c.business_id from (
-             select s.business_id, coalesce(s.past_due_since, s.status_changed_at) as since from public.subscriptions s
+             -- the start as the one check gives it (an unpaid renewal with auto pay off keeps the renewal moment)
+             select s.business_id, case when s.provider = 'stripe' and s.metadata ->> 'collection_method' = 'send_invoice'
+                                             and s.current_period_end is not null and now() >= s.current_period_end
+                                        then s.current_period_end else coalesce(s.past_due_since, s.status_changed_at) end as since
+               from public.subscriptions s
               where s.status in ('past_due', 'paused_nonpayment')
              union all   -- zella_payment_stop_renewal: automatic payment off, the renewal moment passed (D-137)
              select s.business_id, s.current_period_end from public.subscriptions s
               where s.provider = 'stripe' and s.status in ('active', 'renewal_due') and (s.metadata ->> 'collection_method') = 'send_invoice'
+                and not coalesce((s.metadata ->> 'cancel_at_period_end')::boolean, false)   -- the check rejects these
                 and s.current_period_end <= now()) c
             where not exists (select 1 from public.payment_stop_notices x
                                where x.business_id = c.business_id and x.stop_since = c.since
