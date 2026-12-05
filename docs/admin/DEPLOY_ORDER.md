@@ -491,9 +491,9 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 ## Assigning a number is a database rule (#169 rebuild R4)
 
-1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`. Before applying, check that nothing else
-   moves numbers between businesses with a direct write (the trigger refuses it from then on): read only,
-   `select count(*) from audit_logs where action = 'telephony.number_transferred';` (expected 0). Approval needed (`NN-4`).
+1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`. From then on a direct write that changes a
+   number's business is refused; in the repository only `zella_number_move_complete` changes it (checked when this was
+   built). Approval needed (`NN-4`).
 2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 
