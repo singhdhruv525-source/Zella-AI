@@ -48,6 +48,15 @@ const FINALIZE_MESSAGES: Record<string, [number, string]> = {
   NOT_FOUND: [404, "Invitation not found"],
 };
 
+// a lookup or the email failed: recorded through the conditional fail, and said plainly
+async function sendFailed(deps: Deps, invitationId: string, e: unknown): Promise<Result> {
+  const message = e instanceof Error ? e.message : String(e);
+  try { await deps.fail(invitationId, message); } catch { /* still return the email failure */ }
+  return err(502, /rate limit|security purposes|too many/i.test(message)
+    ? "Too many emails were sent in a short time. Wait a minute and try again."
+    : "The invitation email could not be sent. Please try again.");
+}
+
 export async function sendInvitation(deps: Deps, callerId: string, invitationId: string): Promise<Result> {
   // Two step sign in comes first: everything after this runs with the service role, which the database's MFA rules
   // do not cover. An error checking it refuses (fails closed).
@@ -95,6 +104,19 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   try {
     target = await deps.findUser(email);
     if (target && (await deps.isActiveMember(invitation.business_id, target.id))) return err(409, "That person is already on your team.");
+  } catch (e) {
+    return await sendFailed(deps, invitation.id, e);
+  }
+  // CodeAnt on #704: the switch once more, right before the email is handed to Auth (the dispatch boundary). A switch
+  // turned off since the first check is honored: nothing is emailed and the invitation stays as it is. A switch turned
+  // off after this point can't recall an email Auth already has (as for texts, rulebook Part 12).
+  let last: { live?: unknown } | null = null;
+  try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; }
+  if (!last || typeof last.live !== "boolean") {
+    return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
+  }
+  if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
+  try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.
     const onlyInvited = Boolean(target && !target.email_confirmed_at && !target.last_sign_in_at);
@@ -105,11 +127,7 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       await deps.sendSignInLink(email);
     }
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    try { await deps.fail(invitation.id, message); } catch { /* still return the email failure */ }
-    return err(502, /rate limit|security purposes|too many/i.test(message)
-      ? "Too many emails were sent in a short time. Wait a minute and try again."
-      : "The invitation email could not be sent. Please try again.");
+    return await sendFailed(deps, invitation.id, e);
   }
 
   let outcome: string;

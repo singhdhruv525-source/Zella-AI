@@ -106,12 +106,19 @@ srv "select public.zella_live_switch_decide('${U}2', '$ID', true, 'ON', 'Partner
 [ "$(setting)" = true ] && ok "the second owner's approval turns it on" || bad "on: $(setting)"
 [ "$(resend "${U}8" "$EXP")" != INVITE_EMAILS_OFF ] && [ "$(q "select status || '/' || (expires_at > now() + interval '13 days') from public.business_invitations where id = '$EXP'")" = "pending/true" ] \
   && ok "while on, Send again reopens the invitation for 14 days as before" || bad "on resend: $(resend "${U}8" "$EXP") $(row "$EXP")"
+RON=$(row "$EXP")   # CodeAnt on #704 (P1): the Send again above ran while on; the switch is turned off below before its email
 B4=$(dry "$INV")
 [ "$(gate "$INV" "'${U}1'" " ->> 'live'")" = true ] && [ "$(dry "$INV")" = "$B4" ] && ok "while on the answer is live and nothing is recorded" || bad "on answer"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(setting)" = true ] && ok "a re-run never changes the owners' choice" || bad "re-run changed it"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fns)" = 1 ] && ok "rollback refuses while the switch is on" || bad "rollback while on"
 srv "select public.zella_live_switch_off('${U}1', '$K', null, 'OFF', 'Stop invitation emails')" > /dev/null
 [ "$(setting)" = false ] && ok "one owner turns it off alone" || bad "off: $(setting)"
+# ... so staff-invite's check (the gate, asked again right before Auth) holds the email, records the dry run, and the
+# invitation stays as that Send again left it (the press happened while emails were on; the page then says it was
+# saved, not emailed)
+D0=$(dry "$EXP")
+[ "$(gate "$EXP" "'${U}8'" " ->> 'live'")" = false ] && [ "$(row "$EXP")" = "$RON" ] && [ "$(dry "$EXP")" = $((D0 + 1)) ] \
+  && ok "switched off between Send again and its email: the email is held, the dry run recorded, nothing else changes" || bad "off between: $(row "$EXP") was $RON"
 ID2=$(srv "select public.zella_live_switch_request_on('${U}1', '$K', null, 'Ask again')")
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_REQUEST_WAITING* ]] && [ "$(fns)" = 1 ] && ok "rollback refuses while a request to turn it on waits" || bad "rollback request"
 srv "select public.zella_live_switch_cancel('${U}1', '$ID2')" > /dev/null
