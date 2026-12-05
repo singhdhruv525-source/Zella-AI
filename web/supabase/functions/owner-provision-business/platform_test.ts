@@ -87,3 +87,102 @@ Deno.test("documents queue: an optional business filter narrows the list and the
     assertEquals(out.totals.pending_review, 1);
   }
 });
+
+// Industry records editor saves (CodeRabbit PRs #225 and #250; PRV-3): a private field stays private, and a save based
+// on a copy someone else changed meanwhile is refused instead of overwriting it.
+Deno.test("industry record type saves keep private fields private and refuse a save over someone else's change", async () => {
+  const type = (key: string, fields: unknown[]) => ({ key, singular: "Item", plural: "Items", fields, statuses: [{ key: "open", label: "Open" }] });
+  const field = (key: string, flags = {}) => ({ key, label: "Detail", type: "text", ...flags });
+  const stamp = "2026-11-01T00:00:00.123456+00:00";
+  const stored = [type("items", [field("one", { sensitive: true }), field("two", { sensitive: true }), field("plain")])];
+  const run = async (mode: string, types: unknown[], extra: Record<string, unknown> = {}) => {
+    const copy = mode.includes("copy");
+    const row = { key: copy ? "other" : "test", match: copy ? [] : ["test"], config: { types: stored }, updated_at: stamp };
+    const writes: { config: { types: { fields: unknown[] }[] }; updated_at?: string }[] = [];
+    const filters: unknown[][] = [];
+    const admin = {
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { id: "industry", name: "Test", slug: "test" }, error: null }) }),
+          order: async () => ({ data: [row], error: null }),
+          like: async () => ({ data: mode === "copy, someone else made it" ? [{ key: "test", match: ["test"] }] : [], error: null }),
+          then: (resolve: (v: unknown) => unknown) => resolve({ data: table === "industries" ? [] : [row], error: null }),
+        }),
+        update: (values: typeof writes[number]) => {
+          const q = {
+            eq: (...a: unknown[]) => (filters.push(a), q),
+            select: async () => {
+              if (mode === "update, someone else saved") return { data: [], error: null };
+              if (mode === "update, database refuses") return { data: null, error: { message: "PRIVATE_FIELD_STAYS_PRIVATE" } };
+              writes.push(values); return { data: [{ key: row.key }], error: null };
+            },
+          };
+          return q;
+        },
+        insert: async (values: typeof writes[number]) => {
+          // two first saves at once picked the same free key: the second hits the primary key
+          if (mode === "copy, same key at once") return { error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+          writes.push(values); return { error: null };
+        },
+      }),
+    } as unknown as SupabaseClient;
+    const call = platformHandlers(admin, { industryId: "industry", types, ...extra }, kit).handlers.industry_records_save;
+    return { call, writes, filters };
+  };
+  // the editor sends the flag it has; an older editor sends none: either way the stored private fields stay private,
+  // and a new private field is kept
+  const sent = [type("items", [field("one"), field("two", { sensitive: false }), field("plain"), field("three", { sensitive: true })]),
+    type("other_items", [field("one")])];
+  const expected = [
+    ["one", "two"].map((k) => field(k, { sensitive: true })).concat([field("plain"), field("three", { sensitive: true })]),
+    [field("one")],
+  ];
+  for (const mode of ["update", "copy"]) {
+    const { call, writes, filters } = await run(mode, sent);
+    assertEquals((await call() as { created: boolean }).created, mode === "copy");
+    assertEquals(writes.length, 1);
+    assertEquals(writes[0].config.types.map((t) => t.fields), expected);
+    if (mode === "update") {
+      // written only over the copy this save read, with a newer time
+      assertEquals(filters, [["key", "test"], ["updated_at", stamp]]);
+      assertEquals(Date.parse(writes[0].updated_at!) > Date.parse(stamp), true);
+    }
+  }
+  // a flag that isn't true or false is refused before anything is written
+  {
+    const { call, writes } = await run("update", [type("items", [field("one", { sensitive: "yes" })])]);
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+  // someone else saved in between, or made the industry's own set first, or the database refused: 409, nothing written
+  for (const mode of ["update, someone else saved", "copy, someone else made it", "update, database refuses"]) {
+    const { call, writes } = await run(mode, sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // two first saves at once that pick the same key: the second is the same 409, never a 500 (CodeAnt, PR #264)
+  {
+    const { call, writes } = await run("copy, same key at once", sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // the editor sends the version it loaded: a page loaded before someone else's save is refused even though this save
+  // reads the newer row, and a page that loaded the general set is refused once the industry has its own set
+  // (CodeAnt, PR #264)
+  for (const [mode, updatedAt] of [["update", "2026-10-01T00:00:00+00:00"], ["update", null], ["copy", stamp]] as const) {
+    const { call, writes } = await run(mode, sent, { updatedAt });
+    assertEquals((await assertRejects(call, InputError)).status, 409, `${mode} ${updatedAt}`);
+    assertEquals(writes, []);
+  }
+  for (const [mode, updatedAt] of [["update", stamp], ["copy", null]] as const) {
+    const { call, writes } = await run(mode, sent, { updatedAt });
+    await call();
+    assertEquals(writes.length, 1, `${mode} ${updatedAt}`);
+  }
+  // a version that isn't a time or null is refused before anything is written
+  {
+    const { call, writes } = await run("update", sent, { updatedAt: 5 });
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+});
