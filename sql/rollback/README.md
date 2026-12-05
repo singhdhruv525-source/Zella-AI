@@ -154,6 +154,13 @@ happens or none of it does (`tests/rollback_runner/run.sh` checks every file has
   4. Leave a business whose later changes must be kept unrestored, and agree the next step with its owner.
 - `zella_batch3_pagination_rollback.sql`: roll the web app back first (the Batch 3 screens call these functions).
 - `industry_2026_11_04_rollback.sql`: needs the pre-deploy backups (see above).
+- `zella_partner_equal_owner_rollback.sql` (two equal owners, D-80): refuses while no active admin holds the owner role
+  (`ROLLBACK_NO_OWNER_ROLE`; with the owner's written approval, give one the owner role first) and while a purge run
+  approved by one owner waits to run (`ROLLBACK_ONE_APPROVAL_RUN`; run or cancel it first). **A known exception to an
+  exact restore:** if any `owner_change` request was ever made, its rows are kept (DB-4) and so are the widened
+  `platform_access_requests` constraints that allow them, because the earlier constraints can't hold those rows. The
+  earlier kinds are allowed exactly as before, the earlier functions never create an `owner_change` row, and none is
+  left waiting (`ROLLBACK_OPEN_OWNER_CHANGE`). A notice says when this happens. Every function, trigger and other constraint is restored exactly.
 
 Run a rollback in one of two ways:
 
