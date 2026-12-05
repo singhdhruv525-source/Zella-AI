@@ -448,17 +448,23 @@ customer erasure, and every erasure request, fails with a not-null violation and
    made after the customer existed, a ready export ends now (its download links stop) and an export being made drops its
    copies of the tables and starts again from the erased data. Both are audited, without personal data.
 
-Not erased by steps 5 to 7 (follow-ups for the owner):
+8. `sql/zella_erase_customer_unkeyed_copies.sql` (D-139 follow-up 3), right after step 7: rows with no customer key
+   that carry one of the customer's ids are redacted (staff alerts, notifications, event payloads and their workflow
+   runs, Meta events by the customer's sender id, usage problems by call, audit values; who did what and when stays).
+   Alerts and events not yet sent or processed are stopped. Adds `zella_erase_redact_json` (no grants).
+
+Not erased by steps 5 to 8 (follow-ups for the owner):
 
 - Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7, except the files already in the `business-exports` bucket. No clean up deletes that bucket's files, even after an export expires (true today for every export); it needs a small worker step, for the owner to approve.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
-- Not linked to the customer row by a key, so not cleared: `audit_logs.old_data` and `new_data`, `notifications` and `staff_notifications` text, `automation_events`, `meta_events` and `workflow_executions` payloads, `usage_processing_issues.detail`, and `reviews` (public reviews).
+- Rows with no customer key: handled by step 8 when they carry one of the customer's ids. Left, never guessed at: rows that carry only a number, email or words (for example an event with only the caller's number), Meta lead events (no sender id), `reviews` (public reviews), and the platform's own `platform_alerts` and `platform_emails`.
 - Other customers' rows that point to this customer: `customer_relationships.related_customer_id`, `customer_consents.given_by_customer_id`, `record_approvals.approver_customer_id`, and appointments of another customer on this customer's record. They are left as they are.
 - Kept on purpose, owner to confirm: `contact_consents` with its `evidence` (NN-8), and `spam_list_entries` (a blocked number stays blocked).
 - Question for counsel: whether a law needs the requester's name and contact kept on `data_rights_requests`. They are cleared now (D-139).
 
-Rollback: `sql/rollback/zella_erase_customer_export_copies_rollback.sql` first, then
+Rollback: `sql/rollback/zella_erase_customer_unkeyed_copies_rollback.sql` first, then
+`sql/rollback/zella_erase_customer_export_copies_rollback.sql`, then
 `sql/rollback/zella_erase_customer_call_metadata_rollback.sql`, then
 `sql/rollback/zella_erase_customer_everything_rollback.sql` (it restores step 4's version and drops
 `zella_erase_customer_records`), then `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` (it restores step 2's
