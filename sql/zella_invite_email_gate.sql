@@ -137,7 +137,8 @@ end $$;
 -- invitation limits (as zella_resend_invitation counted them) and staff-invite's email limits (p_send_limits, its
 -- SEND_LIMITS as [key, max, seconds]), then the re-dating. Any refusal changes and counts nothing (the counters roll
 -- back with it), so a Send again while emails are off changes nothing, even when they go off after the press (D-187).
--- Answers ok or a stable code (DB-12).
+-- Answers ok or a stable code (DB-12). p_actor must always be the verified signed in user (staff-invite passes its session's
+-- user id), never a value from a request body (TEN-4).
 create or replace function public.zella_staff_invite_resend(p_invitation uuid, p_actor uuid, p_send_limits jsonb)
 returns text language plpgsql security definer set search_path = public as $$
 declare i public.business_invitations; v_role text; l jsonb;
