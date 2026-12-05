@@ -668,6 +668,19 @@ most often needed:
 - **D-91, who assigns work (owner, 4 Dec 2026):** staff can never assign or claim any record or job, ordinary or
   private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to
   them (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91, §23.1f, §27 permission matrix).
+- **D-92, export download link (owner, 4 Dec 2026):** the export email gives the business owner a one-click download
+  link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail
+  scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The
+  stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited.
+  Refines D-88. Recorded in `docs/ARCHITECTURE.md` (D-92, §23.1f).
+- **D-93, email-promised business actions (owner, 4 Dec 2026):** the business owner and admins may use three
+  email-promised actions: end a Zella Voice support access grant; stop a phone number move any time until Zella Voice
+  completes it (trying again needs the business's new consent); ask Zella Voice to resubmit a failed texting
+  registration (the team resubmits by hand). Impersonation is not built now. Recorded in `docs/ARCHITECTURE.md`
+  (D-93, §23.1f).
+- **D-94, costs hidden from businesses (owner, 5 Dec 2026):** business owners never see Zella Voice's costs or
+  profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see
+  their own plan and price in Billing. Extends D-72 and D-85. Recorded in `docs/ARCHITECTURE.md` (D-94, §23.1f).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
