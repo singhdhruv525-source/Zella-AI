@@ -6,7 +6,10 @@
 --     a second rule that could disagree with Stripe's own invoice events (G-02);
 --   - its first loop moved a Stripe subscription to renewal_due 3 days ahead, while the renewal notice (B1, the billing
 --     email sweep) reads only active subscriptions, so B1 could be skipped (G-24).
--- Both loops now skip provider 'stripe'. A Stripe subscription's status then comes only from Stripe's verified events
+-- Both loops now skip provider 'stripe'. From then on a Stripe subscription's status changes only through Stripe's
+-- verified events. A Stripe row the old job already moved to renewal_due is not rewritten here (DB-5): it stays
+-- renewal_due until Stripe's next event for it (the paid renewal sets it active), so B1 can be skipped once for it;
+-- the deploy step counts such rows first (docs/admin/DEPLOY_ORDER.md). The status itself comes from Stripe's verified events
 -- (sql/zella_stripe_renewals.sql), and service stops only through the one check. Any other subscription keeps both
 -- loops exactly as before (same windows, same 08:00 local hour, same notice).
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants, SEC-7).

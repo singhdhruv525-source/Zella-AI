@@ -490,8 +490,10 @@ The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and th
 most often needed:
 
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
-  `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; their
-  status comes only from Stripe's events, and service stops only through `zella_payment_stop`.
+  `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
+  on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
+  a Stripe subscription the old job already moved to `renewal_due` stays so until Stripe's next event for it (the paid renewal sets it `active`), so B1 can be skipped once for it; this file doesn't rewrite those rows (`DB-5`); the
+  deploy step counts them first (`docs/admin/DEPLOY_ORDER.md`).
 - **New direction (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** ready plans Core, Nova and Apex from the
   price list plus Custom plans for bigger businesses by approval, every plan with the CRM; the owner changes plan or
   add-ons in the CRM (upgrades at once, prorated; downgrades next period); self sign-up alongside team-created

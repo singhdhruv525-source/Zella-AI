@@ -37,6 +37,14 @@ biz() { # number, zone, provider ('' = none), period end from now -> prints the 
     values ('$id', 'active', nullif('$2', ''), now() + interval '$3' - interval '30 days', now() + interval '$3')" > /dev/null || bad "biz $n"
   echo "$id"; }
 st() { q "select status from public.subscriptions where business_id = '$1'"; }
+# the job, with each test business's zone chosen again in the SAME transaction (now() is fixed inside it), so crossing
+# an hour between the setup and the job can't change which businesses are in their 08:00 hour
+job() { q "begin;
+  update public.businesses b set timezone = (select name from pg_timezone_names where name like 'Etc/GMT%'
+      and extract(hour from now() at time zone name) = case when b.id in ('$XS', '$XP') then 14 else 8 end order by name limit 1)
+   where b.id::text like 'cb000000-%';
+  select public.zella_check_renewals();
+  commit;" > /dev/null; }
 fresh() { q "update public.subscriptions set status = 'active', past_due_since = null" > /dev/null; }
 SS=$(biz 1 "$TZ8" stripe '2 days'); SP=$(biz 2 "$TZ8" stripe '-3 days')      # Stripe: renewal soon; period ended 3 days ago
 MS=$(biz 3 "$TZ8" invoice '2 days'); MP=$(biz 4 "$TZ8" invoice '-3 days')    # another provider, the same two cases
@@ -44,7 +52,7 @@ NS=$(biz 5 "$TZ8" '' '2 days')                                             # no 
 XS=$(biz 6 "$TZX" invoice '2 days'); XP=$(biz 7 "$TZX" invoice '-3 days')    # another provider, not its 08:00 hour
 
 # ---- before: the defect
-q "select public.zella_check_renewals()" > /dev/null
+job
 [ "$(st "$SS")/$(st "$SP")" = "renewal_due/past_due" ] && ok "before: the daily job marks Stripe rows renewal_due and past due on its own (two rules)" || bad "before $(st "$SS")/$(st "$SP")"
 fresh
 [ -f "$F" ] || { bad "sql/zella_check_renewals_stripe.sql does not exist yet"; done_; exit 1; }
@@ -57,7 +65,7 @@ M1=$(md)
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_check_renewals()', 'execute')")/$(q "select has_function_privilege('service_role', 'public.zella_check_renewals()', 'execute')")" = "f/t" ] && ok "grants kept: server only" || bad "grants"
 
 # ---- after
-q "select public.zella_check_renewals()" > /dev/null
+job
 [ "$(st "$SS")/$(st "$SP")" = "active/active" ] && ok "Stripe rows: left alone by both loops (the one stop check decides, G-02; B1 still sees active, G-24)" || bad "stripe $(st "$SS")/$(st "$SP")"
 [ "$(st "$MS")/$(st "$MP")/$(st "$NS")" = "renewal_due/past_due/renewal_due" ] && ok "non-Stripe rows: renewal_due 3 days ahead and past due 2 days after, as before" || bad "others $(st "$MS")/$(st "$MP")/$(st "$NS")"
 [ "$(st "$XS")/$(st "$XP")" = "active/active" ] && ok "still only in the business's own 08:00 hour" || bad "hour $(st "$XS")/$(st "$XP")"

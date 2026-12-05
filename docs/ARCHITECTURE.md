@@ -2413,7 +2413,8 @@ owner and the partner only (O3).
 **One rule stops service for a Stripe-billed plan (G-02, G-24; `sql/zella_check_renewals_stripe.sql`, built, not
 applied).** The old daily `zella_check_renewals` no longer touches Stripe subscriptions: it neither marks them
 `renewal_due` 3 days ahead (which could skip the B1 renewal notice) nor past due 2 days after the period (a second rule
-beside Stripe's events and the one payment stop check, `ARC-7`, `NN-6`). Other subscriptions keep both steps.
+beside Stripe's events and the one payment stop check, `ARC-7`, `NN-6`). Other subscriptions keep both steps. Rows
+already changed stay: a Stripe subscription the old job already moved to `renewal_due` stays so until Stripe's next event for it (the paid renewal sets it `active`), so B1 can be skipped once for it; this file doesn't rewrite those rows (`DB-5`). The deploy step counts them first.
 
 ### 17.9 Refunds and cancellation
 
