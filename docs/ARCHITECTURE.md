@@ -109,7 +109,11 @@ flowchart LR
 A Zella Voice admin with `businesses.manage` can change a member's role between admin, manager, staff and viewer from
 the admin business page, with a reason and only from the role the page showed, audited (`member.role_changed`); an owner
 is never made or changed there (D-115, owner, 5 Dec 2026: that waits for ownership transfer, G4). Built, not applied:
-`sql/zella_admin_member_role.sql` (#169 rebuild R7).
+`sql/zella_admin_member_role.sql` (#169 rebuild R7). Raising a role (viewer < staff < manager < admin, `TEN-9`) is a
+sensitive action (`SEC-18`): the pop-up asks for a second confirmation (a check box) and the edge action
+`member_set_role` refuses a raise without `raiseChecked: true`, before the database. The one role list with each role's
+line is `web/src/copy/labels.js` `MEMBER_ROLES` (the business role is called "Viewer" in both apps), shown by
+`web/src/business/RolePicker.jsx`.
 
 **REQ-ROLE-02: platform roles** use named permissions, never one all-powerful role in daily use:
 - `businesses.view` / `businesses.manage`

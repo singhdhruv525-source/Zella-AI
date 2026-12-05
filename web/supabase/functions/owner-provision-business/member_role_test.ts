@@ -2,7 +2,7 @@
 // (zella_admin_member_set_role, tested on the database by tests/admin_member_role/run.sh); this checks the edge action.
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DETAIL_PERMISSIONS, MEMBER_ROLE_ERRORS, detailHandlers } from "./detail.ts";
+import { DETAIL_PERMISSIONS, MEMBER_ROLE_ERRORS, RAISE_CHECK_NEEDED, ROLE_CHANGE_MISSING, STALE_PAGE, detailHandlers, isRoleRaise } from "./detail.ts";
 
 class InputError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const kit = { text: (v: unknown, max = 500) => String(v ?? "").trim().slice(0, max), requireId: (v: unknown) => String(v), InputError };
@@ -18,7 +18,7 @@ function client(answer: { data?: unknown; error?: { message: string; code?: stri
   return { c: c as unknown as SupabaseClient, calls };
 }
 const run = (c: SupabaseClient, fields: Record<string, unknown>) =>
-  detailHandlers(c, { businessId: BIZ, userId: "m1", role: "manager", expected: "staff", reason: REASON, ...fields }, kit, "admin-1").handlers.member_set_role();
+  detailHandlers(c, { businessId: BIZ, userId: "m1", role: "manager", expected: "staff", reason: REASON, raiseChecked: true, ...fields }, kit, "admin-1").handlers.member_set_role();
 
 Deno.test("member_set_role needs businesses.manage", () => {
   assertEquals(DETAIL_PERMISSIONS.member_set_role, "businesses.manage");
@@ -36,7 +36,7 @@ Deno.test("member_set_role refuses before the database: an owner role, an unknow
     [{ role: "owner" }, MEMBER_ROLE_ERRORS.OWNER_NOT_HERE[0]],
     [{ role: "boss" }, MEMBER_ROLE_ERRORS.BAD_ROLE[0]],
     [{ reason: "short" }, "Give a reason of at least 10 characters"],
-    [{ expected: "" }, "Reload the page and try again"],
+    [{ expected: "" }, STALE_PAGE],
   ] as const) {
     const { c, calls } = client({ data: {} });
     await assertRejects(() => run(c, fields), InputError, words);
@@ -56,6 +56,46 @@ Deno.test("before the database update, it says so and changes nothing", async ()
   const { c } = client({ error: { message: "Could not find the function public.zella_admin_member_set_role", code: "PGRST202" } });
   const e = await assertRejects(() => run(c, {}), InputError);
   assertEquals((e as InputError).status, 503);
+  // the design system: never "database update" on screens
+  assertEquals(e.message, ROLE_CHANGE_MISSING);
+  assertEquals(ROLE_CHANGE_MISSING, "Changing a member's role isn't available yet. Nothing was changed.");
+});
+
+// SEC-18: raising a role is a sensitive action, so it needs the second confirmation (the check box in the pop-up).
+// The edge refuses a raise without it, before the database; lowering needs only the one confirm.
+Deno.test("a raise is viewer < staff < manager < admin; anything else is not a raise", () => {
+  assertEquals(isRoleRaise("viewer", "staff"), true);
+  assertEquals(isRoleRaise("staff", "admin"), true);
+  assertEquals(isRoleRaise("manager", "admin"), true);
+  assertEquals(isRoleRaise("admin", "viewer"), false);
+  assertEquals(isRoleRaise("manager", "staff"), false);
+  assertEquals(isRoleRaise("staff", "staff"), false);
+  // an unknown role the page showed counts as a raise, so the check is never skipped by a strange value
+  assertEquals(isRoleRaise("boss", "viewer"), true);
+});
+
+Deno.test("member_set_role refuses a raise without the check box, and nothing reaches the database", async () => {
+  for (const raiseChecked of [undefined, false, "true", 1]) {
+    const { c, calls } = client({ data: {} });
+    const e = await assertRejects(() => run(c, { role: "admin", expected: "staff", raiseChecked }), InputError);
+    assertEquals([e.message, (e as InputError).status], [RAISE_CHECK_NEEDED, 400]);
+    assertEquals(calls, []);
+  }
+});
+
+Deno.test("member_set_role lowers a role without the check box", async () => {
+  const { c, calls } = client({ data: { user_id: "m1", role: "viewer", before: "manager", status: "active" } });
+  await run(c, { role: "viewer", expected: "manager", raiseChecked: undefined });
+  assertEquals(calls.length, 1);
+});
+
+Deno.test("refusals say whether anything changed (UX-10)", () => {
+  assertEquals(STALE_PAGE, "This page is out of date. Reload the page and try again. Nothing was changed.");
+  assertEquals(MEMBER_ROLE_ERRORS.NOT_FOUND[0], "This business wasn't found. Nothing was changed.");
+  assertEquals(MEMBER_ROLE_ERRORS.NOT_MEMBER[0], "This person isn't a member of this business anymore. Reload the page. Nothing was changed.");
+  for (const [words] of Object.values(MEMBER_ROLE_ERRORS)) {
+    if (words !== MEMBER_ROLE_ERRORS.BAD_ROLE[0] && words !== MEMBER_ROLE_ERRORS.REASON_REQUIRED[0]) assertEquals(/Nothing was changed\.$/.test(words), true, words);
+  }
 });
 
 Deno.test("member_set_role writes no audit row of its own (the database records member.role_changed)", () => {

@@ -86,16 +86,27 @@ export function packGrantError(message: string | undefined): [string, number] | 
 // are made and changed only through ownership transfer.
 export const MEMBER_ROLES = ["admin", "manager", "staff", "viewer"] as const;
 export const MEMBER_ROLE_ERRORS: Record<string, [string, number]> = {
-  OWNER_NOT_HERE: ["An owner can't be made or changed here. That needs an ownership transfer.", 409],
+  OWNER_NOT_HERE: ["An owner can't be made or changed here. That needs an ownership transfer. Nothing was changed.", 409],
   BAD_ROLE: ["Choose Admin, Manager, Staff or Viewer.", 400],
   REASON_REQUIRED: ["Give a reason of 10 to 300 characters.", 400],
   STALE: ["This member's role changed meanwhile. Reload the page to see it. Nothing was changed.", 409],
   NO_CHANGE: ["This member already has that role. Nothing was changed.", 409],
-  NOT_MEMBER: ["This person isn't a member of this business.", 404],
-  NOT_FOUND: ["Business not found.", 404],
-  NOT_ALLOWED: ["Your admin role doesn't allow changing a member's role.", 403],
+  NOT_MEMBER: ["This person isn't a member of this business anymore. Reload the page. Nothing was changed.", 404],
+  NOT_FOUND: ["This business wasn't found. Nothing was changed.", 404],
+  NOT_ALLOWED: ["Your admin role doesn't allow changing a member's role. Nothing was changed.", 403],
 };
-const ROLE_CHANGE_MISSING = "Changing a member's role needs a database update that isn't applied yet. Nothing was changed.";
+// the design system: never "database update" on screens
+export const ROLE_CHANGE_MISSING = "Changing a member's role isn't available yet. Nothing was changed.";
+export const STALE_PAGE = "This page is out of date. Reload the page and try again. Nothing was changed.";
+// SEC-18: raising a role is a sensitive action and needs a second confirmation, the pop-up's check box. The order is
+// the rulebook's role ladder (TEN-9). A role the page showed that isn't on the ladder counts as a raise, so the check is
+// never skipped by a strange value.
+const ROLE_RANK: Record<string, number> = { viewer: 1, staff: 2, manager: 3, admin: 4 };
+export function isRoleRaise(from: string, to: string): boolean {
+  const a = ROLE_RANK[from], b = ROLE_RANK[to];
+  return a === undefined || b === undefined || b > a;
+}
+export const RAISE_CHECK_NEEDED = "Raising a role needs the check box ticked: confirm the business owner asked for it. Nothing was changed.";
 
 export const RESEND_COOLDOWN_MINUTES = 5;
 export const CANCEL_PERMISSION = "businesses.manage";
@@ -253,7 +264,9 @@ export function detailHandlers(admin: SupabaseClient, fields: Row, k: DetailKit,
       if (!(MEMBER_ROLES as readonly string[]).includes(next)) throw new k.InputError(...MEMBER_ROLE_ERRORS.BAD_ROLE);
       const bad = reasonProblem(reason);
       if (bad) throw new k.InputError(bad);
-      if (!expected) throw new k.InputError("Reload the page and try again", 409);
+      if (!expected) throw new k.InputError(STALE_PAGE, 409);
+      // only a real true counts as the second confirmation (SEC-18)
+      if (isRoleRaise(expected, next) && fields.raiseChecked !== true) throw new k.InputError(RAISE_CHECK_NEEDED, 400);
       const { data, error } = await admin.rpc("zella_admin_member_set_role", {
         p_actor: userId, p_business: businessId, p_user: memberId, p_role: next, p_expected: expected, p_reason: reason,
       });
