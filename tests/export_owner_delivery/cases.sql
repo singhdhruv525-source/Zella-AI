@@ -112,6 +112,20 @@ begin
   st := (select x ->> 'email' from jsonb_array_elements(public.zella_owner_exports('d2000000-0000-4000-8000-000000000001')) x where x ->> 'id' = j::text);
   reset role;
   assert st = 'queued', format('queued while email is live: %s', st);
+  -- CodeAnt (#269): queued before email was switched on, the sender finishes it as a dry run (email_live_on_at,
+  -- sql/zella_email_switch_on_cutoff.sql), so it is not on its way even while email is live now
+  insert into public.platform_settings (key, value) values ('email_live_on_at', to_jsonb(now() + interval '1 minute'))
+  on conflict (key) do update set value = excluded.value;
+  set local role authenticated;
+  st := (select x ->> 'email' from jsonb_array_elements(public.zella_owner_exports('d2000000-0000-4000-8000-000000000001')) x where x ->> 'id' = j::text);
+  reset role;
+  assert st = 'not_sent_email_off', format('queued before email was switched on must not read as mailed: %s', st);
+  update public.platform_settings set value = to_jsonb(now() - interval '1 hour') where key = 'email_live_on_at';
+  set local role authenticated;
+  st := (select x ->> 'email' from jsonb_array_elements(public.zella_owner_exports('d2000000-0000-4000-8000-000000000001')) x where x ->> 'id' = j::text);
+  reset role;
+  assert st = 'queued', format('queued after email was switched on: %s', st);
+  delete from public.platform_settings where key = 'email_live_on_at';
   update public.platform_emails set status = 'dry_run' where id = e;
   set local role authenticated;
   st := (select x ->> 'email' from jsonb_array_elements(public.zella_owner_exports('d2000000-0000-4000-8000-000000000001')) x where x ->> 'id' = j::text);

@@ -104,3 +104,11 @@ test("the pop-up closes only after the server recorded it, and wakes when an exp
   assert.match(pop, /addEventListener\("zella:export-asked"/);
   assert.match(src("settings/OwnerExport.jsx"), /dispatchEvent\(new Event\("zella:export-asked"\)\)/);
 });
+
+// CodeAnt (#269): after one notice is closed, the list is read again, so a second export of the same owner that is
+// waiting for its notice shows without a reload
+test("closing the pop-up reads the list again for the next export to announce", () => {
+  const pop = src("settings/ExportMailedNotice.jsx");
+  assert.match(pop, /readRef\.current = read;/);
+  assert.match(pop, /setJob\(null\);\s*readRef\.current\?\.\(\);/);
+});

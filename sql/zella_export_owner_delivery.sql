@@ -8,7 +8,7 @@
 --     Data management page. Email stays behind its live switch: while email_live is off the email is a dry run
 --     (ARC-8, NN-3).
 --   * When it has been mailed, the owner sees "Your export has been mailed." in the app, only once the email is really
---     on its way: sent, or queued while email is live (UX-2). Every step is audited.
+--     on its way: sent, or queued while email is live and after it was switched on (UX-2). Every step is audited.
 -- THE EMAIL LINK (D-92, owner, 4 Dec 2026; SEC-16, SEC-20, D-84): the email carries a link that downloads with no
 -- sign in. It is a 64 character random code made by the sender (platform-emails) at the moment it sends, after the
 -- outbox copy was stored: the database keeps only its SHA-256 (business_export_links, made by zella_export_link_mint),
@@ -74,7 +74,7 @@ begin
     ('public.zella_owner_export_files(uuid)', 'ab1afca87589bbbc24b9caf90df45fdf'),
     ('public.zella_owner_export_request(uuid)', '7bdd7c7146d420f756c03a1021024385'),
     ('public.zella_owner_export_seen(uuid)', '54510370639e0dcce03665abef2d19c6'),
-    ('public.zella_owner_exports(uuid)', 'c8a4d39d3ec24214e8cc4c3872635e07')) v(sig, want) loop
+    ('public.zella_owner_exports(uuid)', '34f2533f474d85a5831c05305d6de835')) v(sig, want) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.want then
       raise exception 'VERSION_MISMATCH: % exists but is not this file''s version', f.sig;
     end if;
@@ -160,6 +160,9 @@ grant execute on function public.zella_owner_export_request(uuid) to authenticat
 create or replace function public.zella_owner_exports(p_business uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare v_live boolean := coalesce((select value::text = 'true' from platform_settings where key = 'email_live'), false);
+  -- the moment email was last switched on (sql/zella_email_switch_on_cutoff.sql): the sender finishes a row still queued
+  -- from before it as a dry run, so such a row is never on its way; null before that file or while never on
+  v_on_at timestamptz := (select (value #>> '{}')::timestamptz from platform_settings where key = 'email_live_on_at' and jsonb_typeof(value) = 'string');
 begin
   if auth.uid() is null or not public.zella_mfa_satisfied() or not public.zella_has_role(p_business, array['owner']) then
     raise exception 'NOT_ALLOWED';
@@ -167,9 +170,11 @@ begin
   return coalesce((select jsonb_agg(jsonb_build_object(
       'id', j.id, 'status', j.status, 'asked_at', j.created_at, 'decided_at', j.decided_at, 'ready_at', j.finished_at,
       'expires_at', j.expires_at, 'mine', j.requested_by = auth.uid(),
-      -- mailed only when the email is really on its way: sent, or queued while email is live (UX-2); a dry run is not
+      -- mailed only when the email is really on its way: sent, or queued while email is live and after it was switched
+      -- on (UX-2); a dry run is not
       'email', case when e.id is null then 'none' when e.status = 'sent' then 'sent'
-                    when e.status in ('queued', 'sending') and v_live then 'queued'
+                    when e.status = 'sending' and v_live then 'queued'
+                    when e.status = 'queued' and v_live and (v_on_at is null or e.created_at >= v_on_at) then 'queued'
                     when e.status in ('queued', 'sending', 'dry_run') then 'not_sent_email_off' else 'not_sent' end,
       'email_to', case when j.requested_by = auth.uid() then e.to_email end,
       'notice_seen', j.owner_notice_seen_at is not null,

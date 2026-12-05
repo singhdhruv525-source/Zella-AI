@@ -1251,7 +1251,7 @@ most often needed:
   (admins and every other role refused by the server); a Zella Voice owner approves, seeing only who asked and when,
   and never opens the file; the export goes only to the owner who asked, by email (V6) with a link to Data
   management, where only that owner, signed in and still an owner, opens it for 7 days; the pop-up "Your export has
-  been mailed." only once the email is sent or queued while email is live; email stays behind `email_live`; every
+  been mailed." only once the email is sent or queued while email is live and after it was switched on; email stays behind `email_live`; every
   step audited. **Changed by D-92 (owner, 4 Dec 2026):** the email's link downloads with no sign in: a one-time code
   made as the email is sent, only its hash kept, the outbox copy masked (D-84), a page with one "Download your export"
   button (mail scanners get nothing), one export of one business, 7 days from the send, stops when the export is gone
