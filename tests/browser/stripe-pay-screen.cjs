@@ -336,7 +336,7 @@ async function shot(page, look, width, state, axeSource) {
     await c.page.click(".zgc-pay-foot button:has-text('Pay $866')");
     await c.page.waitForSelector(".zgc-slot .zgc-slot-text", { timeout: 10000 }).catch(() => {});
     const st = await c.page.evaluate(() => JSON.parse(localStorage.getItem("zella.onboardingFake.v2") ?? "{}"));
-    check("add ons: the new selection got a new session only after the old one was expired", st.sessions_expired === 1 && st.sessions_made === 2 && st.checkout_amount === 91600
+    check("add ons: the new selection got a new session only after the old one was expired", st.sessions_expired === 1 && st.sessions_made === 2 && st.checkout_amount === 86600
       && st.checkout_selection === "texts_500", JSON.stringify({ e: st.sessions_expired, m: st.sessions_made, a: st.checkout_amount }));
     check("add ons: no page errors", c.errors.length === 0, c.errors.join("; "));
     await c.ctx.close();
