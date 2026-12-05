@@ -330,6 +330,28 @@ do $$ begin
     || 'platform tables in the export: ' || coalesce((select string_agg(t, ', ' order by t) from unnest(public.zella_export_tables()) t
                    where t in ('legal_holds', 'billing_quarantine', 'platform_alerts', 'provisioning_steps', 'platform_emails')), 'none'));
 end $$;
+-- F-18, the other two leaks the audit names, through a real export job of Business A: a Zella Voice staff entry in
+-- audit_logs (user is a platform admin, not a member of A) and owner_onboarding_sections.admin_note must not be in
+-- A's export. A table left out of the export list (NOT_EXPORTED) counts as excluded. Both rows carry a marker.
+insert into auth.users (id, email, email_confirmed_at) values ('7a000000-0000-4000-8000-0000000000f3', 'zv-staff@example.com', now());
+insert into public.audit_logs (business_id, user_id, action, entity_type, new_data) values
+ ('7a000000-0000-4000-8000-00000000000a', '7a000000-0000-4000-8000-0000000000f3', 'zti.staff_read', 'zti', '{"marker":"ZTI STAFF ENTRY"}');
+insert into public.owner_onboarding (business_id) values ('7a000000-0000-4000-8000-00000000000a') on conflict do nothing;
+insert into public.owner_onboarding_sections (business_id, section, status, admin_note, confirmed_hash) values
+ ('7a000000-0000-4000-8000-00000000000a', 'business', 'looks_right', 'ZTI INTERNAL NOTE', md5('zti'));
+insert into public.business_export_jobs (id, business_id, business_name, status, requested_by, request_reason, claim_token) values
+ ('7a000000-0000-4000-8000-0000000000e1', '7a000000-0000-4000-8000-00000000000a', 'Business A', 'running', '7a000000-0000-4000-8000-0000000000f3', 'zti proof', '7a000000-0000-4000-8000-0000000000e2');
+do $$ declare t text; r jsonb; leaks text := ''; begin
+  foreach t in array array['audit_logs', 'owner_onboarding_sections'] loop
+    begin
+      r := public.zella_export_rows('7a000000-0000-4000-8000-0000000000e1', '7a000000-0000-4000-8000-0000000000e2', t, null, 1000);
+      if r::text like '%ZTI STAFF ENTRY%' or r::text like '%ZTI INTERNAL NOTE%' then leaks := leaks || ' ' || t; end if;
+    exception when others then if sqlerrm not like 'NOT_EXPORTED%' then leaks := leaks || ' ' || t || ' (' || sqlstate || ' ' || sqlerrm || ')'; end if;
+    end;
+  end loop;
+  insert into zti_result values ('F-18', leaks = '', case when leaks = '' then 'staff audit entries and the onboarding admin note stay out of the export'
+    else 'Zella Voice internal records in Business A''s export:' || leaks end);
+end $$;
 
 -- F-19 (TEN-6, SUP-1, PRV-7): the platform admin message monitor shows an inbound customer's full email address, and
 -- the admin call and message lists keep no audit record of staff reading a business's data. Behavior, not source text:
@@ -342,25 +364,37 @@ insert into auth.identities (id, user_id, provider, email, identity_data) values
 insert into public.platform_admins (user_id, role, is_active) values ('7a000000-0000-4000-8000-0000000000f1', 'zella_owner', true);
 insert into public.email_messages (business_id, direction, status, from_email, to_email, subject, body_text) values
  ('7a000000-0000-4000-8000-00000000000a', 'inbound', 'received', 'ann.private@example.com', 'a@example.com', 'zti subject', 'zti body');
+-- Audit rows are counted by the test's own (owner) role, so row security can't hide them, and only rows naming this
+-- admin and Business A count; each admin read is counted on its own.
+create temp table zti_f19 (step text primary key, n int, answer jsonb) on commit drop;
+grant all on zti_f19 to authenticated;
+insert into zti_f19 values ('before', (select count(*) from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1' and business_id = '7a000000-0000-4000-8000-00000000000a'), null);
 set local role authenticated;
 do $$ begin perform set_config('request.jwt.claims', '{"sub":"7a000000-0000-4000-8000-0000000000f1","role":"authenticated","aal":"aal2"}', true); end $$;
-do $$ declare j_msg jsonb; n0 int; n_msg int; n_calls int; begin
-  select count(*) into n0 from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
-  j_msg := to_jsonb(public.zella_admin_messages('email', null, null, '7a000000-0000-4000-8000-00000000000a'));
-  select count(*) into n_msg from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
-  perform public.zella_admin_calls(null, null, '7a000000-0000-4000-8000-00000000000a');
-  select count(*) into n_calls from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1';
-  if j_msg::text not like '%zti subject%' then
-    insert into zti_result values ('F-19', false, 'the admin message list did not return A''s email (case not exercised)');
-  else
-    insert into zti_result values ('F-19', j_msg::text not like '%ann.private@example.com%' and n_msg > n0 and n_calls > n_msg,
-      case when j_msg::text like '%ann.private@example.com%' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
-      || case when n_msg = n0 then 'reading A''s messages wrote no audit record; ' else '' end
-      || case when n_calls = n_msg then 'reading A''s calls wrote no audit record' else '' end);
-  end if;
-exception when others then insert into zti_result values ('F-19', false, 'the admin reads failed: ' || sqlstate || ' ' || sqlerrm);
-end $$;
+do $$ begin
+  insert into zti_f19 values ('messages', null, to_jsonb(public.zella_admin_messages('email', null, null, '7a000000-0000-4000-8000-00000000000a')));
+exception when others then insert into zti_f19 values ('messages', null, jsonb_build_object('error', sqlstate || ' ' || sqlerrm)); end $$;
 reset role;
+update zti_f19 set n = (select count(*) from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1' and business_id = '7a000000-0000-4000-8000-00000000000a') where step = 'messages';
+set local role authenticated;
+do $$ begin
+  perform public.zella_admin_calls(null, null, '7a000000-0000-4000-8000-00000000000a');
+  insert into zti_f19 values ('calls', null, null);
+exception when others then insert into zti_f19 values ('calls', null, jsonb_build_object('error', sqlstate || ' ' || sqlerrm)); end $$;
+reset role;
+update zti_f19 set n = (select count(*) from public.audit_logs where user_id = '7a000000-0000-4000-8000-0000000000f1' and business_id = '7a000000-0000-4000-8000-00000000000a') where step = 'calls';
+do $$ declare b int; m int; c int; a jsonb; e text; begin
+  select n into b from zti_f19 where step = 'before'; select n, answer into m, a from zti_f19 where step = 'messages'; select n into c from zti_f19 where step = 'calls';
+  select string_agg(answer ->> 'error', '; ') into e from zti_f19 where answer ? 'error';
+  if e is not null then insert into zti_result values ('F-19', false, 'the admin reads failed: ' || e);
+  elsif a::text not like '%zti subject%' then insert into zti_result values ('F-19', false, 'the admin message list did not return A''s email (case not exercised)');
+  else
+    insert into zti_result values ('F-19', a::text not like '%ann.private@example.com%' and m > b and c > m,
+      case when a::text like '%ann.private@example.com%' then 'zella_admin_messages returns the email sender unmasked; ' else '' end
+      || case when m = b then 'reading A''s messages wrote no audit record naming this admin and Business A; ' else '' end
+      || case when c = m then 'reading A''s calls wrote no audit record naming this admin and Business A' else '' end);
+  end if;
+end $$;
 
 select case when passed then 'PASS ' else 'KNOWN FAIL ' end || finding || ': ' || detail from zti_result order by finding;
 rollback;
