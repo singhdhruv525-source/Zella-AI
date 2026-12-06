@@ -2232,8 +2232,11 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
     assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
     assert.equal(n(r).parameters.jsonBody, `={{ JSON.stringify({ p_business_id: $('Plan ${p}').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan ${p} token').item.json.sign_in }) }}`, r);
   }
-  assert.ok(n('Release reply').parameters.url.endsWith('/rpc/zella_review_post_result'));
-  assert.ok(n('Release reply').parameters.jsonBody.includes("$('Plan post').item.json.review_id") && n('Release reply').parameters.jsonBody.includes('p_status_code: null'));
+  // a refused sign-in before the final check gives the claim back with its attempt returned, never a failed post, also
+  // when the database found the refusal stale and changed nothing (CodeAnt on #270)
+  assert.ok(n('Release reply').parameters.url.endsWith('/rpc/zella_review_post_release'));
+  assert.equal(n('Release reply').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}");
+  assert.equal(w.nodes.filter((x) => String(x.parameters.jsonBody ?? '').includes('p_status_code: null')).length, 0);
   // only Google's token endpoint and the Business Profile reviews API
   const google = w.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && !String(x.parameters.url).includes('/rest/v1/rpc/') && x.name !== 'Ask AI');
   for (const x of google) assert.ok(['https://oauth2.googleapis.com/token', '={{ $json.url }}', "={{ $('Plan fetch').item.json.url }}", "={{ $('Plan post').item.json.url }}"].includes(x.parameters.url), x.name);

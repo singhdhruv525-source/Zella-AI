@@ -994,12 +994,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_result",
+        "url": "https://pffqxlumqhjdbzvvoszm.supabase.co/rest/v1/rpc/zella_review_post_release",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_status_code: null }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}",
         "options": {
           "response": {
             "response": {

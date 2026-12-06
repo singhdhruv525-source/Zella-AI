@@ -1098,7 +1098,7 @@ writeFileSync(join(out, 'zella-spam-response.json'), JSON.stringify(spamResponse
 // Google box's header; the Google boxes ship with NO credential. A refused sign-in (invalid_grant at the token
 // exchange, or a 401 from the Business Profile API with that fresh token) is reported (zella_google_profile_refused, with
 // the sign-in the token is from), which stops further claims and asks the owner to reconnect; a claimed reply is
-// released for a later retry, and a reply Google answered with a 401 is recorded as the attempt it was. Because a token passes through these runs, the workflow keeps no execution data.
+// given back with its attempt returned (zella_review_post_release), and a reply Google answered with a 401 is recorded as the attempt it was. Because a token passes through these runs, the workflow keeps no execution data.
 // The AI box ships with no credential either (Anthropic key).
 const googleBox = (name, pos, method, urlExpr, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, pos, {
   method, url: urlExpr, authentication: 'none',
@@ -1157,7 +1157,8 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   code('Plan post', [480, 600], 'review-post-plan.js'),
   ifBool('Can post', [720, 600], '={{ !$json.skip }}'),
   ...profileSignIn('post', 'Plan post', 600),
-  rpcNode('Release reply', [1920, 720], 'zella_review_post_result', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_status_code: null }) }}", { full: true }),
+  // the claim goes back with its attempt returned: nothing was sent to Google (also when the refusal was stale)
+  rpcNode('Release reply', [1920, 720], 'zella_review_post_release', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
   // the dispatch boundary (ARC-4, D-90): the database's last word just before Google. Only its go posts; a refused check
   // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
   rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
