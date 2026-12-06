@@ -714,14 +714,21 @@ tests:
   withdrawal step and the cutoff is left queued by the cutoff and withdrawn by the next run (CodeAnt review of #288).
   Checked in `tests/waiting_emails/run.sh`.
 
-Still failing at apply (5), each waiting for its own pull request:
+**Result on `claude/pending-migration-conflicts` with #284 and main 59e971bb (6 Dec 2026, `--keep-going`): FAILED, 132
+of 136 files apply** (533 checks passed, 4 failed; 138 pending, 2 skipped with their reason: `zella_stripe_plan_guard`,
+superseded by `zella_plan_step_guard`, never applied, and `zella_voice_model_list`, which needs the owner's platform
+setting `voice_llm_vapi_models`). Every applied file runs twice, rolls back exactly and applies again to the same state;
+the schema after every rollback equals the start; no security test that passes on production fails after the pending
+files (35 checks passed). `zella_email_texting_registration` now applies (main has #277's fix). The 4 that still fail
+are in the table below.
+
+Still failing at apply (4), each waiting for its own pull request:
 
 | File | Cause |
 |---|---|
 | `zella_money_dates` | it replaces `zella_billing_email_sweep` and the other billing functions from production's versions, so it refuses after the billing chain (section "Billing chain": it must be rebuilt on their versions, left for later) |
 | `zella_email_industry_updates`, `zella_email_safety_lines` | need `sql/zella_admin_industries.sql` (claude/industries-backend), not on main |
 | `zella_email_read_only` | needs `sql/zella_billing_read_only.sql` (claude/business-manage-backend), not on main |
-| `zella_email_texting_registration` | fixed in pull request #277, not merged |
 
 The security suite (`tests/security/run.sh`) is written for `sql/baseline` plus its own `MIGRATIONS` list, not for
 production as `sql/MANIFEST` rebuilds it, and 10 of its tests already fail on production's own state with no pending
