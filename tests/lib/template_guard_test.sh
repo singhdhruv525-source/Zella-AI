@@ -11,7 +11,7 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" zcc_tg || exit 1
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 passes=0; fails=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
-SENT=(zcc_tg_ls_mail zcc_tg_pcl_sg zcc_tg_ncd_x zcc_tg_ncd_d)
+SENT=(zcc_tg_ls_mail zcc_tg_pcl_sg zcc_tg_ncd_x zcc_tg_ncd_d zcc_tg_cld)
 trap 'for d in "${SENT[@]}"; do "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done' EXIT
 for d in "${SENT[@]}"; do "${P[@]}" -c "drop database if exists $d" -c "create database $d" > /dev/null || { echo "could not create $d"; exit 1; }
   "${P[@]}" -d "$d" -c "create table zcc_tg_marker (x int)" > /dev/null; done
@@ -27,6 +27,9 @@ check "live_switches: its second database" zcc_tg_ls_mail env DB=zcc_tg_ls ZPG_T
 check "plan_catalog_lock: its second database" zcc_tg_pcl_sg env ZT_DB=zcc_tg_pcl ZPG_TEMPLATE=zcc_tg_pcl_sg bash "$REPO/tests/plan_catalog_lock/run.sh"
 check "no_card_details: its drift copy" zcc_tg_ncd_x env DB=zcc_tg_ncd ZPG_TEMPLATE=zcc_tg_ncd_x bash "$REPO/tests/no_card_details/run.sh"
 check "no_card_details: its ai_dates copy" zcc_tg_ncd_d env DB=zcc_tg_ncd ZPG_TEMPLATE=zcc_tg_ncd_d bash "$REPO/tests/no_card_details/run.sh"
+# its only database is the template itself: build_live.sh would return at once and the suite would migrate the template
+# (CodeAnt review of #288)
+check "closures_local_day: the template as its database" zcc_tg_cld env ZT_DB=zcc_tg_cld ZPG_TEMPLATE=zcc_tg_cld bash "$REPO/tests/closures_local_day/run.sh"
 # these two suites use fixed names, so no sentinel is made for them (another run may own those names)
 check "business_email_send: its old base copy" - env ZPG_TEMPLATE=zbizemailsend_cv bash "$REPO/tests/business_email_send/run.sh"
 check "email_action_buttons: its old base copy" - env ZPG_TEMPLATE=zemailbuttons_cv bash "$REPO/tests/email_action_buttons/run.sh"
