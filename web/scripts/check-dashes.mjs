@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Zella Voice writing rule: no dashes or hyphens in any text people read (docs/DESIGN_SYSTEM.md, "Writing").
+// Zella Voice writing rule: no dashes or hyphens in any text people read (docs/DESIGN_SYSTEM.md, "Writing"), except
+// the owner's standard billing words (4 Dec 2026, ALLOWED_HYPHENS below).
 // Checks the app's source for:
 //   1. long dashes (U+2014, U+2013) anywhere outside comments: these are only ever text;
 //   2. hyphenated words in JSX text and in quoted strings that read as words people see (they contain a space,
@@ -24,7 +25,13 @@ const NOT_WORDS = /\ben-US\b|var\(--|\dpx solid|^\s*\.[a-z][\w-]*\s*,|\.(json|cs
 // become one letter, then every word that is code (a header name, file name, domain, CSS class or declaration) is
 // dropped, so "Follow-up requires X-Request-Id" is still caught for "Follow-up".
 const isCode = (t) => NOT_WORDS.test(t) || /^\.[a-z][\w-]*,?$/.test(t);
-const wordsOnly = (s) => s.replace(/\$\{[^}]*\}/g, "X").replace(/\d+px solid(?=\s|$|[;,"')])/g, " ").split(/\s+/).filter((t) => !isCode(t)).join(" ");
+// Owner decision, 4 Dec 2026: these standard billing words keep their hyphen, in any case, and no others. A word is
+// allowed only whole: "8-digit", "7-day", "sign-in-page" and "re-sign-in" are still found. Long dashes never are.
+// "6-digit" only for a code and "5-day" only for the trial, as the owner's list says (CodeAnt on #227)
+const ALLOWED_HYPHENS = ["add-on", "add-ons", "one-time", "6-digit(?= code)", "5-day(?= trial)", "sign-in"];
+// an underscore is part of a word, never a boundary ("sign-in_page" is still found; CodeAnt on #227)
+const ALLOWED = new RegExp(`(?<![A-Za-z0-9_-])(?:${ALLOWED_HYPHENS.join("|")})(?![A-Za-z0-9_-])`, "gi");
+const wordsOnly = (s) => s.replace(/\$\{[^}]*\}/g, "X").replace(/\d+px solid(?=\s|$|[;,"')])/g, " ").split(/\s+/).filter((t) => !isCode(t)).join(" ").replace(ALLOWED, " ");
 const LABEL_PROPS = /\b(title|label|placeholder|aria-label|alt|description|hint|help|message|text|heading|subtitle|empty|cta|button|confirmLabel|cancelLabel)\s*[:=]\s*\{?\s*$/;
 
 function files(dir) {
