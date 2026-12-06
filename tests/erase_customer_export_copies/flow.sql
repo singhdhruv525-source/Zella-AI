@@ -1,6 +1,6 @@
 -- Zella Voice: erasing a customer also reaches the copies of them in business exports (D-139 follow-up 2, PRV-5).
 -- An export that is ready ends now (no new download link is issued). An export still being made finishes as it is
--- (owner, 6 Dec 2026: the task already under way goes first); it is marked, and when it finishes it is ended at once
+-- (owner decision D-230, 6 Dec 2026: the task already under way goes first); it is marked, and when it finishes it is ended at once
 -- instead of becoming ready, so nothing that holds the erased customer can be downloaded and #700 deletes its files. Exports made before the customer existed, and other businesses'
 -- exports, are untouched. Isolated test database only (QA-1); fake values.
 begin;
