@@ -13,7 +13,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare f constant text := 'public.zella_number_release_expire_due(integer)';
 begin
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'a4bfbeae5cec5a95d33946cd64ebc244' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'fd0ecea098d8a653eeccf1348cfb87b3' then
     raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_number_release_expiry.sql installed', f;
   end if;
 end $$;

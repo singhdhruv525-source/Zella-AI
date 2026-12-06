@@ -72,6 +72,27 @@ q "insert into public.platform_settings (key, value) values ('number_orders_enab
 [ "$(srv "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550701', 'active') returning e164")" = +15125550701 ] \
   && ok "the freed number can be assigned again" || bad "still held"
 
+# Concurrency (D-114, CodeAnt #603 P2): the expiry holds the number_orders_enabled row FOR SHARE, so it never cancels
+# while a switch-on is committing. A second session turns ordering on and holds its write for 3 seconds; the expiry run
+# started meanwhile waits for it and then sees ordering on: nothing expires.
+R_RACE=$(order release +15125550706 null 9)
+bg_on() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "$1" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & BGP=$!; sleep 1; }
+bg_on "update public.platform_settings set value = 'true' where key = 'number_orders_enabled'"
+T0=$(date +%s); RC=$(srv "select public.zella_number_release_expire_due(100)"); T1=$(date +%s); wait "$BGP"
+[ "$RC" = 0 ] && [ "$(st "$R_RACE")" = requested ] && [ $((T1 - T0)) -ge 1 ] \
+  && ok "a switch-on committing while the expiry runs: the expiry waits for it, sees ordering on, and closes nothing" || bad "race on: $RC $(st "$R_RACE") waited $((T1 - T0))s"
+switch false
+# the switch row missing (counts as off) while a switch-on inserts it: the expiry waits for the insert too
+q "delete from public.platform_settings where key = 'number_orders_enabled'" > /dev/null
+bg_on "insert into public.platform_settings (key, value) values ('number_orders_enabled', 'true')"
+RC=$(srv "select public.zella_number_release_expire_due(100)"); wait "$BGP"
+[ "$RC" = 0 ] && [ "$(st "$R_RACE")" = requested ] && ok "a switch-on inserting the missing row while the expiry runs: it waits and closes nothing" || bad "race insert: $RC $(st "$R_RACE")"
+switch false
+# the other way round: an expiry run holding the row makes a switch-on wait until it has finished
+"${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set role service_role" -c "select public.zella_number_release_expire_due(100)" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & BGP=$!; sleep 1
+T0=$(date +%s); q "update public.platform_settings set value = 'true' where key = 'number_orders_enabled'" > /dev/null; T1=$(date +%s); wait "$BGP"
+[ $((T1 - T0)) -ge 1 ] && [ "$(st "$R_RACE")" = cancelled ] && ok "a switch-on during an expiry run waits until the run has finished (it expired while ordering was off)" || bad "race expiry first: waited $((T1 - T0))s $(st "$R_RACE")"
+switch false
 q "update cron.job set active = true where jobname = 'zella_number_release_expiry'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [[ "$(job)" == true\|* ]] && ok "a re-run never switches the owner's job off" || bad "re-run reset the job"
 ROWS=$(q "select count(*) from public.number_orders"); AUD=$(q "select count(*) from public.audit_logs where action = 'telephony.number_order_expired'")

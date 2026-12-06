@@ -5,7 +5,9 @@
 -- number with an open release. While ordering is off nobody can approve it (the edge and the claim refuse), so the hold
 -- could last for ever. Now:
 --   zella_number_release_expire_due(p_limit): only while number_orders_enabled isn't true (a missing setting counts as
---     off; D-114: while it is on, a person decides and nothing expires), closes release requests still 'requested' 7
+--     off; D-114: while it is on, a person decides and nothing expires), read with its row held FOR SHARE until the run
+--     commits, so a switch-on being written is waited for and then seen, and a switch-on started during a run waits for
+--     it (a missing row is read again under a SHARE lock on platform_settings), closes release requests still 'requested' 7
 --     days after they were made (the 7 days location_requests and platform_access_requests use for a request that waits
 --     for a second person) as 'cancelled', with no person as decider and the decision reason "Expired: not decided
 --     within 7 days while number ordering was off.", and one telephony.number_order_expired audit row each, on the
@@ -38,7 +40,7 @@ begin
   if to_regclass('public.number_orders') is null or to_regclass('public.audit_logs') is null or to_regclass('public.platform_settings') is null then
     raise exception 'VERSION_MISMATCH: number_orders (sql/zella_number_orders.sql) is missing';
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'a4bfbeae5cec5a95d33946cd64ebc244' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'fd0ecea098d8a653eeccf1348cfb87b3' then
     raise exception 'VERSION_MISMATCH: a different % already exists', f;
   end if;
 end $$;
@@ -48,12 +50,18 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_reason constant text := 'Expired: not decided within 7 days while number ordering was off.';
   v_ids uuid[];
+  v_on jsonb;
 begin
   if p_limit is null or p_limit < 1 then return 0; end if;
-  -- while ordering is on, a person decides; nothing expires (D-114)
-  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'number_orders_enabled'), false) then
-    return 0;
+  -- while ordering is on, a person decides; nothing expires (D-114). The switch row is held FOR SHARE until this run
+  -- commits: a switch-on being written is waited for and then seen, and a switch-on started now waits for this run.
+  -- A missing row (counts as off) can't be held, so the table is locked against writes and read again.
+  select value into v_on from public.platform_settings where key = 'number_orders_enabled' for share;
+  if not found then
+    lock table public.platform_settings in share mode;
+    select value into v_on from public.platform_settings where key = 'number_orders_enabled' for share;
   end if;
+  if v_on = 'true'::jsonb then return 0; end if;
   select coalesce(array_agg(id), '{}') into v_ids
     from (select id from public.number_orders
            where kind = 'release' and status = 'requested' and created_at <= now() - interval '7 days'

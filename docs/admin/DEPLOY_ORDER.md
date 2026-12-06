@@ -621,7 +621,7 @@ Rollback: the previous web build, the previous edge function, then
 2. The web build that shows "Expired" and "The number is still active." (the same build as R1 and R2 is fine).
 3. Switching the job on is a separate owner approval (`cron.alter_job(job_id, active := true)`), one change on its own.
    Before it, count what it would close, read only: `select count(*) from number_orders where kind = 'release' and
-   status = 'requested' and created_at <= now() - interval '7 days';` (it closes nothing while `number_orders_enabled` is on).
+   status = 'requested' and created_at <= now() - interval '7 days';` (it closes nothing while `number_orders_enabled` is on; a run holds that row `FOR SHARE`, so a switch-on waits for a run in progress, at most one batch of 100).
 
 Rollback: switch the job off, then `sql/rollback/zella_number_release_expiry_rollback.sql` (it removes the job and the
 function). Requests it closed stay cancelled.
