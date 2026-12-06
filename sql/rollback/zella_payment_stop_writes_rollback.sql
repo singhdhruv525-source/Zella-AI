@@ -1,6 +1,6 @@
 -- Zella Voice: undo sql/zella_payment_stop_writes.sql exactly (#169 rebuild R12b): drops the trigger
 -- zella_payment_stop_guard from every table that has it, the function zella_payment_stop_guard and the list
--- payment_stop_tables. No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
+-- payment_stop_tables, and puts zella_invite_email_gate back from the archive (refusing when the archived one is missing). No business row is changed; payment_stop_events (R12a) is kept. A function that isn't this
 -- file's version stops it (ROLLBACK_DRIFT) and nothing changes. Refuses while payment_stop_live is on
 -- (ROLLBACK_SWITCH_ON) or a request to turn it on waits (ROLLBACK_REQUEST_WAITING): an owner turns it off first. Safe to
 -- run twice. Read committed only, under the zella_schema_change lock and then the switch's own lock. Roll it back before sql/rollback/zella_payment_stop_rollback.sql (R12a), which refuses while
@@ -30,12 +30,33 @@ do $$
 declare r record;
 begin
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '74c1b6b0d2a9551254a6517972014ffa' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '5bad8dafefec0ce0a47db58a49d62f37' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_guard() is not the version sql/zella_payment_stop_writes.sql installed';
   end if;
   if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
     raise exception 'ROLLBACK_DRIFT: public.zella_owner_set_fallback_number(uuid,text) is not the version sql/zella_payment_stop_writes.sql installed';
+  end if;
+  -- the invitation email gate: this file's version (put back from the archive below) or already the earlier one
+  if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
+     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
+    raise exception 'ROLLBACK_DRIFT: public.zella_invite_email_gate(uuid,uuid) is not the version sql/zella_payment_stop_writes.sql made';
+  end if;
+  if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
+     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) = 'c39bee09345cefbc0b32271ac6d6720a'
+     and not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_writes'
+                      and signature = 'public.zella_invite_email_gate(uuid,uuid)' and definition_md5 = '7bb7a7f7e9a2262a75e0f43209b30f37') then
+    raise exception 'ROLLBACK_DRIFT: the archived zella_invite_email_gate is missing';
+  end if;
+  if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
+     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) = 'c39bee09345cefbc0b32271ac6d6720a' then
+    execute (select definition from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'public.zella_invite_email_gate(uuid,uuid)');
+    if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then
+      raise exception 'ROLLBACK_DRIFT: the archived zella_invite_email_gate did not come back exactly';
+    end if;
+  end if;
+  if to_regclass('public.zella_function_archive') is not null then
+    delete from public.zella_function_archive where migration = 'zella_payment_stop_writes';
   end if;
   -- every table that has the trigger, listed or not (never one left calling a dropped function)
   for r in select t.tgrelid::regclass as rel from pg_trigger t where t.tgname = 'zella_payment_stop_guard' and not t.tgisinternal loop
