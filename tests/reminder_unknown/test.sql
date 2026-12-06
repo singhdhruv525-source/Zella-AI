@@ -4,8 +4,17 @@
 \set ON_ERROR_STOP 1
 begin;
 insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000001', 'Test Unknown A'), ('d6770000-0000-0000-0000-000000000002', 'Test Unknown B');
-insert into public.appointments (id, business_id, title, status, start_time, end_time)
-  values ('d6770000-0000-0000-0000-0000000000a1', 'd6770000-0000-0000-0000-000000000001', 'Visit', 'confirmed', now() + interval '2 days', now() + interval '2 days 1 hour');
+-- a zone where it is now midday, and one where it is now 23:00 (night)
+create temp table zt_tz on commit drop as
+  select (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 12 limit 1) day_tz,
+         (select name from pg_timezone_names where name ~ '^Etc/GMT[+-][0-9]+$' and extract(hour from now() at time zone name) = 23 limit 1) night_tz;
+create temp table zt_next7 on commit drop as   -- the next 07:00 in the night zone
+  select ((((now() at time zone night_tz)::date + 1) + time '07:00') at time zone night_tz) at7, night_tz from zt_tz;
+-- the platform's reminder text names the date and the time (as every shipped one does, sql/zella_industry_templates.sql)
+insert into public.message_templates (business_id, industry_id, key, channel, locale, body)
+  values (null, null, 'appointment_reminder', 'sms', 'en-US', 'Hi {{first_name}}, a reminder of your {{appointment}} at {{business}} on {{date}} at {{time}}.{{reschedule_line}} Reply STOP to opt out.');
+insert into public.appointments (id, business_id, title, status, start_time, end_time, timezone)
+  values ('d6770000-0000-0000-0000-0000000000a1', 'd6770000-0000-0000-0000-000000000001', 'Visit', 'confirmed', now() + interval '2 days', now() + interval '2 days 1 hour', (select day_tz from zt_tz));
 delete from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000a1';
 -- claimed with the token 'tok' over an hour ago, as a reminder the sweep would free
 insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status, attempts, claim_token_hash)
@@ -154,7 +163,7 @@ select public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', f
 reset role;
 select public.zella_claim_reminders_enveloped(50, 'sms');
 do $$ begin
-  if (select status <> 'failed' from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103')
+  if (select status <> 'cancelled' from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103')
      or exists (select 1 from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000a1' and status in ('pending', 'sending')) then
     raise exception 'FAIL a reminder for an appointment that started was queued again';
   end if;
@@ -170,26 +179,49 @@ end $$;
 --   S1 not moved, then sent:  nothing extra (the 24 hour slot is past; the 2 hour one stays the only one)
 --   N1 not moved, not sent, a later reminder still coming: nothing at once, the later one stays
 --   C1 cancelled booking, not sent: nothing queued
---   D1 not moved, not sent, no later reminder (24 hours only): it goes out now, once (never no reminder at all)
-insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000003', 'Test Unknown C'), ('d6770000-0000-0000-0000-000000000004', 'Test Unknown D');
+--   D1 not moved, not sent, no later reminder (24 hours only): it goes out now, once (never no reminder at all),
+--      inside 07:00-21:00 in the recipient's zone (COM-3)
+--   D2 the same at night in the recipient's zone: due at the next 07:00 there, still more than an hour before the visit
+--   D3 the same with the visit under an hour away: none (COM-15)
+--   D4 the same at night with the visit less than an hour after the next 07:00: none (never past the visit, COM-15)
+-- (each zone is picked so the case holds whenever the test runs: Etc/GMT zones cover every hour)
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000003', 'Test Unknown C'), ('d6770000-0000-0000-0000-000000000004', 'Test Unknown D'),
+  ('d6770000-0000-0000-0000-000000000005', 'Test Unknown E'), ('d6770000-0000-0000-0000-000000000006', 'Test Unknown F'), ('d6770000-0000-0000-0000-000000000007', 'Test Unknown G'),
+  ('d6770000-0000-0000-0000-000000000008', 'Test Unknown H');
+-- H's own reminder text says "tomorrow": true only at its slot, so the catch-up never sends it at another time
+insert into public.message_templates (business_id, key, channel, locale, body)
+  values ('d6770000-0000-0000-0000-000000000008', 'appointment_reminder', 'sms', 'en-US', 'Hi {{first_name}}, see you tomorrow at {{time}} at {{business}}. Reply STOP to opt out.');
 insert into public.appointments (id, business_id, title, status, start_time, end_time) values
   ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000003', 'M1', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour'),
   ('d6770000-0000-0000-0000-0000000000c2', 'd6770000-0000-0000-0000-000000000003', 'M2', 'confirmed', now() + interval '3 days 3 hours', now() + interval '3 days 4 hours'),
   ('d6770000-0000-0000-0000-0000000000c3', 'd6770000-0000-0000-0000-000000000003', 'S1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours'),
   ('d6770000-0000-0000-0000-0000000000c4', 'd6770000-0000-0000-0000-000000000003', 'N1', 'confirmed', now() + interval '21 hours', now() + interval '22 hours'),
   ('d6770000-0000-0000-0000-0000000000c5', 'd6770000-0000-0000-0000-000000000003', 'C1', 'confirmed', now() + interval '19 hours', now() + interval '20 hours'),
-  ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004', 'D1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours');
-delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004');
+  ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004', 'D1', 'confirmed', now() + interval '23 hours', now() + interval '24 hours'),
+  ('d6770000-0000-0000-0000-0000000000d2', 'd6770000-0000-0000-0000-000000000005', 'D2', 'confirmed', (select at7 from zt_next7) + interval '3 hours', (select at7 from zt_next7) + interval '4 hours'),
+  ('d6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-000000000006', 'D3', 'confirmed', now() + interval '50 minutes', now() + interval '110 minutes'),
+  ('d6770000-0000-0000-0000-0000000000d4', 'd6770000-0000-0000-0000-000000000007', 'D4', 'confirmed', (select at7 from zt_next7) + interval '30 minutes', (select at7 from zt_next7) + interval '90 minutes'),
+  ('d6770000-0000-0000-0000-0000000000d5', 'd6770000-0000-0000-0000-000000000008', 'D5', 'confirmed', now() + interval '23 hours', now() + interval '24 hours');
+update public.appointments set timezone = (select day_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-0000000000d5');
+update public.appointments set timezone = (select night_tz from zt_tz) where id in ('d6770000-0000-0000-0000-0000000000d2', 'd6770000-0000-0000-0000-0000000000d4');
+delete from public.appointment_reminders where business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004',
+  'd6770000-0000-0000-0000-000000000005', 'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000007', 'd6770000-0000-0000-0000-000000000008');
 -- each booking's 24 hour reminder was being sent an hour ago (M1 and M2 for their old time) and its answer was lost
 insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status)
   select ('d6770000-0000-0000-0000-0000000001' || right(a::text, 2))::uuid, b, a, 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown'
     from (values ('d6770000-0000-0000-0000-0000000000c1'::uuid, 'd6770000-0000-0000-0000-000000000003'::uuid), ('d6770000-0000-0000-0000-0000000000c2', 'd6770000-0000-0000-0000-000000000003'),
                  ('d6770000-0000-0000-0000-0000000000c3', 'd6770000-0000-0000-0000-000000000003'), ('d6770000-0000-0000-0000-0000000000c4', 'd6770000-0000-0000-0000-000000000003'),
-                 ('d6770000-0000-0000-0000-0000000000c5', 'd6770000-0000-0000-0000-000000000003'), ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004')) v(a, b);
+                 ('d6770000-0000-0000-0000-0000000000c5', 'd6770000-0000-0000-0000-000000000003'), ('d6770000-0000-0000-0000-0000000000d1', 'd6770000-0000-0000-0000-000000000004'),
+                 ('d6770000-0000-0000-0000-0000000000d2', 'd6770000-0000-0000-0000-000000000005'), ('d6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-000000000006'),
+                 ('d6770000-0000-0000-0000-0000000000d4', 'd6770000-0000-0000-0000-000000000007'), ('d6770000-0000-0000-0000-0000000000d5', 'd6770000-0000-0000-0000-000000000008')) v(a, b);
 -- the reminder settings (saving them resyncs the business's reminders too)
 insert into public.automations (business_id, name, trigger_type, status, trigger_config) values
   ('d6770000-0000-0000-0000-000000000003', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24, 2]}'),
-  ('d6770000-0000-0000-0000-000000000004', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}');
+  ('d6770000-0000-0000-0000-000000000004', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}'),
+  ('d6770000-0000-0000-0000-000000000005', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}'),
+  ('d6770000-0000-0000-0000-000000000006', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}'),
+  ('d6770000-0000-0000-0000-000000000007', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}'),
+  ('d6770000-0000-0000-0000-000000000008', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}');
 select public.zella_replace_reminders('d6770000-0000-0000-0000-0000000000c1', false, 'moved');
 select public.zella_resync_reminders('d6770000-0000-0000-0000-000000000003');
 do $$ begin
@@ -211,6 +243,10 @@ select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c3', t
 select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c4', false, null);
 select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c5', false, null);
 select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d1', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d2', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d3', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d4', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d5', false, null);
 reset role;
 do $$
 declare v_live text;
@@ -220,14 +256,15 @@ begin
     select r.appointment_id a, string_agg(r.hours_before::int || '@' || case when r.due_at <= now() + interval '1 minute' then 'now'
                                         else round(extract(epoch from a.start_time - r.due_at) / 3600)::int || 'h_before' end, ',' order by r.hours_before desc) live
       from public.appointment_reminders r join public.appointments a on a.id = r.appointment_id
-     where r.business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004') and r.status in ('pending', 'sending', 'unknown')
+     where r.business_id in ('d6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-000000000004', 'd6770000-0000-0000-0000-000000000005',
+                             'd6770000-0000-0000-0000-000000000006', 'd6770000-0000-0000-0000-000000000007', 'd6770000-0000-0000-0000-000000000008') and r.status in ('pending', 'sending', 'unknown')
      group by r.appointment_id;
   select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c1';
   if v_live is distinct from '24@24h_before,2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c1') <> 'sent' then
     raise exception 'FAIL M1 moved then sent: %', v_live;
   end if;
   select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c2';
-  if v_live is distinct from '24@24h_before,2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c2') <> 'failed' then
+  if v_live is distinct from '24@24h_before,2@2h_before' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c2') <> 'cancelled' then
     raise exception 'FAIL M2 moved then not sent: %', v_live;
   end if;
   select live into v_live from zt_live where a = 'd6770000-0000-0000-0000-0000000000c3';
@@ -241,10 +278,33 @@ begin
   if v_live is distinct from '24@now' or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d1') <> 'pending' then
     raise exception 'FAIL D1 not moved, not sent, nothing later: %', v_live;
   end if;
+  -- D2: at night in the recipient's zone, due at the next 07:00 there (not now), before the visit by more than an hour
+  if (select status <> 'pending' or due_at <> (select at7 from zt_next7) from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d2') then
+    raise exception 'FAIL D2 at night: % (expected pending at %)', (select status || ' ' || due_at from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d2'), (select at7 from zt_next7);
+  end if;
+  if exists (select 1 from zt_live where a in ('d6770000-0000-0000-0000-0000000000d3', 'd6770000-0000-0000-0000-0000000000d4'))
+     or (select count(*) from public.appointment_reminders where id in ('d6770000-0000-0000-0000-0000000001d3', 'd6770000-0000-0000-0000-0000000001d4') and status = 'cancelled') <> 2 then
+    raise exception 'FAIL D3 or D4 (under an hour before the visit) got a reminder';
+  end if;
+  -- D5: the business's text says "tomorrow": no catch-up, the reminder stays cancelled
+  if exists (select 1 from zt_live where a = 'd6770000-0000-0000-0000-0000000000d5')
+     or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d5') <> 'cancelled' then
+    raise exception 'FAIL D5 a reminder whose text says "tomorrow" was sent at another time than its slot';
+  end if;
+  -- "not sent" is cancelled, never failed: "Send again" refuses it, so the old slot never goes out beside the plan
+  perform set_config('request.jwt.claims', '{}', true);
+  begin
+    perform public.zella_retry_failed('d6770000-0000-0000-0000-000000000003', 'reminder', 'd6770000-0000-0000-0000-0000000001c2');
+    raise exception 'FAIL Send again re-queued a reminder reconciled as not sent';
+  exception when others then if sqlerrm not like 'NOT_RETRYABLE%' then raise; end if;
+  end;
+  if (select error from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c2') <> 'Not sent (checked with the provider); replaced by the current plan.' then
+    raise exception 'FAIL the cancelled reminder does not say why';
+  end if;
   if (select count(*) from public.audit_logs where action = 'reminder.reconciled' and business_id = 'd6770000-0000-0000-0000-000000000003') <> 5 then
     raise exception 'FAIL each reconcile is audited';
   end if;
-  raise notice 'PASS the reconcile plans the booking''s reminders for its current time: moved then sent or not sent, not moved, cancelled, nothing later';
+  raise notice 'PASS the reconcile plans the booking''s reminders for its current time: moved then sent or not sent, not moved, cancelled, nothing later (now, or the next 07:00 at night, never under an hour before the visit, never with relative words); not sent is cancelled, never offered for Send again';
 end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin

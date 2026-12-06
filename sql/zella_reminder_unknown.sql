@@ -17,13 +17,15 @@
 --   3. zella_reminder_reconcile(reminder, sent, note): the way out of 'unknown' (ARC-4: reconciled with the provider).
 --      A Zella Voice admin with comms.manage and two step sign in (NOT_ALLOWED, MFA_REQUIRED), only for an unknown
 --      text reminder (NOT_UNKNOWN, CHANNEL_NOT_SUPPORTED). Sent: the reminder is sent (and its logged text message too). Not sent: the reminder is
---      failed, and the lost attempt's text message log row is marked failed, so a resend under the same key is queued
+--      cancelled (never offered for "Send again"), the lost attempt's text message log row failed, so a resend under the same key is queued
 --      again as a real send, never a "duplicate" that would mark it sent with nothing going out (NN-11). Either way the
 --      booking's reminders are then planned again for its current time (zella_replace_reminders, as for a moved
 --      booking; COM-15 and the owner, 6 Dec 2026: never a missed reminder for the real booking time, never a wrong one):
 --      a booking moved meanwhile gets its reminders for the new time, a cancelled or past one gets none, nothing extra
---      goes out for one that didn't move. "Not sent" with nothing of that kind still coming (its slots are past) for a
---      booking more than an hour away: this reminder is due now, once, rather than none at all.
+--      goes out for one that didn't move. "Not sent" with nothing of that kind still coming (its slots are past): this
+--      reminder goes out once rather than none at all, inside 07:00-21:00 in the recipient's zone (else at the next
+--      07:00), never under an hour before the visit, and only when every template it could use names the date and
+--      time without relative words (COM-3, COM-15, NN-11).
 --      One audit row (reminder.reconciled) on the business: before and after, and only that a note was given (the
 --      note's words stay out of a row every member reads, TEN-9).
 --   4. zella_admin_messaging_overview: its "waiting" counts gain reminders_unknown (OBS-4), by exact text replacement
@@ -79,7 +81,7 @@ begin
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '00564d082c247cc7154a7467e73930fb' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '25b7494b08ff85b07107815ef8912e1d' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
@@ -133,7 +135,7 @@ grant execute on function public.zella_hold_reminder(uuid, uuid, text, text) to 
 
 create or replace function public.zella_reminder_reconcile(p_reminder_id uuid, p_sent boolean, p_note text default null)
 returns jsonb language plpgsql security definer set search_path = public as $function$
-declare r record; v_key text; a record; v_status text;
+declare r record; v_key text; a record; v_status text; v_tz text; v_local timestamp; v_due timestamptz; v_template text;
 begin
   if auth.uid() is null or not public.zella_admin_can('comms.manage') then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
@@ -149,7 +151,9 @@ begin
     update public.sms_messages set status = 'sent', sent_at = coalesce(sent_at, now()), updated_at = now()
      where business_id = r.business_id and metadata ->> 'dedupe_key' = v_key and status = 'queued';
   else
-    update public.appointment_reminders set status = 'failed', error = 'Not sent (checked with the provider).' where id = r.id;
+    -- cancelled, not failed: nothing failed now, and "Send again" (zella_retry_failed, failed only) must never queue the
+    -- old slot beside the current plan
+    update public.appointment_reminders set status = 'cancelled', error = 'Not sent (checked with the provider); replaced by the current plan.' where id = r.id;
     -- the lost attempt's log row: failed, so a resend under the same key is queued again (zella_log_outbound_sms)
     update public.sms_messages set status = 'failed', updated_at = now(),
            metadata = metadata || jsonb_build_object('error', 'Not sent (checked with the provider).')
@@ -160,14 +164,40 @@ begin
   -- 2026: a customer never misses the reminder for their real booking time, nor gets a wrong one). Pending ones are
   -- replaced, slots still ahead are planned, a cancelled or past booking gets none.
   perform public.zella_replace_reminders(r.appointment_id, false, 'reconciled');
-  -- "not sent", and nothing of this kind is still coming for a booking more than an hour away (its slots are past): this
-  -- reminder goes out now, once, under its own key, rather than none at all
+  -- "not sent", and nothing of this kind is still coming for the booking (its slots are past): this reminder goes out
+  -- once, rather than none at all (the owner, 6 Dec 2026), only as COM-3 and COM-15 allow and only with words that are
+  -- true at any time:
+  --   - inside 07:00-21:00 in the recipient's zone (zella_recipient_timezone when there, else the booking's, else the
+  --     business's, else America/New_York): now; outside it: the next 07:00 there (it can't move earlier than now);
+  --   - never under an hour before the visit, never past it;
+  --   - only when every template it could be sent with (the business's resolved appointment template, each locale)
+  --     names the date and the time ({{date}}, {{time}}) and no relative day or hours ("tomorrow", "in 24 hours"):
+  --     sent at another time than its slot, a relative word would be wrong (NN-11, P2).
   select * into a from public.appointments where id = r.appointment_id;
   if not p_sent and found and a.status in ('scheduled', 'confirmed') and coalesce(a.booking_state, 'confirmed') = 'confirmed'
-     and a.start_time > now() + interval '1 hour'
      and not exists (select 1 from public.appointment_reminders x where x.appointment_id = r.appointment_id and x.kind = r.kind
                       and x.status in ('pending', 'sending', 'unknown') and x.due_at > now()) then
-    update public.appointment_reminders set status = 'pending', due_at = now(), error = null where id = r.id;
+    if to_regprocedure('public.zella_recipient_timezone(uuid,uuid)') is not null then
+      execute 'select public.zella_recipient_timezone($1, $2)' into v_tz using a.customer_id, a.business_id;
+    end if;
+    v_tz := coalesce((select z.name from pg_timezone_names z where z.name = v_tz),
+                     (select z.name from pg_timezone_names z where z.name = a.timezone),
+                     (select z.name from pg_timezone_names z join public.businesses b on b.timezone = z.name where b.id = a.business_id),
+                     'America/New_York');
+    v_local := now() at time zone v_tz;
+    v_due := case when v_local::time >= time '07:00' and v_local::time < time '21:00' then now()
+                  else ((case when v_local::time >= time '21:00' then v_local::date + 1 else v_local::date end) + time '07:00') at time zone v_tz end;
+    v_template := case when r.kind = 'confirmation' then 'appointment_confirmation' else 'appointment_reminder' end;
+    if a.start_time - v_due >= interval '1 hour'
+       and exists (select 1 from public.message_templates t where t.key = v_template and t.channel = r.channel and t.status = 'active')
+       and not exists (
+         select 1 from (select distinct t.locale from public.message_templates t where t.key = v_template and t.channel = r.channel and t.status = 'active') l
+          cross join lateral (select (public.zella_resolve_template(a.business_id, v_template, r.channel, l.locale)).body) w
+          where w.body is not null
+            and (w.body not like '%{{date}}%' or w.body not like '%{{time}}%'
+                 or w.body ~* '(tomorrow|today|tonight|this (morning|afternoon|evening)|in [0-9]+ (hour|day|minute)|ma(ñ|n)ana|hoy|esta (noche|tarde)|en [0-9]+ (hora|d(í|i)a|minuto))')) then
+      update public.appointment_reminders set status = 'pending', due_at = v_due, error = null where id = r.id;
+    end if;
   end if;
   select status into v_status from public.appointment_reminders where id = r.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
@@ -200,7 +230,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '00564d082c247cc7154a7467e73930fb' then
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '25b7494b08ff85b07107815ef8912e1d' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
