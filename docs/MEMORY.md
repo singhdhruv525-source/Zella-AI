@@ -862,7 +862,8 @@ most often needed:
   Built on `claude/email-system` as `sql/zella_email_switch_on_cutoff.sql` (the switch-on moment recorded with the
   audited switch; the claim finishes older queued rows), not applied. The options not chosen: a send-by time per
   email (B) and a choice at switch-on (C).
-- **Paying from inside the CRM: "auto charge plus Pay now" (owner, 27 Nov 2026):** auto charge stays the default
+- **Paying from inside the CRM: "auto charge plus Pay now" (owner, 27 Nov 2026; for the plan itself replaced on 5 to 6 Dec
+  2026 by the Pay to resume checkout, D-217, D-218, D-153; Pay now stays for other open invoices):** auto charge stays the default
   (Stripe charges the saved card on the renewal date); Settings > Billing and subscription > Invoices and payments
   shows the renewal date and the card, Update card opens Stripe's Customer Portal (card update only), an open invoice
   can be paid now in Stripe's Payment Element on its own payment, the emailed Pay now link opens `/pay/invoice/<id>`
