@@ -288,6 +288,10 @@ q "update public.platform_settings set value = 'false'::jsonb where key = 'auth_
 [ "$(sstep "${U}3" "$STI" '[["zt:f:60", 5, 60]]')/$(hits zt:f:60)" = "INVITE_EMAILS_OFF/0" ] && ok "send step: emails off, nothing counted (D-187)" || bad "send step off"
 q "update public.platform_settings set value = 'true'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
 [ "$(sstep "${U}4" "$STI" '[]')/$(sstep "${U}3" ca000000-0000-0000-0000-0000000009ff '[]')" = "NOT_ALLOWED/NOT_FOUND" ] && ok "send step: businesses.manage needed; an unknown invitation is NOT_FOUND" || bad "send step who"
+# a business cancelled after the invitation was saved gets no email, as the admin invite and resend refuse it (specialist on #705)
+q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/null
+[ "$(sstep "${U}3" "$STI" '[["zt:g:60", 5, 60]]')/$(hits zt:g:60)" = "BUSINESS_CLOSED/0" ] && ok "send step: a cancelled business is refused, nothing counted" || bad "send step cancelled: $(sstep "${U}3" "$STI" '[]')"
+q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 q "update public.business_invitations set status = 'revoked' where id = '$STI'" > /dev/null
 [ "$(sstep "${U}3" "$STI" '[]')" = CLOSED ] && ok "send step: only a pending invitation" || bad "send step closed"
 [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_admin_staff_invite_send_step('${U}3', '$STI', '[]'::jsonb)" 2>&1)" == *"permission denied"* ]] && ok "send step: server only (SEC-7)" || bad "send step grant"

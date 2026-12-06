@@ -59,7 +59,7 @@ declare s text; n integer;
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
-    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "bd90a85267014be7d00972410cb9a8d5"
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "c8da85dd4dad2d3e89c0dbfca3dbfc60"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -284,7 +284,7 @@ grant execute on function public.zella_admin_staff_invite(uuid, uuid, text, text
 -- the admin first send's server step (CodeAnt on #705): right before the email, staff-invite hands it the email limits;
 -- it holds the invitation, takes the switch's shared lock, then counts every limit and reads the payment stop again,
 -- all or nothing (the business app's lock order: the invitation, the switch, the counters). Only a pending invitation
--- made on the admin page; never an owner or Admin one. 'ok', or a refusal code with nothing counted.
+-- made on the admin page, in a business not cancelled; never an owner or Admin one. 'ok', or a refusal code with nothing counted.
 create or replace function public.zella_admin_staff_invite_send_step(p_actor uuid, p_invitation uuid, p_send_limits jsonb)
 returns text language plpgsql security definer set search_path = public as $$
 declare i public.business_invitations; l jsonb; v_stop jsonb;
@@ -298,6 +298,8 @@ begin
     return 'NOT_ADMIN_INVITATION';
   end if;
   if i.status <> 'pending' then return 'CLOSED'; end if;
+  -- a business cancelled since the invitation was saved gets no email (as the admin invite and resend refuse it)
+  if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then return 'BUSINESS_CLOSED'; end if;
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
   if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then
     return 'INVITE_EMAILS_OFF';
@@ -352,7 +354,7 @@ do $$ begin
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> 'bd90a85267014be7d00972410cb9a8d5' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> 'c8da85dd4dad2d3e89c0dbfca3dbfc60' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

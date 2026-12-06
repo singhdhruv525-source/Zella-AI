@@ -19,7 +19,7 @@ declare s text;
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
-    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "bd90a85267014be7d00972410cb9a8d5"
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "c8da85dd4dad2d3e89c0dbfca3dbfc60"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop

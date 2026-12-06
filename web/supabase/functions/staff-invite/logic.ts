@@ -108,6 +108,7 @@ const ADMIN_SEND_MESSAGES: Record<string, [number, string]> = {
   PAUSED_FOR_PAYMENT: [409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved."],
   PAYMENT_STOP_UNKNOWN: [503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes."],
   CLOSED: [409, "This invitation is already closed."],
+  BUSINESS_CLOSED: [409, "This workspace is closed."],
   NOT_FOUND: [404, "This invitation no longer exists."],
   NOT_ALLOWED: [403, "You don't have permission to do that."],
   NOT_ADMIN_INVITATION: [409, "This invitation wasn't made on the admin page, so it can't be sent from here."],

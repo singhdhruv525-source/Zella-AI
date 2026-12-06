@@ -598,6 +598,11 @@ Deno.test("platform first send: the step's refusals are said and nothing is emai
     const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
     assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], [status, code, []], code);
   }
+  // a business cancelled since the invitation was saved (specialist on #705): said in the same words as before the step
+  const closed = fake({ adminSendStep: async () => "BUSINESS_CLOSED" }, { role: "staff" });
+  const rc = await sendInvitation(closed.deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([rc.status, rc.body.code, rc.body.error, closed.calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))],
+    [409, "BUSINESS_CLOSED", "This workspace is closed.", []]);
   const off = fake({ adminSendStep: async () => "INVITE_EMAILS_OFF" }, { role: "staff" });
   assertEquals(await sendInvitation(off.deps, PLATFORM, "i1", { asPlatformAdmin: true }), { status: 200, body: { sent: false, emailsOff: true } });
 });
