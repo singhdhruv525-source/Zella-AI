@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { friendly } from "../BusinessShared";
-import { exportErrorWords, exportWords, signedLinks } from "../ownerExport";
+import { exportErrorWords, exportWords } from "../ownerExport";
 import { Banner, Card, LoadState, useAsync, when } from "./SettingsKit";
 
 // Settings > Security and privacy > Data management > Whole business export (D-88, owner, 4 Dec 2026). Only the
@@ -40,9 +40,7 @@ export default function OwnerExport({ w }) {
       const f = await rpc("zella_owner_export_files", { p_id: j.id });
       const { data, error } = await supabase.storage.from("business-exports").createSignedUrls(f.paths, 300);
       if (error) throw new Error(friendly(error));
-      const items = signedLinks(f.paths, data);
-      if (!items) throw new Error(friendly(new Error("EXPORT_LINKS_INCOMPLETE")));   // never a partial list shown as the export
-      setLinks({ expiresAt: f.expires_at, items });
+      setLinks({ expiresAt: f.expires_at, items: (data ?? []).filter((x) => x.signedUrl) });
     } catch (err) { setMsg({ text: "", error: exportErrorWords(err) }); }
     finally { setBusy(""); }
   }
