@@ -603,7 +603,7 @@ sequenceDiagram
     Note over N,DB: no provider is contacted, the result is a dry run
   else the live switch is on
     N->>DB: last database step before the provider: zella_log_outbound_sms or zella_log_outbound_email
-    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied); the consent row lock (REQ-AUT-06) is not built yet
+    Note over DB: the dispatch boundary: the destination must be the one the database returned (F-05 guard, built, not applied), and the consent row lock (REQ-AUT-06) is not built yet
     DB-->>N: logged, or refused (nothing sent)
     N->>P: send to the destination the database returned
     P-->>N: result
