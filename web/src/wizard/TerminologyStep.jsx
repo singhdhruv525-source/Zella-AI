@@ -3,6 +3,7 @@
 import { Section } from "./fields";
 import { TERM_FALLBACKS, TERM_ROWS } from "./options";
 import { termFor } from "./setupData";
+import { TermTable } from "./TermTable";
 
 export function TerminologyStep({ value, onChange }) {
   const setOverride = (key, text) => {
@@ -24,28 +25,12 @@ export function TerminologyStep({ value, onChange }) {
           </button>
         )}
       >
-        <div className="wiz-term-table">
-          <div className="wiz-term-head">
-            <span>Term</span><span>Singular</span><span>Plural</span>
-          </div>
-          {TERM_ROWS.map((row) => (
-            <div className="wiz-term-row" key={row.singular}>
-              <div>
-                <strong>{row.label}</strong>
-                <small>{row.hint}</small>
-              </div>
-              {[row.singular, row.plural].map((key) => (
-                <input
-                  key={key}
-                  aria-label={`${row.label} ${key === row.singular ? "singular" : "plural"}`}
-                  value={value.overrides?.[key] || ""}
-                  placeholder={value.industry?.[key] || TERM_FALLBACKS[key]}
-                  onChange={(event) => setOverride(key, event.target.value)}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
+        <TermTable
+          rows={TERM_ROWS}
+          values={value.overrides}
+          placeholder={(key) => value.industry?.[key] || TERM_FALLBACKS[key]}
+          onChange={setOverride}
+        />
         <p className="wiz-hint">Leave a box empty to use the industry default shown in gray.</p>
       </Section>
 

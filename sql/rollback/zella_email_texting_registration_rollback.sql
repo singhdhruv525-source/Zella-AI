@@ -1,8 +1,16 @@
 -- Rollback of sql/zella_email_texting_registration.sql: drops the M9 and M10 trigger on texting_registrations and its function.
 -- Queued emails are kept: they are the record of what was (or will be) sent, and the queue holds them without this
 -- file. Refuses (ROLLBACK_DRIFT) if a function that file made has changed since. Roll this back before the source
--- migration it needs. Safe to run twice.
+-- migration it needs. Runs only at read committed, under the zella_schema_change lock. Safe to run twice.
 begin;
+-- one schema change at a time (docs/admin/DEPLOY_ORDER.md, "One schema change at a time"): read committed, then the
+-- project's schema change lock, before the version check, so the check reads what any earlier change committed
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare s text;
