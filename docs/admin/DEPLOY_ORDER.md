@@ -855,8 +855,10 @@ tests:
   other email queued before the switch still finishes as a dry run. An M6 whose call is acknowledged between the
   withdrawal step and the cutoff is left queued by the cutoff and withdrawn by the next run (CodeAnt review of #288).
   Checked in `tests/waiting_emails/run.sh`. Installed while `email_live` is already on, it seeds the switch-on moment
-  from when the `email_live` row was last written; if that time is not known, from the install itself. Then emails
-  queued between the real switch-on and the install finish as dry runs ("Queued before email was switched on") and are
+  from the recorded switch-on: the newest audited write that changed `email_live`'s value (`audit_logs`, written by
+  `zella_audit_privileged` on every platform_settings write; the setting is true, so that write turned it on). Never
+  from the row's `updated_at`, which a writer may leave behind (CodeAnt on #288). With no such record, from the install
+  itself: then emails queued between the real switch-on and the install finish as dry runs ("Queued before email was switched on") and are
   never sent: expected (never an old email, NN-3), recorded on each row, not a fault. Both this file and
   `zella_email_emergency_ack`, and both rollbacks, take the `zella_schema_change` lock first (CodeAnt on #288).
 

@@ -14,9 +14,14 @@
 --      while email_live is on, a row still queued that was created before email_live_on_at finishes as dry_run with
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
 --      claimed as before. Before this file, or while email was never switched on, nothing changes.
---   3. Installed while email_live is already true: the moment is seeded from when the email_live row was last written
---      (its updated_at), so emails queued before that switch are never sent (CodeAnt P2 on #288). If that time is not
---      known (no updated_at), the moment is the install itself: emails queued between the real switch-on and the
+--   3. Installed while email_live is already true: the moment is seeded from the recorded switch-on, so emails queued
+--      before it are never sent (CodeAnt P2s on #288). The record is the audit trail: every write to platform_settings
+--      is audited by zella_audit_privileged (baseline trigger zella_audit_privileged_trg, any write path), and its row
+--      names the setting and the fields whose values changed. email_live is true now, so the newest audited write that
+--      changed its value (an insert, or an update with "value" among the changed fields) is the one that turned it on:
+--      its time is the moment. The row's updated_at is never used: a writer may leave it as it was, which would put the
+--      moment before the real switch-on and let older emails go. With no such record (the switch-on predates the audit
+--      trail, or it was purged), the moment is the install itself: emails queued between the real switch-on and the
 --      install then finish as dry runs ("Queued before email was switched on") and are never sent. That is intended
 --      (never an old email, NN-3, P4), recorded on each row, not a fault (senior review on #288).
 -- Takes the zella_schema_change lock before its version check (it shares zella_claim_platform_emails with
@@ -86,12 +91,19 @@ revoke all on function public.zella_email_live_on_at_trg() from public, anon, au
 drop trigger if exists zella_email_live_on_at on public.platform_settings;
 create trigger zella_email_live_on_at after insert or update of value on public.platform_settings
   for each row when (new.key = 'email_live') execute function public.zella_email_live_on_at_trg();
--- installed while email is already on (CodeAnt P2 on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
--- from when the email_live row was last written on (its updated_at; now if it has none). Without it the claim would skip
--- the cutoff and send emails queued before the switch. Only when absent: a second run, or a moment the trigger recorded,
--- stays as it is
+-- installed while email is already on (CodeAnt P2s on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
+-- from the recorded switch-on: the newest audited write that changed email_live's value (it is true now, so that write
+-- turned it on); with none recorded, the install itself (the conservative cutoff). Never the row's updated_at, which a
+-- writer may leave behind. Without a moment the claim would skip the cutoff and send emails queued before the switch.
+-- Only when absent: a second run, or a moment the trigger recorded, stays as it is
 insert into public.platform_settings (key, value, updated_at)
-select 'email_live_on_at', to_jsonb(coalesce(s.updated_at, now())), now()
+select 'email_live_on_at',
+       to_jsonb(coalesce((select max(l.created_at) from public.audit_logs l
+                           where l.entity_type = 'platform_settings' and l.new_data ->> 'name' = 'email_live'
+                             and (l.action = 'privileged_insert'
+                                  or (l.action = 'privileged_update' and coalesce(l.new_data -> 'changed_fields', '[]'::jsonb) ? 'value'))),
+                         now())),
+       now()
   from public.platform_settings s where s.key = 'email_live' and s.value = 'true'::jsonb
 on conflict (key) do nothing;
 

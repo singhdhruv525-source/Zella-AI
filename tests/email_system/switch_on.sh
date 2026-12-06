@@ -77,22 +77,45 @@ rollback $M && [ "$(q "select md5(pg_get_functiondef('public.zella_claim_platfor
 [ "$(st old)" = "dry_run|Queued before email was switched on" ] && ok "emails already finished stay finished after the rollback" || bad "rollback changed rows"
 apply $M && ok "applies again after the rollback" || bad "reapply: $(apply_err $M)"
 
-# ---- installed while email is already on (CodeAnt P2 on #288; NN-3, P4): no trigger saw the switch, so the file seeds the
-# moment from when the email_live row was last written on (its updated_at). An email queued before that is never sent;
-# one queued after it is, as before; a second run keeps the moment
+# ---- installed while email is already on (CodeAnt P2s on #288; NN-3, P4): no trigger saw the switch, so the file seeds
+# the moment from the recorded switch-on (the newest audited write that changed email_live's value), never from the
+# row's updated_at, which a writer may leave behind. Here the switch-on was an hour ago and updated_at says five hours:
+# an email queued three hours ago (after the stale updated_at, before the switch) is never sent; one queued after the
+# switch is, as before; a second run keeps the moment
 rollback $M || bad "rollback before the install-while-on case: $(rollback_err $M)"
-q "insert into public.platform_settings (key, value, updated_at) values ('email_live', 'true'::jsonb, now() - interval '1 hour')
-   on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at" > /dev/null
+setlive false
+q "update public.platform_settings set value = 'true'::jsonb, updated_at = now() - interval '5 hours' where key = 'email_live'" > /dev/null
+# the record, as it would read an hour later: the switch-on an hour ago, every earlier email_live write (this test's own
+# switches above, the switch-off just now) before it
+q "update public.audit_logs l set created_at = now() - case when l.id = (select id from public.audit_logs where entity_type = 'platform_settings'
+                                   and new_data ->> 'name' = 'email_live' order by created_at desc limit 1) then interval '1 hour' else interval '2 hours' end
+    where l.entity_type = 'platform_settings' and l.new_data ->> 'name' = 'email_live'" > /dev/null
 queue beforeinstall '3 hours'
 queue afterswitch '30 minutes'
 apply $M || bad "install while on: $(apply_err $M)"
 S3=$(since)
 [ "$(q "select ('$S3'::timestamptz between now() - interval '61 minutes' and now() - interval '59 minutes')::text")" = true ] \
-  && ok "installed while email is on: the moment is seeded from when email_live was switched on" || bad "seeded moment: $S3"
+  && ok "installed while email is on: the moment is the recorded switch-on (audit), not the row's stale updated_at" || bad "seeded moment: $S3"
 C=$(claimed)
 [ "$C" = "email:M2:afterswitch:${U}01" ] && [ "$(st beforeinstall)" = "dry_run|Queued before email was switched on" ] \
-  && ok "installed while on: the email queued before the switch is never sent; the one queued after it is" || bad "install while on: $C / $(st beforeinstall)"
+  && ok "installed while on: the email queued before the recorded switch is never sent; the one queued after it is" || bad "install while on: $C / $(st beforeinstall)"
 apply $M && [ "$(since)" = "$S3" ] && ok "a second run keeps the seeded moment" || bad "second run moved the moment: $(since)"
+# no recorded switch-on (it predates the audit trail, or was purged): the moment is the install itself, the conservative
+# cutoff. Everything queued before the install finishes as a dry run, even with a recent updated_at; what is queued
+# after the install is sent
+rollback $M || bad "rollback before the no-record case: $(rollback_err $M)"
+q "delete from public.audit_logs where entity_type = 'platform_settings' and new_data ->> 'name' = 'email_live'" > /dev/null
+q "update public.platform_settings set updated_at = now() - interval '2 hours' where key = 'email_live'" > /dev/null
+queue norecord '1 hour'
+T0=$(q "select now()::text")
+apply $M || bad "install while on, no record: $(apply_err $M)"
+S4=$(since)
+[ "$(q "select ('$S4'::timestamptz >= '$T0'::timestamptz)::text")" = true ] \
+  && ok "no recorded switch-on: the moment is the install itself" || bad "no-record moment: $S4 (install from $T0)"
+q "select public.zella_queue_platform_email('$B', 'M2', 'email:M2:afterinstall:${U}01', 'person1@locations.test', 'A notice', '<p>x</p>', 'x', true, '${U}01', '{}')" > /dev/null
+C=$(claimed)
+[ "$C" = "email:M2:afterinstall:${U}01" ] && [ "$(st norecord)" = "dry_run|Queued before email was switched on" ] \
+  && ok "no recorded switch-on: an email queued before the install is never sent; one queued after it is" || bad "no record: $C / $(st norecord)"
 # ---- the shared lock (CodeAnt P2 on #288): this file and sql/zella_email_emergency_ack.sql both replace
 # zella_claim_platform_emails, so both, and both rollbacks, take the zella_schema_change lock before their version check:
 # while another session holds it, each waits (whatever it then finds)
