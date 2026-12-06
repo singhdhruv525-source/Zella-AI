@@ -7,7 +7,8 @@
 #   part 2  each automation really uses its window: its own database function, run for real (now() is the server's
 #           clock, so these compare with zella_contact_window at the same instant, in one transaction)
 #   part 3  the final check when work is handed to n8n, with businesses and customers in zones where it is now day or
-#           night (whole-hour zones picked at run time, so the result never depends on when the test runs)
+#           night (whole-hour zones picked at run time as the nearest day-night pair, so the result never depends on
+#           when the test runs)
 # Runs on production's state (tests/lib/build_live.sh) plus PR #168's pending migrations and sql/zella_live_switches.sql
 # (applied first: messaging safety order, tests/messaging_safety_order/run.sh). Isolated server only, never
 # production (QA-1); fake data only (SEC-4). Nothing is sent and no call is made (NN-3): work is only planned and claimed.
@@ -236,11 +237,19 @@ t "callback time changed by a person (zella_update_callback): moved into the win
 
 # ---- part 3: the final check at hand-over, with zones where it is day or night right now
 ZONES="array['Etc/GMT+12','Etc/GMT+11','Etc/GMT+10','Etc/GMT+9','Etc/GMT+8','Etc/GMT+7','Etc/GMT+6','Etc/GMT+5','Etc/GMT+4','Etc/GMT+3','Etc/GMT+2','Etc/GMT+1','Etc/GMT','Etc/GMT-1','Etc/GMT-2','Etc/GMT-3','Etc/GMT-4','Etc/GMT-5','Etc/GMT-6','Etc/GMT-7','Etc/GMT-8','Etc/GMT-9','Etc/GMT-10','Etc/GMT-11','Etc/GMT-12','Etc/GMT-13','Etc/GMT-14']"
-DAY=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) between 10 and 16 limit 1")
-# the night zone nearest the day zone, so the day business's 09:00-19:00 still meets the night customer's 07:00-21:00
-# (zones 12 or more hours apart never meet: that is AA26, tested below with fixed zones)
-NIGHT=$(q "select z from unnest($ZONES) z where extract(hour from now() at time zone z) in (22, 23, 0, 1, 2, 3, 4, 5)
-            order by abs(extract(epoch from (now() at time zone z) - (now() at time zone '$DAY'))) limit 1")
+# pick <instant>: a day zone (10:00-16:59 there) and a night zone (22:00-05:59), chosen together as the nearest pair,
+# so the day business's 09:00-19:00 always meets the night customer's 07:00-21:00 (zones 12 or more hours apart never
+# meet: that is AA26, tested below with fixed zones). The database's clock can't be moved and these claims read it
+# directly, so the zones follow it instead. Picking the day zone first and its nearest night zone after left the two
+# 12 hours apart from 18:00 to 22:59 UTC, and the night-customer checks then failed (QA-2, DB-10, COM-3).
+pick() { echo "select d.z d, n.z n from unnest($ZONES) with ordinality d(z, i), unnest($ZONES) with ordinality n(z, j)
+   where extract(hour from $1 at time zone d.z) between 10 and 16 and extract(hour from $1 at time zone n.z) in (22, 23, 0, 1, 2, 3, 4, 5)
+   order by abs(extract(epoch from ($1 at time zone n.z) - ($1 at time zone d.z))), d.i, n.j limit 1"; }
+t "zone pick: at every minute of a day there is a pair, and the day business's 09:00-19:00 meets the night customer's 07:00-21:00 (same result at any time of day)" \
+  "select count(p.d) || '/' || count(*) filter (where not exists (select 1 from generate_series(0, 24) h
+     where extract(hour from (m.t + make_interval(hours => h)) at time zone p.d) between 9 and 18 and extract(hour from (m.t + make_interval(hours => h)) at time zone p.n) between 7 and 20))
+   from generate_series(timestamptz '2027-01-12 00:00+00', timestamptz '2027-01-12 23:59+00', interval '1 minute') m(t) left join lateral ($(pick m.t)) p on true" "1440/0"
+read -r DAY NIGHT <<< "$(q "select d || ' ' || n from ($(pick 'now()')) p")"   # one reading of the clock for both
 q "update public.businesses set timezone = '$DAY' where id = '${B}6'; update public.businesses set timezone = '$NIGHT' where id = '${B}7';
    update public.customers set timezone = '$NIGHT' where id = '${K}62'; update public.customers set timezone = null where id in ('${K}61', '${K}71', '${K}72')" > /dev/null
 q "update public.followup_tasks set status = 'cancelled' where business_id in ('${B}6', '${B}7')" > /dev/null

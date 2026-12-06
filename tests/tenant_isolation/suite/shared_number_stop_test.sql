@@ -3,8 +3,13 @@
 -- from A and from B (both texted them in the last 90 days), never from C (its text was 91 days ago). Only texts; no
 -- signed-in member of any business can run the router or read its routing rows.
 insert into public.platform_settings (key, value) values ('sms_from_number', '"+15555550199"') on conflict (key) do update set value = excluded.value;
-insert into public.sms_messages (business_id, direction, status, from_number, to_number, message_body, created_at)
-select ('7e000000-0000-4000-8000-00000000000' || b)::uuid, 'outbound', 'sent', '+15555550199', '+15556680123', 'x', now() - d
+-- each business's earlier text went to its own customer with that number (an outgoing text must name its customer or
+-- go to a member: sql/zella_dispatch_destination.sql, F-05)
+insert into public.customers (id, business_id, first_name, phone)
+select ('7e000000-0000-4000-8000-0000000009d' || b)::uuid, ('7e000000-0000-4000-8000-00000000000' || b)::uuid, 'Shared ' || b, '+15556680123'
+  from unnest(array['a', 'b', 'c']) b;
+insert into public.sms_messages (business_id, customer_id, direction, status, from_number, to_number, message_body, created_at)
+select ('7e000000-0000-4000-8000-00000000000' || b)::uuid, ('7e000000-0000-4000-8000-0000000009d' || b)::uuid, 'outbound', 'sent', '+15555550199', '+15556680123', 'x', now() - d
   from (values ('a', interval '3 days'), ('b', interval '60 days'), ('c', interval '91 days')) v(b, d);
 insert into public.automation_events (id, business_id, event_type, source, idempotency_key, payload) values
  ('7e000000-0000-4000-8000-0000000004ca', '7e000000-0000-4000-8000-00000000000a', 'message.received', 'telnyx', 'zti-suite-stop-a',
