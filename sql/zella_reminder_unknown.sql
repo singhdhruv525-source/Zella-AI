@@ -16,7 +16,7 @@
 --      business, so staff find it. Answers 'unknown'.
 --   3. zella_reminder_reconcile(reminder, sent, note): the way out of 'unknown' (ARC-4: reconciled with the provider).
 --      A Zella Voice admin with comms.manage and two step sign in (NOT_ALLOWED, MFA_REQUIRED), only for an unknown
---      reminder (NOT_UNKNOWN). Sent: the reminder is sent (and its logged text message too). Not sent: the reminder is
+--      text reminder (NOT_UNKNOWN, CHANNEL_NOT_SUPPORTED). Sent: the reminder is sent (and its logged text message too). Not sent: the reminder is
 --      due again now, and the lost attempt's text message log row is marked failed, so the resend under the same key
 --      is queued again as a real send, never a "duplicate" that would mark it sent with nothing going out (NN-11).
 --      One audit row (reminder.reconciled) on the business: before and after, and only that a note was given (the
@@ -61,7 +61,7 @@ begin
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '5e2c042db731642a30390e9c4d749fb1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> 'e26c1ed3caa3cf84fb9e2338f01cb74b' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
@@ -114,6 +114,8 @@ begin
   select * into r from public.appointment_reminders where id = p_reminder_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
   if r.status <> 'unknown' then raise exception 'NOT_UNKNOWN: only a reminder whose sending is unknown is reconciled here'; end if;
+  -- texts only: an email reminder's log is email_messages, and only the SMS Sender holds a reminder as unknown today
+  if r.channel <> 'sms' then raise exception 'CHANNEL_NOT_SUPPORTED: only a text reminder is reconciled here'; end if;
   v_key := 'reminder:' || r.id;   -- the key the reminder's text message was logged under (sql/zella_envelope_reminders.sql)
   if p_sent then
     update public.appointment_reminders set status = 'sent', sent_at = now(), error = null where id = r.id;
@@ -143,14 +145,20 @@ declare s constant text := 'public.zella_admin_messaging_overview(timestamptz,ti
       'reminders_unknown', (select count(*) from public.appointment_reminders where status = 'unknown'),   /* zella_reminder_unknown: ARC-4, OBS-4 */$n$;
 begin
   if md5(d) = 'b9f11dc598915131f450eaaa2fc7a02a' then return; end if;
+  if md5(d) <> 'c845850aab5be0ca467bfb44a9a1eb76' then   -- production's version only (DB-3)
+    raise exception 'VERSION_MISMATCH: % is not production''s version (md5 %)', s, md5(d);
+  end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % block not found once', s; end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_reminder_unknown', s, d, md5(d)) on conflict (migration, signature) do nothing;
   execute replace(d, o, n);
+  if md5(pg_get_functiondef(s::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
+    raise exception 'PATCH_FAILED: % is not this file''s version after the edit', s;
+  end if;
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '5e2c042db731642a30390e9c4d749fb1' then
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> 'e26c1ed3caa3cf84fb9e2338f01cb74b' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then

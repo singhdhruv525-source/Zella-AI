@@ -17,7 +17,7 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_hold_reminder has changed since zella_reminder_unknown.sql';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '5e2c042db731642a30390e9c4d749fb1' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> 'e26c1ed3caa3cf84fb9e2338f01cb74b' then
     raise exception 'ROLLBACK_DRIFT: zella_reminder_reconcile has changed since zella_reminder_unknown.sql';
   end if;
   if exists (select 1 from public.zella_function_archive where migration = 'zella_reminder_unknown')

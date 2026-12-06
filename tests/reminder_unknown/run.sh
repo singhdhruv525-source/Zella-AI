@@ -30,9 +30,16 @@ echo "$out" | grep -q VERSION_MISMATCH && ok "another status constraint stops th
 "${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$before_con" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
 [ "$(fp)" = "$before" ] || bad "could not restore the constraint"
 
+# a messaging overview that is neither production's nor this file's, though it has the line this file edits: refused
+OV="public.zella_admin_messaging_overview(timestamptz,timestamptz)"
+ovdef=$("${P[@]}" -c "select pg_get_functiondef('$OV'::regprocedure)")
+"${P[@]}" -c "do \$\$ begin execute regexp_replace(pg_get_functiondef('$OV'::regprocedure), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+od=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
+echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$od" ] && ok "a messaging overview that isn't production's is refused (VERSION_MISMATCH), nothing changes" || bad "overview guard: $out"
+printf '%s;\n' "$ovdef" | "${P[@]}" -f - > /dev/null; [ "$(fp)" = "$before" ] || bad "could not restore the overview"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 10 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 10 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+[ "$n" = 12 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 12 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment skipped, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
 "${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');

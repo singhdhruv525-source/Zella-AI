@@ -896,7 +896,7 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    waits 30 minutes.
 4. Before the SMS Sender, apply `sql/zella_reminder_unknown.sql` (after `sql/zella_envelope_reminders.sql`; read
    committed, schema change lock). Verify: `select md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));`
-   is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `5e2c042db731642a30390e9c4d749fb1`,
+   is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `e26c1ed3caa3cf84fb9e2338f01cb74b`,
    `zella_admin_messaging_overview(timestamptz,timestamptz)`'s is `b9f11dc598915131f450eaaa2fc7a02a` (from production's
    `c845850aab5be0ca467bfb44a9a1eb76`), and `appointment_reminders_status_check` lists `'unknown'`.
 5. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`

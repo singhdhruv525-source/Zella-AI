@@ -131,7 +131,34 @@ begin
   end;
   raise notice 'PASS sent marks it sent; a reminder that is not unknown is refused (NOT_UNKNOWN)';
 end $$;
+  -- an email reminder can't be reconciled here: its log is email_messages, and its "not sent" would hit the same
+  -- duplicate trap (only the SMS Sender produces unknown today)
 reset role;
+do $$ begin
+  update public.appointment_reminders set status = 'unknown', channel = 'email' where id = 'd6770000-0000-0000-0000-000000000103';
+  begin
+    perform public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', false, null);
+    raise exception 'FAIL an email reminder was reconciled';
+  exception when others then if sqlerrm not like 'CHANNEL_NOT_SUPPORTED%' then raise; end if;
+  end;
+  raise notice 'PASS an email reminder is refused (CHANNEL_NOT_SUPPORTED)';
+end $$;
+reset role;
+-- "not sent" hours later: a reminder whose appointment has started meanwhile is skipped by the claim, never sent
+-- (COM-6, COM-15)
+update public.appointments set start_time = now() - interval '1 hour', end_time = now() where id = 'd6770000-0000-0000-0000-0000000000a1';
+update public.appointment_reminders set status = 'unknown', channel = 'sms' where id = 'd6770000-0000-0000-0000-000000000103';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-000000000103', false, null);
+reset role;
+select public.zella_claim_reminders_enveloped(50, 'sms');
+do $$ begin
+  if (select status <> 'skipped' or error <> 'appointment_no_longer_active' from public.appointment_reminders where id = 'd6770000-0000-0000-0000-000000000103') then
+    raise exception 'FAIL a reminder for an appointment that started was not skipped';
+  end if;
+  raise notice 'PASS not sent after the appointment started: the claim skips it, never sends it';
+end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
