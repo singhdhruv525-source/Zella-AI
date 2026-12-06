@@ -17,7 +17,7 @@ declare a record;
     'public.zella_set_message_policy(uuid,jsonb)', '40f96c7d75ab54dfadfbe4fa12adad40',
     'public.zella_message_policy_for(uuid)', '7d18a3a1bf6afe61bb55a30cf6adcffa',
     'public.zella_message_policy_trg()', 'caa9a0d8645599515d3955600369e130',
-    'public.zella_industry_act(uuid,jsonb,uuid,uuid,text,text,uuid)', 'd15dab501b4e1a527c90ad60609b30c9');
+    'public.zella_industry_act(uuid,jsonb,uuid,uuid,text,text,uuid)', 'e820cf619836e772b6e47d0c50a4c88f');
 begin
   if to_regclass('public.zella_function_archive') is null
      or not exists (select 1 from public.zella_function_archive where migration = 'zella_checkins_one_per_visit') then

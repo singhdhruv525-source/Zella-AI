@@ -107,8 +107,8 @@ end $$;
 select 'PASS a task that is not a check-in, on the same visit, never holds a check-in back';
 
 -- 7. the industry "after a visit" automation queues its check-in with the visit it is about (CodeAnt P1 on #285): a
--- later check-in for that same visit is held back even outside the window. A booking of another business is never
--- taken as the visit (TEN-5): that check-in is queued with no visit.
+-- later check-in for that same visit is held back even outside the window. A booking of another business (TEN-5) or
+-- of another customer is never taken as the visit: that check-in is queued with no visit.
 insert into public.customers (id, business_id, first_name, phone) values
   ('c1000000-0000-0000-0000-000000000015', 'c1000000-0000-0000-0000-000000000010', 'Cy', '+15555550103'),
   ('c1000000-0000-0000-0000-000000000025', 'c1000000-0000-0000-0000-000000000020', 'Di', '+15555550104');
@@ -119,6 +119,10 @@ select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"mess
   'c1000000-0000-0000-0000-000000000015', 'c1000000-0000-0000-0000-000000000016', 'your visit', 'completed', null);
 select public.zella_industry_act('c1000000-0000-0000-0000-000000000020', '{"message":"Thanks for {title}."}',
   'c1000000-0000-0000-0000-000000000025', 'c1000000-0000-0000-0000-000000000016', 'your visit', 'completed', null);
+insert into public.customers (id, business_id, first_name, phone) values
+  ('c1000000-0000-0000-0000-000000000017', 'c1000000-0000-0000-0000-000000000010', 'Ed', '+15555550105');
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Thanks for {title}."}',
+  'c1000000-0000-0000-0000-000000000017', 'c1000000-0000-0000-0000-000000000016', 'your visit', 'completed', null);
 do $$ begin
   assert (select appointment_id from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000015'
            and kind = 'record_status_update') = 'c1000000-0000-0000-0000-000000000016',
@@ -126,6 +130,9 @@ do $$ begin
   assert (select count(*) from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000025'
            and kind = 'record_status_update' and appointment_id is null) = 1,
     'another business''s booking is never taken as the visit (TEN-5)';
+  assert (select count(*) from public.followup_tasks where customer_id = 'c1000000-0000-0000-0000-000000000017'
+           and kind = 'record_status_update' and appointment_id is null) = 1,
+    'another customer''s booking is never taken as this customer''s visit';
 end $$;
 update public.followup_tasks set status = 'done', created_at = now() - interval '3 days'
  where customer_id = 'c1000000-0000-0000-0000-000000000015' and kind = 'record_status_update';
