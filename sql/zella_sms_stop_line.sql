@@ -20,8 +20,8 @@
 --      business id and the number, never the number, and the business's days older than two are purged on its next
 --      write, so a customer erasure has nothing lasting to miss. Member alert texts (zella_claim_staff_sms) are exempt.
 --   5. The line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off.
---      zella_sms_fit(body) keeps a longer text's ending stop instruction (and a confirmation code sentence just before
---      it) and shortens the text before them, marked with three plain dots (a text without one is cut at 1600 as
+--      zella_sms_fit(body) keeps a longer text's last stop instruction wherever it sits (and a confirmation code
+--      sentence just before it), moved to the end, and shortens the rest before it, marked with three plain dots (a text without one is cut at 1600 as
 --      before). zella_prepare_sms (production's, sql/zella_live_switches.sql's, sql/zella_contact_window.sql's or
 --      sql/zella_texting_sender.sql's version, one exact edit) fits the rendered text it returns for sending. zella_resolve_template fits a template with its added
 --      line; zella_log_outbound_sms (production's, sql/zella_texting_sender.sql's or sql/zella_texting_range_guard.sql's
@@ -73,7 +73,7 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['262ec93adcef5c07c7584a2236a92c66'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['67b5bde7d42250d86663bcddcf546518'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
@@ -87,11 +87,12 @@ insert into zella_sms_stop_versions values
     v_lang := coalesce((select l.primary_language from public.business_languages l where l.business_id = c.business_id), 'en-US');
     if not public.zella_sms_has_stop_line(v_text, v_lang) then
       -- only what's needed (PRV-4, PRV-5, SCL-3): a hash of the number salted with the business, never the number, and
-      -- this business's days older than two are purged here
+      -- this business's days older than two are purged here. The number is the full one (CodeAnt P2 on #727): all its
+      -- digits, a ten digit US number with its leading 1, so two numbers that share their last ten digits never share a day
       delete from public.zella_sms_stop_line_days
        where business_id = c.business_id and local_day < (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date - 2;
       insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
-      values (c.business_id, encode(sha256(convert_to(c.business_id::text || ':' || coalesce(public.zella_digits(p.phone), trim(p.phone)), 'UTF8')), 'hex'),
+      values (c.business_id, encode(sha256(convert_to(c.business_id::text || ':' || (select case when length(x) = 10 then '1' || x else coalesce(nullif(x, ''), trim(p.phone)) end from regexp_replace(coalesce(p.phone, ''), '\D', '', 'g') x), 'UTF8')), 'hex'),
               (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
       on conflict do nothing returning true into v_add;
       if coalesce(v_add, false) then
@@ -106,30 +107,28 @@ insert into zella_sms_stop_versions values
        $n6$  values (c.id, 'agent', 'text', coalesce(v_text, trim(p_body)), jsonb_build_object('sent_by', auth.uid(), 'delivery', 'queued'))$n6$)));
 
 do $$
-declare r record; d text; v_path text := current_setting('search_path');
+declare r record; d text; v_def text; v_md5 text; v_path text := current_setting('search_path');
 begin
-  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_digits(text)') is null then
+  if to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
-  for r in select * from zella_sms_stop_versions loop
+  -- every function this file changes, the replaced zella_resolve_template included, is in exactly one of two states, as
+  -- the rollback reads them (CodeAnt P2 on #727): not yet changed (one of the versions it was written for, nothing
+  -- archived), or this file's (the result paired with the archived original, which must be intact). Anything else,
+  -- an already applied function with its original missing or changed included, is VERSION_MISMATCH
+  for r in select v.sig, v.froms, v.tos from zella_sms_stop_versions v
+           union all select 'public.zella_resolve_template(uuid,text,text,text)', array['952a14d561fc8abcb068140a24730370'], array['ba5e72e2247142c20f026f57bacbac8d'] loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     d := md5(pg_get_functiondef(r.sig::regprocedure));
-    if not (d = any (r.froms) or d = any (r.tos)) then raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', r.sig, d; end if;
-    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig
-                 and (md5(a.definition) <> a.definition_md5 or not a.definition_md5 = any (r.froms))) then
-      raise exception 'VERSION_MISMATCH: the archived % is not a definition this file was written for', r.sig;
-    end if;
-    if d = any (r.tos) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig) then
-      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
+    select a.definition, a.definition_md5 into v_def, v_md5 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig;
+    if not ((v_md5 is null and d = any (r.froms))
+            or (v_md5 is not null and md5(v_def) = v_md5 and v_md5 = any (r.froms) and d = r.tos[array_position(r.froms, v_md5)])) then
+      raise exception 'VERSION_MISMATCH: % or its archived original is not a state this file was written for (%)', r.sig, d;
     end if;
   end loop;
-  d := md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
-  if d not in ('952a14d561fc8abcb068140a24730370', 'ba5e72e2247142c20f026f57bacbac8d') then
-    raise exception 'VERSION_MISMATCH: zella_resolve_template is not a version this file was written for (%)', d;
-  end if;
   if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2501e2370c1c3d123bc18be9cd1cf682')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '2278542ad52fe3370f90e190a0cd9f17') then
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '7fafe7715fef975b5aec735c2935908f') then
     raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
@@ -166,17 +165,25 @@ create or replace function public.zella_sms_stop_line(p_locale text) returns tex
 language sql immutable set search_path = '' as $f$
   select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
--- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727): a longer text keeps the stop instruction
--- at its end and is shortened before it, marked with three dots (plain "...", never the one character ellipsis, which
--- is outside the GSM alphabet and would make the whole text the costlier encoding, CST-1); a longer text without one is
--- cut at 1600 as before. A booking's confirmation code sentence just before the stop instruction (zella_code_sentence,
--- placed there by zella_prepare_sms) is kept with it: the code is how a caller proves the booking (zella_caller_verification)
+-- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727). A longer text keeps its last stop
+-- instruction (any wording zella_sms_has_stop_line accepts, English or Spanish, up to the end of its sentence), wherever
+-- it sits: before a footer line, mid line or mid text. The instruction is moved to the end and the rest is shortened
+-- before it, marked with three dots (plain "...", never the one character ellipsis, which is outside the GSM alphabet and
+-- would make the whole text the costlier encoding, CST-1). A booking's confirmation code sentence just before it
+-- (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the code is how a caller proves the booking
+-- (zella_caller_verification). A longer text without an instruction is cut at 1600 as before
 create or replace function public.zella_sms_fit(p_body text) returns text
 language sql immutable set search_path = '' as $f$
   select case when p_body is null or length(p_body) <= 1600 then p_body
-              when t.tail is not null and length(t.tail) <= 200 then left(left(p_body, length(p_body) - length(t.tail)), 1597 - length(t.tail)) || '...' || t.tail
+              when m.n > 0 and length(m.keep) <= 300
+                then left(overlay(p_body placing '' from m.pos for length(m.raw)), 1597 - length(m.keep)) || '...' || m.keep
               else left(p_body, 1600) end
-    from (select substring(p_body from '(?i)((?:\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*\m(?:reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M[^\n]{0,160})$') as tail) t
+    from (select k.n, k.pos, k.raw, ' ' || btrim(k.raw, E' \t\r\n') as keep
+            from (select c.n,
+                         case when c.n > 0 then regexp_instr(p_body, c.re, 1, c.n, 0, 'i') end as pos,
+                         case when c.n > 0 then regexp_substr(p_body, c.re, 1, c.n, 'i') end as raw
+                    from (select r.re, regexp_count(p_body, r.re, 1, 'i') as n
+                            from (select $r$(\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*\m(reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“']?stop\M[^\n.!?]{0,160}[.!?]?$r$ as re) r) c) k) m
 $f$;
 revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
@@ -237,6 +244,14 @@ comment on table public.payment_stop_tables is
 alter table public.payment_stop_tables enable row level security;
 revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
 grant select on table public.payment_stop_tables to service_role;
+-- an existing row for this table must be this file's (CodeAnt P2 on #727, the sweep of every already applied branch):
+-- kept as it is otherwise, it would be taken as this file's and removed by the rollback
+do $$ begin
+  if exists (select 1 from public.payment_stop_tables where table_name = 'zella_sms_stop_line_days'
+               and (guarded, why) is distinct from (false, 'written by the server, or a record of another write')) then
+    raise exception 'VERSION_MISMATCH: payment_stop_tables holds a different row for zella_sms_stop_line_days';
+  end if;
+end $$;
 insert into public.payment_stop_tables (table_name, guarded, why)
 values ('zella_sms_stop_line_days', false, 'written by the server, or a record of another write')
 on conflict (table_name) do nothing;

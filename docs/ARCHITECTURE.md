@@ -1029,8 +1029,8 @@ opt-out cannot stop is one already past the dispatch boundary when it arrived (R
   added. A typed inbox reply gets the line at most once per business, number and the business's local day, in the
   business's language (`zella_sms_stop_line_days`, race-free; it keeps only a hash of the business id and the number,
   and days older than two are purged on the business's next write). Member alert texts are exempt. A text is at most
-  1600 characters and the line is never cut: `zella_sms_fit` shortens a longer text before its stop line (keeping a
-  confirmation code sentence just before it) with three plain dots, where a template is read, where the rendered text
+  1600 characters and the line is never cut: `zella_sms_fit` keeps a longer text's last stop instruction wherever it sits
+  (with a confirmation code sentence just before it), moves it to the end and shortens the rest with three plain dots, where a template is read, where the rendered text
   is prepared (`zella_prepare_sms`) and where it is logged; longer saves and typed replies are refused.
 - **REQ-MSG-05** Outbound call scripts are approved guidance per business and purpose, not free-form prompts. The
   AI follows the business's script.

@@ -101,6 +101,26 @@ rb_drift "create table public.zz_sst_archive as select * from public.zella_funct
           delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature like 'public.zella_inbox_reply%'" \
          "insert into public.zella_function_archive select * from public.zz_sst_archive where signature like 'public.zella_inbox_reply%'; drop table public.zz_sst_archive" "a missing archived original"
 
+# the file itself checks the archived originals on every already applied function, the replaced zella_resolve_template
+# included (CodeAnt P2 on #727): an archive row missing, or holding a definition this file didn't archive, stops it
+# (VERSION_MISMATCH), changing nothing. Each case is undone after
+file_drift() { # break-sql undo-sql what
+  q "$DB" "$1" > /dev/null; local d; d=$(fp "$DB")
+  [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$d" ] && ok "the file refuses $3 (VERSION_MISMATCH), changing nothing" || bad "file with $3: $(err "$DB" "$M")"
+  q "$DB" "$2" > /dev/null; [ "$(fp "$DB")" = "$after" ] && [ "$(err "$DB" "$M")" = "" ] || bad "could not undo $3"
+}
+file_drift "update public.payment_stop_tables set why = 'changed' where table_name = 'zella_sms_stop_line_days'" \
+           "update public.payment_stop_tables set why = 'written by the server, or a record of another write' where table_name = 'zella_sms_stop_line_days'" \
+           "a changed payment stop row for the day table"
+for sig in 'public.zella_resolve_template(uuid,text,text,text)' 'public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)'; do
+  keep="create table public.zz_sst_keep as select * from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = '$sig'"
+  back="delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = '$sig';
+        insert into public.zella_function_archive select * from public.zz_sst_keep; drop table public.zz_sst_keep"
+  file_drift "$keep; delete from public.zella_function_archive where migration = 'zella_sms_stop_line' and signature = '$sig'" "$back" "${sig%%(*} applied with its archived original missing"
+  file_drift "$keep; update public.zella_function_archive set definition = definition || ' ', definition_md5 = md5(definition || ' ')
+              where migration = 'zella_sms_stop_line' and signature = '$sig'" "$back" "${sig%%(*} applied with a changed archived original"
+done
+
 # the rollback: exact, twice; the finding is back; the file applies again
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"

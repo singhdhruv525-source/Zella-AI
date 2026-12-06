@@ -159,6 +159,19 @@ select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days w
                      'days older than two are gone after the business''s next reply');
 select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a2'),
                      'one business''s replies never count for another''s');
+-- the day is per full number (CodeAnt P2 on #727): two numbers that share their last ten digits (+1 555 555 0794 and
+-- +44 5555 550794) are two customers, and each gets the line on its first reply of the day
+insert into public.customers (id, business_id, first_name, phone) values
+  ('05700000-0000-0000-0000-0000000000c3', '05700000-0000-0000-0000-0000000000a1', 'Uno', '+15555550794'),
+  ('05700000-0000-0000-0000-0000000000c4', '05700000-0000-0000-0000-0000000000a1', 'Dos', '+445555550794');
+insert into public.conversations (id, business_id, channel, customer_id) values
+  ('05700000-0000-0000-0000-0000000000d3', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c3'),
+  ('05700000-0000-0000-0000-0000000000d4', '05700000-0000-0000-0000-0000000000a1', 'sms', '05700000-0000-0000-0000-0000000000c4');
+select pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d3', 'Hola uno.')),
+       pg_temp.as_user('05700000-0000-0000-0000-0000000000e1', format('select public.zella_inbox_reply(%L, %L)', '05700000-0000-0000-0000-0000000000d4', 'Hola dos.'));
+select pg_temp.check((select count(*) from public.sms_messages where conversation_id in ('05700000-0000-0000-0000-0000000000d3', '05700000-0000-0000-0000-0000000000d4')
+                        and message_body like '%Responda STOP para cancelar.') = 2,
+                     'two numbers that share their last ten digits each get the line on their first reply of the day');
 -- 6. the line always fits (CodeAnt P2 on #727): a text is at most 1600 characters, and the line is never cut off
 -- a template on file at 1600 characters without the line: its own text is shortened (with an ellipsis) so text and line
 -- fit in 1600, and it still ends with the line
@@ -173,6 +186,18 @@ select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', nul
 select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1')
                      and (select message_body = repeat('c', 1600) from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-2'),
                      'the outbound log shortens a long text before its stop line, never cutting the line (a text without one is cut as before)');
+-- the instruction is kept wherever it sits (CodeAnt P2 on #727): followed by a footer on its own line, by more words on
+-- its line, or before a footer in Spanish, a long text keeps every accepted stop instruction, at most 1600 characters,
+-- with no character outside the GSM alphabet added, and the code sentence before it kept
+select pg_temp.check((select bool_and(length(f) <= 1600 and public.zella_sms_has_stop_line(f, x.loc) and f ~ '^[ -~\n]*$' and f like '%...%'
+                                      and (x.code is false or f like '%Your confirmation code is ABCDEF. Reply STOP%'))
+                        from (values (repeat('h', 1700) || ' Reply STOP to opt out.' || E'\nStop Line A, 1 Main St', 'en-US', false),
+                                     (repeat('h', 1700) || ' Reply STOP to opt out. Stop Line A, 1 Main St, see you soon', 'en-US', false),
+                                     (repeat('h', 1700) || ' Responda STOP para cancelar.' || E'\nStop Line A', 'es-US', false),
+                                     (repeat('h', 1700) || ' Your confirmation code is ABCDEF. Reply STOP to opt out.' || E'\n' || repeat('z', 300), 'en-US', true),
+                                     (repeat('h', 1650) || ' Reply STOP to opt out.' || E'\n' || repeat('k', 300), 'en-US', false)) x(b, loc, code),
+                             lateral (select public.zella_sms_fit(x.b) as f) y),
+                     'a long text keeps its stop instruction (and the code before it) wherever it sits: before a footer line, mid line, in Spanish, or mid text');
 -- a business can't save a text longer than a text can be (a stable code, not the table's check)
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        format($q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_too_long', 'sms', %L)$q$, repeat('d', 1580) || ' Reply STOP to opt out.')) = 'BODY_LENGTH',
@@ -202,5 +227,16 @@ create temp table zt_prep on commit drop as
 select pg_temp.check((select (r ->> 'allowed')::boolean and length(r ->> 'body') <= 1600 and (r ->> 'body') like 'ffff%...%Your confirmation code is ABCDEF. Reply STOP to opt out.'
                           and (r ->> 'body') ~ '^[ -~]*$' from zt_prep),
                      'the text prepare_sms renders (five variables of 200 characters and the code sentence) is at most 1600 characters, ends with the code sentence and the line, and gains no non-GSM character');
+update public.message_templates set status = 'archived'
+ where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'appointment_reminder' and channel = 'sms' and status = 'active';
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'transactional', 'en-US',
+   repeat('f', 700) || ' {{v1}} {{v2}} {{v3}} {{v4}} {{v5}}. Reply STOP to opt out.' || E'\nStop Line A, 1 Main St');
+select pg_temp.check((select length(b) <= 1600 and public.zella_sms_has_stop_line(b, 'en-US') and b like '%Your confirmation code is ABCDEF. Reply STOP to opt out.%'
+                             and b ~ '^[ -~\n]*$'
+                        from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'appointment_reminder',
+                                jsonb_build_object('v1', repeat('g', 250), 'v2', repeat('g', 250), 'v3', repeat('g', 250), 'v4', repeat('g', 250), 'v5', repeat('g', 250),
+                                                   'reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') ->> 'body' as b) z),
+                     'a template with a footer after the line, filled with long variables: the text sent keeps the line and the code');
 select 'ALL PASSED';
 rollback;

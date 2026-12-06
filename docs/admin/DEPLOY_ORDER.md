@@ -1288,8 +1288,9 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply that would pass
    1600 with the line gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
-   dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), a booking's confirmation code sentence
-   kept with the line (the screens show the raw code until a message is designed, D-227).
+   dots ("...", inside the GSM alphabet, so it never forces the costlier encoding), its last stop instruction kept
+   wherever it sat (before a footer, mid line or mid text) and moved to the end, a booking's confirmation code sentence
+   kept with it (the screens show the raw code until a message is designed, D-227).
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
