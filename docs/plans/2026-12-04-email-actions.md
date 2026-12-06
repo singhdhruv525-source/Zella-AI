@@ -69,7 +69,8 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
 
 ### Live steps that need the owner
 
-- Applying `sql/zella_email_must.sql` and `sql/zella_support_access.sql` to production (`NN-4`).
+- Applying `sql/zella_email_must.sql`, `sql/zella_support_access.sql` and then `sql/zella_support_access_admin_end.sql`
+  (#274: admins may end access, and every open grant is listed) to production (`NN-4`).
 - Deploying the web app.
 
 ### Dependencies
@@ -109,7 +110,11 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
     with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses consent
     recorded before the **minute** of that number's last stop by its business (`CONSENT_BEFORE_STOP`). The admin form
     records consent to the minute, with no seconds, so consent in the stop's own minute is accepted and consent in
-    any earlier minute is refused. The comparison is `date_trunc('minute', stopped_at) > consent_at`.
+    any earlier minute is refused. The comparison is `date_trunc('minute', stopped_at) > consent_at`. **Owner decision
+    pending:** consent typed for the stop's own minute may in fact predate the stop (stopped at 10:30:55, consent at
+    10:30:01). Options: A. require a consent minute strictly after the stop's minute; B. record consent to the second
+    in the admin form and compare exactly; C. keep the built rule. Recommendation: A (one line in a new version of the
+    function, no screen change). Until the owner decides, the built rule stands; nothing here changes it.
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
 - **UI (built, `web/src/settings/NumberMovesPanel.jsx`; no new words here, D-227):** on Phone system > Phone numbers,
   a card per open move, with steps that depend on its state. A `prepared` move has no hold date yet and shows "Waiting
