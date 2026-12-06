@@ -28,10 +28,10 @@
 --        that call's verified caller ID; without a call, the business itself entered or verified it (staff, system, a
 --        customer's own text reply). A number from the receptionist ('ai', 'phone_assistant') never picks a customer;
 --      - it records contact_unverified, and the conflict target names the new index.
---      - a number with no digits ("unknown") is treated as no number, as a blank one is: NO_CONTACT with no customer, the
---        customer's own phone otherwise (CodeAnt on #725). It is the only writer of callbacks.contact_number (members
---        hold no insert or update on callbacks; zella_erase_customer only clears it), and the new index leaves out
---        rows with no digits, so callbacks already on file with such numbers neither stop the index build nor merge.
+--      - a number with no digits ("unknown", a withheld caller ID) has no key: the index and the conflict target leave
+--        it out, as the old index did (its key was null, and nulls were distinct there), so such callbacks are made as
+--        before and never merge, and ones already on file don't stop the index build (CodeAnt on #725). They are not
+--        refused: a missed call from a withheld number must still be marked and leave its callback (backend review).
 --   4. zella_ai_voice, emergency: the customer comes from the call's caller ID, never from a number the caller said.
 --      What the caller hears is unchanged in every case (AI-5). On #678's message path (zella_message_customer), its
 --      check that undoes a merge into a callback linked to nobody keeps one case: the callback of the same unknown
@@ -81,7 +81,7 @@ create temp table zella_callback_customer_versions (sig text primary key, froms 
 insert into zella_callback_customer_versions values
   ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
    array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-   array['f4cfc4c81dbce1475769ec74472d2e73', 'a9bffbbaa92e64c3c6a42fec49f526fd', 'f493520acd9b67d4d5131ff09f7d7279', '92b82931515b368635d2d8743b6768a6'],
+   array['30847e9a633c7b3c1962d6c4613b8661', 'c0b060fdefe7d385921dd0d6d276ffba', '33f63993c97f80530bd687636539332b', 'a0927e1368f185c4199d39dae0339082'],
    jsonb_build_array(
      jsonb_build_array(
 $o0$  v_max integer; v_delay integer; v_first integer;$o0$,
@@ -118,13 +118,7 @@ $n3$  values (p_business_id, v_cust, v_unverified, p_call_id, p_appointment_id, 
 $o4$  on conflict (business_id, (public.zella_digits(contact_number)), reason) where contact_number is not null and status not in ('completed','cancelled','needs_review')$o4$,
 $n4$  -- zella_callback_customer: merged only into a live callback of the same customer, or, for an unknown caller, of the same caller ID
   on conflict (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end))
-    where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$),
-     jsonb_build_array(
-$o8$  if nullif(trim(coalesce(p_contact_number, '')), '') is null and v_cust is null then raise exception 'NO_CONTACT'; end if;$o8$,
-$n8$  -- zella_callback_customer: a number with no digits ("unknown") is no number, as a blank one is: refused with no
-  -- customer, the customer's own phone otherwise; so no callback is ever keyed by an empty number (CodeAnt on #725)
-  if public.zella_digits(p_contact_number) is null then p_contact_number := null; end if;
-  if nullif(trim(coalesce(p_contact_number, '')), '') is null and v_cust is null then raise exception 'NO_CONTACT'; end if;$n8$))),
+    where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$))),
   ('public.zella_ai_voice(text,uuid,text,jsonb)',
    -- #678's versions only (sql/zella_message_caller_match.sql on production's, tool_policy_shared's and the emergency
    -- alert email file's): before #678 the message path picks a customer from the number the caller says, which this
