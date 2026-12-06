@@ -635,3 +635,12 @@ Deno.test("trackSetup records nothing for the early automations save; the step's
   await trackSetup(real.admin, "setup_save_automations", { businessId: A, early: false }, async () => ({ businessId: A }));
   assertEquals(real.state.marks, 1);
 });
+
+// CodeAnt P2 (#258): the worker now sends file errors without the path; the status words are the same
+Deno.test("exportFailureText reads file errors with or without a path", async () => {
+  const { exportFailureText } = await import("./lifecycle.ts");
+  assertEquals(exportFailureText("file read failed (500)"), "A stored file couldn't be read (500).");
+  assertEquals(exportFailureText("file read failed"), "A stored file couldn't be read.");
+  assertEquals(exportFailureText("file upload failed"), "A stored file couldn't be copied.");
+  assertEquals(exportFailureText("file read failed (404): b1/x.jpg"), "A stored file couldn't be read (404).");
+});
