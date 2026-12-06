@@ -382,7 +382,9 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   perform 1 from public.businesses b where b.id = c.business_id and b.suspended_at is null and b.cancelled_at is null for update;
   if not found then raise exception 'BUSINESS_NOT_ACTIVE'; end if;
-  select * into v_conn from public.google_profile_connections where business_id = c.business_id for share;
+  -- for update: the worker's final check (zella_review_post_begin) shares this row, so a relink and that check run one
+  -- after the other, never together (CodeAnt P1 on #267, D-90.3)
+  select * into v_conn from public.google_profile_connections where business_id = c.business_id for update;
   -- the pick read again under the locks: a newer sign-in (another Google account, the same connection row) may have
   -- replaced the list while this waited, and its pick is then gone (CodeAnt P2 on #267)
   select * into c from public.google_profile_candidates x where x.id = p_candidate_id and x.business_id = c.business_id;
@@ -525,6 +527,22 @@ begin
   return jsonb_build_object('go', true);
 end $fn$;
 
+-- server only (n8n Review Replies): a worker that stops before its final check gives its claim back, the attempt
+-- returned (a stale sign-in refusal changes nothing else, CodeAnt on #270); one past the final check may be at Google and
+-- keeps its claim (ARC-4)
+create or replace function public.zella_review_post_release(p_review_id uuid, p_claim timestamptz) returns text
+language plpgsql security definer set search_path = public as $fn$
+declare r public.reviews;
+begin
+  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
+  select * into r from public.reviews where id = p_review_id for update;
+  if r.id is null or r.status is distinct from 'posting' or r.post_claimed_at is distinct from p_claim then return 'not_claimed'; end if;
+  if r.post_sending_at is not null and r.post_sending_at >= r.post_claimed_at then return 'sent'; end if;
+  update public.reviews set status = 'approved', post_attempts = greatest(post_attempts - 1, 0), post_claimed_at = null, updated_at = now()
+   where id = r.id;
+  return 'released';
+end $fn$;
+
 -- server only: Google refused the token, or the profile is gone or no longer verified. p_sign_in: the sign-in whose
 -- token the worker used (zella_google_profile_credentials)
 create or replace function public.zella_google_profile_refused(p_business_id uuid, p_reason text, p_sign_in uuid) returns text
@@ -642,6 +660,8 @@ begin
   if auth.uid() is null or not public.zella_admin_can('integrations.manage') then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   if length(v_reason) not between 3 and 500 then raise exception 'REASON_REQUIRED'; end if;
+  -- the connection row first, as linking does, so the worker's final check never runs together with an unlink
+  perform 1 from public.google_profile_connections where business_id = p_business_id for update;
   update public.review_sources set verification = 'unverified', connection_id = null, verified_at = null, claimed_at = null,
          waiting_since = coalesce(waiting_since, now()), updated_at = now()
    where business_id = p_business_id and verification = 'google_sign_in'
@@ -665,13 +685,14 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text, uuid),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
   public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, timestamptz),
-  public.zella_google_profile_connect_check(uuid) from public, anon, authenticated;
+  public.zella_google_profile_connect_check(uuid), public.zella_review_post_release(uuid, timestamptz) from public, anon, authenticated;
 grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
-  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz) to service_role;
+  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz),
+  public.zella_review_post_release(uuid, timestamptz) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
