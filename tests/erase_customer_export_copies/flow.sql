@@ -70,7 +70,12 @@ begin
   end if;
   -- the worker finishes it: it ends at once instead of becoming ready (nothing to download, #700 deletes its files)
   tok := (run_before ->> 'claim_token')::uuid;
-  perform public.zella_export_finish(j_running, tok, true, j_running || '/manifest.json', null);
+  if public.zella_export_finish(j_running, tok, true, j_running || '/manifest.json', null) is distinct from 'expired' then
+    raise exception 'TEST_FAIL: the finish answered ready for an export the erasure ended';
+  end if;
+  if exists (select 1 from public.audit_logs where action = 'export.ready' and entity_id = j_running) then
+    raise exception 'TEST_FAIL: the audit says ready for an export the erasure ended';
+  end if;
   if not exists (select 1 from public.business_export_jobs where id = j_running and status = 'expired' and expires_at <= now()) then
     raise exception 'TEST_FAIL: an export holding the erased customer became ready: %', (select status from public.business_export_jobs where id = j_running);
   end if;
