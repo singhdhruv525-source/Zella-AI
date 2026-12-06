@@ -26,14 +26,7 @@ PROD_MD5=051170698159c7b440ebb7ca62a3a0eb; PROD_SRC_MD5=eaa05f56f3d943768066e5b4
 fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
 # the template: zprod3 (the isolated copy of production) when there is one, else the schema baseline (sql/baseline)
-TEMPLATE=${TEMPLATE:-zprod3}
-if [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = '$TEMPLATE'")" != 1 ]; then
-  TEMPLATE=zbase
-  [ "$("${P[@]}" -d postgres -c "select count(*) from pg_database where datname = 'zbase'")" = 1 ] \
-    || "$REPO/sql/baseline/restore.sh" zbase > /dev/null 2>&1 || { echo "could not restore sql/baseline into zbase"; exit 1; }
-fi
-zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TEMPLATE" || exit 1
-echo "template: $TEMPLATE"
+. "$REPO/tests/lib/pick_template.sh"; zella_pick_template
 mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" -c "create database $1 template $TEMPLATE" > /dev/null || exit 1
   # the assistant request (sql/zella_assistant_delivery.sql) when the template predates it (the 4 Nov baseline)
   if [ "$("${P[@]}" -d "$1" -c "select to_regprocedure('public.zella_assistant_for_call(text,text,text)') is null")" = t ]; then

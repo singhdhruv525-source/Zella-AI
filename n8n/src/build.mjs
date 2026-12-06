@@ -255,7 +255,7 @@ function smsFlow(name, { claim, claimName, finishName, files, runName, email = f
     code('Restore result', [3120, -100], 'sms-restore.js'),
     envelope ? envelopeFinishNode(finishName, [3360, 200], envelope) : finishNode(finishName, [3360, 200]),
     ...(envelope ? [
-      codeAll('Check finish', [3600, 200], 'reminder-finish-check.js', { WORKFLOW: name }),
+      codeAll('Check finish', [3600, 200], 'work-finish-check.js', { WORKFLOW: name }),
       ifBool('Finish refused', [3840, 200], '={{ !!$json.alert }}'),
       // the same platform alert Failure Alert raises; a delivery failure never stops the run (the other branches)
       { ...rpcNode('Raise refusal alert', [4080, 100], 'zella_platform_alert', '={{ JSON.stringify($json.alert) }}'),
@@ -348,8 +348,8 @@ const followupEmails = smsFlow('Zella Voice - Follow-up Emails', {
 // Follow-up texts: no-show, post-visit, quote and reactivation. Text tasks only, so call tasks are
 // never picked up here. (Waitlist offers need reply handling and are not included yet.)
 const followupSender = smsFlow('Zella Voice - Follow-up Texts', {
-  runName: 'followup-texts', claimName: 'Claim follow-ups', finishName: 'Finish follow-up',
-  claim: (n, pos) => rpcNode(n, pos, 'zella_claim_followup_texts', `={{ JSON.stringify({ p_limit: 20, p_kinds: ${JSON.stringify(FOLLOWUP_KINDS)} }) }}`),
+  runName: 'followup-texts', claimName: 'Claim follow-ups', finishName: 'Finish follow-up', envelope: ['zella_complete_followup_task', 'zella_skip_followup_task'],
+  claim: (n, pos) => rpcNode(n, pos, 'zella_claim_followup_texts_enveloped', `={{ JSON.stringify({ p_limit: 20, p_kinds: ${JSON.stringify(FOLLOWUP_KINDS)} }) }}`),
   files: { plan: 'sms-task-plan.js', decide: 'sms-task-decide.js', afterLog: 'sms-task-after-log.js', afterSend: 'sms-task-after-send.js' },
 });
 
