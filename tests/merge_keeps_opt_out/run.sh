@@ -35,6 +35,12 @@ case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, p, 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_consent_customer_guard()', 'public.zella_merged_flag_carry()']) p")" = f ] \
+  && ok "the consent write guard and the flag carry are callable by nobody (they run only as triggers)" || bad "trigger function grants"
+q "$DB" "alter table public.contact_consents disable trigger zella_consent_customer_guard" > /dev/null
+d=$(fp "$DB")
+[ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a disabled consent write guard (ROLLBACK_DRIFT), changing nothing" || bad "rollback with the guard disabled"
+q "$DB" "alter table public.contact_consents enable trigger zella_consent_customer_guard" > /dev/null
 [ "$(err "$DB" "$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$after" ] \
   && ok "the tie rule's rollback refuses while this file is applied (roll this back first), changing nothing" || bad "rollback order"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
@@ -54,4 +60,12 @@ q "$DB" "insert into public.zella_function_archive select * from public.zz_mko; 
   && ok "the rollback, run twice, restores the structure it found exactly" || bad "rollback not exact"
 case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+# two sessions at once (CodeAnt P1 on #728): on a fresh copy with the tie file and this file applied
+CC="${DB}_cc"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$CC" || exit 1
+"${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
+if "$REPO/tests/lib/build_live.sh" "$CC" > /dev/null && [ "$(err "$CC" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] && [ "$(err "$CC" "$M")" = "" ]; then
+  while IFS= read -r line; do case "$line" in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done < <("$HERE/concurrency.sh" "$CC")
+else bad "concurrency copy"; fi
+"${P[@]}" -d postgres -c "drop database if exists \"$CC\" with (force)" > /dev/null 2>&1
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -1269,7 +1269,8 @@ an opt-out on either record as the kept record's latest state. It needs the owne
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
    gives 999a576b84eae4f5f20cc8415cb98d16.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
-   `ROLLBACK_DRIFT` on change), before the tie rule's rollback (which refuses while this is applied). Opt-out rows a
+   `ROLLBACK_DRIFT` on change, dropping the consent write guard and the flag carry triggers it adds), before the tie
+   rule's rollback (which refuses while this is applied). Opt-out rows a
    merge carried meanwhile stay.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).

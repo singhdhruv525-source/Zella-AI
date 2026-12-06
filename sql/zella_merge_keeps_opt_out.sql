@@ -92,4 +92,71 @@ begin
   values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
   execute v_new;
 end $$;
+
+-- a consent written while a merge runs, or just after it (CodeAnt P1 on #728; NN-8): every write of a consent row for a
+-- customer first takes a share lock on that customer, so it waits for a merge in progress (the merge holds both
+-- customers for update, then moves their consent: customers first, then consent, the same order here). After the
+-- wait, a row for a customer since merged away goes to the customer it was merged into (in the same business), so a
+-- late opt-out always lands on the kept record. The merge's own moves and carried rows meet a current customer and pass
+do $$ begin
+  if (to_regprocedure('public.zella_consent_customer_guard()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '4dbe707866192f154156df295fe7bbdd')
+     or (to_regprocedure('public.zella_merged_flag_carry()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c91d6f5123b4f5805a8d9831396097e2')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()') then
+    raise exception 'VERSION_MISMATCH: zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
+  end if;
+end $$;
+create or replace function public.zella_consent_customer_guard() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare c record; n integer := 0;
+begin
+  if new.customer_id is null then return new; end if;
+  loop
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = new.customer_id and x.business_id = new.business_id for share;
+    exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into') or n >= 10;
+    new.evidence := coalesce(new.evidence, '{}'::jsonb) || jsonb_build_object('redirected_from_merged', new.customer_id);
+    new.customer_id := (c.metadata ->> 'merged_into')::uuid;
+    n := n + 1;
+  end loop;
+  return new;
+end $f$;
+revoke all on function public.zella_consent_customer_guard() from public, anon, authenticated, service_role;
+drop trigger if exists zella_consent_customer_guard on public.contact_consents;
+create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
+  for each row execute function public.zella_consent_customer_guard();
+-- and a do-not-contact flag set on a customer since merged away (zella_record_consent sets it on the customer it found,
+-- after its STOP) is carried to the customer it was merged into, in the same business, audited; never cleared
+create or replace function public.zella_merged_flag_carry() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare v_keep uuid;
+begin
+  if new.status is distinct from 'archived' or not (coalesce(new.metadata, '{}'::jsonb) ? 'merged_into') then return null; end if;
+  if not ((coalesce(new.do_not_contact, false) and not coalesce(old.do_not_contact, false)) or (coalesce(new.do_not_sms, false) and not coalesce(old.do_not_sms, false))
+          or (coalesce(new.do_not_call, false) and not coalesce(old.do_not_call, false)) or (coalesce(new.do_not_email, false) and not coalesce(old.do_not_email, false))) then
+    return null;
+  end if;
+  update public.customers k set
+      do_not_contact = coalesce(k.do_not_contact, false) or coalesce(new.do_not_contact, false),
+      do_not_sms = coalesce(k.do_not_sms, false) or coalesce(new.do_not_sms, false),
+      do_not_call = coalesce(k.do_not_call, false) or coalesce(new.do_not_call, false),
+      do_not_email = coalesce(k.do_not_email, false) or coalesce(new.do_not_email, false),
+      updated_at = now()
+   where k.id = (new.metadata ->> 'merged_into')::uuid and k.business_id = new.business_id
+  returning k.id into v_keep;
+  if v_keep is not null then
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+    values (new.business_id, auth.uid(), 'customer.merged_flag_carried', 'customer', v_keep,
+            jsonb_build_object('from', new.id, 'do_not_contact', new.do_not_contact, 'do_not_sms', new.do_not_sms,
+                               'do_not_call', new.do_not_call, 'do_not_email', new.do_not_email));
+  end if;
+  return null;
+end $f$;
+revoke all on function public.zella_merged_flag_carry() from public, anon, authenticated, service_role;
+drop trigger if exists zella_merged_flag_carry on public.customers;
+create trigger zella_merged_flag_carry after update of do_not_contact, do_not_sms, do_not_call, do_not_email on public.customers
+  for each row execute function public.zella_merged_flag_carry();
 commit;
