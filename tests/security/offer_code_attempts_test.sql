@@ -67,6 +67,16 @@ select pg_temp.check((public.zella_offer_claim('0c000000-0000-0000-0000-00000000
                      'another business''s owner still claims with the right code');
 select pg_temp.check(public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a2', null, 'OCA-SPRING', 'oca-key-b-1') ->> 'repeat' = 'true',
                      'a repeated claim with the same key returns the first result');
+-- at the limit, a retry of that claim (same code, same key, for example after a lost answer) still gets its first
+-- result; a new key, or the same key with a wrong code, is refused (CodeAnt, PR #261)
+select pg_temp.check((select bool_and(public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a2', null, 'OCA-B-GUESS-' || n, 'oca-key-b-guess-' || n) ->> 'reason' = 'not_found')
+                        from generate_series(1, 10) n), 'ten wrong codes for the other business are each refused');
+select pg_temp.check(public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a2', null, 'OCA-SPRING', 'oca-key-b-1') ->> 'repeat' = 'true',
+                     'at the limit, a retry of a claim that already succeeded returns its first result');
+select pg_temp.check(public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a2', null, 'OCA-SPRING', 'oca-key-b-2') ->> 'reason' = 'too_many_attempts',
+                     'at the limit, the right code with a new key is refused');
+select pg_temp.check(public.zella_offer_claim('0c000000-0000-0000-0000-0000000000a2', null, 'OCA-B-GUESS-11', 'oca-key-b-1') ->> 'reason' = 'too_many_attempts',
+                     'at the limit, the first claim''s key with a wrong code is refused');
 
 -- 5. preview rejections count toward claims
 select pg_temp.as_user('0c000000-0000-0000-0000-000000000006');

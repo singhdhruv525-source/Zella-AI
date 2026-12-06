@@ -593,7 +593,7 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
    for (preview `f0d8cf10d922fd242839fecf566b05e4`, claim `a41d5ac3b9f97869574860948e97110d`).
 2. Verify: `select md5(pg_get_functiondef('public.zella_offer_check_code(uuid,text)'::regprocedure)),
    md5(pg_get_functiondef('public.zella_offer_claim(uuid,uuid,text,text)'::regprocedure));` returns
-   `d3cffabad4780d807fe8d6fbb12702e8` and `80edcfc0813925121b5144a3981dd83c`.
+   `d3cffabad4780d807fe8d6fbb12702e8` and `194a80a25ba0623e5d2b768bb66044f0`.
 3. Rollback if needed: `sql/rollback/zella_offer_code_attempts_rollback.sql` through `sql/rollback/run.sh`.
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)

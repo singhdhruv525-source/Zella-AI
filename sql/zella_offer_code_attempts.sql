@@ -8,14 +8,16 @@
 -- counts the business's rejected codes in the hour before the count runs (clock_timestamp, so a wait for the lock never
 -- counts rejections that have left the hour): preview rejections (code_rejected) and claim rejections with
 -- a code (code_rejected from a claim, claim_rejected with source 'code'). The preview calls it instead of its own
--- count; a claim with a code calls it first and records a wrong code as code_rejected. Claims without a code, the
+-- count; a claim with a code calls it before anything else is decided and records a wrong code as code_rejected. The one
+-- exception: a retry of a claim this business already made with the same code and idempotency key skips the limit, so a
+-- lost answer can be fetched again (zella_offer_redeem_core returns the first result); a new key or a wrong code never does. Claims without a code, the
 -- answers' words and every role check are unchanged. Both functions are changed by exact text edits of production's
 -- definitions, archived first in zella_function_archive.
 -- WHO CAN DO WHAT AFTER: unchanged. Owners and admins preview; only owners claim. The helper is not callable by anyone
 -- but the database owner (revoked from public, anon, authenticated and service_role).
 -- VERSION GUARD (DB-3): md5(pg_get_functiondef) must be production's (preview f0d8cf10d922fd242839fecf566b05e4, claim
 -- a41d5ac3b9f97869574860948e97110d) or this file's (preview d3cffabad4780d807fe8d6fbb12702e8, claim
--- 80edcfc0813925121b5144a3981dd83c); the helper absent or this file's (5a6ad3f615e8c4b568fe1d2e791bdd76). Otherwise
+-- 194a80a25ba0623e5d2b768bb66044f0); the helper absent or this file's (5a6ad3f615e8c4b568fe1d2e791bdd76). Otherwise
 -- VERSION_MISMATCH. Safe to run twice (DB-2). Run at read committed under the zella_schema_change lock.
 -- VERIFY: tests/offer_code_attempts/run.sh on an isolated database; in production the md5s below.
 -- ROLLBACK: sql/rollback/zella_offer_code_attempts_rollback.sql (restores both exactly, drops the helper; the rejection
@@ -78,17 +80,21 @@ $o$  select count(*) into v_tries from public.offer_events
   if v_tries >= 10 then return$o$,
 $n$  -- one limit shared with claims made with a code (zella_offer_code_attempt_allowed)
   if not public.zella_offer_code_attempt_allowed(p_business_id) then return$n$),
-      ('public.zella_offer_claim(uuid,uuid,text,text)', 'a41d5ac3b9f97869574860948e97110d', '80edcfc0813925121b5144a3981dd83c',
+      ('public.zella_offer_claim(uuid,uuid,text,text)', 'a41d5ac3b9f97869574860948e97110d', '194a80a25ba0623e5d2b768bb66044f0',
 $o$  if v_source = 'code' then
     o := public.zella_offer_find_code(left(p_code, 60));
     if o.id is null or (p_offer_id is not null and o.id <> p_offer_id) then
       return$o$,
 $n$  if v_source = 'code' then
-    -- one limit shared with the preview: 10 rejected codes per business in a rolling hour
-    if not public.zella_offer_code_attempt_allowed(p_business_id) then
+    o := public.zella_offer_find_code(left(p_code, 60));
+    -- one limit shared with the preview: 10 rejected codes per business in a rolling hour. Only a retry of a claim this
+    -- business already made with this code and key keeps its first answer (zella_offer_redeem_core) at the limit.
+    if not (o.id is not null and (p_offer_id is null or o.id = p_offer_id)
+            and exists (select 1 from public.offer_redemptions x where x.idempotency_key = p_idempotency_key
+                          and x.offer_id = o.id and x.business_id = p_business_id))
+       and not public.zella_offer_code_attempt_allowed(p_business_id) then
       return jsonb_build_object('ok', false, 'reason', 'too_many_attempts', 'message', public.zella_offer_reason_text('too_many_attempts'));
     end if;
-    o := public.zella_offer_find_code(left(p_code, 60));
     if o.id is null or (p_offer_id is not null and o.id <> p_offer_id) then
       insert into public.offer_events (business_id, kind, actor, detail)
       values (p_business_id, 'code_rejected', auth.uid(), jsonb_build_object('reason', 'not_found', 'source', 'claim'));

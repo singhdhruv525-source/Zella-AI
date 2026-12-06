@@ -18,7 +18,7 @@ begin
   end if;
   for r in select * from (values
       ('public.zella_offer_check_code(uuid,text)', 'f0d8cf10d922fd242839fecf566b05e4', 'd3cffabad4780d807fe8d6fbb12702e8'),
-      ('public.zella_offer_claim(uuid,uuid,text,text)', 'a41d5ac3b9f97869574860948e97110d', '80edcfc0813925121b5144a3981dd83c')
+      ('public.zella_offer_claim(uuid,uuid,text,text)', 'a41d5ac3b9f97869574860948e97110d', '194a80a25ba0623e5d2b768bb66044f0')
   ) v(sig, live_md5, target_md5)
   loop
     d := md5(pg_get_functiondef(to_regprocedure(r.sig)));

@@ -2472,7 +2472,8 @@ branch's merge note.
 - **Offer code guessing (SEC-12).** A business's previews (`zella_offer_check_code`, owners and admins) and claims with a
   code (`zella_offer_claim`, owners) share one limit: 10 rejected codes per business in a rolling hour, counted under a
   per-business lock by the server-only `zella_offer_code_attempt_allowed` (`sql/zella_offer_code_attempts.sql`, built, not
-  applied). A claim's wrong code is recorded as `code_rejected`; claims without a code are not limited.
+  applied). A claim's wrong code is recorded as `code_rejected`; claims without a code are not limited, and at the limit only a retry
+  of a claim already made with the same code and key gets its first answer back.
 - **Price list lock (O4) and costs (O3).** `zella_admin_plan_save` fills Core, Nova and Apex from the current catalog
   version and records `business_plans.catalog_version`; Custom is saved only by the owner, never below its "from"
   price. A save's request fingerprint (`request_hash`) lets a retry answer duplicate after a new price list is current. Costs and margins are returned only to the owner, after the discount. The owner decided on 4 Dec 2026 (D-72) that only the two owners see them, everywhere; `sql/zella_plan_step_guard.sql` on `claude/plan-step-ui` does so since commit 8efb34cd (`zella_can_see_costs`).

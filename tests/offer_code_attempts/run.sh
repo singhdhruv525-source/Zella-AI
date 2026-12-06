@@ -61,7 +61,7 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
-[ "$after" = "d3cffabad4780d807fe8d6fbb12702e8 80edcfc0813925121b5144a3981dd83c zella_offer_code_attempt_allowed(uuid)" ] && ok "the functions are this file's versions" || bad "after: $after"
+[ "$after" = "d3cffabad4780d807fe8d6fbb12702e8 194a80a25ba0623e5d2b768bb66044f0 zella_offer_code_attempt_allowed(uuid)" ] && ok "the functions are this file's versions" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owners of preview and claim unchanged" || bad "grants changed: $(acl)"
 h=$(q "select string_agg(r, ',') from unnest(array['public', 'anon', 'authenticated', 'service_role']) r where r <> 'public' and has_function_privilege(r, 'public.zella_offer_code_attempt_allowed(uuid)', 'execute')")
@@ -70,7 +70,7 @@ h=$(q "select string_agg(r, ',') from unnest(array['public', 'anon', 'authentica
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "15" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "19" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 n=$(race); [ "$n" = "10|not_found|too_many_attempts|0|0" ] && ok "after: two previews at once record at most 10 rejections (the second waits and is refused)" || bad "after race: $n"
 
