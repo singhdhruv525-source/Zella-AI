@@ -14,6 +14,10 @@
 --      while email_live is on, a row still queued that was created before email_live_on_at finishes as dry_run with
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
 --      claimed as before. Before this file, or while email was never switched on, nothing changes.
+--   3. Installed while email_live is already true: the moment is seeded from when the email_live row was last written
+--      (its updated_at), so emails queued before that switch are never sent (CodeAnt P2 on #288).
+-- Takes the zella_schema_change lock before its version check (it shares zella_claim_platform_emails with
+--   sql/zella_email_emergency_ack.sql, which takes it too).
 -- Who can do what after it: unchanged. The claim and the trigger are server only; signed in people can't write
 --   platform_settings (row security) or call the claim.
 -- Dependencies: sql/zella_email_delivery.sql (applied).
@@ -33,6 +37,9 @@
 --   trigger, its function and the email_live_on_at setting go; rows already finished stay finished).
 -- Needs the owner's approval before production (NN-4). Nothing is sent from here.
 begin;
+-- one schema change at a time: this file and sql/zella_email_emergency_ack.sql both replace zella_claim_platform_emails,
+-- so each takes the shared schema change lock before its version check (CodeAnt P2 on #288)
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
 declare d text;
@@ -68,6 +75,14 @@ revoke all on function public.zella_email_live_on_at_trg() from public, anon, au
 drop trigger if exists zella_email_live_on_at on public.platform_settings;
 create trigger zella_email_live_on_at after insert or update of value on public.platform_settings
   for each row when (new.key = 'email_live') execute function public.zella_email_live_on_at_trg();
+-- installed while email is already on (CodeAnt P2 on #288; NN-3, P4): no trigger saw that switch, so the moment is seeded
+-- from when the email_live row was last written on (its updated_at; now if it has none). Without it the claim would skip
+-- the cutoff and send emails queued before the switch. Only when absent: a second run, or a moment the trigger recorded,
+-- stays as it is
+insert into public.platform_settings (key, value, updated_at)
+select 'email_live_on_at', to_jsonb(coalesce(s.updated_at, now())), now()
+  from public.platform_settings s where s.key = 'email_live' and s.value = 'true'::jsonb
+on conflict (key) do nothing;
 
 -- 2. the claim: as sql/zella_email_delivery.sql made it, and nothing queued before the switch-on is handed out
 -- 2. the claim: two exact edits, nothing else in it changes

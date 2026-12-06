@@ -76,5 +76,32 @@ rollback $M && [ "$(q "select md5(pg_get_functiondef('public.zella_claim_platfor
   && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_email_live_on_at'")" = 0 ] && ok "rollback puts the claim back exactly and removes the trigger" || bad "rollback: $(rollback_err $M)"
 [ "$(st old)" = "dry_run|Queued before email was switched on" ] && ok "emails already finished stay finished after the rollback" || bad "rollback changed rows"
 apply $M && ok "applies again after the rollback" || bad "reapply: $(apply_err $M)"
+
+# ---- installed while email is already on (CodeAnt P2 on #288; NN-3, P4): no trigger saw the switch, so the file seeds the
+# moment from when the email_live row was last written on (its updated_at). An email queued before that is never sent;
+# one queued after it is, as before; a second run keeps the moment
+rollback $M || bad "rollback before the install-while-on case: $(rollback_err $M)"
+q "insert into public.platform_settings (key, value, updated_at) values ('email_live', 'true'::jsonb, now() - interval '1 hour')
+   on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at" > /dev/null
+queue beforeinstall '3 hours'
+queue afterswitch '30 minutes'
+apply $M || bad "install while on: $(apply_err $M)"
+S3=$(since)
+[ "$(q "select ('$S3'::timestamptz between now() - interval '61 minutes' and now() - interval '59 minutes')::text")" = true ] \
+  && ok "installed while email is on: the moment is seeded from when email_live was switched on" || bad "seeded moment: $S3"
+C=$(claimed)
+[ "$C" = "email:M2:afterswitch:${U}01" ] && [ "$(st beforeinstall)" = "dry_run|Queued before email was switched on" ] \
+  && ok "installed while on: the email queued before the switch is never sent; the one queued after it is" || bad "install while on: $C / $(st beforeinstall)"
+apply $M && [ "$(since)" = "$S3" ] && ok "a second run keeps the seeded moment" || bad "second run moved the moment: $(since)"
+# ---- the shared lock (CodeAnt P2 on #288): this file and sql/zella_email_emergency_ack.sql both replace
+# zella_claim_platform_emails, so both, and both rollbacks, take the zella_schema_change lock before their version check:
+# while another session holds it, each waits (whatever it then finds)
+for f in sql/zella_email_switch_on_cutoff.sql sql/zella_email_emergency_ack.sql sql/rollback/zella_email_switch_on_cutoff_rollback.sql sql/rollback/zella_email_emergency_ack_rollback.sql; do
+  "${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_schema_change', 0)); select pg_sleep(3); select pg_advisory_unlock(hashtextextended('zella_schema_change', 0))" > /dev/null 2>&1 &
+  holder=$!; sleep 0.5; t0=$(date +%s.%N)
+  "${P[@]}" -f "$REPO/$f" > /dev/null 2>&1; t1=$(date +%s.%N); wait $holder
+  [ "$(echo "$t1 - $t0 >= 2" | bc)" = 1 ] && ok "$(basename "$f") waits for the schema change lock" || bad "$(basename "$f") did not wait for the schema change lock"
+done
+apply $M > /dev/null 2>&1   # back to this file's state, whatever the waits above did
 setlive false
 loc_done
