@@ -1,5 +1,6 @@
 -- Rollback of sql/zella_merge_keeps_opt_out.sql: exact. zella_merge_customers goes back to the definition that file found
--- (from zella_function_archive); the consent write guard and the flag carry triggers and their functions are dropped.
+-- (from zella_function_archive), and so do zella_record_consent and zella_set_contact_preferences; the consent write
+-- guard and the flag carry triggers, their functions and zella_customer_resolve_merged are dropped.
 -- Opt-out rows a merge carried or redirected meanwhile stay: they are the business's consent records.
 -- After it, a merge can again leave an opted-out customer contactable (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless the function and its archived original are exactly that file's
@@ -18,19 +19,35 @@ declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
   v_to constant text := '999a576b84eae4f5f20cc8415cb98d16';
-  cur text; a record; v_extra_applied boolean; v_extra_absent boolean;
+  cur text; a record; v_extra_applied boolean; v_extra_absent boolean; r jsonb; ra record;
+  -- the two writers this file edits so a merged-away id reaches the kept customer: from (production's) and to (this file's)
+  w constant jsonb := '[
+    {"sig": "public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)", "from": "4044d26f09c28639deeffa61a4449beb", "to": "eb5c3f32fa8b1d615b80742acf0935ee"},
+    {"sig": "public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)", "from": "9f241bc9f8f1e3ed6c89479e1e701e56", "to": "76d9515d95d463db008e3fee0e58dc49"}]';
+  n_w_applied integer := 0; n_w_original integer := 0;
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;
   cur := md5(pg_get_functiondef(s::regprocedure));
   select * into a from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out' and signature = s;
   -- the consent write guard and the flag carry (this file's): exactly this file's, or not there at all
-  v_extra_applied := md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = '365cd81655d8fd2bad21ad9ad145522d'
+  for r in select * from jsonb_array_elements(w) loop
+    if to_regprocedure(r ->> 'sig') is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', r ->> 'sig'; end if;
+    select * into ra from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out' and signature = r ->> 'sig';
+    if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) = r ->> 'from' and ra.definition is null then n_w_original := n_w_original + 1;
+    elsif md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) = r ->> 'to' and ra.definition is not null and md5(ra.definition) = ra.definition_md5
+          and ra.definition_md5 = r ->> 'from' then n_w_applied := n_w_applied + 1;
+    end if;
+  end loop;
+  v_extra_applied := n_w_applied = 2
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)')), '')) = '28a7d3336270539af0bf2b08262b1ad2'
+    and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()')), '')) = 'f269bd8038c2dbe470dce9b1ffadb60a'
     and md5(coalesce(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()')), '')) = 'c91d6f5123b4f5805a8d9831396097e2'
     and exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
     and exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry' and tgenabled = 'O'
                   and pg_get_triggerdef(oid) = 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()');
-  v_extra_absent := to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
+  v_extra_absent := n_w_original = 2 and to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is null
+    and to_regprocedure('public.zella_consent_customer_guard()') is null and to_regprocedure('public.zella_merged_flag_carry()') is null
     and not exists (select 1 from pg_trigger where tgname in ('zella_consent_customer_guard', 'zella_merged_flag_carry')
                       and tgrelid in ('public.contact_consents'::regclass, 'public.customers'::regclass));
   if cur = v_from and a.definition is null and v_extra_absent then return; end if;   -- already rolled back
@@ -41,8 +58,17 @@ begin
   drop trigger zella_merged_flag_carry on public.customers;
   drop function public.zella_consent_customer_guard();
   drop function public.zella_merged_flag_carry();
+  for r in select * from jsonb_array_elements(w) loop
+    execute (select definition from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out' and signature = r ->> 'sig');
+  end loop;
+  drop function public.zella_customer_resolve_merged(uuid, uuid);
   execute a.definition;
   delete from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out';
   if md5(pg_get_functiondef(s::regprocedure)) <> v_from then raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', s; end if;
+  for r in select * from jsonb_array_elements(w) loop
+    if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) <> r ->> 'from' then
+      raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
+    end if;
+  end loop;
 end $$;
 commit;

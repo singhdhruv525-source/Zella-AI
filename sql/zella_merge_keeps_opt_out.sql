@@ -103,19 +103,45 @@ end $$;
 -- do-not-contact flag update), so no lock is upgraded later while a merge waits (CodeAnt P1 on #728)
 do $$ begin
   if (to_regprocedure('public.zella_consent_customer_guard()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> '365cd81655d8fd2bad21ad9ad145522d')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_customer_guard()'))) <> 'f269bd8038c2dbe470dce9b1ffadb60a')
+     or (to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_customer_resolve_merged(uuid,uuid)'))) <> '28a7d3336270539af0bf2b08262b1ad2')
      or (to_regprocedure('public.zella_merged_flag_carry()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_merged_flag_carry()'))) <> 'c91d6f5123b4f5805a8d9831396097e2')
      or exists (select 1 from pg_trigger where tgrelid = 'public.contact_consents'::regclass and tgname = 'zella_consent_customer_guard'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_consent_customer_guard BEFORE INSERT OR UPDATE OF customer_id ON public.contact_consents FOR EACH ROW EXECUTE FUNCTION zella_consent_customer_guard()')
      or exists (select 1 from pg_trigger where tgrelid = 'public.customers'::regclass and tgname = 'zella_merged_flag_carry'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_merged_flag_carry AFTER UPDATE OF do_not_contact, do_not_sms, do_not_call, do_not_email ON public.customers FOR EACH ROW EXECUTE FUNCTION zella_merged_flag_carry()') then
-    raise exception 'VERSION_MISMATCH: zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
+    raise exception 'VERSION_MISMATCH: zella_customer_resolve_merged, zella_consent_customer_guard or zella_merged_flag_carry is not this file''s';
   end if;
 end $$;
+-- one place that follows a merged-away customer to the one it was merged into, to the end of the chain, within the
+-- business (ARC-7): the consent write guard, zella_record_consent and zella_set_contact_preferences all use it, so a
+-- consent row and its do-not-contact flag always reach the same customer (CodeAnt P2 on #728). A cycle, or a chain
+-- that leaves the business (only possible by hand), is refused
+create or replace function public.zella_customer_resolve_merged(p_business_id uuid, p_customer_id uuid) returns uuid
+language plpgsql stable security definer set search_path = '' as $f$
+declare v uuid := p_customer_id; c record; v_seen uuid[] := '{}'; v_next uuid;
+begin
+  if v is null then return null; end if;
+  loop
+    select x.id, x.status, x.metadata into c from public.customers x where x.id = v and x.business_id = p_business_id;
+    exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into');
+    if v = any (v_seen) then raise exception 'CONSENT_CUSTOMER_CYCLE'; end if;
+    v_seen := v_seen || v;
+    v_next := (c.metadata ->> 'merged_into')::uuid;
+    if not exists (select 1 from public.customers x where x.id = v_next and x.business_id = p_business_id) then
+      raise exception 'MERGE_CHAIN_BROKEN';
+    end if;
+    v := v_next;
+  end loop;
+  return v;
+end $f$;
+revoke all on function public.zella_customer_resolve_merged(uuid, uuid) from public, anon, authenticated, service_role;
+
 create or replace function public.zella_consent_customer_guard() returns trigger
 language plpgsql security definer set search_path = '' as $f$
-declare c record; v_target uuid; v_seen uuid[];
+declare c record; v_target uuid;
 begin
   if new.customer_id is null then return new; end if;
   v_target := new.customer_id;
@@ -130,14 +156,7 @@ begin
     end;
     -- 2. follow merged_into to the end of the chain, within the business; a cycle (only possible by hand) is refused,
     --    so the row is never stored on a record merged away (CodeAnt P2 on #728)
-    v_seen := '{}';
-    loop
-      select x.id, x.status, x.metadata into c from public.customers x where x.id = v_target and x.business_id = new.business_id;
-      exit when c.id is null or c.status is distinct from 'archived' or not (coalesce(c.metadata, '{}'::jsonb) ? 'merged_into');
-      if v_target = any (v_seen) then raise exception 'CONSENT_CUSTOMER_CYCLE'; end if;
-      v_seen := v_seen || v_target;
-      v_target := (c.metadata ->> 'merged_into')::uuid;
-    end loop;
+    v_target := public.zella_customer_resolve_merged(new.business_id, v_target);
     -- 3. lock the final customer only, with the strongest lock the writer will need (a do-not-contact flag update), so
     --    there is no later upgrade while a merge waits (CodeAnt P1 on #728); two writers for one customer queue
     select x.id, x.status, x.metadata into c from public.customers x where x.id = v_target and x.business_id = new.business_id for no key update;
@@ -151,6 +170,48 @@ begin
   return new;
 end $f$;
 revoke all on function public.zella_consent_customer_guard() from public, anon, authenticated, service_role;
+
+-- zella_record_consent and zella_set_contact_preferences write a consent row and a do-not-contact flag for one
+-- customer: given a merged-away customer's id, both now reach the kept customer, not only the row (exact text edits,
+-- production's versions only, originals archived; CodeAnt P2 on #728)
+do $$
+declare
+  v constant jsonb := jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_record_consent(uuid,text,text,text,uuid,text,text,text,text,jsonb)', 'from', '4044d26f09c28639deeffa61a4449beb', 'to', 'eb5c3f32fa8b1d615b80742acf0935ee',
+      'old', $o$  insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, keyword, evidence, recorded_by)$o$,
+      'new', $n$  v_cust := public.zella_customer_resolve_merged(p_business_id, v_cust);   -- zella_merge_keeps_opt_out: a merged-away id means its kept customer, for the row and the flag
+  insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, keyword, evidence, recorded_by)$n$),
+    jsonb_build_object('sig', 'public.zella_set_contact_preferences(uuid,uuid,text,boolean,boolean,boolean)', 'from', '9f241bc9f8f1e3ed6c89479e1e701e56', 'to', '76d9515d95d463db008e3fee0e58dc49',
+      'old', $o$  select * into c from public.customers where id = p_customer_id and business_id = p_business_id;$o$,
+      'new', $n$  select * into c from public.customers where id = public.zella_customer_resolve_merged(p_business_id, p_customer_id) and business_id = p_business_id;   -- zella_merge_keeps_opt_out: a merged-away id means its kept customer$n$));
+  r jsonb; s text; d text; v_new text;
+begin
+  for r in select * from jsonb_array_elements(v) loop
+    s := r ->> 'sig';
+    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+    d := md5(pg_get_functiondef(s::regprocedure));
+    if d = r ->> 'to' then
+      if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s
+                       and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'from') then
+        raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
+      end if;
+    elsif d <> r ->> 'from' then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, d;
+    end if;
+  end loop;
+  for r in select * from jsonb_array_elements(v) loop
+    s := r ->> 'sig'; d := pg_get_functiondef(s::regprocedure);
+    if md5(d) = r ->> 'to' then continue; end if;
+    if (length(d) - length(replace(d, r ->> 'old', ''))) / length(r ->> 'old') <> 1 then
+      raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', s;
+    end if;
+    v_new := replace(d, r ->> 'old', r ->> 'new');
+    if md5(v_new) <> r ->> 'to' then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_merge_keeps_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute v_new;
+  end loop;
+end $$;
 drop trigger if exists zella_consent_customer_guard on public.contact_consents;
 create trigger zella_consent_customer_guard before insert or update of customer_id on public.contact_consents
   for each row execute function public.zella_consent_customer_guard();

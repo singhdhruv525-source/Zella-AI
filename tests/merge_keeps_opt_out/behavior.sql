@@ -160,6 +160,52 @@ end $$;
 select pg_temp.check(pg_temp.try_insert() = 'CONSENT_CUSTOMER_CYCLE'
                      and not exists (select 1 from public.contact_consents where customer_id::text like '0e500000-0000-0000-0000-0000000d%'),
                      'a merge cycle (only possible by hand) is refused with a stable code, nothing written');
+-- 10. a consent recorded with a merged-away customer's id reaches the kept customer: both the consent row and its
+--     do-not-contact flag (CodeAnt P2 on #728). An opt-in by START with the old id clears the kept customer's flag; an
+--     opt-out with the old id sets it; staff preferences with the old id change the kept customer; another business
+--     can't use the id at all
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-0000000e0001', '0e500000-0000-0000-0000-0000000000a1', 'KeepE', '+15555550871'),
+  ('0e500000-0000-0000-0000-0000000e0002', '0e500000-0000-0000-0000-0000000000a1', 'DropE', '+15555550872'),
+  ('0e500000-0000-0000-0000-0000000e0003', '0e500000-0000-0000-0000-0000000000a1', 'KeepF', '+15555550873'),
+  ('0e500000-0000-0000-0000-0000000e0004', '0e500000-0000-0000-0000-0000000000a1', 'DropF', '+15555550874');
+select pg_temp.merge('0e500000-0000-0000-0000-0000000e0001', '0e500000-0000-0000-0000-0000000e0002');
+select pg_temp.merge('0e500000-0000-0000-0000-0000000e0003', '0e500000-0000-0000-0000-0000000e0004');
+select set_config('request.jwt.claims', '', true);   -- the text and email paths are the server, not a signed-in person
+select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', 'opted_out', 'inbound_sms_keyword', '0e500000-0000-0000-0000-0000000e0001', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'sms', 'opted_in', 'inbound_sms_keyword', '0e500000-0000-0000-0000-0000000e0002', null, null, 'transactional', 'START', '{}'::jsonb);
+select pg_temp.check((select not do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000e0001')
+                     and pg_temp.can('0e500000-0000-0000-0000-0000000e0001', 'sms'),
+                     'START with the merged-away id clears the kept customer''s do-not-text, and it can be texted again');
+select public.zella_record_consent('0e500000-0000-0000-0000-0000000000a1', 'call', 'opted_out', 'inbound_sms_keyword', '0e500000-0000-0000-0000-0000000e0004', null, null, 'transactional', 'STOP', '{}'::jsonb);
+select pg_temp.check((select do_not_call from public.customers where id = '0e500000-0000-0000-0000-0000000e0003')
+                     and not pg_temp.can('0e500000-0000-0000-0000-0000000e0003', 'call')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-0000000e0004'),
+                     'an opt-out with the merged-away id sets the kept customer''s do-not-call, and the consent row is the kept customer''s');
+create function pg_temp.prefs(p_cust uuid, p_sms boolean) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0e500000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_set_contact_preferences('0e500000-0000-0000-0000-0000000000a1', p_cust, null, p_sms, null, null);
+  execute 'reset role';
+  return v;
+end $$;
+select pg_temp.prefs('0e500000-0000-0000-0000-0000000e0004', true);
+create temp table pref_on as select do_not_sms v from public.customers where id = '0e500000-0000-0000-0000-0000000e0003';
+select pg_temp.prefs('0e500000-0000-0000-0000-0000000e0004', false);
+select set_config('request.jwt.claims', '', true);
+select pg_temp.check((select v from pref_on) and (select not do_not_sms from public.customers where id = '0e500000-0000-0000-0000-0000000e0003'),
+                     'staff preferences with the merged-away id change the kept customer, on and off');
+create function pg_temp.try_other() returns text language plpgsql as $$
+begin
+  perform public.zella_record_consent('0e500000-0000-0000-0000-0000000000a2', 'sms', 'opted_in', 'inbound_sms_keyword', '0e500000-0000-0000-0000-0000000e0002', null, null, 'transactional', 'START', '{}'::jsonb);
+  return 'recorded';
+exception when others then return sqlerrm;
+end $$;
+select pg_temp.check(pg_temp.try_other() = 'TENANT_MISMATCH'
+                     and not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
+                     'another business can''t record consent with this business''s merged-away id (TENANT_MISMATCH), nothing written');
 select pg_temp.check(not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
                      'another business is untouched');
 select 'ALL PASSED';
