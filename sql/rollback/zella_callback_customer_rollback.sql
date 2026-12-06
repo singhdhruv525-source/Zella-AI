@@ -22,8 +22,8 @@ declare
 begin
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
-       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374']),
+       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc'],
+       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374', 'a3a2b3aa16d12ce4931e8882ac359df0', '40677424f04d1fd4dc8e3f5edf52fe85']),
       ('public.zella_ai_voice(text,uuid,text,jsonb)',
        array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
              'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],

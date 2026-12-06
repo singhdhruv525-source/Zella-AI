@@ -1071,15 +1071,24 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 `sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
 
-1. Order: after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql`, `sql/zella_emergency_alert_email.sql`
-   and #678's `sql/zella_message_caller_match.sql`, for whichever of them go in (it accepts each of their versions of
-   `zella_create_callback` and `zella_ai_voice`; each of them refuses with `VERSION_MISMATCH` if it comes later).
-2. Apply it (read committed; it takes the schema change lock; the index swap makes callback writes wait a moment).
+1. Order: this file comes last among the files that change `zella_create_callback` or `zella_ai_voice`, for whichever of
+   them go in: `sql/zella_contact_window.sql`, then `sql/zella_tool_policy_shared.sql` (#235), then
+   `sql/zella_emergency_alert_email.sql`, #278's `sql/zella_one_callback_per_transfer.sql` and #292's
+   `sql/zella_emergency_callback_late_failure.sql`, and #678's `sql/zella_message_caller_match.sql`, then this file. It
+   accepts each of their versions (each of them refuses with `VERSION_MISMATCH` if it comes later, which the tests show
+   for contact_window, #235, #278 and #678). #292's versions are added to this file's list once #292's own guard accepts
+   #278's current head.
+2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
+   writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
+   read only: `select count(*) from public.callbacks;`.
    Verify: `select indexrelid::regclass from pg_index where indrelid = 'public.callbacks'::regclass and indisunique;`
    lists `callbacks_one_live_customer_idx`, not `callbacks_one_live_idx`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
    `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
    a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
+4. Never re-run the pre-baseline bootstrap files `sql/zella_run_all.sql` or `sql/zella_workflows.sql` after this file:
+   they would bring the old index back, and a second customer's callback on a shared number would fail. If it happens,
+   running this file again drops the old index (tested).
 
 Tests: `tests/callback_customer/run.sh` (isolated Postgres only).
 

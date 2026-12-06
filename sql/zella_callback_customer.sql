@@ -28,9 +28,14 @@
 --   The message path is #678's (zella_message_customer); this file leaves that block as it finds it.
 -- VERSIONS ACCEPTED (DB-3; each is edited by exact text, then checked against the list of results):
 --   zella_create_callback: production (f9221c13), sql/zella_contact_window.sql's (d64861c5), sql/zella_tool_policy_shared.sql's
---     on production (0e45263a) and on contact_window (dc595ffe).
+--     on production (0e45263a) and on contact_window (dc595ffe), and #278's sql/zella_one_callback_per_transfer.sql (at
+--     c6812efe) on each of those two (601ba496, 320b40c9). #292 (sql/zella_emergency_callback_late_failure.sql) also
+--     replaces it; its own guard doesn't accept #278's current head yet, so its versions are added here once it does.
 --   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba),
---     and #678's (sql/zella_message_caller_match.sql at e0882b31) on each of those three (fa8c1422, 6a0e0618, b91f68de).
+--     and #678's (sql/zella_message_caller_match.sql at ae87f67e) on each of those three (fa8c1422, 6a0e0618, b91f68de);
+--     if #678 changes zella_ai_voice again, this list follows it.
+--   The old index: if a pre-baseline bootstrap file (sql/zella_run_all.sql, sql/zella_workflows.sql) is ever run again and
+--   brings callbacks_one_live_idx back, running this file again drops it (tested); those files are history, never re-run.
 --   Anything else: VERSION_MISMATCH, nothing changes. Apply this file after those files (DEPLOY_ORDER); if one of them
 --   comes later, its own guard refuses rather than undo this fix.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. The index swap takes a short lock on
@@ -52,8 +57,8 @@ do $$
 declare
   cc constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)';
   av constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
-  cc_from constant text[] := array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'];
-  cc_to constant text[] := array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374'];
+  cc_from constant text[] := array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc'];
+  cc_to constant text[] := array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374', 'a3a2b3aa16d12ce4931e8882ac359df0', '40677424f04d1fd4dc8e3f5edf52fe85'];
   av_from constant text[] := array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
                                    'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'];
   av_to constant text[] := array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68', 'dc8cd0e42bc68870e64612e2c2ff3dec', '4c37393e17587d02d44960a786107af1', 'f99ced7501b50c541b8e9673e680a86f'];
@@ -104,8 +109,8 @@ declare
 begin
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
-       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374'],
+       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc'],
+       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374', 'a3a2b3aa16d12ce4931e8882ac359df0', '40677424f04d1fd4dc8e3f5edf52fe85'],
        jsonb_build_array(
          jsonb_build_array(
 $o1$  if v_cust is null then select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_contact_number, null) m where m.certainty = 'exact'; end if;$o1$,

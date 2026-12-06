@@ -32,7 +32,8 @@ insert into public.calls (id, business_id, direction, status, from_number, exter
   ('0c500000-0000-0000-0000-0000000000d1', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550601', 'cbcust-ana'),
   ('0c500000-0000-0000-0000-0000000000d2', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550699', 'cbcust-unknown'),
   ('0c500000-0000-0000-0000-0000000000d3', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550698', 'cbcust-unknown2'),
-  ('0c500000-0000-0000-0000-0000000000d4', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550601', 'cbcust-ana2');
+  ('0c500000-0000-0000-0000-0000000000d4', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550601', 'cbcust-ana2'),
+  ('0c500000-0000-0000-0000-0000000000d5', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550694', 'cbcust-unknown3');
 
 create function pg_temp.check(p_ok boolean, p_name text) returns text language plpgsql as $$
 begin
@@ -56,6 +57,12 @@ begin
   execute 'reset role';
   return v;
 end $$;
+-- the open callbacks a call made, whatever their reason (a failed transfer's own callback may hold the request, D-95)
+create function pg_temp.of_call(p_call uuid) returns table (id uuid, customer_id uuid, summary text, note text)
+language sql as $$
+  select c.id, c.customer_id, c.summary, c.note from public.callbacks c
+   where c.call_id = p_call and c.status not in ('completed', 'cancelled', 'needs_review');
+$$;
 create function pg_temp.voice(p_call text, p_action text, p_args jsonb) returns jsonb language sql as $$
   select public.zella_ai_voice(p_call, '0c500000-0000-0000-0000-0000000000a1', p_action, p_args);
 $$;
@@ -109,17 +116,15 @@ insert into said values ('transfer-said', pg_temp.voice('cbcust-unknown', 'trans
 select pg_temp.check((select summary = 'Ana: please call about my deposit' and priority = 'normal' and call_id is null
                         from pg_temp.live('+15555550601', 'needs_human') where customer_id = '0c500000-0000-0000-0000-0000000000c1'),
                      'a caller saying a customer''s number never rewrites that customer''s callback (transfer)');
-select pg_temp.check((select count(*) = 1 from pg_temp.live('+15555550601', 'needs_human')
-                       where customer_id is null and call_id = '0c500000-0000-0000-0000-0000000000d2'),
-                     'the caller''s request is its own callback, linked to no customer (transfer)');
+select pg_temp.check((select count(*) >= 1 and bool_and(customer_id is null) from pg_temp.of_call('0c500000-0000-0000-0000-0000000000d2')),
+                     'the caller''s request is on a callback of their own call, linked to no customer (transfer)');
 
 -- 7. an emergency from an unknown caller saying Ben's number: the message and the callback aren't linked to Ben
-insert into said values ('emergency-said', pg_temp.voice('cbcust-unknown', 'emergency', '{"phone": "+15555550602", "summary": "Water everywhere", "name": "Someone"}'));
-select pg_temp.check((select customer_id is null from public.call_messages where call_id = '0c500000-0000-0000-0000-0000000000d2' and kind = 'emergency'),
+insert into said values ('emergency-said', pg_temp.voice('cbcust-unknown3', 'emergency', '{"phone": "+15555550602", "summary": "Water everywhere", "name": "Someone"}'));
+select pg_temp.check((select customer_id is null from public.call_messages where call_id = '0c500000-0000-0000-0000-0000000000d5' and kind = 'emergency'),
                      'an emergency message from an unknown caller isn''t linked to the customer whose number they said');
-select pg_temp.check((select count(*) = 1 and bool_and(customer_id is null and summary like 'EMERGENCY - %')
-                        from pg_temp.live('+15555550602', 'needs_human') where call_id = '0c500000-0000-0000-0000-0000000000d2'),
-                     'its urgent callback isn''t linked to that customer either');
+select pg_temp.check((select bool_and(customer_id is null) and bool_or(summary like 'EMERGENCY - %' or note like '%EMERGENCY - %') from pg_temp.of_call('0c500000-0000-0000-0000-0000000000d5')),
+                     'its urgent callbacks aren''t linked to that customer either');
 select pg_temp.check(not exists (select 1 from public.callbacks where customer_id = '0c500000-0000-0000-0000-0000000000c2' and reason = 'needs_human'),
                      'nothing urgent is put on that customer''s page');
 
@@ -132,13 +137,12 @@ select pg_temp.check((select customer_id = '0c500000-0000-0000-0000-0000000000c1
 
 -- 9. a request for a person from Ana's own phone, giving her own number: linked to Ana (the number is the caller ID)
 insert into said values ('transfer-ana', pg_temp.voice('cbcust-ana2', 'transfer', '{"phone": "+15555550601", "reason": "Wants a person"}'));
-select pg_temp.check((select count(*) = 1 from pg_temp.live('+15555550601', 'needs_human')
-                       where customer_id = '0c500000-0000-0000-0000-0000000000c1' and call_id = '0c500000-0000-0000-0000-0000000000d4'),
+select pg_temp.check((select count(*) >= 1 and bool_and(customer_id = '0c500000-0000-0000-0000-0000000000c1') from pg_temp.of_call('0c500000-0000-0000-0000-0000000000d4')),
                      'a request for a person from a customer''s own phone is linked to them');
 
 -- 10. what the caller hears is the same whether the number they said is a customer's or nobody's (AI-5)
 insert into said values ('transfer-nobody', pg_temp.voice('cbcust-unknown', 'transfer', '{"phone": "+15555550696", "reason": "Wants a person"}'));
-insert into said values ('emergency-nobody', pg_temp.voice('cbcust-unknown', 'emergency', '{"phone": "+15555550695", "summary": "Water everywhere", "name": "Someone"}'));
+insert into said values ('emergency-nobody', pg_temp.voice('cbcust-unknown3', 'emergency', '{"phone": "+15555550695", "summary": "Water everywhere", "name": "Someone"}'));
 select pg_temp.check((select v - 'callback_id' - 'message_id' from said where k = 'transfer-said') = (select v - 'callback_id' - 'message_id' from said where k = 'transfer-nobody')
                      and (select v - 'callback_id' - 'message_id' from said where k = 'emergency-said') = (select v - 'callback_id' - 'message_id' from said where k = 'emergency-nobody'),
                      'the caller hears the same answer whether or not the number they said is a customer''s');

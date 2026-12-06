@@ -83,6 +83,12 @@ q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index 
   where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')" > /dev/null
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift checks"
 
+# a pre-baseline bootstrap file run again (sql/zella_run_all.sql, sql/zella_workflows.sql) brings the old index back; this
+# file run again drops it and the behavior holds (senior backend review)
+q "$DB" "create unique index if not exists callbacks_one_live_idx on public.callbacks (business_id, public.zella_digits(contact_number), reason)
+  where contact_number is not null and status not in ('completed','cancelled','needs_review')" > /dev/null
+[ "$(err "$DB" "$M")" = "" ] && [ "$(q "$DB" "select to_regclass('public.callbacks_one_live_idx') is null")" = t ] && [ "$(behavior "$DB")" = "ALL PASSED" ] \
+  && ok "if the old index comes back, running the file again drops it and the behavior holds" || bad "old index back"
 # rollback: refused while two customers have live callbacks on one number; then exact, twice; the file applies again
 "${P[@]}" -d "$DB" -c "$(mk 1 one)" -c "$(mk 2 two)" > /dev/null
 split=$(fp "$DB")
@@ -103,11 +109,14 @@ chain() {   # $1 database, then file paths in order; echoes the first failing fi
   local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 s() { echo "$REPO/sql/$1.sql"; }
 n=0
-for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
+git -C "$REPO" show origin/claude/one-callback-per-transfer:sql/zella_one_callback_per_transfer.sql > "$SRC/zella_one_callback_per_transfer.sql" 2> /dev/null \
+  || bad "could not read #278's file from origin/claude/one-callback-per-transfer"
+for combo in "cw" "t" "cwt" "e" "m" "mt" "me" "t8" "cwt8"; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
   files=()
   case $combo in *cw*) for f in $CWPRE zella_contact_window; do files+=("$(s $f)"); done;; esac
-  case $combo in t|cwt|e|mt|me) files+=("$(s zella_tool_policy_shared)");; esac
+  case $combo in t|cwt|e|mt|me|t8|cwt8) files+=("$(s zella_tool_policy_shared)");; esac
+  case $combo in *8) files+=("$SRC/zella_one_callback_per_transfer.sql");; esac
   case $combo in e|me) files+=("$(s zella_emergency_alert_email)");; esac
   case $combo in m|mt|me) files+=("$SRC/zella_message_caller_match.sql");; esac
   r=$(chain "$V" "${files[@]}" "$M")
@@ -116,11 +125,12 @@ for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 # the other order: each of those files coming after this one refuses and changes nothing
-for f in zella_contact_window zella_tool_policy_shared zella_message_caller_match; do
+for f in zella_contact_window zella_tool_policy_shared zella_message_caller_match zella_one_callback_per_transfer; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
+  [ $f = zella_one_callback_per_transfer ] && pre+=("$(s zella_tool_policy_shared)")
   r=$(chain "$V" "${pre[@]}" "$M"); [ -z "$r" ] || bad "order check for $f: $r"
-  snap=$(fp "$V"); src=$(s $f); [ $f = zella_message_caller_match ] && src="$SRC/$f.sql"
+  snap=$(fp "$V"); src=$(s $f); case $f in zella_message_caller_match|zella_one_callback_per_transfer) src="$SRC/$f.sql";; esac
   e=$(err "$V" "$src")
   [ "$e" = "VERSION_MISMATCH" ] && [ "$(fp "$V")" = "$snap" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
     && ok "$f after this file refuses (VERSION_MISMATCH) and the fix stays" || bad "$f after this file: [$e]"
