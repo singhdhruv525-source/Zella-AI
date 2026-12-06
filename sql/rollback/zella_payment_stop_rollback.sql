@@ -51,7 +51,7 @@ end $$;
 drop function if exists public.zella_payment_stop_note(uuid, text);
 drop function if exists public.zella_payment_stop(uuid);
 do $$
-declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_path text := current_setting('search_path');
+declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_sec text; v_path text := current_setting('search_path');
 begin
   if to_regclass('public.live_switch_catalog') is not null then
     delete from public.live_switch_catalog where key = 'payment_stop_live';
@@ -61,8 +61,8 @@ begin
     -- the table's own lock first, held to the commit: a record being written finishes before the check below and is
     -- seen by it, and none can be written after it, so a record is never dropped with the table (CodeAnt on #671)
     lock table public.payment_stop_events in access exclusive mode;
-    -- dropped only while empty and still exactly the table sql/zella_payment_stop.sql makes (the same one md5 over its
-    -- columns, constraints, indexes and triggers); otherwise kept, with a notice: never dropped when it is not this
+    -- dropped only while empty and still exactly the table sql/zella_payment_stop.sql makes (the same md5s over its
+    -- columns, constraints, indexes and triggers, and over its owner, grants, row security, policies and comment); otherwise kept, with a notice: never dropped when it is not this
     -- file's (CodeAnt on #671)
     perform set_config('search_path', 'public', true);
     select md5(string_agg(x, ',' order by x)) into v_shape from (
@@ -72,10 +72,23 @@ begin
       union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
       union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
       union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    -- and its security metadata as one md5 too: owned by the role running this file, its grants to anyone but the owner
+    -- (read through aclexplode, so the owner's own privilege letters, which differ between Postgres 16 and 17, don't
+    -- count), row security and its force flag, policies and comment (CodeAnt on #671)
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
     perform set_config('search_path', v_path, true);
     if exists (select 1 from public.payment_stop_events) then
       raise notice 'payment_stop_events has rows and is kept';
-    elsif v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5' then
+    elsif v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5' or v_sec is distinct from '934792b99198f83e3ebd0f66d648d9c8' then
       raise notice 'payment_stop_events is not the table sql/zella_payment_stop.sql makes and is kept';
     else
       drop table public.payment_stop_events;

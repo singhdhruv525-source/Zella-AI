@@ -72,11 +72,12 @@ insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 
 insert into public.platform_settings (key, value) values ('payment_stop_live', 'false'::jsonb) on conflict (key) do nothing;
 
 -- 3. the record (before the functions that write it). A payment_stop_events already there is this file's only when its
--- whole definition (columns with type, not null and default; constraints; indexes; triggers, as one md5) is this
--- file's, with row security on and no policy; any other table of that name is refused, never adopted (CodeAnt on
+-- whole definition (columns with type, not null and default; constraints; indexes; triggers, as one md5) and its
+-- security metadata (owner, grants, row security on and not forced, no policy, this file's comment; one md5) are this
+-- file's; any other table of that name is refused, never adopted (CodeAnt on
 -- #671), so its comment, row security and grants are never changed and the rollback never drops it.
 do $$
-declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_path text := current_setting('search_path');
+declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_sec text; v_path text := current_setting('search_path');
 begin
   if t is not null then
     perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
@@ -87,10 +88,21 @@ begin
       union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
       union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
       union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    -- and its security metadata as one md5 too: owned by the role running this file, its grants to anyone but the owner
+    -- (read through aclexplode, so the owner's own privilege letters, which differ between Postgres 16 and 17, don't
+    -- count), row security and its force flag, policies and comment (CodeAnt on #671)
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
     perform set_config('search_path', v_path, true);
-    if v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5'
-       or not (select relrowsecurity from pg_class where oid = t)
-       or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'payment_stop_events') then
+    if v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5' or v_sec is distinct from '934792b99198f83e3ebd0f66d648d9c8' then
       raise exception 'VERSION_MISMATCH: a different payment_stop_events already exists';
     end if;
   end if;

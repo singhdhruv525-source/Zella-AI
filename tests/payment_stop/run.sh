@@ -66,6 +66,24 @@ q "create table public.payment_stop_events (business_id uuid primary key, note t
   && [ "$(q "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'payment_stop_events' and column_name = 'note'")" = 1 ] \
   && ok "a different payment_stop_events already there is refused, changing nothing" || bad "foreign table adopted: $(fns)"
 q "drop table public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, ad0b39b6): the same columns but different security metadata (a grant, a comment, forced
+# row security, a policy) is not this file's table either: refused, its grants and comment left as they were
+EV="create table public.payment_stop_events (business_id uuid primary key references public.businesses (id) on delete cascade,
+  reason text not null check (reason in ('past_due', 'paused_nonpayment')), stop_since timestamptz not null,
+  mode text not null check (mode in ('dry_run', 'stopped')), counts jsonb not null default '{}'::jsonb,
+  first_at timestamptz not null default now(), last_at timestamptz not null default now(), ended_at timestamptz);
+  alter table public.payment_stop_events enable row level security;
+  revoke all on table public.payment_stop_events from public, anon, authenticated, service_role;
+  grant select on table public.payment_stop_events to service_role"
+for extra in "grant select on table public.payment_stop_events to authenticated" \
+             "comment on table public.payment_stop_events is 'someone else''s table'" \
+             "alter table public.payment_stop_events force row level security" \
+             "create policy zpl2_read on public.payment_stop_events for select to service_role using (true)"; do
+  q "$EV; $extra" > /dev/null || bad "same shape seed: $extra"
+  [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] || bad "same shape, other security adopted: $extra"
+  q "drop table public.payment_stop_events" > /dev/null
+done
+[ "$(fns)" = 0 ] && ok "a table with this file's columns but another grant, comment, forced row security or policy is refused" || bad "security metadata"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
@@ -167,6 +185,12 @@ wait $HOLD
   && ok "a record written while the rollback runs is kept: the rollback locks the table before deciding it is empty" || bad "record dropped with the table: $(q "select to_regclass('public.payment_stop_events')")"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply after the race"
 q "delete from public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, ad0b39b6): an empty table whose grants changed is kept too
+q "grant select on table public.payment_stop_events to authenticated" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \
+  && ok "rollback keeps an empty table whose grants are no longer this file's" || bad "rb dropped a regranted table"
+q "revoke select on table public.payment_stop_events from authenticated" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply after regrant"
 # CodeAnt on #671 (P2, 6 Dec): an empty table that is no longer this file's definition is kept, never dropped
 q "alter table public.payment_stop_events add column zpl2_extra text" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \
