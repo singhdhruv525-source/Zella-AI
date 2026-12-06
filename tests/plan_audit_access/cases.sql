@@ -26,6 +26,7 @@ insert into public.audit_logs (business_id, action, entity_type, old_data, new_d
   ('a1000000-0000-4000-8000-000000000001', 'billing.refund_requested', 'billing_refund', null, '{"amount_cents":2500}'),
   ('a1000000-0000-4000-8000-000000000001', 'billing.dispute_opened', 'billing_dispute', null, '{"amount_cents":9900}'),
   ('a1000000-0000-4000-8000-000000000002', 'billing.refund_requested', 'billing_refund', null, '{"amount_cents":100}');
+insert into public.customers (id, business_id, first_name) values ('a3000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000001', 'Audit');
 set local session_replication_role = origin;
 
 create temp table seen (who text, plan_rows int, automation_rows int, billing_a int, billing_b int) on commit drop;
@@ -58,6 +59,32 @@ begin
       format('%s sees %s of business A''s other billing rows', s.who, s.billing_a);
     assert s.billing_b = case when s.who = 'other business owner' then 1 else 0 end,
       format('%s sees %s of business B''s billing rows', s.who, s.billing_b);
+  end loop;
+end $$;
+
+-- the functions members call that read audit_logs as their owner (security definer) give staff and viewers no billing
+-- row either, and never hand out a row's prices or costs (CodeAnt, PR #257): the security log is for owners and admins
+-- and returns only action, type, time and who; the customer timeline returns only that customer's own change rows
+do $$
+declare r record; v jsonb;
+begin
+  for r in select * from (values ('owner', 'a2000000-0000-4000-8000-000000000001'), ('admin', 'a2000000-0000-4000-8000-000000000002'),
+                                 ('staff', 'a2000000-0000-4000-8000-000000000003'), ('viewer', 'a2000000-0000-4000-8000-000000000004'))
+                         v(who, uid) loop
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', r.uid, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+    execute 'set local role authenticated';
+    begin
+      v := public.zella_security_log('a1000000-0000-4000-8000-000000000001');
+      assert r.who in ('owner', 'admin'), format('%s read the security log', r.who);
+      assert v::text not like '%price%' and v::text not like '%margin%' and v::text not like '%amount%',
+        format('the security log handed %s a billing row''s values', r.who);
+    exception when others then
+      if sqlerrm not like 'NOT_ALLOWED%' or r.who in ('owner', 'admin') then raise; end if;
+    end;
+    v := public.zella_customer_timeline('a1000000-0000-4000-8000-000000000001', 'a3000000-0000-4000-8000-000000000001');
+    assert v::text not like '%billing%' and v::text not like '%price%' and v::text not like '%margin%',
+      format('the customer timeline showed %s a billing row', r.who);
+    execute 'reset role';
   end loop;
 end $$;
 
