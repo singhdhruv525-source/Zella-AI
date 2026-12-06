@@ -479,7 +479,8 @@ missed call, failed transfer, needs a person, new lead, text reschedule and the 
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
   only says to the receptionist never picks a customer. The emergency path takes its customer from caller ID too.
 - A given customer or appointment must belong to the business (`TENANT_MISMATCH` otherwise).
-- Add callback (`zella_staff_create_callback`) is for owners, admins, managers and staff; viewers never write (`TEN-9`).
+- Add callback (`zella_staff_create_callback`) and scheduling from a call are for owners, admins, managers and staff;
+  viewers never write (`TEN-9`; `sql/zella_callback_scheduling_edit.sql`).
 - When a callback's customer changes onto a customer who already has a live callback on that number and reason (a
   customer merge, the end-of-call link), the trigger `zella_callback_combine` combines the two: the kept one takes the
   more urgent priority and the other request in its note, and the other is closed as `combined`. Same business only.

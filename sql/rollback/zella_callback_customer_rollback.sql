@@ -1,13 +1,12 @@
--- Rollback of sql/zella_callback_customer.sql: exact. zella_create_callback, zella_ai_voice and zella_staff_create_callback
--- go back to the definitions that file found (from zella_function_archive), the old index callbacks_one_live_idx comes
+-- Rollback of sql/zella_callback_customer.sql: exact. zella_create_callback and zella_ai_voice go back to the definitions that file found (from zella_function_archive), the old index callbacks_one_live_idx comes
 -- back, callbacks_one_live_customer_idx goes, the combine trigger zella_callback_combine and its function go, and the column callbacks.contact_unverified is dropped (it only said which
 -- unknown callers' callbacks never merge). No other callback data changes.
 -- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor one it found, or its archived copy isn't what
 -- that file found. Refuses (CALLBACKS_SPLIT) while two live callbacks share a business, number and reason (two customers
 -- on one number, or an unknown caller's said number): the old index can't hold them, and a rollback never changes
 -- customer data; a person closes or merges one first. After it, a second customer's request on a number is merged into
--- the first again, the receptionist links callbacks from a number the caller says, and viewers can add callbacks (the
--- gaps that file closed).
+-- the first again, the receptionist links callbacks from a number the caller says, and a customer merge skips colliding
+-- callbacks again (the gaps that file closed).
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
 -- sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -33,10 +32,7 @@ begin
        array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
              'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
        array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
-             'cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60']),
-      ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
-       array['3511683904b5cf75d65ca63b07efae72'],
-       array['b6618fdb7df878f2b015de11f8719e13'])
+             'cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'])
   ) x(sig, froms, tos)
   loop
     cur := md5(pg_get_functiondef(r.sig::regprocedure));
@@ -60,8 +56,7 @@ begin
   end if;
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)'),
-      ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)')) x(sig)
+      ('public.zella_ai_voice(text,uuid,text,jsonb)')) x(sig)
   loop
     select * into a from public.zella_function_archive where migration = 'zella_callback_customer' and signature = r.sig;
     if a.definition is not null and md5(pg_get_functiondef(r.sig::regprocedure)) <> a.definition_md5 then execute a.definition; end if;

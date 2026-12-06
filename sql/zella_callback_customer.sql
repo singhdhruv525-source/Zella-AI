@@ -11,7 +11,6 @@
 --      emergency path matched the said number itself.
 --   3. A customer or appointment given to zella_create_callback was never checked against the business, so a member of
 --      one business could link a callback to another business's customer (TEN-5).
---   4. zella_staff_create_callback ("Add callback") let any active member write a callback, viewers included (TEN-9).
 -- WHAT (one place, the database: zella_create_callback is the only writer of callbacks):
 --   1. callbacks.contact_unverified (boolean, default false): true for a callback with no customer whose number is not
 --      the verified caller ID of its call (a number the caller only said, or no call at all).
@@ -33,13 +32,14 @@
 --      What the caller hears is unchanged in every case (AI-5). On #678's message path (zella_message_customer), its
 --      check that undoes a merge into a callback linked to nobody keeps one case: the callback of the same unknown
 --      caller ID (not contact_unverified, and this call's caller ID is the number), as the owner decided.
---   5. zella_staff_create_callback: owners, admins, managers and staff only (NOT_ALLOWED for viewers, TEN-9).
+--   5. Viewers and Add callback (TEN-9): not here. sql/zella_callback_scheduling_edit.sql (main's, built) refuses viewers
+--      on zella_staff_create_callback and zella_call_schedule_callback; one implementation (ARC-7; main, 6 Dec 2026).
+--      This file doesn't touch either function, so the two apply in either order (tested).
 -- VERSIONS ACCEPTED (DB-3; main's only, conduct 20; each is edited by exact text, then checked against the result list):
 --   zella_create_callback: production (f9221c13), sql/zella_contact_window.sql's (d64861c5), sql/zella_tool_policy_shared.sql's
 --     on production (0e45263a) and on contact_window (dc595ffe).
 --   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba),
 --     and sql/zella_message_caller_match.sql's (#678, merged) on each of those (fa8c1422, 6a0e0618, b91f68de).
---   zella_staff_create_callback: production (35116839).
 --   Open PRs that change these functions (#278, #292): whichever merges later adds the others' versions to its own
 --   guard, in that PR (owner, 6 Dec 2026). #678 merged first, so this file carries its versions.
 --   The old index: if a pre-baseline bootstrap file (sql/zella_run_all.sql, sql/zella_workflows.sql) is ever run again and
@@ -48,7 +48,7 @@
 --   comes later, its own guard refuses rather than undo this fix.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Building the index blocks callback
 --   writes until it finishes (apply at a quiet hour, DEPLOY_ORDER).
--- WHO CAN DO WHAT AFTER: zella_create_callback stays server only; Add callback is for owners, admins, managers and staff.
+-- WHO CAN DO WHAT AFTER: zella_create_callback stays server only; no other grant changes.
 -- VERIFY: tests/callback_customer/run.sh (isolated Postgres only).
 --   6. a callback's customer changing onto a customer who already has a live callback on that number and reason (a
 --      customer merge, the end-of-call link): the trigger zella_callback_combine combines the two instead of a unique
@@ -59,7 +59,7 @@
 --      combine. Whole class: with the finer index, only a change of customer can newly collide (an insert, a reopen or a
 --      number change collided under the old index too; the contact_unverified flag changes only in the backfill and its
 --      rollback, which check for it).
--- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: the trigger dropped, the three functions back from the archive, the old
+-- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: the trigger dropped, the two functions back from the archive, the old
 --   index back, the column dropped; refuses with CALLBACKS_SPLIT while two live callbacks share a business, number and
 --   reason, since the old index can't hold them; a person closes or merges one first).
 begin;
@@ -139,14 +139,7 @@ $n5$    begin
 $o7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()))) then$o7$,
 $n7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()
                          and not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))))) then$n7$,
-       true))),
-  ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
-   array['3511683904b5cf75d65ca63b07efae72'],
-   array['b6618fdb7df878f2b015de11f8719e13'],
-   jsonb_build_array(jsonb_build_array(
-$o6$  if not public.zella_is_member(p_business_id) then raise exception 'NOT_ALLOWED'; end if;$o6$,
-$n6$  -- zella_callback_customer: owners, admins, managers and staff add callbacks; viewers never write (TEN-9)
-  if not public.zella_has_role(p_business_id, array['owner', 'admin', 'manager', 'staff']) then raise exception 'NOT_ALLOWED'; end if;$n6$)));
+       true)));
 
 do $$
 declare

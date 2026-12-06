@@ -53,7 +53,11 @@ two_messages() {   # $1 database; echoes "count:second-message-kept"
   "${P[@]}" -d "$d" -c "delete from public.callbacks where business_id = '${Y}a1'; delete from public.call_messages where business_id = '${Y}a1';
     delete from public.calls where business_id = '${Y}a1'; delete from public.businesses where id = '${Y}a1'" > /dev/null
 }
-fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
+# production's state plus sql/zella_callback_scheduling_edit.sql (main's viewer fix for Add callback, TEN-9), which ships
+# the viewer refusal this file's behavior checks; with "bare" as $2, production's state alone
+SE="$REPO/sql/zella_callback_scheduling_edit.sql"
+fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }
+  [ "${2:-}" = bare ] || [ -z "$(err "$1" "$SE")" ] || { bad "scheduling_edit on $1"; return 1; }; }
 
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
@@ -63,7 +67,7 @@ before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $("${P[@]}" -d "$DB" -f "$M" 2>&1 | grep -m1 ERROR)"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
-[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the three functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 [ "$(two_messages "$DB")" = "1:true:2/1" ] && ok "an unknown caller leaving two messages from the same caller ID (two transactions) gets one callback, with the second message; a said number beside an earlier caller's callback leaves it as it is and gets its own" || bad "two messages: $(two_messages "$DB")"
 
@@ -243,6 +247,24 @@ for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
   esac
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
+# main's viewer fix (sql/zella_callback_scheduling_edit.sql) applies after this file too (the other order is every
+# fresh copy above): both apply, and a viewer can neither add a callback nor schedule one from a call (TEN-9)
+V="${DB}_se"; fresh "$V" bare && {
+  r=$(chain "$V" "$M" "$SE")
+  vw=$(q "$V" "begin;
+    insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0c900000-0000-0000-0000-0000000000a1', 'SE', 'UTC', true, 'active');
+    insert into auth.users (id, email, email_confirmed_at) values ('0c900000-0000-0000-0000-0000000000e1', 'viewer@se.test', now());
+    insert into public.profiles (id) values ('0c900000-0000-0000-0000-0000000000e1') on conflict do nothing;
+    insert into public.business_members (business_id, user_id, role, status) values ('0c900000-0000-0000-0000-0000000000a1', '0c900000-0000-0000-0000-0000000000e1', 'viewer', 'active');
+    insert into public.calls (id, business_id, direction, status, from_number) values ('0c900000-0000-0000-0000-0000000000d1', '0c900000-0000-0000-0000-0000000000a1', 'inbound', 'completed', '+15555550671');
+    create function pg_temp.no(p text) returns text language plpgsql as \$f\$ begin execute p; return 'allowed'; exception when others then return sqlerrm; end \$f\$;
+    select set_config('request.jwt.claims', '{\"sub\":\"0c900000-0000-0000-0000-0000000000e1\",\"role\":\"authenticated\",\"aal\":\"aal2\"}', true);
+    set local role authenticated;
+    select pg_temp.no('select public.zella_staff_create_callback(''0c900000-0000-0000-0000-0000000000a1'', ''+15555550671'', ''x'')') || ','
+        || pg_temp.no('select public.zella_call_schedule_callback(''0c900000-0000-0000-0000-0000000000d1'')');")
+  [ -z "$r" ] && [ "$vw" = "NOT_ALLOWED,NOT_ALLOWED" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+    && ok "main's viewer fix (zella_callback_scheduling_edit.sql) applies after this file; viewers are refused on both callback functions" || bad "scheduling_edit after: chain [$r] viewer [$vw]"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 # the other order: each of those files coming after this one refuses and changes nothing
 for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email zella_message_caller_match; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue

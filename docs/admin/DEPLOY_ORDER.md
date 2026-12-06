@@ -1111,6 +1111,9 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
    two messages from one unknown caller ID, in two transactions, make one callback with the second message. With this
    file applied, #678's cases 16 and 16b change as the owner decided: the earlier callback keeps its words, and the new
    lead (16) or the said number (16b) gets a callback of its own instead of none.
+   **Viewers (`TEN-9`):** the viewer fix for Add callback ships with `sql/zella_callback_scheduling_edit.sql` (main's,
+   built), not this file (one implementation, `ARC-7`; main, 6 Dec 2026). This file doesn't touch
+   `zella_staff_create_callback` or `zella_call_schedule_callback`, so the two apply in either order (tested).
 2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
    writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
    read only: `select count(*) from public.callbacks;`.
