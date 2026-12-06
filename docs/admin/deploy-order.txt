@@ -70,6 +70,8 @@ zella_industry_launch_gate
 zella_document_second_person
 zella_transfer_numbers_us
 zella_honest_numbers
+# rollback approvals: before the files whose rollbacks it guards (zella_platform_approvers, zella_admin_mfa_enrollment; its DEPLOY line)
+zella_rollback_approvals                 keeps: rollback_approvals; the rollback keeps the approvals table while it has rows (DB-4), and the rehearsal's own approvals are rows
 zella_platform_approvers                 keeps: platform_partner, live_switch_approvals, live_switch_stop_asks; the rollback keeps them with every row, never deletes data (DB-4)
 zella_ai_model_gate                      keeps: ai_model_choices, ai_model_eval_runs, ai_model_change_requests; the rollback keeps them with every row, never deletes data (DB-4)
 zella_locations
@@ -166,4 +168,21 @@ zella_voice_model_list                   skip: needs the owner's platform settin
 zella_call_attempts_cap
 zella_envelope_reminders
 zella_dispatch_destination
+# merged to main 6 Dec 2026 (after 59e971bb), each after its prerequisites and before zella_money_dates:
+# erasure: after zella_erased_notes_cleanup (#231); lost_reason right after qualification (its ORDER line)
+zella_erase_customer_qualification
+zella_erase_customer_lost_reason
+# work envelope: follow-up texts; the reminder retry wait after zella_envelope_reminders (#672)
+zella_envelope_followup_texts
+zella_reminder_retry_wait
+# failed payment stop: after zella_live_switches and zella_platform_approvers; the writes after it and zella_invite_email_gate
+zella_payment_stop
+zella_payment_stop_writes
+# each needs only production (or works before and after zella_pricing_v11)
+zella_auto_reload_cap_max
+zella_calls_at_same_time
+zella_owner_invitation_acceptance
+zella_preset_field_privacy
+# brand name in full: after zella_transfer_numbers_us, zella_contact_window and zella_business_clock (its ORDER line)
+zella_brand_name_full
 zella_money_dates

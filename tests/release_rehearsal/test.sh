@@ -173,7 +173,7 @@ cleaned "identity mode"
 
 # 18. the apply after the rollback must give the rows of the first apply too, not only its schema (CodeAnt on #284)
 rehearse reapply_rows
-if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) left other row counts than the first:" && has "public.zrrfx_a|1" && has "public.zrrfx_a|0"; then
+if [ "$CODE" = 1 ] && has "FAIL second apply (after the rollback) changed other row counts than the first" && has "public.zrrfx_a|+1|+0"; then
   ok "rows: an apply after the rollback that leaves other row counts fails, with the counts"
 else bad "rows: an apply after the rollback with other row counts passed (exit $CODE)"; show reapply_rows; fi
 cleaned "reapply rows"

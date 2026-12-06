@@ -21,7 +21,8 @@
 #             exits without a PASS line ran no test and is no result, a failure of its own
 #   owner admin  the copy has no data, so before the rollbacks one fake owner admin (rehearsal-owner@example.com, role
 #             zella_owner; SEC-4) is added to this run's own database only, for a rollback that refuses without one on
-#             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run
+#             purpose (sql/zella_partner_equal_owner.sql's); printed as SEED every run. Where sql/zella_rollback_approvals.sql
+#             guards a rollback, that admin approves it through the file's own function just before it runs (SEED)
 #   rollback  newest first, each sql/rollback/<file>_rollback.sql through sql/rollback/run.sh; afterwards the schema must
 #             equal the snapshot taken just before that file's apply (tests/release_rehearsal/schema.sql: functions with
 #             their md5, tables, columns, constraints, indexes, policies, triggers, views, grants, scheduled jobs),
@@ -174,6 +175,12 @@ snap() { # out
   "${P[@]}" -d "$WORK" -f "$HERE/schema.sql" > "$1" 2> "$1.err" && [ -s "$1" ] && return 0
   fail "snapshot: the schema query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1
 }
+rowdelta() { # before1 after1 before2 after2: per table, rows the first apply added (after1 - before1) against the second's
+  awk -F'|' 'FILENAME == ARGV[1] { b1[$1] = $2; t[$1] = 1; next } FILENAME == ARGV[2] { a1[$1] = $2; t[$1] = 1; next }
+             FILENAME == ARGV[3] { b2[$1] = $2; t[$1] = 1; next } { a2[$1] = $2; t[$1] = 1 }
+             END { n = 0; for (k in t) { d1 = a1[k] - b1[k]; d2 = a2[k] - b2[k]; if (d1 != d2) { if (n < 8) printf "    %s|%+d|%+d\n", k, d1, d2; n++ } }
+                   if (n > 8) printf "    ... %d more\n", n - 8; exit (n > 0 ? 0 : 1) }' "$1" "$2" "$3" "$4"
+}
 differs() { # expected actual: prints up to 8 differing items, "-" only in the expected state, "+" only now
   diff "$1" "$2" | grep -E '^[<>] ' | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   [ -s "$TMP/d" ] || return 1
@@ -212,7 +219,7 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
 [ "$SECURITY" = 1 ] && security "$TMP/security_base" "the base"
 
 # ---- apply, each file twice ---------------------------------------------------------------------------------------
-snap "$TMP/start"
+snap "$TMP/start"; rows "$TMP/startrows"
 STOPPED=""
 for n in "${ORDERED[@]}"; do
   if [ -n "${SKIP_REASON[$n]:-}" ]; then echo "SKIP $n: ${SKIP_REASON[$n]}"; SKIPPED+=("$n: ${SKIP_REASON[$n]}"); continue; fi
@@ -305,6 +312,14 @@ unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else c
 RB_OK=1
 for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   n=${APPLIED[$i]}; rb="$SQL/rollback/${n}_rollback.sql"
+  # a rollback guarded by sql/zella_rollback_approvals.sql needs an owner's approval first: the fake owner admin above
+  # approves it in this run's own copy, through that file's own function (data only; printed as SEED)
+  if [ "$(dboid "$WORK")" = "${OIDS[$WORK]:-x}" ] && [ -n "$("${P[@]}" -d "$WORK" -c "select 1 where to_regprocedure('public.zella_rollback_approve(uuid,text,text)') is not null
+       and '$n' in ('zella_admin_mfa_enrollment', 'zella_platform_approvers')")" ]; then
+    if "${P[@]}" -d "$WORK" -c "select public.zella_rollback_approve('$OWNER_ID', '$n', 'release rehearsal: approved in this run''s own copy')" > /dev/null 2> "$TMP/ap.$n"; then
+      echo "SEED the fake owner admin approves the rollback of $n in this run's own copy (sql/zella_rollback_approvals.sql)"
+    else echo "NOTE the fake owner admin could not approve the rollback of $n: $(grep -m1 ERROR "$TMP/ap.$n")"; fi
+  fi
   if ! rollback_file "$rb" "$TMP/rb.$n"; then
     fail "$n: rollback: $(err "$TMP/rb.$n")"; RB_OK=0
     [ $KEEP_GOING = 1 ] && continue
@@ -327,7 +342,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     else pass "$n: second run of the rollback"; fi
   fi
 done
-snap "$TMP/end"
+snap "$TMP/end"; rows "$TMP/endrows"
 diff "$TMP/start" "$TMP/end" | grep -E '^[<>] ' | unkept | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
 [ -s "$TMP/keep_pat" ] && kept_note=" (except what the rollbacks keep on purpose, KEPT above)" || kept_note=""
 if [ -s "$TMP/d" ]; then
@@ -346,8 +361,11 @@ else
   if [ $again = 1 ]; then
     snap "$TMP/again"; rows "$TMP/againrows"
     if differs "$TMP/applied" "$TMP/again" > "$TMP/dd"; then fail "second apply (after the rollback) differs from the first:"; cat "$TMP/dd"
-    # the rows too, not only the schema: the apply after the rollback must give the first apply's state (CodeAnt on #284)
-    elif differs "$TMP/appliedrows" "$TMP/againrows" > "$TMP/dd"; then fail "second apply (after the rollback) left other row counts than the first:"; cat "$TMP/dd"
+    # the rows too, not only the schema (CodeAnt on #284): the apply after the rollback adds or removes, per table, as
+    # many rows as the first apply did. Compared as changes, since the rollbacks and this run's own SEED rows (audit,
+    # the fake owner admin, kept tables) are there before the second apply and were not before the first
+    elif rowdelta "$TMP/startrows" "$TMP/appliedrows" "$TMP/endrows" "$TMP/againrows" > "$TMP/dd"; then
+      fail "second apply (after the rollback) changed other row counts than the first (table|first apply|second apply):"; cat "$TMP/dd"
     else pass "second apply (after the rollback) reproduces the first, schema and row counts: ${#APPLIED[@]} files"; fi
   fi
 fi

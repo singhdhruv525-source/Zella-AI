@@ -746,7 +746,14 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `zella_invitation_resend_authorization` (each file says apply those first); and `zella_admin_member_role`,
   `zella_tenant_mismatch_log`, `zella_record_suggestion_tenant`, `zella_voice_model_list`, `zella_call_attempts_cap`,
   `zella_envelope_reminders` and `zella_dispatch_destination` before `zella_money_dates` (each depends only on
-  production or on files before it): 138 pending.
+  production or on files before it): 138 pending. Merging main again on 6 Dec 2026 added 12, each before
+  `zella_money_dates` after its prerequisites (`docs/admin/deploy-order.txt` says why for each): the two erasure fixes,
+  `zella_envelope_followup_texts`, `zella_reminder_retry_wait`, `zella_payment_stop` and `zella_payment_stop_writes`,
+  `zella_auto_reload_cap_max`, `zella_calls_at_same_time`, `zella_owner_invitation_acceptance`,
+  `zella_preset_field_privacy` and `zella_brand_name_full`; and `zella_rollback_approvals` right before
+  `zella_platform_approvers`, since it guards that file's rollback and `zella_admin_mfa_enrollment`'s (its DEPLOY line).
+  Those two rollbacks need a Zella Voice owner's approval: the rehearsal's fake owner admin gives it, in the run's own
+  copy, just before each runs (printed as SEED). 150 pending.
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
