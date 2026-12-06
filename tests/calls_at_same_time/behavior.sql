@@ -139,7 +139,9 @@ reset role;
 do $$ begin
   assert not has_table_privilege('anon', 'public.concurrent_call_limit_reasons', 'select'), 'anon can''t read the reasons table';
   assert not has_function_privilege('anon', 'public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)', 'execute'), 'anon can''t call the reader';
-  assert (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.concurrent_call_limit_reasons'::regclass), 'row security on and forced';
+  -- row security on, not forced: like every other table here, so the two functions (security definer, run as the
+  -- table's owner) keep working where the owner has no BYPASSRLS; no grant and no permissive policy keep members out
+  assert (select relrowsecurity and not relforcerowsecurity from pg_class where oid = 'public.concurrent_call_limit_reasons'::regclass), 'row security on, not forced';
   assert (select string_agg(policyname || ':' || permissive, ',') from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons')
          = 'zella_mfa_required:RESTRICTIVE', 'only the platform''s two step sign in policy, as on every table (no policy lets anyone read)';
 end $$;

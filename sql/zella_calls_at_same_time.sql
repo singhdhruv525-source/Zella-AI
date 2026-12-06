@@ -22,17 +22,18 @@
 --     before, after, reason_given: true) in the same transaction; every member of the business reads that row, so the
 --     reason text is never in it (TEN-9). NOT_ALLOWED, MFA_REQUIRED, NOT_CUSTOM, REASON_REQUIRED, BAD_INPUT, NOT_FOUND.
 --   concurrent_call_limit_reasons  new table: the reason, with its audit row, who set it and the old and new limit.
---     Row security on and forced, no grant, and only the restrictive two step sign in policy every table has (no
---     permissive policy): no member of any business reads it.
+--     Row security on (not forced, so the functions that run as its owner work), no grant, and no permissive policy
+--     (only the restrictive two step sign in policy every table has): no member of any business reads it.
 --   zella_admin_concurrent_call_reasons(business, before, limit)  new: a Zella Voice owner with two step sign in reads
 --     a business's reasons, newest first, 20 a page (at most 100).
 -- DATA: none changed. Read only count of businesses whose limit changes: docs/admin/DEPLOY_ORDER.md.
 -- WHO CAN DO WHAT AFTER: callers are counted as before; only Zella Voice owners set a Custom business's limit; members
 --   of a business can't read or set it (no grant to them, TEN-6).
 -- VERSION GUARD (DB-3): zella_assistant_for_call must be production's version (md5 03ee44c36607ca56782820a30bffee82,
---   sql/zella_call_limits.sql) or this file's; the two new functions must be absent or exactly this file's. Otherwise
---   VERSION_MISMATCH and nothing changes. A concurrent_call_limit_reasons table of another shape, without forced row
---   security or with any policy but the restrictive zella_mfa_required is refused the same way. Safe to run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
+--   sql/zella_call_limits.sql) or this file's; the three new functions must be absent or exactly this file's. Otherwise
+--   VERSION_MISMATCH and nothing changes. A concurrent_call_limit_reasons table of another shape, without row security,
+--   with forced row security or with any policy but the restrictive zella_mfa_required is refused the same way. Safe to
+--   run twice (DB-2). Works before or after sql/zella_pricing_v11.sql.
 -- VERIFY: select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure)); expected
 --   c53f11fc73208b85bde7d9bc35ae0b87.
 -- TESTS: tests/calls_at_same_time/run.sh. ROLLBACK: sql/rollback/zella_calls_at_same_time_rollback.sql.
@@ -103,7 +104,8 @@ revoke execute on function public.zella_concurrent_call_limit(uuid) from public,
 grant execute on function public.zella_concurrent_call_limit(uuid) to service_role;
 
 -- the reasons Zella Voice owners give for a Custom business's limit (TEN-9): one row per change, beside its audit row.
--- Row security on and forced, no grant and no permissive policy (only zella_mfa_required): members never read it; Zella
+-- Row security on (not forced, like every table here: the two functions below run as its owner), no grant and no
+-- permissive policy (only zella_mfa_required): members never read it; Zella
 -- Voice owners read it only through zella_admin_concurrent_call_reasons (TEN-6).
 do $$
 declare want constant text := 'id uuid not null|business_id uuid not null|audit_log_id uuid not null|set_by uuid not null|old_limit integer null|new_limit integer null|reason text not null|created_at timestamp with time zone not null';
@@ -111,7 +113,7 @@ begin
   if to_regclass('public.concurrent_call_limit_reasons') is not null and (
        (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end, '|' order by a.attnum)
           from pg_attribute a where a.attrelid = to_regclass('public.concurrent_call_limit_reasons') and a.attnum > 0 and not a.attisdropped) is distinct from want
-       or not (select relrowsecurity and relforcerowsecurity from pg_class where oid = to_regclass('public.concurrent_call_limit_reasons'))
+       or not (select relrowsecurity and not relforcerowsecurity from pg_class where oid = to_regclass('public.concurrent_call_limit_reasons'))
        or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'concurrent_call_limit_reasons'
                     and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
     raise exception 'VERSION_MISMATCH: a different concurrent_call_limit_reasons already exists';
@@ -132,7 +134,6 @@ create table if not exists public.concurrent_call_limit_reasons (
 );
 create index if not exists concurrent_call_limit_reasons_business_idx on public.concurrent_call_limit_reasons (business_id, created_at desc);
 alter table public.concurrent_call_limit_reasons enable row level security;
-alter table public.concurrent_call_limit_reasons force row level security;
 revoke all on table public.concurrent_call_limit_reasons from public, anon, authenticated, service_role;
 -- the platform's two step sign in policy, as on every table with row security (sql/zella_mfa_enforcement.sql); it is
 -- restrictive, so it lets nobody read: there is no permissive policy
