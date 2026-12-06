@@ -1,14 +1,33 @@
 // Zella Voice - SMS Sender: turn Telnyx's answer into the message update and the reminder result.
 // Telnyx's response text is never stored, only its status and its error code.
-// A rate limit (429) or no answer is named as such, as follow-up texts do; after a 429 the reminder waits 30 minutes
-// (D-129, sql/zella_reminder_retry_wait.sql), after anything else the database's usual 10 minutes.
+// A rate limit (429) is named as such, as follow-up texts do, and the reminder waits 30 minutes (D-129,
+// sql/zella_reminder_retry_wait.sql); any other refusal waits the database's usual 10 minutes.
+// No answer (the request timed out or failed, so Send via Telnyx hands its error here) means the result is lost and the
+// text may have gone out (ARC-4: unknown, never retried blindly). The reminder is held: no message update and no
+// finish, so it stays claimed and nothing sends it again, and one urgent platform alert asks a person to check Telnyx.
 const prev = $('After log').item.json;
 const status = Number($json.statusCode);
+if (isNaN(status)) {
+  return {
+    json: {
+      reminder_id: prev.reminder_id,
+      hold: true,
+      alert: {
+        p_kind: 'workflow_failed',
+        p_title: 'Reminder text: no answer from Telnyx',
+        p_severity: 'urgent',
+        p_detail: 'No answer from the provider (timed out). The text may have been sent. The reminder is held and is not sent again automatically: check the message at Telnyx before anyone sends it again.',
+        p_dedupe_key: 'sms-sender|no answer|' + prev.reminder_id,
+        p_meta: { workflow: 'Zella Voice - SMS Sender', reminder_id: prev.reminder_id, message_id: prev.message_id, outcome: 'unknown' },
+      },
+    },
+  };
+}
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const externalId = b.data && b.data.id ? String(b.data.id) : null;
 const ok = status >= 200 && status < 300 && !!externalId;
 const code = Array.isArray(b.errors) && b.errors[0] && b.errors[0].code ? ' (code ' + String(b.errors[0].code).slice(0, 20) + ')' : '';
-const error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : isNaN(status) ? 'No answer from the provider (timed out); trying again later.' : 'Telnyx returned ' + status + code + '.';
+const error = ok ? null : status === 429 ? 'Rate limited (429); trying again later.' : 'Telnyx returned ' + status + code + '.';
 
 return {
   json: {

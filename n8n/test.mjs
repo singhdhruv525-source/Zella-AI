@@ -194,16 +194,28 @@ test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () =>
   assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429); trying again later.');
   assert.deepEqual(a.finish, { rpc: 'zella_complete_reminder', body: { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Rate limited (429); trying again later.', p_retry_in_minutes: 30 } });
 });
-test('reminder text: no answer from Telnyx is named as a timeout, with the usual wait', () => {
-  const a = afterSend(undefined, undefined);
-  assert.equal(a.update.p_error, 'No answer from the provider (timed out); trying again later.');
-  assert.deepEqual(a.finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'No answer from the provider (timed out); trying again later.' });
+// ARC-4 (CodeAnt on #677, main's ruling): no answer from Telnyx means the result was lost and the text may have gone
+// out. The reminder is held: no message update (it stays as logged), no finish (it stays claimed, never retried
+// blindly), and one urgent platform alert so a person checks Telnyx before anything is sent again.
+test('reminder text: no answer from Telnyx holds the reminder and raises one alert, never a retry', () => {
+  for (const item of [{ statusCode: undefined, body: undefined }, { error: { message: 'timeout of 300000ms exceeded', name: 'NodeApiError' } }]) {
+    const a = runCode('sms-after-send.js', { json: item, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' } } }).json;
+    assert.equal(a.hold, true);
+    assert.equal(a.update, undefined, 'the message is not marked failed: it may have been sent');
+    assert.equal(a.finish, undefined, 'the reminder is not finished, so nothing retries it');
+    assert.equal(a.alert.p_kind, 'workflow_failed');
+    assert.equal(a.alert.p_severity, 'urgent');
+    assert.match(a.alert.p_detail, /No answer from the provider/);
+    assert.deepEqual(a.alert.p_meta, { workflow: 'Zella Voice - SMS Sender', reminder_id: R.reminder_id, message_id: 'm1', outcome: 'unknown' });
+    assert.equal(a.alert.p_dedupe_key, 'sms-sender|no answer|' + R.reminder_id);
+    assert.ok(!JSON.stringify(a.alert).includes('timeout of 300000ms'), 'the provider error text is never stored');
+  }
 });
 test('reminder text: any other refusal sends the same request as before (no wait given)', () => {
   assert.deepEqual(afterSend(500, { errors: [{ code: '10007' }] }).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Telnyx returned 500 (code 10007).' });
 });
 test('reminder and follow-up texts word a rate limit, a timeout and a refusal the same way', () => {
-  for (const [st, b] of [[429, {}], [undefined, undefined], [503, { errors: [{ code: '1' }] }], [422, {}]]) {
+  for (const [st, b] of [[429, {}], [503, { errors: [{ code: '1' }] }], [422, {}]]) {
     assert.equal(afterSend(st, b).update.p_error, taskTextAfter(st, b).update.p_error, String(st));
   }
 });
@@ -2742,6 +2754,24 @@ test('a worker checked out with Windows line endings still gets the shared email
     const code = loadCode(relative(src, join(dir, f)));
     assert.ok(!code.includes('__EMAIL_SEND_RESULT__'), f + ' has no placeholder left');
   }
+});
+
+test('SMS Sender: a Telnyx request that fails (timeout) reaches After send, and a held reminder only raises the alert', () => {
+  const n = smsFile.nodes.find((x) => x.name === 'Send via Telnyx');
+  assert.equal(n.onError, 'continueErrorOutput');
+  const c = smsFile.connections;
+  assert.deepEqual(c['Send via Telnyx'].main.map((o) => o.map((l) => l.node)), [['After send'], ['After send']]);
+  assert.deepEqual(c['After send'].main.map((o) => o.map((l) => l.node)), [['Provider answered']]);
+  assert.deepEqual(c['Provider answered'].main.map((o) => o.map((l) => l.node)), [['Update message'], ['Raise no-answer alert']]);
+  assert.equal(c['Raise no-answer alert'], undefined, 'nothing after the alert: no update, no finish');
+  const al = smsFile.nodes.find((x) => x.name === 'Raise no-answer alert');
+  assert.match(JSON.stringify(al.parameters), /zella_platform_alert/);
+  assert.equal(al.onError, 'continueRegularOutput');
+  const em = emFile.nodes.find((x) => x.name === 'Send via Resend');
+  assert.equal(em.onError, undefined, 'the Email Sender is unchanged here');
+  const fu = fuFile.nodes.find((x) => x.name === 'Send via Telnyx');
+  assert.equal(fu.onError, undefined, 'follow-up texts are unchanged here');
+  assert.ok(!fuFile.nodes.some((x) => x.name === 'Provider answered'));
 });
 
 console.log(`${passed} passed, ${failures.length} failed`);

@@ -884,9 +884,13 @@ a backup before and proof after (`NN-4`, `DEC-1`):
 3. Then update the Email Sender workflow's `After send` node from the repository (only that node; credentials,
    webhook ids and published state kept, `AUT-7`). From then on a reminder email's 429 is worded as a rate limit and
    waits 30 minutes.
-4. Then, as its own step, the SMS Sender workflow's `After send` node the same way. From then on a reminder text's 429
-   is worded as a rate limit and waits 30 minutes.
-5. Rollback if needed, in reverse: both workflows' `After send` nodes first, then
+4. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
+   node's error output (now on) and the two new nodes `Provider answered` and `Raise no-answer alert` (credentials,
+   webhook ids and published state kept, `AUT-7`). From then on a reminder text's 429 is worded as a rate limit and
+   waits 30 minutes, and a Telnyx request that gets no answer holds the reminder (no message update, no finish, never
+   retried) and raises one urgent platform alert (ARC-4).
+5. Rollback if needed, in reverse: both workflows' changed nodes first (the SMS Sender's error output and the two
+   new nodes too), then
    `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
    since; restores the envelope's five argument version exactly and drops the new one).
 
