@@ -465,6 +465,27 @@ Each assistant loads only its own business's:
 | REQ-VOX-ISO-05 | Webhook replays and duplicates are idempotent per business and provider call ID. |
 | REQ-VOX-ISO-06 | **Refuse and alert (owner, 27 Nov 2026; D-52).** When an inbound call's called number and its Vapi phone ID name phone number rows of two different businesses (whatever the rows' status), the call belongs to **neither**: it is treated as a call for an unknown number, with the neutral line that names no business, no business configuration, caller context or record is loaded or written, the call settings' business id is not used, and Zella Voice admins get one urgent platform alert (`call_routing_conflict`) per pair of rows. The number alone, the ID alone and a matching pair resolve as before. `sql/zella_call_routing_conflict.sql`: built, not applied. |
 
+**A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, built, not applied; D-128, `TEN-4`,
+`TEN-5`). `zella_create_callback` is the only writer of callbacks, and every path goes through it: staff Add callback,
+missed call, failed transfer, needs a person, new lead, text reschedule and the receptionist.
+- One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
+  request from the same customer merges into their callback; another customer on the same number (a family phone) gets
+  their own, so a request never rewrites or re-points someone else's (owner, 6 Dec 2026).
+- An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
+  (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request with no
+  call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026).
+- A callback being dialed (in progress, or claimed by the outbound worker) is never the one a combine closes.
+- A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
+  a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
+  only says to the receptionist never picks a customer. The emergency path takes its customer from caller ID too.
+- A given customer or appointment must belong to the business (`TENANT_MISMATCH` otherwise).
+- Add callback (`zella_staff_create_callback`) and scheduling from a call are for owners, admins, managers and staff;
+  viewers never write (`TEN-9`; `sql/zella_callback_scheduling_edit.sql`).
+- When a callback's customer changes onto a customer who already has a live callback on that number and reason (a
+  customer merge, the end-of-call link), the trigger `zella_callback_combine` combines the two: the kept one takes the
+  more urgent priority and the other request in its note, and the other is closed as `combined`. Same business only.
+- What the caller hears is the same whether or not the number they said is a customer's (`AI-5`).
+
 **Call routing (traced 27 Nov 2026).** One function maps a call to a business: `zella_business_for_number(called
 number, Vapi phone ID, call settings fallback)` (`sql/zella_phone_numbers.sql`, changed by
 `sql/zella_call_routing_conflict.sql`). A null answer means "no business", and every path refuses on it:
