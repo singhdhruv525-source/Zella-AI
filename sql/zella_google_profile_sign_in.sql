@@ -73,7 +73,7 @@ begin
       ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037']),
       ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', '59b390ecb5d43481bbb28947bef846f6']),
       ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
-      ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '93c9e919b837ca984ae2c4092bb6d0b2']),
+      ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f']),
       ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
       ('public.zella_review_ingest(uuid,integer,jsonb)',    array['6a30e27a2bca2377eb3964298ae91109', 'd6c326d6fd0e44cc4116cf9a2d3fdd59']),
       ('public.zella_review_source_save(uuid,text,text,boolean)', array['66f5340d37049e59141bd049b417f0c9', '8f8344fd3be999bef6fc47bcb45424bd']),
@@ -734,7 +734,7 @@ AS $function$
           else 0 end)::integer;
 $function$
 $d$),
-  ('public.zella_reviews_list(uuid,text)', 'e2786339cb0558569995b908ed0984e8', '93c9e919b837ca984ae2c4092bb6d0b2', $d$
+  ('public.zella_reviews_list(uuid,text)', 'e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f', $d$
 CREATE OR REPLACE FUNCTION public.zella_reviews_list(p_business_id uuid, p_status text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -744,7 +744,8 @@ AS $function$
 declare v_usable text;
 begin
   if auth.uid() is null or not public.zella_can_manage(p_business_id) then raise exception 'NOT_ALLOWED'; end if;
-  -- origin_linked: the review came from the profile linked and connected now, so an approved reply can post to it
+  -- origin_linked: the review came from the profile linked and connected now, so an approved reply can post to it;
+  -- origin_other_profile: another profile is linked and connected now, so it never posts (D-90.3)
   v_usable := public.zella_google_profile_usable(p_business_id);
   return jsonb_build_object(
     'source', (select jsonb_build_object('provider', s.provider, 'account_id', s.account_id, 'location_id', s.location_id, 'status', s.status, 'last_fetched_at', s.last_fetched_at, 'last_error', s.last_error,
@@ -758,7 +759,9 @@ begin
                    'body', r.body, 'reviewed_at', r.reviewed_at, 'status', r.status, 'draft', r.draft, 'draft_source', r.draft_source,
                    'ai_status', r.ai_status, 'reply', r.reply, 'existing_reply', r.existing_reply, 'decided_at', r.decided_at, 'posted_at', r.posted_at,
                    'post_error', r.post_error, 'origin_known', r.provider <> 'google' or r.google_location_id is not null,
-                   'origin_linked', r.provider = 'google' and r.google_location_id is not null and r.google_location_id = v_usable) order by (r.status = 'drafted') desc, r.reviewed_at desc)
+                   'origin_linked', r.provider = 'google' and r.google_location_id is not null and r.google_location_id = v_usable,
+                   'origin_other_profile', r.provider = 'google' and r.google_location_id is not null and v_usable is not null
+                                           and r.google_location_id <> v_usable) order by (r.status = 'drafted') desc, r.reviewed_at desc)
                   from (select * from public.reviews where business_id = p_business_id and (p_status is null or status = p_status)
                          order by (status = 'drafted') desc, reviewed_at desc limit 200) r), '[]'::jsonb));
 end $function$
