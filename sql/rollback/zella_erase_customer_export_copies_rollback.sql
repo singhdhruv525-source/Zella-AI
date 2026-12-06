@@ -1,6 +1,6 @@
 -- Zella Voice: undoes sql/zella_erase_customer_export_copies.sql exactly: zella_erase_customer_records goes back to
 -- follow up 1's version, with its owner and grants, and the trigger zella_export_erasure_end and its function are
--- dropped. No row changes (exports already ended stay ended). Refuses (ROLLBACK_DRIFT) if it changed since; safe to
+-- dropped, and zella_export_finish goes back to production's version. No row changes (exports already ended stay ended). Refuses (ROLLBACK_DRIFT) if it changed since; safe to
 -- run twice. Run it before sql/rollback/zella_erase_customer_call_metadata_rollback.sql, with the owner's approval.
 -- Rules: DB-4, NN-10.
 begin;
@@ -103,6 +103,27 @@ $function$$n$);
     execute d;
     if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('a7760aac3aea4a53d3c439c4f43735a0', 'b8afb89752caebe316225e0323343f0d') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
+end $zdo$;
+
+-- zella_export_finish back to production's version
+do $zdo$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_export_finish(uuid,uuid,boolean,text,text)');
+  old_text constant text := $o$   where id = j.id
+   returning status into v_status;   -- the stored status: an export an erasure ended is 'expired' (zella_export_erasure_end)
+  if v_status in ('ready', 'failed', 'expired') then$o$;
+  new_text constant text := $n$   where id = j.id;
+  if v_status in ('ready', 'failed') then$n$;
+  known constant jsonb := jsonb_build_object('77cae5be7336f6b4593b6e57b8c73be3', '323275293be575c3c43bb3a0982eff14');
+  d text; v text;
+begin
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_export_finish is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already restored
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: unexpected public.zella_export_finish definition'; end if;
+  d := replace(d, old_text, new_text);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected restored zella_export_finish definition'; end if;
+  execute d;
 end $zdo$;
 
 -- the trigger that ends an export finishing after an erasure, and its function (absent or this file's version)
