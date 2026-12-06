@@ -47,13 +47,14 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 do $$
 declare s text;
   owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "8dc36172f77782f21adea0496ce9ac3a",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "ad18113cc55adb116fe168564d032574",
                             "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                             "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
   t regclass := to_regclass('public.billing_checkout_holds'); v_path text := current_setting('search_path');
 begin
-  if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
-    raise exception 'VERSION_MISMATCH: billing_checkouts and billing_outbox are needed (sql/zella_stripe_checkout.sql)';
+  if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null
+     or to_regprocedure('public.zella_platform_alert(text,text,text,text,uuid,text,jsonb)') is null then
+    raise exception 'VERSION_MISMATCH: billing_checkouts, billing_outbox and zella_platform_alert are needed (sql/zella_stripe_checkout.sql)';
   end if;
   -- an earlier draft of this file had a two argument release (before the holds): never left beside the new one
   if to_regprocedure('public.zella_billing_checkout_release(uuid,text)') is not null then
@@ -187,7 +188,9 @@ create or replace function public.zella_billing_checkout_sweep_preparing(p_limit
 language plpgsql security definer set search_path = public as $$
 declare r record; n integer := 0;
 begin
-  for r in select k.id from public.billing_checkouts k
+  -- holds that ended, also of a business that never comes back (SCL-3)
+  delete from public.billing_checkout_holds where expires_at < now();
+  for r in select k.id, k.business_id from public.billing_checkouts k
             where k.status = 'preparing' and k.stripe_session_id is null and k.updated_at < now() - interval '1 hour'
               and not exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = k.id
                                 and o.created_at >= now() - interval '1 hour')
@@ -198,7 +201,15 @@ begin
               -- checkouts never fill the batch (CodeAnt P3 on #604)
               and not exists (select 1 from public.billing_checkout_holds h where h.business_id = k.business_id and h.expires_at > now())
             order by k.updated_at, k.id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
-    if public.zella_billing_checkout_release(r.id, 'stale') = 'released' then n := n + 1; end if;
+    -- one checkout whose release fails never stops the sweep (AUT-4, AUT-5): that release alone is undone, one urgent
+    -- platform alert names the checkout (deduplicated per checkout), and the rest of the batch goes on
+    begin
+      if public.zella_billing_checkout_release(r.id, 'stale') = 'released' then n := n + 1; end if;
+    exception when others then
+      perform public.zella_platform_alert('billing_checkout_release_failed', 'A preparing checkout could not be released',
+        'The hourly sweep could not release it (error ' || sqlstate || '); it keeps holding the plan until this is fixed.', 'urgent',
+        r.business_id, 'checkout_release_failed:' || r.id, jsonb_build_object('checkout_id', r.id, 'sqlstate', sqlstate));
+    end;
   end loop;
   return n;
 end $$;
@@ -215,7 +226,7 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 do $$
 declare s text;
   made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "8dc36172f77782f21adea0496ce9ac3a",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "ad18113cc55adb116fe168564d032574",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
 begin

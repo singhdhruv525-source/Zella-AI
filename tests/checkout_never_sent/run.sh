@@ -229,6 +229,23 @@ CF=$(mk free-after-held preparing '8 hours')
 [ "$(q "select public.zella_billing_checkout_sweep_preparing(1)")/$(st "$CF")/$(st "$CH1")/$(st "$CH2")" = "1/failed/preparing/preparing" ] \
   && ok "checkouts a live request holds never fill the sweep's batch: the releasable one is reached" || bad "sweep with holds: $(st "$CF") $(st "$CH1") $(st "$CH2")"
 q "delete from public.billing_checkout_holds" > /dev/null
+# one checkout whose release fails never stops the sweep (senior review on #604, AUT-4, AUT-5): it is skipped with one
+# platform alert naming it, and the rest of the batch is released and kept
+CB=$(mk sweep-bad preparing '30 hours'); CG=$(mk sweep-good preparing '29 hours')   # the two oldest: the batch of 2 is theirs
+q "create function public.zrr_test_fail_release() returns trigger language plpgsql as \$\$ begin
+     if new.id = '$CB' and new.status = 'failed' then raise exception 'zrr test: this release fails'; end if; return new; end \$\$;
+   create trigger zrr_test_fail_release before update on public.billing_checkouts for each row execute function public.zrr_test_fail_release()" > /dev/null
+NB=$(q "select public.zella_billing_checkout_sweep_preparing(2)" 2>&1)
+[ "$NB/$(st "$CG")/$(st "$CB")" = "1/failed/preparing" ] \
+  && [ "$(q "select count(*) from public.platform_alerts where kind = 'billing_checkout_release_failed' and meta ->> 'checkout_id' = '$CB' and severity = 'urgent'")" = 1 ] \
+  && ok "a release that fails is skipped with one urgent alert naming the checkout; the rest of the batch is released" || bad "fail-safe sweep: $NB $(st "$CG") $(st "$CB")"
+q "drop trigger zrr_test_fail_release on public.billing_checkouts; drop function public.zrr_test_fail_release()" > /dev/null
+q "update public.billing_checkouts set status = 'failed' where id = '$CB'" > /dev/null
+# holds that ended are purged by the sweep too, also for a business that never comes back (SCL-3)
+BX=$(q "select business_id from public.billing_checkouts where id = '$CB'"); q "select public.zella_billing_checkout_hold('$BX')" > /dev/null
+q "update public.billing_checkout_holds set expires_at = now() - interval '1 minute' where business_id = '$BX'" > /dev/null
+q "select public.zella_billing_checkout_sweep_preparing(1)" > /dev/null
+[ "$(q "select count(*) from public.billing_checkout_holds where expires_at < now()")" = 0 ] && ok "the sweep purges holds that ended" || bad "expired holds left"
 # a request that ends any other way (an open session, a refusal) drops its hold at its end, so a later request's
 # release is not kept for 15 minutes by a request that is already over
 CU=$(mk unhold preparing '1 minute'); BU=$(q "select business_id from public.billing_checkouts where id = '$CU'")
