@@ -296,11 +296,42 @@ test('already-sent email is not sent again and completes ok', () => { const a = 
 test('in-flight duplicate email is suppressed', () => { const a = eAfterLog(200, { id: 'm1', duplicate: true, status: 'queued' }); assert.equal(a.resend, undefined); assert.equal(a.finish.body.p_reason, 'duplicate_suppressed'); });
 test('email log failure sends nothing', () => { const a = eAfterLog(500, {}); assert.equal(a.resend, undefined); assert.equal(a.finish.body.p_ok, false); });
 
+const teAfterSendLater = (statusCode, body) => runCode('email-task-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { task_id: 't', message_id: 'm1' } } }).json;
 const eAfterSend = (statusCode, body) => runCode('email-after-send.js', { json: { statusCode, body }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' } } }).json;
 test('provider success records the external id and completes ok', () => { const a = eAfterSend(200, { id: 're-1' }); assert.deepEqual(a.update, { p_id: 'm1', p_status: 'sent', p_external_id: 're-1', p_error: null }); assert.equal(a.finish.body.p_ok, true); });
 test('provider 200 without an id is not trusted', () => assert.equal(eAfterSend(200, {}).update.p_status, 'failed'));
 test('provider rejection fails the message, keeps only a short error name', () => { const a = eAfterSend(422, { name: 'validation_error', message: 'PRIVATE DETAIL' }); assert.equal(a.update.p_status, 'failed'); assert.equal(a.finish.body.p_ok, false); assert.match(a.update.p_error, /422 \(validation_error\)/); assert.equal(JSON.stringify(a).includes('PRIVATE DETAIL'), false); });
 test('provider error names with odd characters are dropped', () => assert.equal(eAfterSend(500, { name: 'x"; drop' }).update.p_error, 'The email provider returned 500.'));
+// D-129 (owner, 5 Dec 2026): reminder emails name a rate limit or a timeout like follow-up emails do, and wait 30 minutes
+// after a 429 (zella_complete_reminder's p_retry_in_minutes, sql/zella_reminder_retry_wait.sql); other failures keep the
+// database's 10 minute wait and the same request as before.
+test('reminder email: a 429 is named as a rate limit and waits 30 minutes', () => {
+  const a = eAfterSend(429, { name: 'rate_limit_exceeded' });
+  assert.equal(a.update.p_status, 'failed'); assert.equal(a.update.p_error, 'Rate limited (429); trying again later.');
+  assert.deepEqual(a.finish, { rpc: 'zella_complete_reminder', body: { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'Rate limited (429); trying again later.', p_retry_in_minutes: 30 } });
+});
+test('reminder email: no answer from the provider is named as a timeout, with the usual wait', () => {
+  const a = eAfterSend(undefined, undefined);
+  assert.equal(a.update.p_error, 'No answer from the provider (timed out); trying again later.');
+  assert.deepEqual(a.finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'No answer from the provider (timed out); trying again later.' });
+});
+test('reminder email: any other refusal sends the same request as before (no wait given)', () => {
+  assert.deepEqual(eAfterSend(500, {}).finish.body, { p_reminder_id: R.reminder_id, p_ok: false, p_error: 'The email provider returned 500.' });
+});
+test('reminder and follow-up emails word a rate limit, a timeout and a refusal the same way', () => {
+  for (const [st, b] of [[429, {}], [undefined, undefined], [503, { name: 'internal_server_error' }], [422, { name: 'validation_error' }]]) {
+    assert.equal(eAfterSend(st, b).update.p_error, teAfterSendLater(st, b).update.p_error, String(st));
+  }
+});
+// one copy of the email provider result (ARC-7, CodeAnt #334): the reminder and follow-up email workers inline it
+test('the email provider result comes from one part, inlined into the reminder and follow-up email workers', () => {
+  const part = readFileSync(new URL('./src/email-send-result.js', import.meta.url), 'utf8');
+  assert.match(part, /Rate limited \(429\)/);
+  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
+    assert.ok(readFileSync(new URL('./src/' + f, import.meta.url), 'utf8').includes('__EMAIL_SEND_RESULT__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(part) && !loadCode(f).includes('__EMAIL_SEND_RESULT__'), f + ' ships the shared part');
+  }
+});
 
 // ---------------- email workflow shape
 const emFile = JSON.parse(readFileSync(new URL('./workflows/zella-email-sender.json', import.meta.url), 'utf8'));
@@ -2612,6 +2643,19 @@ for (const file of ['zella-sms-sender.json', 'zella-email-sender.json']) {
     assert.equal(w.settings.saveManualExecutions, false); assert.equal(w.settings.saveExecutionProgress, false);
   });
 }
+// CodeAnt P1 on #672: a 429's completion, with the envelope the Finish step adds, has exactly the arguments of the six
+// argument envelope completion sql/zella_reminder_retry_wait.sql makes; any other failure, the five argument one
+test('a reminder refused with a 429 finishes with the envelope and the wait, the arguments of the six argument completion', () => {
+  const ENV6 = ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id', 'p_retry_in_minutes'];
+  const sql = readFileSync(new URL('../sql/zella_reminder_retry_wait.sql', import.meta.url), 'utf8');
+  const six = /zella_complete_reminder\((p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text, p_retry_in_minutes integer)\)/.exec(sql);
+  assert.ok(six, 'the six argument envelope completion is defined');
+  assert.deepEqual(six[1].split(', ').map((a) => a.split(' ')[0]).sort(), ENV6);
+  const a = runCode('email-after-send.js', { json: { statusCode: 429, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), a.finish, want)).sort(), ENV6);
+  const b = runCode('email-after-send.js', { json: { statusCode: 500, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), b.finish, want)).sort(), ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id']);
+});
 test('a paced mailbox reminder is requeued with exactly the arguments zella_business_email_paced takes', () => {
   const d = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox', sender_note: 'mailbox_paced', pace_until: '2026-11-27T10:00:30+00:00' });
   assert.deepEqual(finishBody(wfJson('zella-email-sender.json'), d.finish, want), { p_item: 'reminder', p_id: R.reminder_id, p_until: '2026-11-27T10:00:30+00:00' });
@@ -2665,6 +2709,16 @@ test('a worker checked out with Windows line endings still gets every shared par
     writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
     const code = loadCode(relative(src, join(dir, f)));
     assert.ok(!code.includes('__FOLLOWUP_KINDS__') && !code.includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
+});
+
+test('a worker checked out with Windows line endings still gets the shared email result part (CodeAnt, PR #672)', () => {
+  const src = fileURLToPath(new URL('./src/', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
+    writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__EMAIL_SEND_RESULT__'), f + ' has no placeholder left');
   }
 });
 
