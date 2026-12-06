@@ -109,3 +109,21 @@ Deno.test("the worker answers only the server key", async () => {
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
 });
+
+// CodeAnt P2 (#258): the error sent to zella_export_finish goes into the audit log, which staff with audit.view can
+// read, so it never carries a stored file's path (a name such as "ana-lopez-passport.jpg" is personal data)
+Deno.test("a file read or copy failure reaches the database without the file's path", async () => {
+  const path = "b1/owner_identity/ana-lopez-passport.jpg";
+  const read = world({ files: [{ bucket: "business-documents", path }], download: async () => { throw new Error(`file read failed (500): ${path}`); } });
+  await runExport(read.d);
+  const fin = read.calls.find((c) => c.fn === "zella_export_finish")!;
+  assertEquals([fin.args.p_ok, fin.args.p_error], [false, "file read failed (500)"]);
+  const copy = world({ files: [{ bucket: "business-documents", path }], failUpload: "ana-lopez" });
+  await runExport(copy.d);
+  const fin2 = copy.calls.find((c) => c.fn === "zella_export_finish")!;
+  assertEquals([fin2.args.p_ok, fin2.args.p_error], [false, "file upload failed"]);
+  // (the job's own progress keeps its file list to resume; it is server only and never audited)
+  for (const c of [...read.calls, ...copy.calls].filter((c) => c.fn === "zella_export_finish")) {
+    assertEquals(JSON.stringify(c.args).includes("ana-lopez"), false, "the finish call carried the path");
+  }
+});
