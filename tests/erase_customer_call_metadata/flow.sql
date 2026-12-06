@@ -40,7 +40,7 @@ begin
   insert into public.calls (business_id, customer_id, direction, status, from_number, started_at, answered_at, ended_at, ai_handled,
                             transcript, external_call_id, metadata)
     values (biz, target, 'inbound', 'completed', '+15555550100', now() - interval '5 hours', now() - interval '5 hours', now() - interval '5 hours', true,
-            'TARGETSECRET waiting', 'ext-await', jsonb_build_object('awaiting_report', 'true', 'reconcile_attempts', 2,
+            'TARGETSECRET waiting', 'ext-await', jsonb_build_object('awaiting_report', 'true', 'reconcile_attempts', 2, 'provider_status_rank', 3,
             'reconcile_claimed_at', now() - interval '4 hours', 'caller_name', 'TARGETSECRET'))
     returning id into await_call;
   insert into public.usage_records (business_id, usage_type, quantity, unit, period_start, period_end, call_id, provider_call_id, duration_seconds, billable_seconds,
@@ -104,11 +104,17 @@ begin
     raise exception 'TEST_FAIL: the erased call waiting for its report is not closed for reconciliation: %', (select metadata from public.calls where id = await_call);
   end if;
 
+  -- the status rank stays, so zella_record_call_status keeps refusing a status event older than the last one
+  if (select metadata ->> 'provider_status_rank' from public.calls where id = await_call) is distinct from '3' then
+    raise exception 'TEST_FAIL: the provider status rank was removed, so an out of order status event would be accepted';
+  end if;
+
   -- only the keys the call triggers and reconciliation read are left
   for r in select id, metadata from public.calls where customer_id = target loop
     if r.metadata::text ~ '(TARGETSECRET|5555550100|target@example)' then raise exception 'TEST_FAIL: personal data left in calls.metadata: %', r.metadata; end if;
     if exists (select 1 from jsonb_object_keys(r.metadata) k where k not in ('ended_reason', 'awaiting_report', 'ai_failure_handled', 'spam', 'is_spam', 'ended_at_source',
-                                                                             'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status')) then
+                                                                             'reconcile_attempts', 'reconcile_claimed_at', 'reconcile_status',
+                                                                             'provider_status_rank')) then
       raise exception 'TEST_FAIL: an unexpected key was kept: %', r.metadata;
     end if;
   end loop;

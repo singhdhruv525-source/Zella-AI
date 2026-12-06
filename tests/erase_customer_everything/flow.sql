@@ -74,8 +74,8 @@ begin
   insert into public.call_messages (business_id, call_id, customer_id, kind, caller_name, caller_phone, message)
     values (biz, call_id, cust, 'message', m || ' name', phone, m || ' message') returning id into x;
   perform pg_temp.reg('call_messages', 'id', x::text, who);
-  insert into public.customer_consents (business_id, customer_id, kind, status, given_by_customer_id, given_at, evidence, revoke_reason)
-    values (biz, cust, 'photo_media', 'granted', cust, now(), m || ' evidence', m || ' revoke') returning id into x;
+  insert into public.customer_consents (business_id, customer_id, kind, scope, status, given_by_customer_id, given_at, evidence, revoke_reason)
+    values (biz, cust, 'photo_media', m || ' scope', 'granted', cust, now(), m || ' evidence', m || ' revoke') returning id into x;
   perform pg_temp.reg('customer_consents', 'id', x::text, who);
   insert into public.customer_pending_changes (business_id, customer_id, field, new_value, source, status)
     values (biz, cust, 'email', mail, 'call', 'pending') returning id into x;
@@ -125,8 +125,8 @@ begin
   perform pg_temp.reg('conversation_messages', 'id', x::text, who);
   insert into public.conversation_notes (business_id, conversation_id, body) values (biz, conv, m || ' staff note') returning id into x;
   perform pg_temp.reg('conversation_notes', 'id', x::text, who);
-  insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, conversation_id, status)
-    values (biz, 'page-1', 'messenger', 'message', m || '-psid', m || ' reply', conv, 'queued') returning id into x;
+  insert into public.meta_outbox (business_id, page_id, channel, kind, recipient, text_body, conversation_id, status, last_error)
+    values (biz, 'page-1', 'messenger', 'message', m || '-psid', m || ' reply', conv, 'queued', m || ' could not be reached') returning id into x;
   perform pg_temp.reg('meta_outbox', 'id', x::text, who);
   insert into public.social_flows (conversation_id, business_id, step, answers, offered)
     values (conv, biz, 'done', jsonb_build_object('need', m), jsonb_build_array(m));
