@@ -220,6 +220,25 @@ HB=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'in
 [ "$(srv "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$EL', '$REASON', '[[\"invite-email:invitation:$EL:60\", 1, 60]]'::jsonb) ->> 'status'")/$(ROW "$EL")/$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$A:%'")" = "TOO_MANY_EMAILS/$ELB/$HB" ] \
   && ok "an email limit reached in the step refuses Send again: the invitation and the invitation counters unchanged" || bad "email limit step: $(srv "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$EL', '$REASON', '[[\"invite-email:invitation:$EL:60\", 1, 60]]'::jsonb) ->> 'status'")"
 
+# against the business app's own Send again as #722 leaves it (sql/zella_resend_lock_order.sql): while another request
+# holds the hour counter, both Send agains wait for it and neither holds the day counter, so the two can't deadlock.
+# Runs when #722's file is in this checkout (it merges together with #705); otherwise said and skipped.
+if [ -f "$REPO/sql/zella_resend_lock_order.sql" ] && "${P[@]}" -f "$REPO/sql/zella_resend_lock_order.sql" > /dev/null 2>&1; then
+  AI=$(mk "$A" order.admin@staffmanage.test failed staff); BI=$(mk "$A" order.app@staffmanage.test failed staff "now() - interval '1 hour'" app)
+  "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 1000, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+  H0=$!; sleep 1
+  "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$BI', '$O', '[]'::jsonb)" > /dev/null 2>&1 &
+  H1=$!
+  "${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$AI', '$REASON')" > /dev/null 2>&1 &
+  H2=$!; sleep 1
+  [[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+    && ok "with #722, the business app's Send again and the admin one both take the hour before the day (no deadlock)" || bad "cross path order: a Send again holds the day counter while waiting for the hour"
+  wait "$H0" "$H1" "$H2"
+  [ "$(st "$AI")/$(st "$BI")" = "pending/pending" ] && ok "both Send agains then finish" || bad "cross path finish: $(st "$AI")/$(st "$BI")"
+else
+  echo "NOTE the cross path lock order test needs #722's sql/zella_resend_lock_order.sql; not in this checkout, not run"
+fi
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'

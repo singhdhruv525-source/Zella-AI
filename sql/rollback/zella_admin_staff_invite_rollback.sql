@@ -28,6 +28,13 @@ begin
   if md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) not in ('a282dbdebfd1fdbc1132f8c909d3e609', '3cfa845dc9e75f1bc7ad6dd6b30dfe03') then
     raise exception 'ROLLBACK_DRIFT: zella_team_capacity_trg is not the version sql/zella_admin_staff_invite.sql installed';
   end if;
+  -- the index is dropped only when it is the one this file made (its exact definition); anything else of that name stops
+  -- the rollback (CodeAnt on #705)
+  if to_regclass('public.business_invitations_one_open_staff') is not null
+     and pg_get_indexdef(to_regclass('public.business_invitations_one_open_staff')) is distinct from
+         'CREATE UNIQUE INDEX business_invitations_one_open_staff ON public.business_invitations USING btree (business_id, lower(email)) WHERE ((status = ANY (ARRAY[''pending''::text, ''sent''::text])) AND (role <> ''owner''::text))' then
+    raise exception 'ROLLBACK_DRIFT: business_invitations_one_open_staff is not the index sql/zella_admin_staff_invite.sql made';
+  end if;
 end $$;
 drop function if exists public.zella_admin_staff_invite(uuid, uuid, text, text, text, text);
 drop function if exists public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean);

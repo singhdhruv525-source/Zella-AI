@@ -119,8 +119,11 @@ Deno.serve(withCors(async (req: Request) => {
       if (error) throw error;
       return (data ?? []).length > 0;
     },
-    async paymentStopEnforced(businessId) {
-      const { data, error } = await admin.rpc("zella_payment_stop_note", { p_business: businessId, p_area: "writes" });
+    async paymentStopEnforced(businessId, record = true) {
+      // the note records a dry run while the stop isn't enforced; the plain check records nothing (the second read)
+      const { data, error } = record
+        ? await admin.rpc("zella_payment_stop_note", { p_business: businessId, p_area: "writes" })
+        : await admin.rpc("zella_payment_stop", { p_business: businessId });
       if (error) throw error;
       if (!data || typeof data.enforced !== "boolean") throw new Error("payment stop answer not readable");
       return data.enforced;

@@ -461,3 +461,22 @@ Deno.test("platform Send again: a switch that can't be read after the step sends
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
   assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [503, "EMAIL_SWITCH_UNKNOWN", []]);
 });
+
+// CodeAnt on #705: on the admin path the payment stop is checked before any email limit is counted, so a paused or
+// unreadable stop counts nothing; it is read once more, recording nothing, right before Auth
+Deno.test("platform first send: a paused or unreadable payment stop counts no email limit", async () => {
+  for (const stop of [async () => true, async () => { throw new Error("down"); }]) {
+    const counted: string[] = [];
+    const { deps } = fake({ paymentStopEnforced: stop, rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
+    const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+    assertEquals([r.status >= 400, counted], [true, []]);
+  }
+});
+
+Deno.test("platform first send: the stop is recorded once, before the limits, and read again without recording before Auth", async () => {
+  const seen: string[] = [];
+  const { deps } = fake({ paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "read" : "note"); return false; },
+    rateLimit: async () => { seen.push("limit"); return true; } }, { role: "staff" });
+  assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
+  assertEquals(seen, ["note", "limit", "limit", "limit", "read"]);
+});

@@ -224,6 +224,10 @@ q "insert into public.business_members (business_id, user_id, role, status) valu
 [ "$(fin "${U}3" "$EXP" "$NEWU")" = ALREADY_MEMBER ] && ok "finalizer: someone already a member is ALREADY_MEMBER" || bad "fin member already"
 
 ROWS=$(q "select count(*) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")
+# the rollback drops only the index this file made: one of that name that isn't it stops the rollback (CodeAnt on #705)
+q "drop index public.business_invitations_one_open_staff; create index business_invitations_one_open_staff on public.business_invitations (business_id)" > /dev/null
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)/$(idx)" = "2/1" ] && ok "rollback refuses an index of that name it didn't make, changing nothing" || bad "rollback index drift: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+q "drop index public.business_invitations_one_open_staff" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)/$(TRG)" = "0/0/$TRG0" ] && ok "rollback removes both functions and the index, and puts production's seat check back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "0/0" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.business_invitations")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")" = "$AUD" ] \

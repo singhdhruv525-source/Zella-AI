@@ -22,7 +22,8 @@ export interface Deps {
   protectedMember(businessId: string, userId: string): Promise<boolean>;
   // #169 rebuild R8 (D-150): the failed payment stop is enforced for this business (zella_payment_stop_note, #671),
   // asked by the admin path right before Auth
-  paymentStopEnforced(businessId: string): Promise<boolean>;
+  // record: false reads the stop without recording a dry run (the second read right before Auth)
+  paymentStopEnforced(businessId: string, record?: boolean): Promise<boolean>;
   // #169 rebuild R8: the invitation was made on the admin business page (its staff_invited audit row, by platform_admin)
   adminMade(invitationId: string, businessId: string): Promise<boolean>;
   inviteNewUser(email: string, name: string | null): Promise<AuthUser>;      // Supabase invitation email (new or never-confirmed account)
@@ -174,6 +175,21 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   // only an email needs the app address: refused here, after the switch (an off switch still records its dry run) and
   // before the send limits, so a refusal counts nothing against them (CodeAnt on #704)
   if (!deps.appUrlSet()) return err(503, APP_URL_MISSING, "APP_URL_MISSING");
+  // D-150 on the admin path (CodeAnt on #705): a business paused for payment gets no invitation email, even when the
+  // stop began after the invitation was saved, and it is checked before any email limit is counted, so a paused or
+  // unreadable stop counts nothing. Recorded here once (a dry run while the stop isn't enforced); the admin Send again's
+  // step records its own, so it isn't asked here.
+  const stopCheck = async (record: boolean): Promise<Result | null> => {
+    let stopped: boolean | null = null;
+    try { stopped = await deps.paymentStopEnforced(invitation.business_id, record); } catch { stopped = null; }
+    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
+    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
+    return null;
+  };
+  if (platform && !resend) {
+    const stop = await stopCheck(true);
+    if (stop) return stop;
+  }
   const limitKeys = SEND_LIMITS.map(([scope, max, seconds]) =>
     [`invite-email:${scope}:${scope === "invitation" ? invitation.id : invitation.business_id}:${seconds}`, max, seconds] as const);
   // Send again (D-199): the server step counts them, together with its own checks
@@ -201,14 +217,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   } catch (e) {
     return await sendFailed(deps, invitation.id, e);
   }
-  // D-150 right before the email, and before Send again's step (CodeAnt on #705): a business paused for payment gets
-  // no invitation email from the admin path, even when the stop began after the invitation was saved. A stop that
-  // can't be checked sends nothing.
+  // D-150 again right before the email (and before Send again's step), read without recording: a stop that began since
+  // the first check is honored too
   if (platform) {
-    let stopped: boolean | null = null;
-    try { stopped = await deps.paymentStopEnforced(invitation.business_id); } catch { stopped = null; }
-    if (stopped === null) return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes.", "PAYMENT_STOP_UNKNOWN");
-    if (stopped) return err(409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved.", "PAUSED_FOR_PAYMENT");
+    const stop = await stopCheck(false);
+    if (stop) return stop;
   }
   // D-199: Send again's server step, right before the email: the switch under its lock, the role in the invitation's own
   // business, the waits and limits, then the re-dating, all or nothing. Off: nothing changed, counted or recorded.
