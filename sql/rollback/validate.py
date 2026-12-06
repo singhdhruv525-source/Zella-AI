@@ -1,9 +1,15 @@
-"""Validate the outer transaction of a complete rollback, ignoring SQL literals."""
+"""Validate the outer transaction of a complete rollback, ignoring SQL literals.
+
+validate.py <file>               a rollback (sql/rollback/run.sh): named *_rollback.sql, one outer BEGIN; ... COMMIT;
+validate.py --migration <file>   a migration (the release rehearsal, CodeAnt on #284): the same single transaction,
+                                 without the rollback's file name
+"""
 import re
 import sys
 from pathlib import Path
 
-path = Path(sys.argv[1])
+migration = len(sys.argv) == 3 and sys.argv[1] == '--migration'
+path = Path(sys.argv[2] if migration else sys.argv[1])
 sql = path.read_text()
 # Tokenize quoted bodies before looking for transaction statements. Block comments may nest.
 parts = []
@@ -51,8 +57,12 @@ clean = ''.join(parts)
 statements = [s.strip().lower() for s in clean.split(';') if s.strip()]
 # psql reads inline COPY data as raw lines, not SQL, so this check can't see what follows it (#203).
 if any(re.match(r'^copy\b.*\bfrom\s+stdin\b', s, re.DOTALL) for s in statements):
-    sys.exit('refused: COPY FROM STDIN is not allowed in a rollback file')
-if (not path.name.endswith('_rollback.sql') or len(statements) < 2
+    sys.exit('refused: COPY FROM STDIN is not allowed in a ' + ('migration' if migration else 'rollback file'))
+if migration and (len(statements) < 2 or statements[0] != 'begin' or statements[-1] != 'commit'
+        or not clean.rstrip().endswith(';') or '\\' in clean
+        or any(re.match(r'^(begin|start\s+transaction|commit|end|rollback|abort)\b', s) for s in statements[1:-1])):
+    sys.exit('refused: expected one outer BEGIN; ... COMMIT; transaction (no psql commands, no other transaction statement)')
+if (not migration) and (not path.name.endswith('_rollback.sql') or len(statements) < 2
         or statements[0] != 'begin' or statements[-1] != 'commit'
         or not clean.rstrip().endswith(';') or '\\' in clean
         or any(re.match(r'^(begin|start\s+transaction|commit|end|rollback|abort)\b', s)

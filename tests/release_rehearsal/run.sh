@@ -161,15 +161,12 @@ fi
 # ---- helpers -------------------------------------------------------------------------------------------------------
 # a migration as production gets it: its own transaction, read committed, stop at the first error, no ~/.psqlrc.
 # psql -f wraps nothing in a transaction (and -1 can't wrap a file that has its own begin/commit), so the file must be
-# one transaction itself (CodeAnt P2 on #284): its first statement begin, its last commit, one of each at the start of a
-# line (comments and blank lines aside). The loop below refuses any other file unapplied, and checks that a failed
-# apply left nothing behind, which catches a commit this reading can't see
-one_transaction() { # file: exits 0 when the file is one transaction as above
-  local body; body=$(sed -e 's/--.*//' "$1" | grep -v '^[[:space:]]*$')
-  [ "$(head -1 <<< "$body" | tr -d ' \t;' | tr '[:upper:]' '[:lower:]')" = begin ] \
-    && [ "$(tail -1 <<< "$body" | tr -d ' \t;' | tr '[:upper:]' '[:lower:]')" = commit ] \
-    && [ "$(grep -ciE '^[[:space:]]*(begin|start[[:space:]]+transaction)[[:space:]]*;' <<< "$body")" = 1 ] \
-    && [ "$(grep -ciE '^[[:space:]]*(commit|rollback|abort)[[:space:]]*;' <<< "$body")" = 1 ]
+# one transaction itself (CodeAnt P2 on #284): one outer begin ... commit, no other transaction statement and no psql
+# command, read the way sql/rollback/run.sh reads a rollback (sql/rollback/validate.py, which skips comments, quoted
+# text and dollar-quoted bodies; one implementation for both, ARC-7). The loop below refuses any other file unapplied,
+# and checks that a failed apply left nothing behind, which catches what no reading can see (a second connection)
+one_transaction() { # file: exits 0 when the file is one transaction as above; the refusal goes to stderr
+  python3 "$REPO/sql/rollback/validate.py" --migration "$1"
 }
 apply_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "${P[@]}" -d "$WORK" -f "$1" > "$2" 2>&1
@@ -238,8 +235,8 @@ for n in "${ORDERED[@]}"; do
   if [ -n "${SKIP_REASON[$n]:-}" ]; then echo "SKIP $n: ${SKIP_REASON[$n]}"; SKIPPED+=("$n: ${SKIP_REASON[$n]}"); continue; fi
   if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed$([ -f "$TMP/partial" ] && echo ", leaving changes behind" || echo "; --keep-going applies the rest"))"; continue; fi
   f="$SQL/$n.sql"
-  if ! one_transaction "$f"; then
-    fail "$n: apply: not one transaction (its first statement must be begin and its last commit, one of each), so an error part way would leave its earlier statements committed; not applied"
+  if ! one_transaction "$f" 2> "$TMP/tx.$n"; then
+    fail "$n: apply: not one transaction ($(head -1 "$TMP/tx.$n")), so an error part way would leave its earlier statements committed; not applied"
     [ $KEEP_GOING = 1 ] || STOPPED=$n
     continue
   fi

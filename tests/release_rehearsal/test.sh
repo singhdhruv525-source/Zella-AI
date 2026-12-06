@@ -180,22 +180,24 @@ cleaned "reapply rows"
 
 # 19. each migration is one transaction (CodeAnt P2 on #284): psql -f commits every statement of a file without its own
 # begin/commit on its own, so a later error would leave the earlier ones behind. A file that is not one transaction
-# (begin first, commit last, one of each) is refused before it is applied; a file that is one and fails after an
+# (one outer begin ... commit, read by sql/rollback/validate.py --migration) is refused before it is applied; a file that is one and fails after an
 # earlier statement leaves nothing, and --keep-going goes on
 rehearse tx_failures --keep-going
 if [ "$CODE" = 1 ] && has "FAIL zrrfx_no_tx: apply: not one transaction" && ! has "PASS zrrfx_no_tx: apply" \
-   && has "FAIL zrrfx_err_after: apply: line 4: ERROR:  division by zero" && ! has "left changes behind" && has "PASS zrrfx_last: apply"; then
-  ok "one transaction: a file without its own is refused unapplied; one failing after an earlier statement is reported"
+   && has "FAIL zrrfx_hidden_commit: apply: not one transaction" && ! has "PASS zrrfx_hidden_commit: apply" \
+   && has "FAIL zrrfx_err_after: apply: line 4: ERROR:  division by zero" && ! has "left changes behind" \
+   && has "PASS zrrfx_body: apply" && has "PASS zrrfx_last: apply"; then
+  ok "one transaction: a file without its own, or with a commit on a shared line, is refused unapplied; one failing after an earlier statement is reported; quoted text never counts"
 else bad "one transaction: not reported as expected (exit $CODE)"; show tx_failures; fi
-if has "PASS schema after the rollback matches the state before the first apply" && has "PASS zrrfx_first: rollback exact" && has "PASS zrrfx_last: rollback exact"; then
+if has "PASS schema after the rollback matches the state before the first apply" && has "PASS zrrfx_first: rollback exact" && has "PASS zrrfx_body: rollback exact" && has "PASS zrrfx_last: rollback exact"; then
   ok "one transaction: neither failed file left anything (the start is restored exactly)"
 else bad "one transaction: a failed file left something behind"; show tx_failures; fi
 cleaned "transaction failures"
-# a file that still commits part of itself before failing (here a commit hidden on a shared line) is caught by what it
+# a file that still commits part of itself before failing (here through a second connection) is caught by what it
 # left: reported with the items, and the rehearsal stops applying even with --keep-going (the state is no longer
 # production's plus the files); the files before it are still rolled back, and not blamed for what it left
 rehearse partial_commit --keep-going
-if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 5: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 8: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
    && has "r|public.zrrfx_half" && has "NOT RUN zrrfx_last: apply" && has "PASS zrrfx_first: rollback exact"; then
   ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
 else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
