@@ -664,7 +664,7 @@ most often needed:
 - **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
   live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
   is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
-  business, a dry run while off). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
+  business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **R12b (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_writes.sql` guards 89 tables from one list
   (`payment_stop_tables`, 178 tables decided); a member's own write is refused with `PAYMENT_REQUIRED` only while
   stopped and switched on. D-132 (owner, 5 Dec 2026): marking notifications read, support, data requests, exports and
@@ -681,7 +681,11 @@ most often needed:
 - **R12e (5 Dec 2026; built, not applied):** the CRM banner (only while the stop is enforced), Pay now for owners only;
   admins read "An owner can pay on the Billing page" (main session, 5 Dec 2026: TEN-9, the pay page is the owner's; not
   a new decision). One urgent notification per active owner and admin per stop, from the job `zella_payment_stop_notify`
-  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped.
+  (created switched off; switched on before `payment_stop_live`). The shell hides add and book actions while stopped, and Calendar and Tables hide their own write controls (`stopped` prop; the booking panel says why in the banner's words, PAYMENT_STOP_READ_ONLY). Callbacks, Tasks, Waitlist, Check ins, Leads, Customers, the Inbox, Recurring visits and Resources read the same state from `useStopped()` (`paymentStopContext.js`) and hide their writes too; opt-outs stay (NN-8).
+- **No packs while paused (owner decision D-210 of 5 Dec 2026, making D-206 a server rule; built, not applied):**
+  `sql/zella_payment_stop_packs.sql` makes `zella_owner_pack_buy` refuse `PAYMENT_REQUIRED` and auto reload buy
+  nothing while the payment stop is enforced, `renewal_unpaid` included; a dry run while the switch is off. Apply it
+  after R12f; `sql/zella_money_dates.sql`, if still not applied, goes before it.
 - **R12f, the stop on the renewal date (owner decisions D-137, D-136, D-142 of 5 Dec 2026; G-01, G-04; built, not
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
@@ -715,7 +719,7 @@ most often needed:
   dispute branch) was not a defect: `zella_prepaid_renewal_ok` runs before it; a test proves it. Round of 16:15
   (lead-approved): an item whose reply was lost or is in flight keeps the draft (no delete; urgent alert
   `prepaid_item_unknown` with the item key and the draft; a resend can't reconcile it, Stripe's key window is past);
-  Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5b (owner's approval).
+  Stripe's real code for an invoiced item stays NOT VERIFIED, now a pre-launch step in DEPLOY_ORDER 5c (owner's approval).
   CodeAnt round 5 (lead-approved): a bill withdrawn while an issuing step is on its way keeps cleaning up when that step
   ends (refused: never created, the next step goes on; lost invoice or finalize reply: `prepaid_step_held` and the
   cleanup goes on; a draft delete refused because Stripe finalized it: the void).

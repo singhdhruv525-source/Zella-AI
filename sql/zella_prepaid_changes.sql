@@ -77,7 +77,7 @@
 --   7. The owner's invoice list adds prepaid, covers_from and replaces; a replaced bill is not payable.
 -- Who can do what after it: the owner reads and confirms as before (nothing new is callable by a person); every new
 -- function is server only (SEC-7).
--- Dependencies: sql/zella_prepaid_bills.sql (G-03) and the billing chain it needs (docs/admin/DEPLOY_ORDER.md 5b), built,
+-- Dependencies: sql/zella_prepaid_bills.sql (G-03) and the billing chain it needs (docs/admin/DEPLOY_ORDER.md 5c), built,
 -- not applied. Version guard (DB-3): each changed function is exactly the version that chain makes (archived first) or
 -- this file's; each of the 26 new functions is absent or this file's (the rollback checks the same before it drops any). Read committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to
 -- run twice (DB-2).

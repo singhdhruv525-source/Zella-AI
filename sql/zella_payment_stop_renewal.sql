@@ -24,15 +24,16 @@
 --      the words say the plan bill is unpaid and service stopped on the renewal date, never that a payment failed
 --      (NN-11). It reads each start the way the one check gives it and skips rows the check rejects (cancelling at
 --      period end), so they can't fill its batch. subscriptions_payment_stop_renewal_idx is the index it reads (DB-15).
---   4. zella_payment_stop_state (R12d's version, archived first) also answers the reason (renewal_unpaid, past_due or
---      paused_nonpayment) while paused, so the banner can say the right words (G-05 screens).
+--   4. zella_payment_stop_state (R12d's version, archived first) also answers renewal_unpaid as the reason while
+--      paused (past_due and paused_nonpayment as R12d), to the business's owners and admins only (D-152).
 -- Who can do what after it: unchanged. zella_payment_stop and the job are server only (SEC-7); zella_payment_stop_state
 -- stays for the business's active members and Zella Voice admins (TEN-3).
 -- Dependencies: sql/zella_payment_stop.sql (R12a), sql/zella_payment_stop_automations.sql (R12d) and
 -- sql/zella_payment_stop_notice.sql (R12e), built, not applied; and sql/zella_stripe_owner_pay.sql (the billing chain),
 -- whose customer.subscription.updated handler is the only writer of the subscription's collection_method, which this
 -- file reads. With an older handler auto pay off would never be recorded, so it would never stop: the file refuses
--- (VERSION_MISMATCH) until that handler records collection_method (CodeAnt on #691). Version guard (DB-3): each function is exactly the
+-- (VERSION_MISMATCH) unless the handler is exactly owner-pay's or extra_line_money_rules' version, both of which write
+-- it (CodeAnt on #691). Version guard (DB-3): each function is exactly the
 -- version those files make (archived first) or this file's, otherwise VERSION_MISMATCH and nothing changes. Read
 -- committed only, under the zella_schema_change lock and then the zella_billing_chain lock. Safe to run twice.
 -- Verify: tests/payment_stop_renewal/run.sh. Rollback: sql/rollback/zella_payment_stop_renewal_rollback.sql (exact; it
@@ -51,16 +52,19 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_payment_stop(uuid)": ["4ee94156889eee3793d870e53dcabb94", "669c501322c63aa7c7a9a495f0ec4693"],
     "public.zella_payment_stop_notify_due(integer)": ["490bb6027bb8e7d385dedefa538c4051", "b5b60ebef9ca75f380451c7299e61814"],
-    "public.zella_payment_stop_state(uuid)": ["eda0102fbb76c48652a04c45eae1f231", "5c18e5d16c84b5208e9823b8166c86a9"]
+    "public.zella_payment_stop_state(uuid)": ["c4312b3fd449bd6b1407155d0d26083d", "d43eab2108ce50d0392b5a57dc09478d"]
   }';
 begin
   if to_regclass('public.payment_stop_events') is null or to_regclass('public.zella_function_archive') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql, sql/zella_payment_stop_automations.sql and sql/zella_payment_stop_notice.sql first';
   end if;
-  -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler as
-  -- sql/zella_stripe_owner_pay.sql makes it (or a later version that keeps recording it)
+  -- the one writer of collection_method (CodeAnt on #691): Stripe's customer.subscription.updated handler, exactly as
+  -- sql/zella_stripe_owner_pay.sql (9042c946...) or sql/zella_extra_line_money_rules.sql (e6430626...) makes it, both
+  -- of which write it to the subscription's metadata. Any other version fails closed, even one that mentions it
+  -- (CodeAnt round 2 on #691); a later file that changes the handler adds its md5 here.
   if to_regprocedure('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)') is null
-     or position($k$'collection_method'$k$ in pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure)) = 0 then
+     or md5(pg_get_functiondef('public.zella_stripe_on_customer_subscription_updated(billing_events,jsonb)'::regprocedure))
+        not in ('9042c946437586ef1d83865854cb3221', 'e64306267ea6a37c57961973e2575d95') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_stripe_owner_pay.sql first (its customer.subscription.updated handler records collection_method, which this file reads)';
   end if;
   for s in select jsonb_object_keys(known) loop
@@ -181,7 +185,12 @@ begin
   v := public.zella_payment_stop(p_business);
   return jsonb_build_object('paused', coalesce((v ->> 'enforced')::boolean, false),
                             'since', case when (v ->> 'enforced')::boolean then v -> 'since' end,
-                            -- zella_payment_stop_renewal: renewal_unpaid, past_due or paused_nonpayment, while paused
-                            'reason', case when (v ->> 'enforced')::boolean then v -> 'reason' end);
+                            -- zella_payment_stop_renewal: renewal_unpaid, past_due or paused_nonpayment, while paused; billing
+                            -- information, so only the business's owners and admins and Zella Voice admins get it (D-152)
+                            'reason', case when (v ->> 'enforced')::boolean
+                                            and (exists (select 1 from public.business_members m where m.business_id = p_business
+                                                           and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin'))
+                                                 or exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid() and pa.is_active))
+                                       then v -> 'reason' end);
 end $$;
 commit;

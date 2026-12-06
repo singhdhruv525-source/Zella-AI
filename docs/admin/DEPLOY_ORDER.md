@@ -611,6 +611,15 @@ turns the stop on.
    **Required follow-up:** once the chains that replace `zella_prepare_sms`, `zella_prepare_email`,
    `zella_claim_callbacks`, `zella_claim_followup_calls` and `zella_setup_disabled_tools` are applied, a later file
    changes them to record the reason `payment_stopped` instead of `message_only` (option C, 5 Dec 2026).
+4a. `sql/zella_payment_stop_sends.sql` (owner decision D-209 (d)), after step 4. It changes, by one exact text each
+   (archived first, `VERSION_MISMATCH` otherwise), production's `zella_meta_claim_outbox` (`bcf30b46…` to `fdacfd89…`),
+   `zella_review_claim_posts` (`80818e86…` to `cf902679…`) and `zella_retry_failed` (`40a628f3…` to `c561eae9…`), so a
+   stopped business's social replies are cancelled and its review replies skipped with the reason `payment_stopped` (a
+   skipped reply stays skipped after payment; the owner approves it again, its text kept),
+   and its Send again is refused `PAYMENT_REQUIRED`. No worker or web deploy is needed (the screens should word
+   `payment_stopped` and `payment_stopped_unconfirmed`; the screen team's follow-up). Roll it back before step 4's
+   rollback. Verify: `select md5(pg_get_functiondef('public.zella_retry_failed(uuid,text,uuid)'::regprocedure));` gives
+   `c561eae9…`.
 5. `sql/zella_payment_stop_notice.sql` (R12e), after step 4 and after D-131 (`sql/zella_fallback_number_required.sql`),
    so "calls are being forwarded to your own phone" is always true. Deploy the web build with it (the CRM banner, Pay now,
    the read only shell). Then switching on the job `zella_payment_stop_notify` (created switched off:
@@ -619,14 +628,24 @@ turns the stop on.
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
    and 5). It replaces `zella_payment_stop` (`4ee94156…` to `669c5013…`), `zella_payment_stop_notify_due` (`490bb602…` to
-   `b5b60ebe…`) and `zella_payment_stop_state` (`eda0102f…` to `5c18e5d1…`), widens the `payment_stop_events` reason check
+   `b5b60ebe…`) and `zella_payment_stop_state` (`c4312b3f…` to `d43eab21…`), widens the `payment_stop_events` reason check
    and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    **It also needs the billing chain to `sql/zella_stripe_owner_pay.sql` applied first:** that file's
    `customer.subscription.updated` handler is the only writer of the subscription's `collection_method`, which this
-   check reads. Before it, the file refuses with `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because with
-   the older handler automatic payment off would never be recorded and so would never stop.
+   check reads. The file accepts only that handler exactly as owner-pay (`9042c946…`) or
+   `sql/zella_extra_line_money_rules.sql` (`e6430626…`) makes it; with any other version it refuses with
+   `VERSION_MISMATCH` and changes nothing (CodeAnt on #691), because automatic payment off might never be recorded and
+   so would never stop. A later file that changes the handler adds its version here.
    Verify: `select public.zella_payment_stop(business_id) from subscriptions where provider = 'stripe' limit 5;`.
-5b. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a and the billing chain to `sql/zella_extra_line_money_rules.sql`
+5b. `sql/zella_payment_stop_packs.sql` (D-210), after step 5a. It changes `zella_owner_pack_buy(uuid,text,text)`
+   (owner-pay's `d10a9c76…` to `a76d8def…`, or stripe_packs' `ce968b09…` to `3ed9ee10…`) and
+   `zella_billing_maybe_reload(uuid,text)` (stripe_packs' `b6b17e57…` to `be5d829b…`, or money_dates' `1b77c1b9…` to
+   `ad37056b…`), each archived first; any other version refuses with `VERSION_MISMATCH`. **If
+   `sql/zella_money_dates.sql` is still not applied, apply it first:** after this file it would refuse, finding an auto
+   reload it was not written for. It takes `zella_schema_change` and then `zella_billing_chain`.
+   Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
+   the two results above.
+5c. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a (and step 5b when it is applied) and the billing chain to `sql/zella_extra_line_money_rules.sql`
    (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`669c5013…` to `39bb5bce…`),
    `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`), `zella_billing_email_invoice_trg` (`9ed45258…`
    to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its 37
@@ -638,11 +657,11 @@ turns the stop on.
    delete an invoice item that is already on an invoice. The file reads `invoice_not_editable` (the fake's code) as
    "used by the renewal"; any other code falls to the safe hold (the credit stays deleting, the urgent alert
    `prepaid_credit_unresolved`, the cleanup stops), so a different real code is safe but needs a person each time.
-5c. `sql/zella_prepaid_changes.sql` (G-23, D-143, D-144), after step 5b (it refuses with `VERSION_MISMATCH` otherwise).
+5d. `sql/zella_prepaid_changes.sql` (G-23, D-143, D-144), after step 5c (it refuses with `VERSION_MISMATCH` otherwise).
    It changes 20 functions by md5 guard (archived first): the two confirms (`zella_owner_plan_change_confirm`
    `c48b353e…` to `fb532234…`, `zella_owner_extra_line_confirm` `9bd772d2…` to `18b014f9…`) through the gate,
    `zella_stripe_after_extra_update`, `zella_stripe_after_schedule`, `zella_stripe_grant_subscription_update`,
-   `zella_owner_invoice_pay_status`, `zella_owner_invoices`, and thirteen of step 5b's prepaid functions; it adds the
+   `zella_owner_invoice_pay_status`, `zella_owner_invoices`, and thirteen of step 5c's prepaid functions; it adds the
    G-23 columns to `prepaid_bills`, the status `replacing`, the gate, the top-up chain, `zella_stripe_after_upgrade` and
    `zella_stripe_after_extra_end`. Each of the 26 functions it creates must be absent or exactly its version (md5), in the
    apply and the rollback. It takes `zella_schema_change` and then `zella_billing_chain`. Before payments go
@@ -654,11 +673,13 @@ turns the stop on.
    part is applied and its dry run records have been checked.
 
 Rollback, newest part first (`sql/rollback/zella_prepaid_changes_rollback.sql` first: it refuses while a bill holds G-23
-data (a reissued version, a replacement, a held change, a top-up); then `sql/rollback/zella_prepaid_bills_rollback.sql` before step 5a's: it refuses while any early
-bill exists; then `sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
+data (a reissued version, a replacement, a held change, a top-up); then `sql/rollback/zella_prepaid_bills_rollback.sql`: it
+refuses while any early bill exists; then `sql/rollback/zella_payment_stop_packs_rollback.sql`, then
+`sql/rollback/zella_payment_stop_renewal_rollback.sql`: the R12a, R12d and R12e
 rollbacks refuse while it is applied); `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
-later part still asks the check). It refuses while the switch is on or
-a request to turn it on waits, and keeps `payment_stop_events` when it has rows.
+later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
+request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
+first. R12a's keeps `payment_stop_events` when it has rows.
 
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 

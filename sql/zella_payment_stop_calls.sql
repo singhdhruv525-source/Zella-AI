@@ -41,9 +41,9 @@ declare s text; d text;
   -- [production's md5, this file's md5]
   known constant jsonb := jsonb_build_object(
     'public.zella_call_gate(uuid)',                    jsonb_build_array('90a0a69e06ec14294b9eb83a4dd1da34', '91549aa5a536820f8bc3cd4e1090551a'),
-    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'e0248fbc38e2f8c1882b1ded53c495a3'));
+    'public.zella_assistant_for_call(text,text,text)', jsonb_build_array('03ee44c36607ca56782820a30bffee82', 'dbc9b0f423d1c82c358b1a3b69c2d2f0'));
   r12a constant jsonb := '{"public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
-                           "public.zella_payment_stop_note(uuid,text)": "da5297a3cd487f7c10fc9b010d2a1f09"}';
+                           "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"}';
 begin
   if to_regclass('public.zella_function_archive') is null or to_regclass('public.assistant_deliveries') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_call_limits.sql first';
@@ -175,7 +175,11 @@ begin
      and case when c.id is null then d.created_at > now() - interval '10 minutes'
               else c.ended_at is null and c.status not in ('completed', 'missed', 'failed') end;
   /* zella_payment_stop_calls: every call to a business stopped for a failed payment is recorded (a dry run while
-     payment_stop_live is off, D-125) */
+     payment_stop_live is off, D-125). The record and the routing below read the stop separately, so the business's
+     subscription and the stop switch are held for this call's transaction first: neither can change between the two
+     reads, and the record always matches what the call did (CodeAnt on #679) */
+  perform 1 from public.subscriptions where business_id = v_biz for share;
+  perform 1 from public.platform_settings where key = 'payment_stop_live' for share;
   perform public.zella_payment_stop_note(v_biz, 'calls');
   v_gate := public.zella_call_gate(v_biz);   /* zella_usage_enforcement */
   /* zella_payment_stop_calls: stopped for a failed payment (D-76, D-123): forward to the business's own number, else
@@ -187,9 +191,14 @@ begin
       return jsonb_build_object('ok', false, 'outcome', 'forward', 'reason', 'payment_stopped', 'forward_number', v_gate ->> 'number');
     end if;
     begin
-      perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
-        'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
-        'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
+      -- once a day per business, also after a person resolved that day's alert (the alert function only folds open ones;
+      -- CodeAnt on #679)
+      if not exists (select 1 from public.platform_alerts a where a.kind = 'payment_stop_no_number' and a.business_id = v_biz
+                       and a.dedupe_key = to_char(now(), 'YYYYMMDD') and a.status = 'resolved') then
+        perform public.zella_platform_alert('payment_stop_no_number', 'Calls ended: stopped for payment, no number to forward to',
+          'A call to this business was ended politely because the business is stopped for a failed payment and has no valid fallback number to forward callers to. Add its fallback number.',
+          'urgent', v_biz, to_char(now(), 'YYYYMMDD'), jsonb_build_object('reason', 'no_number_to_forward_to'));
+      end if;
     exception when others then null;   -- an alert never stops the call decision
     end;
     return jsonb_build_object('ok', false, 'outcome', 'closed', 'reason', 'payment_stopped');

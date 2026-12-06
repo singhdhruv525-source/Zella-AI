@@ -12,6 +12,9 @@
 # is on; the record (dry run, reason renewal_unpaid); the notice job finds the business and says the bill is unpaid, not
 # that a payment failed, once per stop; zella_payment_stop_state gives the reason to members; server only; rollback
 # (exact; a record with the new reason keeps the wider check), twice, applies again; drift refused both ways.
+# D-210 (sql/zella_payment_stop_packs.sql): while paused, renewal_unpaid and past_due, the owner's pack purchase is refused
+# PAYMENT_REQUIRED (nothing left behind) and auto reload buys nothing (counted); a repeat of an earlier purchase answers it; another business unaffected; switch off a counted dry run;
+# paying ends it; grants unchanged; exact rollback, twice; drift refused both ways.
 # Isolated server only (tests/lib/aiphone_fixtures.sh); never production (QA-1). No provider is called. Made up data only.
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"; DB=${DB:-zpb_stop_renewal}
 export ZPG_TEMPLATE=${ZPG_TEMPLATE:-zpb_live_tpl}
@@ -75,6 +78,10 @@ CSU_DEF=$(q "select pg_get_functiondef('$CSU'::regprocedure)")
 q "do \$\$ begin execute (select definition from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = '$CSU'); end \$\$" > /dev/null || bad "old handler"
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses while the subscription handler does not record collection_method (apply owner-pay first), changing nothing" || bad "handler prerequisite: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+# CodeAnt round 2 on #691: only an exact handler version that writes it counts, never the text in a comment
+q "do \$\$ begin execute replace((select definition from public.zella_function_archive where migration = 'zella_stripe_owner_pay' and signature = '$CSU'), 'AS \$function\$', 'AS \$function\$ /* ''collection_method'' is only mentioned here */'); end \$\$" > /dev/null || bad "comment handler"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*zella_stripe_owner_pay* ]] && [ "$(fp)" = "$FP0" ] \
+  && ok "a handler that only mentions collection_method (in a comment) is refused too: exact versions only" || bad "comment handler accepted"
 q "$CSU_DEF" > /dev/null || bad "handler put back"
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$FP0" ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
@@ -106,7 +113,9 @@ q "update public.subscriptions set status = 'active', past_due_since = null wher
 switch true
 [ "$(stop "$A" enforced)/$(stop "$C" enforced)" = "true/false" ] && ok "enforced only while payment_stop_live is on, and only for the stopped business" || bad "enforced"
 [ "$(as_member "$OWN" "select public.zella_payment_stop_state('$A') ->> 'reason'")" = renewal_unpaid ] \
-  && [ "$(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'paused'")" = true ] && ok "zella_payment_stop_state gives members the reason" || bad "state"
+  && [ "$(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'paused'")" = true ] && ok "zella_payment_stop_state gives an owner the reason, staff the pause" || bad "state"
+# D-152: staff (and managers and viewers) see the pause, never its reason, renewal_unpaid included
+[ "$(as_member "$STF" "select coalesce(public.zella_payment_stop_state('$A') ->> 'reason', 'none')")" = none ] && ok "staff get no reason (D-152)" || bad "staff reason: $(as_member "$STF" "select public.zella_payment_stop_state('$A') ->> 'reason'")"
 [ "$(as_member "$OWN" "select public.zella_payment_stop_state('$B') ->> 'paused'")" = NOT_ALLOWED ] && ok "another business's state is refused (TEN-3)" || bad "state cross"
 
 # ---- the notice job
@@ -159,7 +168,99 @@ R=$(q "select public.zella_stripe_on_customer_subscription_updated(jsonb_populat
 [ "$(q "select metadata ->> 'collection_method' from public.subscriptions where business_id = '$BE'")/$(stop "$BE" reason)" = "send_invoice/renewal_unpaid" ] \
   && ok "end to end: the handler records auto pay off from Stripe's event, and the stop follows it (renewal_unpaid)" || bad "e2e: $R / $(stop "$BE" reason)"
 
+# ---- D-210: no pack purchase or auto reload while paused, renewal_unpaid included (sql/zella_payment_stop_packs.sql).
+# The old check refused a pack only when the subscription was not 'active', so with auto pay off an unpaid renewal
+# (still 'active') could buy one, or have auto reload buy one, whenever a billing period was open (backend check G, 5 Dec)
+PF="$REPO/sql/zella_payment_stop_packs.sql"; PRB="$REPO/sql/rollback/zella_payment_stop_packs_rollback.sql"
+BP=ca000000-0000-0000-0000-0000000000f1; BQ=ca000000-0000-0000-0000-0000000000f3; PO=ca000000-0000-0000-0000-0000000000f2
+mk $BP 'Test Pack Salon' 0191; mk $BQ 'Test Paid Salon' 0193
+q "insert into auth.users (id, email, invited_at) values ('$PO', 'packown@aiphone.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$BP', '$PO', 'owner', 'active'), ('$BQ', '$PO', 'owner', 'active')" > /dev/null
+sub "$BP" active stripe send_invoice '-10 minutes'   # auto pay off, renewal passed, bill unpaid: renewal_unpaid
+sub "$BQ" active stripe send_invoice '20 days'       # paid up: not stopped
+for b in $BP $BQ; do   # a saved card and a period open now (as the renewal hour in the new period, D-201), so a purchase reaches Stripe's queue
+  q "update public.subscriptions set metadata = metadata || '{\"default_payment_method\":\"pm_test_pack\"}' where business_id = '$b'" > /dev/null
+  q "select public.zella_stripe_link_add('cus_test_' || right('$b', 4), 'customer', '$b', false, 'checkout', null, null)" > /dev/null || bad "customer $b"
+  q "with p as (insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, setup_fee_cents, currency, minutes, texts, emails, team_seats, phone_numbers, locations, languages, trial_enabled, overage_cents_per_minute, contact_limits, estimate, acknowledged_warnings, effective_from, idempotency_key, values_hash)
+       values ('$b', 1, 'base', 'monthly', 29900, 0, 'USD', 500, 200, 200, 3, 1, 1, array['en'], false, 20, '{}', '{}', '[]', now() - interval '40 days', 'plan-key-' || right('$b', 4), md5('$b')) returning id)
+     insert into public.billing_periods (business_id, subscription_id, business_plan_id, period_start, period_end)
+     select '$b', s.id, p.id, now() - interval '1 hour', now() + interval '29 days' from public.subscriptions s, p where s.business_id = '$b';
+     insert into public.auto_reload_settings (business_id, resource, enabled, threshold, pack_code, monthly_cap_cents) values ('$b', 'minutes', true, 50, 'minutes_100', 100000)" > /dev/null || bad "pack setup $b"
+done
+q "update public.platform_settings set value = 'true'::jsonb where key = 'payments_live'" > /dev/null
+buy() { "${P[@]}" -c "select set_config('request.jwt.claims', '{\"sub\": \"$PO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', false)" \
+          -c "select public.zella_owner_pack_buy('$1', 'minutes_100', '$2') ->> 'status'" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL\|^SQL \|^ ' | tail -1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/'; }
+reload() { srv "select coalesce(public.zella_billing_maybe_reload('$1', 'minutes')::text, 'none')"; }
+packs() { q "select count(*) || '/' || (select count(*) from public.billing_outbox where business_id = '$1' and local_kind = 'pack') from public.pack_purchases where business_id = '$1'"; }
+cnt() { q "select coalesce((select counts #>> '{$2,$3}' from public.payment_stop_events where business_id = '$1'), '0')"; }
+pfp() { q "select md5(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure)) || md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure))
+           || coalesce((select string_agg(signature || definition_md5, ',' order by signature) from public.zella_function_archive where migration = 'zella_payment_stop_packs'), '')"; }
+switch true
+q "begin; select public.zella_payment_stop('$BP'); rollback" > /dev/null
+[ "$(stop "$BP" reason)/$(stop "$BP" enforced)" = "renewal_unpaid/true" ] && ok "packs: the business is paused (renewal_unpaid, enforced)" || bad "packs setup $(stop "$BP" reason)"
+# the defect, in a transaction rolled back: the paused owner's purchase and an auto reload both queue a Stripe charge
+[ "$(q "begin; select set_config('request.jwt.claims', '{\"sub\": \"$PO\", \"role\": \"authenticated\", \"aal\": \"aal2\"}', true);
+        select public.zella_owner_pack_buy('$BP', 'minutes_100', 'packs-before-0001') ->> 'status'; rollback" | grep -v '^{' | tail -1)" = pending ] \
+  && ok "before: a paused (renewal_unpaid) owner's pack purchase goes to Stripe's queue (the defect, D-210)" || bad "before buy"
+[ "$(q "begin; set local role service_role; select (public.zella_billing_maybe_reload('$BP', 'minutes') is not null)::text; rollback")" = true ] \
+  && ok "before: auto reload buys a pack for the paused business (the defect)" || bad "before reload"
+[ -f "$PF" ] || { bad "sql/zella_payment_stop_packs.sql does not exist yet"; finish; exit 1; }
+PFP0=$(pfp)
+[[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$PF" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(pfp)" = "$PFP0" ] \
+  && ok "packs: refuses to run at repeatable read, changing nothing" || bad "packs isolation"
+"${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" != "$PFP0" ] && ok "packs: applies" || { bad "packs apply: $("${P[@]}" -f "$PF" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
+PFP1=$(pfp)
+"${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs: applies again, changing nothing (DB-2)" || bad "packs second apply"
+W0=$(cnt "$BP" stopped writes); A0=$(cnt "$BP" stopped automations)
+[ "$(buy "$BP" packs-key-0001)/$(packs "$BP")" = "PAYMENT_REQUIRED/0/0" ] && ok "paused (renewal_unpaid): the pack purchase is refused PAYMENT_REQUIRED, nothing recorded or queued for Stripe (D-210)" || bad "buy paused $(buy "$BP" packs-key-0001) $(packs "$BP")"
+# a refusal raises, so its own count rolls back with it
+[ "$(cnt "$BP" stopped writes)" = "$W0" ] && ok "the refused purchase leaves nothing behind (its count rolls back with it)" || bad "buy count $(cnt "$BP" stopped writes)"
+[ "$(reload "$BP")/$(packs "$BP")" = "none/0/0" ] && [ "$(cnt "$BP" stopped automations)" = "$((A0 + 1))" ] \
+  && [[ "$(rec "$BP")" == stopped\|renewal_unpaid\|* ]] && ok "paused: auto reload buys nothing and is counted (automations, the record shows the stop)" || bad "reload paused $(reload "$BP") $(packs "$BP")"
+[ "$(buy "$BQ" packs-key-0002)/$(packs "$BQ")" = "pending/1/1" ] && ok "another business, paid up, buys a pack as before while the stop is on (TEN-3)" || bad "BQ buy $(buy "$BQ" packs-key-0002)"
+q "update public.allowance_buckets set used = granted where business_id = '$BQ' and resource = 'minutes'" > /dev/null
+q "update public.pack_purchases set status = 'failed' where business_id = '$BQ'" > /dev/null   # the bought pack settled, so a reload may queue
+[ "$(reload "$BQ")" != none ] && ok "its auto reload still buys as before" || bad "BQ reload"
+# past_due (a failed charge, auto pay on) while enforced: refused for the stop, before NO_ACTIVE_PLAN
+q "update public.subscriptions set status = 'past_due', past_due_since = now(), current_period_end = now() + interval '20 days', metadata = metadata - 'collection_method' where business_id = '$BP'" > /dev/null
+[ "$(stop "$BP" reason)/$(buy "$BP" packs-key-0003)" = "past_due/PAYMENT_REQUIRED" ] && ok "past_due while enforced: PAYMENT_REQUIRED too" || bad "past_due buy $(buy "$BP" packs-key-0003)"
+q "update public.subscriptions set status = 'active', past_due_since = null, current_period_end = now() - interval '10 minutes', metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BP'" > /dev/null
+# the switch off: a dry run, counted, nothing refused (D-125)
+switch false
+D0=$(cnt "$BP" dry_run writes)
+[ "$(buy "$BP" packs-key-0004)/$(packs "$BP")" = "pending/1/1" ] && [ "$(cnt "$BP" dry_run writes)" = "$((D0 + 1))" ] \
+  && ok "switch off: the purchase goes ahead as before and is counted as a dry run (D-125)" || bad "dry run buy $(buy "$BP" packs-key-0004) $(cnt "$BP" dry_run writes)"
+switch true
+[ "$(buy "$BP" packs-key-0004)/$(packs "$BP")" = "pending/1/1" ] && ok "switch on again: a repeat of the purchase made before answers with that purchase, never a second one (BIL-3)" || bad "replay $(buy "$BP" packs-key-0004)"
+q "update public.pack_purchases set status = 'failed' where business_id = '$BP'" > /dev/null   # that purchase settled
+[ "$(buy "$BP" packs-key-0007)/$(packs "$BP")" = "PAYMENT_REQUIRED/1/1" ] && ok "switch on again: a new purchase is refused" || bad "on again $(buy "$BP" packs-key-0007)"
+# paying ends it at once: the renewal grant moves the period
+q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$BP'" > /dev/null
+[ "$(stop "$BP" stopped)/$(buy "$BP" packs-key-0005)/$(packs "$BP")" = "false/pending/2/2" ] && ok "paid: packs can be bought again at once" || bad "paid buy $(buy "$BP" packs-key-0005)"
+# who can call: unchanged
+[[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_owner_pack_buy('$BP', 'minutes_100', 'packs-key-0006')" 2>&1)" == *"permission denied"* ]] \
+  && [[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_billing_maybe_reload('$BP', 'minutes')" 2>&1)" == *"permission denied"* ]] \
+  && ok "the three argument purchase and auto reload stay server only (SEC-7)" || bad "packs grants"
+# rollback
+[[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(pfp)" = "$PFP1" ] && ok "packs rollback refuses while the stop is switched on, changing nothing" || bad "packs rollback on"
+switch false
+"${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback restores both functions exactly (DB-4)" || bad "packs rollback exact"
+"${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rollback again changes nothing" || bad "packs rollback twice"
+"${P[@]}" -f "$PF" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP1" ] && ok "packs applies again after the rollback" || bad "packs reapply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+PFD=$(pfp)
+[[ "$("${P[@]}" -f "$PRB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(pfp)" = "$PFD" ] && ok "packs rollback refuses a changed function, changing nothing" || bad "packs drift rollback"
+[[ "$("${P[@]}" -f "$PF" 2>&1)" == *VERSION_MISMATCH* ]] && [ "$(pfp)" = "$PFD" ] && ok "packs apply refuses a changed function, changing nothing (DB-3)" || bad "packs drift apply"
+q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_owner_pack_buy(uuid,text,text)'::regprocedure), 'begin  ', 'begin'); end \$\$" > /dev/null
+"${P[@]}" -f "$PRB" > /dev/null 2>&1 && [ "$(pfp)" = "$PFP0" ] && ok "packs rolled back for the rest of the suite" || bad "packs final rollback"
+switch true
+
 # ---- rollback
+switch false
+# CodeAnt on #676, the same rule for every part: never rolled back while the stop is switched on (the switch would
+# report enforcement this part no longer gives); under the switch's own lock
+SW0=$(fp); switch true
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_SWITCH_ON* ]] && [ "$(fp)" = "$SW0" ] && ok "rollback refuses while the stop is switched on, changing nothing" || bad "rollback while on"
 switch false
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(stop "$B2" stopped)" = false ] && [ "$(q "select count(*) from public.payment_stop_events where reason = 'renewal_unpaid'")" -ge 1 ] \
   && [[ "$(q "select pg_get_constraintdef(oid) from pg_constraint where conname = 'payment_stop_events_reason_check'")" == *renewal_unpaid* ]] \
