@@ -677,6 +677,12 @@ most often needed:
   that phase opens, is for all 28 industries; dependency: `BIZ-8` keeps the regulated six closed until their legal
   review. Self sign-up never starts a trial on its own. App sign-in: email and password plus Sign in with Apple and
   Google (each a sub-processor). Closes D-60 and D-62; D-58, D-59 and D-61 stay open.
+- **Auto reload cap from the plan (owner, 5 Dec 2026, PL4, D-106):** the highest monthly auto reload limit is the
+  plan's cap from the price list (Core $100, Nova $300, Apex $600, `default_spend_cap_cents`); only either Zella Voice
+  owner raises it for one business (`zella_admin_set_auto_reload_cap_max`, two step sign in, a reason, audited).
+  Custom, base, pro and no plan keep today's $100,000 until an owner sets one. Saved limits above the maximum are not
+  rewritten (`DB-5`); the screen asks for a lower one; the proposal for them is in `docs/admin/DEPLOY_ORDER.md`. Built
+  in `sql/zella_auto_reload_cap_max.sql` (branch `claude/auto-reload-cap-from-plan`), not applied.
 - **Round 6 (owner, 4 Dec 2026):** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after
   30 days' notice at any time, no hold (D-47; replaces round 4's "no hold" for plans). Costs and profit, everywhere,
   only for the two Zella Voice owners, never delegated approvers (closes D-72); implemented on
@@ -1534,6 +1540,11 @@ Waiting on the owner:
 - Callback scheduling follows the viewer read-only rule (TEN-9). A policy on the callback table cannot enforce it
   for a privileged RPC. Both staff scheduling entry points must check editing permission for the callback's business
   before calling the shared writer. The repair is in `sql/zella_callback_scheduling_edit.sql` and is pending production apply.
+
+- **"No record" must never mean "allowed" (4 Dec 2026, PR #218):** `zella_accept_my_invitations` activated an invited
+  owner seat when no owner invitation was bound to the person, meant for older seats. Moving an invitation to a new
+  email left the old person's seat with nothing bound to it, and that branch made them an owner. Access comes only from
+  a current record that grants it (`SEC-9` fail closed); a missing one refuses.
 
 - **Version guards follow merges (3 Dec 2026):** a later file in a chain pins the md5 of each function it replaces. When
   a branch it builds on changes one of those functions (here PR #172 and #173's review fixes), the later file refuses to

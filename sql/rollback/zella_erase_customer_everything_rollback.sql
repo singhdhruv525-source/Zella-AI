@@ -30,7 +30,7 @@ declare
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   d := pg_get_functiondef(f); v := md5(d);
-  if h is not null and md5(pg_get_functiondef(h)) <> '76f117f5b404341d4e47383b8dcab442' then
+  if h is not null and md5(pg_get_functiondef(h)) <> 'c63e4a461987dc90c41edd5f0e09f75f' then
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_erase_customer_records(uuid,uuid) definition';
   end if;
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then
