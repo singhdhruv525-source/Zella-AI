@@ -28,6 +28,9 @@ trap cleanup EXIT
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
 Q=("${P[@]}" -d "$DB")
 q() { "${Q[@]}" -c "$1" 2>&1; }
+# Supabase gives every new public table to anon, authenticated and service_role by default (service_role also bypasses
+# row security); the isolated build doesn't, so this database does it here, as production would
+q "alter default privileges for role postgres in schema public grant all on tables to anon, authenticated, service_role" > /dev/null
 code() { sed -E 's/^.*ERROR: +([A-Z_]+).*$/\1/' <<< "$1" | grep -m1 -E '^[A-Z_]+$' || echo "$1"; }
 F="$REPO/sql/zella_rollback_approvals.sql"; RB="$REPO/sql/rollback/zella_rollback_approvals_rollback.sql"
 MF="$REPO/sql/zella_admin_mfa_enrollment.sql"; MRB="$REPO/sql/rollback/zella_admin_mfa_enrollment_rollback.sql"
@@ -54,9 +57,12 @@ q "drop function if exists public.zella_rollback_approval_use(text)" > /dev/null
 [ "$(q "select has_function_privilege('authenticated', 'public.zella_rollback_approve(uuid,text,text)', 'execute')
          or has_function_privilege('anon', 'public.zella_rollback_approve(uuid,text,text)', 'execute')
          or has_function_privilege('service_role', 'public.zella_rollback_approval_use(text)', 'execute')
-         or has_function_privilege('authenticated', 'public.zella_rollback_approval_use(text)', 'execute')")" = f ] \
+         or has_function_privilege('authenticated', 'public.zella_rollback_approval_use(text)', 'execute')
+         or has_table_privilege('service_role', 'public.rollback_approvals', 'select,insert,update,delete,truncate,references,trigger')
+         or has_table_privilege('authenticated', 'public.rollback_approvals', 'select,insert,update,delete,truncate,references,trigger')
+         or has_table_privilege('anon', 'public.rollback_approvals', 'select,insert,update,delete,truncate,references,trigger')")" = f ] \
   && [ "$(q "select has_function_privilege('service_role', 'public.zella_rollback_approve(uuid,text,text)', 'execute')")" = t ] \
-  && ok "approving is server only (the service role, from owner-provision-business); using an approval is for the rollback scripts only" || bad "grants"
+  && ok "approving is server only (the service role, from owner-provision-business); using an approval is for the rollback scripts only; nobody, the service role included, reads or writes the table directly" || bad "grants"
 
 # people: an owner, a second owner account, an admin who isn't an owner, a partner (for the D-80 rule below)
 O=c1190000-0000-0000-0000-000000000001 O2=c1190000-0000-0000-0000-000000000002 A=c1190000-0000-0000-0000-000000000003 PT=c1190000-0000-0000-0000-000000000004
@@ -90,7 +96,25 @@ id=$(approve "$O2")
 q "update public.platform_admins set role = 'security_admin' where user_id = '$O2'" > /dev/null
 out=$("${Q[@]}" -f "$MRB" 2>&1) && bad "an approval from a former owner let the rollback run" \
   || { [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(fp)" = "$mfa" ] && ok "an approval from someone no longer an owner doesn't count, nothing changes" || bad "former owner: $out"; }
+# a former owner's open approval never blocks a current owner: approving closes it (used_by approver_not_owner)
+old=$id; id=$(approve "$O" || true)
+[ -n "$id" ] && [ "$(q "select used_by from public.rollback_approvals where id = '$old'")" = approver_not_owner ] \
+  && [[ "$id" =~ ^[0-9a-f-]{36}$ ]] && ok "a current owner's approval closes the open one of someone no longer an owner (used_by approver_not_owner)" || bad "former owner's approval blocks: $id"
+
+# an approval that expires while the rollback waits for its locks doesn't count: expiry is checked at the moment of use
+out=$("${Q[@]}" -c "begin; select now();
+  update public.rollback_approvals set expires_at = clock_timestamp() + interval '2 seconds' where id = '$id';
+  select pg_sleep(3); select public.zella_rollback_approval_use('zella_admin_mfa_enrollment'); rollback;" 2>&1) \
+  && bad "an approval that expired during the wait was used" \
+  || { [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && ok "an approval that expired while the rollback waited doesn't count (ROLLBACK_NOT_APPROVED)" || bad "expiry at use: $out"; }
+
+# a replaced approval check (same name, does nothing) never lets the MFA rollback run without an approval
 q "update public.rollback_approvals set used_at = now(), used_by = 'test' where id = '$id'" > /dev/null
+saved=$(q "select pg_get_functiondef('public.zella_rollback_approval_use(text)'::regprocedure)")
+q "create or replace function public.zella_rollback_approval_use(p_migration text) returns uuid language sql as \$\$ select null::uuid \$\$" > /dev/null
+out=$("${Q[@]}" -f "$MRB" 2>&1) && bad "the MFA rollback ran through a replaced approval check" \
+  || { [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(fp)" != "" ] && [ "$(mfa_installed)" = 2 ] && ok "a replaced approval check stops the MFA rollback (ROLLBACK_DRIFT), nothing changes" || bad "replaced check: $out"; }
+"${Q[@]}" -c "$saved" > /dev/null
 
 # 6. with an owner's approval it runs; the approval is used once; both are audited
 id=$(approve "$O")

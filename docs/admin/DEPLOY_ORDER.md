@@ -593,8 +593,8 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 2. To run a guarded rollback (`sql/rollback/zella_admin_mfa_enrollment_rollback.sql`, and with the next pull request
    `sql/rollback/zella_platform_approvers_rollback.sql`): a Zella Voice owner (the owner or the partner) first approves
    that rollback through owner-provision-business's `rollback_approve` action (a fresh code and a reason; there is no
-   screen for it yet). The approval lasts 24 hours and
-   is used once. Then the rollback runs as usual; without an approval it refuses with ROLLBACK_NOT_APPROVED and changes
+   screen for it yet). The approval lasts 24 hours (checked at the moment the rollback uses it, so one that expires
+   while the rollback waits for its locks doesn't count) and is used once. Then the rollback runs as usual; without an approval it refuses with ROLLBACK_NOT_APPROVED and changes
    nothing. With nothing left to undo it needs no approval. Verify: `select migration, approved_by, used_at, used_by from
    public.rollback_approvals order by approved_at desc limit 1;`, and the audit rows `platform.rollback_approved` and
    `platform.rollback_run`.

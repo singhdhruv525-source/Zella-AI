@@ -7,7 +7,9 @@
 -- It runs only with a Zella Voice owner's approval of this rollback (owner decision D-119, sql/zella_rollback_approvals.sql:
 -- owner-provision-business rollback_approve, valid 24 hours, used once, audited as platform.rollback_approved and
 -- platform.rollback_run); otherwise ROLLBACK_NOT_APPROVED and nothing changes. With nothing left to undo it needs no
--- approval, so running it again is safe. The approval is taken after the drift checks below.
+-- approval, so running it again is safe. The approval is taken after the drift checks below, and only through
+-- sql/zella_rollback_approvals.sql's own zella_rollback_approval_use and zella_rollback_owner (md5 checked;
+-- ROLLBACK_DRIFT otherwise).
 -- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock.
 -- Safe to run twice. Roll the web app and owner-provision-business back first (their me_mfa_authorize_add calls the
 -- function dropped here). Run with sql/rollback/run.sh, with the owner's approval.
@@ -62,6 +64,13 @@ begin
          and tgname in ('zella_admin_mfa_verify', 'zella_admin_mfa_remove'))) then
     if to_regprocedure('public.zella_rollback_approval_use(text)') is null then
       raise exception 'ROLLBACK_NOT_APPROVED: apply sql/zella_rollback_approvals.sql, then a Zella Voice owner approves this rollback (owner decision D-119). Nothing was changed.';
+    end if;
+    -- the approval check must be sql/zella_rollback_approvals.sql's own: a replaced function of the same name never
+    -- lets this rollback run
+    if md5(pg_get_functiondef('public.zella_rollback_approval_use(text)'::regprocedure)) <> 'b28d1dba915e99f66593172dee551935'
+       or to_regprocedure('public.zella_rollback_owner(uuid)') is null
+       or md5(pg_get_functiondef('public.zella_rollback_owner(uuid)'::regprocedure)) <> '1f8da0f78f63a610dfcf2f8bf419c681' then
+      raise exception 'ROLLBACK_DRIFT: the approval check is not sql/zella_rollback_approvals.sql''s version. Nothing was changed.';
     end if;
     perform public.zella_rollback_approval_use('zella_admin_mfa_enrollment');
   end if;
