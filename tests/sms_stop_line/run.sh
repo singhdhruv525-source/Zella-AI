@@ -42,7 +42,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the five functions unchanged" || bad "grants changed"
 [ "$(q "$DB" "select bool_or(has_function_privilege(r, f, 'execute')) or bool_or(has_table_privilege(r, 'public.zella_sms_stop_line_days', 'select'))
-        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)']) f")" = f ] \
+        from unnest(array['anon', 'authenticated', 'service_role']) r, unnest(array['public.zella_sms_has_stop_line(text,text)', 'public.zella_sms_stop_line(text)', 'public.zella_sms_fit(text)', 'public.zella_sms_stop_at(text,boolean)', 'public.zella_sms_stop_last(text)', 'public.zella_sms_code_before_stop(text)']) f")" = f ] \
   && [ "$(q "$DB" "select relrowsecurity from pg_class where oid = 'public.zella_sms_stop_line_days'::regclass")" = t ] \
   && ok "the new functions and table are server only" || bad "new grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac

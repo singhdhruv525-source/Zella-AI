@@ -59,6 +59,17 @@ select pg_temp.check(not public.zella_sms_has_stop_line('Don''t reply STOP; cont
                      and public.zella_sms_has_stop_line('Don''t worry. Reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('No hay problema. Responda STOP para cancelar.', 'es-US'),
                      'a negated stop instruction is not one; a real one after an unrelated "don''t" or "no" still is');
+-- negation anywhere in the instruction's own clause (CodeAnt P2 on #727): from the last ". ! ? ;" or line end before it
+select pg_temp.check(not public.zella_sms_has_stop_line('Don''t ever reply STOP.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Please never, ever text STOP to us', 'en-US')
+                     and not public.zella_sms_has_stop_line('No need to actually reply STOP here.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Nunca jamás responda STOP.', 'es-US')
+                     and not public.zella_sms_has_stop_line('Por favor no le responda STOP.', 'es-US')
+                     and public.zella_sms_has_stop_line('Don''t worry. Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('Never mind; text STOP to stop these.', 'en-US')
+                     and public.zella_sms_has_stop_line('See you.' || E'\n' || 'Don''t forget your card' || E'\n' || 'Reply STOP to opt out.', 'en-US')
+                     and public.zella_sms_has_stop_line('No hay problema. Responda STOP para cancelar.', 'es-US'),
+                     'a negator anywhere in the instruction''s own clause makes it not one; one in an earlier sentence doesn''t');
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_negated', 'sms', 'See you soon. Don''t reply STOP; contact us.')$q$) = 'SMS_NEEDS_STOP'
                      and not exists (select 1 from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'zz_negated'),
@@ -287,5 +298,16 @@ select pg_temp.check((select length(b) <= 1600 and public.zella_sms_has_stop_lin
                                 jsonb_build_object('v1', repeat('g', 250), 'v2', repeat('g', 250), 'v3', repeat('g', 250), 'v4', repeat('g', 250), 'v5', repeat('g', 250),
                                                    'reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') ->> 'body' as b) z),
                      'a template with a footer after the line, filled with long variables: the text sent keeps the line and the code');
+-- the code sits right before the real instruction, whatever its wording (CodeAnt P2 on #727): a "Text STOP" template
+update public.message_templates set status = 'archived'
+ where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'appointment_reminder' and channel = 'sms' and status = 'active';
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'appointment_reminder', 'sms', 'transactional', 'en-US',
+   repeat('f', 700) || ' {{v1}} {{v2}} {{v3}} {{v4}} {{v5}}. Text STOP to stop these.');
+select pg_temp.check((select length(b) <= 1600 and right(b, 62) = '... Your confirmation code is ABCDEF. Text STOP to stop these.'
+                        from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'appointment_reminder',
+                                jsonb_build_object('v1', repeat('g', 250), 'v2', repeat('g', 250), 'v3', repeat('g', 250), 'v4', repeat('g', 250), 'v5', repeat('g', 250),
+                                                   'reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') ->> 'body' as b) z),
+                     'a long booking text with a "Text STOP" template keeps the code right before the instruction, both at the end');
 select 'ALL PASSED';
 rollback;

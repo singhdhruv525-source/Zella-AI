@@ -1265,13 +1265,14 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
 
 1. Order: it accepts production's five template and inbox functions only, and no other built file changes them. It
    edits `zella_prepare_sms` once (the rendered text it returns for sending goes through `zella_sms_fit`, so the
-   variables and the confirmation code sentence can't push the stop line off; the coordinator on #727): production's
+   variables and the confirmation code sentence can't push the stop line off, and a code sentence it added is moved
+   right before the real instruction, whatever its wording; the coordinator and CodeAnt on #727): production's
    version, `zella_live_switches.sql`'s, `zella_contact_window.sql`'s or `zella_texting_sender.sql`'s (and so
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
    (`VERSION_MISMATCH`, changing nothing). Any file that replaces `zella_prepare_sms` and merges after this one adds
-   this file's result versions to its own guard (`d3cfea52bdbce49cb4f078c23e4566ce` on production's,
-   `69698a5d53ca4e33fa7a19e1b1a6436e`, `17deaac3a963d97d2bf55bbe2b1bb46b`, `ab726d79497bdf629fd1ccc5957c18db` on the
+   this file's result versions to its own guard (`eb35530b0d2cba05be286c0871311e58` on production's,
+   `2fdb6f5a05025277d978d06d46f90310`, `7674afd68b622a122837905e0ade8569`, `b07fbb55758bd5e9c8b81450154beca9` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
