@@ -1103,7 +1103,12 @@ would make them collide. Each step needs the owner's approval (`NN-4`).
    it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
    `VERSION_MISMATCH` if it comes later (tested). **#678 is required first:** without it, `zella_ai_voice`'s message
    path still picks a customer from a number the caller says, so this file refuses (`VERSION_MISMATCH`, tested;
-   CodeAnt P1 on #725). Open PRs that change the same functions (#278, #292): the guards list
+   CodeAnt P1 on #725).
+   **Postgres 17 check, not yet done (must be, before the owner's deploy window):** the guards compare exact text built
+   on the isolated Postgres 16: the new index's `pg_get_indexdef` (`NULLS NOT DISTINCT`) and the functions' md5s.
+   Production runs 17. If 17 prints any of them differently, the file refuses (`VERSION_MISMATCH`, safe, but it blocks
+   the deploy). Apply it once on an isolated Postgres 17 copy (never production); if a string differs, add 17's to the
+   guard in a reviewed change. Open PRs that change the same functions (#278, #292): the guards list
    main's versions only (conduct 20); whichever of them and this PR merges later adds the others' versions to its own
    guard, in that PR (owner, 6 Dec 2026).
    **#678 (merged first, so this file does it):** #678's message path undoes any merge into a callback with no customer
