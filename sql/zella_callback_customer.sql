@@ -77,7 +77,7 @@ create temp table zella_callback_customer_versions (sig text primary key, froms 
 insert into zella_callback_customer_versions values
   ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
    array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-   array['b9fb53436cbf7427dfafff81c66bc85c', 'fdd264bce582856deed525cbb882fea9', 'cea91d4a867b34ba2f627b2e79142507', 'cf0c3c21c48c754546eb613e3bd46e18'],
+   array['44689f0d96ab010e106c9d64a11de690', '7f5f758a81e637c38805b1fc51403bdf', 'ea822eeca2ef18b47ce713936ddd231b', '60ea00ca6e79eeef603c79874aeb0582'],
    jsonb_build_array(
      jsonb_build_array(
 $o0$  v_max integer; v_delay integer; v_first integer;$o0$,
@@ -113,8 +113,7 @@ $n3$  values (p_business_id, v_cust, v_unverified, p_call_id, p_appointment_id, 
      jsonb_build_array(
 $o4$  on conflict (business_id, (public.zella_digits(contact_number)), reason) where contact_number is not null and status not in ('completed','cancelled','needs_review')$o4$,
 $n4$  -- zella_callback_customer: merged only into a live callback of the same customer, or, for an unknown caller, of the same caller ID
-  on conflict (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-               (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
+  on conflict (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end))
     where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$))),
   ('public.zella_ai_voice(text,uuid,text,jsonb)',
    -- #678's versions only (sql/zella_message_caller_match.sql on production's, tool_policy_shared's and the emergency
@@ -146,11 +145,11 @@ $n7$                    and (cb.customer_id is distinct from v_cust or (v_cust i
 do $$
 declare
   old_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
-  new_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_customer_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason, COALESCE(customer_id, ''00000000-0000-0000-0000-000000000000''::uuid), (
+  new_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_customer_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason, customer_id, (
 CASE
     WHEN contact_unverified THEN id
-    ELSE ''00000000-0000-0000-0000-000000000000''::uuid
-END)) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
+    ELSE NULL::uuid
+END)) NULLS NOT DISTINCT WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
   r record; d text;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_match_customer(uuid,text,text)') is null
@@ -199,10 +198,11 @@ comment on column public.callbacks.contact_unverified is
   'Zella Voice: true for a callback with no customer whose number is not its call''s verified caller ID (said, or no call). It never merges with another (owner, 6 Dec 2026; zella_callback_customer).';
 
 -- 2. the index: one live callback per business, number, reason and customer; an unknown caller's only with the same
---    caller ID (an unverified one is keyed by its own id, so it never merges)
+--    caller ID (an unverified one is keyed by its own id, so it never merges). NULLS NOT DISTINCT: "no customer" is a
+--    null that equals itself, never a stand-in value a real customer's id could also be (CodeAnt on #725)
 create unique index if not exists callbacks_one_live_customer_idx on public.callbacks
-  (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-   (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
+  (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end))
+  nulls not distinct
   where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review');
 drop index if exists public.callbacks_one_live_idx;
 

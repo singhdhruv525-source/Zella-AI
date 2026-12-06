@@ -127,8 +127,7 @@ q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index 
 drift=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$drift" ] && ok "a different index under the new name stops the file (VERSION_MISMATCH), changing nothing" || bad "index drift"
 q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index callbacks_one_live_customer_idx on public.callbacks
-  (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-   (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
+  (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end)) nulls not distinct
   where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')" > /dev/null
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift checks"
 

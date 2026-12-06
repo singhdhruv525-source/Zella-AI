@@ -271,6 +271,17 @@ insert into said values ('merge3', pg_temp.merge('0c500000-0000-0000-0000-000000
 select pg_temp.check((select v -> 'tables_skipped' from said where k = 'merge3') ? 'callbacks'
                      and (select count(*) = 2 and bool_and(status = 'scheduled') from public.callbacks where id in (select (v #>> '{}')::uuid from said where k in ('kai', 'lu'))),
                      'when both are being dialed, nothing is combined or cancelled, and the merge reports callbacks as skipped');
+-- a customer whose id is the all-zero uuid (a member can insert one) is still a customer of its own: their request never
+-- merges into an unknown caller's callback on that number (no stand-in value for "no customer"; CodeAnt on #725)
+insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values
+  ('0c500000-0000-0000-0000-0000000000d8', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550614', 'cbcust-unknown8');
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550614', 'requested', 'normal', 'Unknown caller ID', null, null, '0c500000-0000-0000-0000-0000000000d8', null, 'phone_assistant', null);
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('00000000-0000-0000-0000-000000000000', '0c500000-0000-0000-0000-0000000000a1', 'Nil', 'Id', '+15555550615');
+select pg_temp.staff_add('+15555550614', 'Request for the all-zero customer', '00000000-0000-0000-0000-000000000000');
+select pg_temp.check((select count(*) = 2 and count(*) filter (where customer_id = '00000000-0000-0000-0000-000000000000' and summary = 'Request for the all-zero customer') = 1
+                             and count(*) filter (where customer_id is null and summary = 'Unknown caller ID') = 1 from pg_temp.live('+15555550614', 'requested')),
+                     'a customer with the all-zero id gets their own callback, never merged into an unknown caller''s');
 -- another business is never touched by a combine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a2'),
                      'combining never touches another business''s callbacks');
