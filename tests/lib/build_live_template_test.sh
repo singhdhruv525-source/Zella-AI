@@ -43,6 +43,12 @@ out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $MINE 2>&1); rc=$?
   || { echo "FAIL build_live: template as target not refused (exit $rc: $out)"; fails=$((fails + 1)); }
 out=$(ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $MINE --until zbltest_no_such_file 2>&1); rc=$?
 [ $rc -ne 0 ] && echo "$out" | grep -q 'zbltest_no_such_file.sql does not exist' && ! echo "$out" | grep -q 'is the template' \
-  && echo "PASS build_live: with ZPG_BUILD_TEMPLATE=1 the template itself may be built" \
-  || { echo "FAIL build_live: ZPG_BUILD_TEMPLATE=1 still refused (exit $rc: $out)"; fails=$((fails + 1)); }
+  && echo "$out" | grep -qx "build_live: WARNING ZPG_BUILD_TEMPLATE=1: building the template itself on purpose ($MINE)" \
+  && echo "PASS build_live: with ZPG_BUILD_TEMPLATE=1 the template itself may be built, and the run says so" \
+  || { echo "FAIL build_live: ZPG_BUILD_TEMPLATE=1 refused or silent (exit $rc: $out)"; fails=$((fails + 1)); }
+# the variable left exported in a shell (senior review on #288): every build from it says so, even one it doesn't affect
+out=$(ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER --until zbltest_no_such_file 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q "build_live: WARNING ZPG_BUILD_TEMPLATE=1" \
+  && echo "PASS build_live: ZPG_BUILD_TEMPLATE=1 is never silent, whatever the target" \
+  || { echo "FAIL build_live: ZPG_BUILD_TEMPLATE=1 silent for another target (exit $rc: $out)"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]

@@ -20,7 +20,9 @@ DB="${1:?usage: build_live.sh <db> [--until <migration>]}"; UNTIL=""
 [ "${2:-}" = "--until" ] && UNTIL="${3:?--until needs a migration name}"
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 TPL=${ZPG_TEMPLATE:-zlive}; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TPL" || exit 1
-[ "${ZPG_BUILD_TEMPLATE:-}" = 1 ] || zella_require_not_template "$DB" || exit 1
+# the way through is never silent: a shell that left it exported shows it in every build's log (senior review on #288)
+if [ "${ZPG_BUILD_TEMPLATE:-}" = 1 ]; then echo "build_live: WARNING ZPG_BUILD_TEMPLATE=1: building the template itself on purpose ($TPL)" >&2
+else zella_require_not_template "$DB" || exit 1; fi
 # one run at a time per database: a lock file per name (held until this script ends) around every check, drop and
 # build, so a template still being rebuilt (stamped only at the end) is waited for, never dropped as a plain target.
 # Taken in name order, so two runs never wait on each other.
