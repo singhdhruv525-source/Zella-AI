@@ -56,7 +56,7 @@ declare s text;
                             "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                             "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                             "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
-                            "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
+                            "public.zella_billing_checkout_hold_bind(text,uuid)": "adb009e0002b473410fdd68b3a4c4dd7"}';
   t regclass := to_regclass('public.billing_checkout_holds'); v_path text := current_setting('search_path');
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null
@@ -70,6 +70,13 @@ begin
   -- the holds table, when there, must be exactly this file's (columns, defaults, constraints, indexes, no trigger,
   -- row security on, only the restrictive two step sign in policy); names read with search_path public, then restored
   perform set_config('search_path', 'public', true);
+  -- the index the holds' composite key uses: when one by that name is there, it must be exactly this file's (so the
+  -- rollback only ever drops this file's index, DB-4)
+  if to_regclass('public.billing_checkouts_business_id_id_key') is not null
+     and (select pg_get_indexdef(to_regclass('public.billing_checkouts_business_id_id_key')))
+         <> 'CREATE UNIQUE INDEX billing_checkouts_business_id_id_key ON public.billing_checkouts USING btree (business_id, id)' then
+    raise exception 'VERSION_MISMATCH: a different billing_checkouts_business_id_id_key already exists';
+  end if;
   if t is not null and (
        (select md5(string_agg(x, ',' order by x)) from (
           select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
@@ -131,12 +138,14 @@ end $$;
 
 -- once the start answers, the request's hold names that checkout, so it keeps only the checkout this request uses (a
 -- checkout of the hold's own business only, TEN-3; anything else changes nothing)
-create or replace function public.zella_billing_checkout_hold_bind(p_hold text, p_checkout_id uuid) returns void
-language sql security definer set search_path = public as $$
+create or replace function public.zella_billing_checkout_hold_bind(p_hold text, p_checkout_id uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
   update public.billing_checkout_holds h set checkout_id = p_checkout_id
    where p_hold is not null and h.token_hash = encode(sha256(convert_to(p_hold, 'UTF8')), 'hex')
      and h.business_id = (select k.business_id from public.billing_checkouts k where k.id = p_checkout_id);
-$$;
+  return found;   -- true only when the request's own hold now names that checkout
+end $$;
 
 -- the request's end (billing-api, whatever its answer): its hold is dropped. Only the holder knows the token.
 create or replace function public.zella_billing_checkout_unhold(p_hold text) returns void
@@ -257,7 +266,7 @@ declare s text;
                            "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
-                            "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
+                            "public.zella_billing_checkout_hold_bind(text,uuid)": "adb009e0002b473410fdd68b3a4c4dd7"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;

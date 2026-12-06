@@ -881,7 +881,9 @@ the From address. Each step needs the owner's approval on its own, with a backup
 1. `sql/zella_checkout_never_sent.sql` (needs only `billing_checkouts` and `billing_outbox`, both applied). It adds two
    server-only functions plus the hold and unhold pair, and the server-only table `billing_checkout_holds`; it changes
    no existing function; it runs only at read committed and takes the billing chain lock
-   (`zella_billing_chain`), so it never overlaps a step of the billing chain above.
+   (`zella_billing_chain`), so it never overlaps a step of the billing chain above. It builds one unique index on
+   `billing_checkouts (business_id, id)` for the holds' composite key; that blocks checkout writes while it builds (the
+   table is small), so apply it outside a burst of checkouts.
 2. Deploy `billing-api` and the billing worker (`billing-worker`, which runs `_shared/billingWorker.ts`). Either order
    is safe: before step 1 their calls to the new functions fail softly and nothing is released.
 

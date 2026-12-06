@@ -32,6 +32,15 @@ A=$(fnsum)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && ok "rollback gives production's functions back exactly (DB-4)" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && ok "applies again after the rollback, to the same state" || bad "re-apply"
+# an index by the name this file uses for the holds' composite key that is not exactly unique (business_id, id): the
+# apply refuses (VERSION_MISMATCH) and nothing changes, so the rollback only ever drops this file's index (DB-4)
+"${P[@]}" -f "$RB" > /dev/null 2>&1
+q "create index billing_checkouts_business_id_id_key on public.billing_checkouts (business_id)" > /dev/null
+S3=$(fnsum)
+[ "$(code "$F")" = VERSION_MISMATCH ] && [ "$(fnsum)" = "$S3" ] && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] \
+  && ok "an index of that name that is another index: apply refuses (VERSION_MISMATCH), nothing changed" || bad "index guard"
+q "drop index public.billing_checkouts_business_id_id_key" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the index guard test"
 # a different function by the same name: apply refuses, rollback refuses, nothing changed
 q "create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
 S1=$(fnsum)
@@ -255,7 +264,7 @@ q "update public.billing_checkouts set status = 'expired' where id = '$CA'" > /d
 CN=$(q "insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
   select business_id, business_plan_id, 'pay', 'preparing', 29900, 0, 'bind-new-key' from public.billing_checkouts where id = '$CA' returning id" | head -1)
 q "update public.billing_checkouts set status = 'preparing', updated_at = now() - interval '3 hours' where id = '$CA'" > /dev/null 2>&1 || true
-HB=$(hold "$BA"); q "select public.zella_billing_checkout_hold_bind('$HB', '$CN')" > /dev/null
+HB=$(hold "$BA"); [ "$(q "select public.zella_billing_checkout_hold_bind('$HB', '$CN')")" = t ] && ok "a bind says it bound (true)" || bad "bind answer"
 [ "$(q "select checkout_id from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HB', 'UTF8')), 'hex')")" = "$CN" ] \
   && ok "a request's hold is bound to the checkout its start answered" || bad "bind: $(q "select checkout_id from public.billing_checkout_holds where business_id = '$BA'")"
 [ "$(relh "$CN" interrupted "$(hold "$BA")")/$(st "$CN")" = "kept/preparing" ] && ok "a hold bound to this checkout keeps it" || bad "bound keeps: $(st "$CN")"
@@ -266,7 +275,7 @@ HU=$(hold "$BA"); q "update public.billing_checkout_holds set created_at = now()
 [ "$(rel "$CA" stale)/$(st "$CA")" = "released/failed" ] \
   && ok "a hold bound to another checkout, or never bound after its first minute, never keeps an old abandoned one" || bad "abandoned kept: $(st "$CA")"
 CO2=$(mk bind-other-biz preparing '1 minute'); HO2=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CO2'")")
-q "select public.zella_billing_checkout_hold_bind('$HO2', '$CA')" > /dev/null 2>&1
+[ "$(q "select public.zella_billing_checkout_hold_bind('$HO2', '$CA')")" = f ] && ok "a bind to another business's checkout says it bound nothing (false)" || bad "cross business bind answer"
 [ "$(q "select checkout_id is null from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HO2', 'UTF8')), 'hex')")" = t ] \
   && ok "a hold is never bound to another business's checkout (TEN-3)" || bad "cross business bind"
 # and the database itself refuses that link, whoever writes it (TEN-5: a composite key with business_id)

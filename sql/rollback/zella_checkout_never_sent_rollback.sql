@@ -19,7 +19,7 @@ declare s text;
                            "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
-                           "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
+                           "public.zella_billing_checkout_hold_bind(text,uuid)": "adb009e0002b473410fdd68b3a4c4dd7"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then

@@ -287,7 +287,7 @@ export async function handle(req: Request): Promise<Response> {
         // the hold now names this checkout, so it keeps only the checkout this request uses (senior review on #604)
       if (hold) {
         // a bind that fails would leave the hold protecting nothing after a minute: the owner tries again instead
-        const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then(() => true, () => false);
+        const bound = await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).then((v) => v === true, () => false);
         if (!bound) return refuse("CHECKOUT_NOT_READY", 502);
       }
       const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
