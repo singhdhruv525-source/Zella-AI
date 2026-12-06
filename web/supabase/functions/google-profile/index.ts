@@ -9,13 +9,15 @@
 //   GET  ?code=...&state=...                      Google sends the person back; nothing is exchanged here: the code and
 //        state go on to the app (/app/reviews) in the address fragment, which never reaches a server
 //   POST { action: "finish", code, state }        the SAME person, signed in: asked again, the stored value used up once,
-//        the code exchanged (with the verifier), the scope checked, the refresh token saved in Vault by the database,
+//        the code exchanged (with the verifier), the scope checked, the refresh token saved in Vault by the database
+//        for that one sign-in (its stored value's hash; a sign-in a disconnect replaced is refused as link_expired),
 //        and the person's own Google accounts and locations listed with their own token and saved as the choices
 //   POST { action: "candidates", business_id }    the choices again (as the person), for a page reload within 30 minutes
 //   POST { action: "link", candidate_id }         the owner's pick (as the person); the database checks everything
 //   POST { action: "disconnect", business_id }    the two-step sign-in asked as the person, then the database disconnects
 //        and hands the token back once; it is revoked
-//        at Google and Google's answer recorded (a failure is audited and alerted, and said truthfully)
+//        at Google and Google's answer recorded (a failure is audited and alerted, and said truthfully; when even
+//        recording it fails twice, the answer says recorded: false and the failure is logged)
 // Thin adapter (ARC-3): authenticate, ask the database, call Google with a time limit, report, answer in short names.
 // Google's own error text, the keys and any token never leave it. verify_jwt is off (config.toml): Google's redirect
 // carries no Supabase sign-in; every POST is checked through Auth. It never reads reviews or posts replies.
@@ -136,7 +138,11 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
   const mayConnect = async (b: string): Promise<Response | null> => {
     const can = await asPerson("zella_google_profile_can_connect", { p_business_id: b });
     if (!can.ok) return failed(can.error);
-    return can.value === true ? null : failed("not_allowed");
+    if (can.value === true) return null;
+    // a no can be the two-step sign-in the owner set up and hasn't used yet: say so, so they know what to do
+    const twoStep = await asPerson("zella_mfa_satisfied", {});
+    if (!twoStep.ok) return failed(twoStep.error);
+    return failed(twoStep.value === true ? "not_allowed" : "two_step_required");
   };
 
   if (action === "start") {
@@ -172,7 +178,7 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
     const id = googleIdentity(t.body.id_token);
     if (!id) return json({ ok: false, error: "no_google_account" }, 400);
     const saved = await asServer("zella_google_profile_connection_save", { p_user_id: s.u, p_business_id: s.b, p_google_subject: id.subject,
-      p_google_email: id.email, p_scopes: t.body.scope, p_refresh_token: t.body.refresh_token });
+      p_google_email: id.email, p_scopes: t.body.scope, p_refresh_token: t.body.refresh_token, p_nonce_hash: await nonceHash(s.n) });
     if (!saved.ok) return failed(saved.error);
     const found = await listProfiles(t.body.access_token);
     if (found === null) return json({ ok: false, error: "google_list_unavailable", saved: true }, 502);
@@ -210,7 +216,14 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
   if (typeof tokenBack !== "string" || !tokenBack) return json({ ok: true, revoked: null }, 200);
   const rev = await google(GOOGLE.revoke, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: tokenBack }) });
   const ok = rev.status >= 200 && rev.status <= 299;
-  await asServer("zella_google_profile_revoke_result", { p_business_id: biz, p_ok: ok });
+  // the token is already gone from the database, so this is the only chance to record a failed revoke (its audit row
+  // and the team's alert): tried twice, then logged and said (recorded: false), never treated as done
+  let recorded = (await asServer("zella_google_profile_revoke_result", { p_business_id: biz, p_ok: ok })).ok;
+  if (!recorded) recorded = (await asServer("zella_google_profile_revoke_result", { p_business_id: biz, p_ok: ok })).ok;
+  if (!recorded) {
+    console.error("google-profile revoke result not recorded", JSON.stringify({ business_id: biz, revoked: ok }));
+    return json({ ok: true, revoked: ok, recorded: false }, 200);
+  }
   return json({ ok: true, revoked: ok }, 200);
 });
 
