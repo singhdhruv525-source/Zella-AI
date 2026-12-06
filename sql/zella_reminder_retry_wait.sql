@@ -1,7 +1,7 @@
--- Zella Voice: a reminder email refused for a rate limit (429) waits 30 minutes before its next try (owner decision
--- D-129, 5 Dec 2026: reminder emails match follow-up emails; ARC-4, AUT-5, VEN-4).
+-- Zella Voice: a reminder email or text refused for a rate limit (429) waits 30 minutes before its next try (owner
+-- decision D-129, 5 Dec 2026, extended to texts the same day: reminders match follow ups; ARC-4, AUT-5, VEN-4).
 --
--- WHY: the Email Sender worker finishes a failed reminder with the work envelope completion
+-- WHY: the Email Sender and SMS Sender workers finish a failed reminder with the work envelope completion
 -- zella_complete_reminder(p_reminder_id, p_business_id, p_claim_token, p_ok, p_error) (sql/zella_envelope_reminders.sql),
 -- which always waits 10 minutes before the next try. Follow-up emails already tell the database how long to wait
 -- (zella_complete_followup_task's p_retry_in_minutes: 30 after a 429). Reminders had no way to.
@@ -12,8 +12,9 @@
 --     the wait before the next try given in minutes (null means the usual 10; kept between 1 and 60). Server only.
 --   - the five argument envelope completion keeps its signature and grants and now calls the new one with 10, so every
 --     other caller behaves exactly as before. The rule lives once, in the six argument version (ARC-7).
---   The Email Sender worker (n8n/src/email-after-send.js) sends p_retry_in_minutes: 30 only after a 429, together with
---   the envelope the Finish step adds; every other request is unchanged.
+--   The Email Sender and SMS Sender workers (n8n/src/email-after-send.js, n8n/src/sms-after-send.js) send
+--   p_retry_in_minutes: 30 only after a 429, together with the envelope the Finish step adds; every other request is
+--   unchanged.
 --
 -- DEPENDS ON: sql/zella_envelope_reminders.sql applied first (its five argument completion, md5 2e2ebb809de474f6d3a08eb94311081d).
 -- VERSION GUARD (DB-3): the five argument completion must be that version or this file's, and the six argument one
@@ -24,7 +25,7 @@
 -- TESTS: tests/reminder_retry_wait/run.sh (isolated local test database only).
 -- ROLLBACK (DB-4, NN-10): sql/rollback/zella_reminder_retry_wait_rollback.sql restores the envelope's five argument
 -- version exactly and drops the new one. No rows change either way.
--- DEPLOY ORDER: after sql/zella_envelope_reminders.sql, and before the Email Sender workflow that sends
+-- DEPLOY ORDER: after sql/zella_envelope_reminders.sql, and before the Email Sender and SMS Sender workflows that send
 -- p_retry_in_minutes. Needs the owner's approval before it is applied (NN-4).
 begin;
 do $$ begin
