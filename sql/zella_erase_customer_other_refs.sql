@@ -5,7 +5,8 @@
 -- records: an approval they gave, a relationship naming them, a consent they gave, and an appointment, charge or plan
 -- linked to their record. The other customer's own data must stay.
 -- WHAT (zella_erase_customer_records, last, in the erasing business only):
---   - record_approvals.approver_customer_id = the customer: set to null. The approval itself stays.
+--   - record_approvals given by the customer, directly (approver_customer_id) or through a relationship naming them
+--     (approver_relationship_id): both references set to null. The approval itself stays (found by review).
 --   - appointments.record_id and record_suggested_id, customer_charges.record_id, recurring_plans.record_id of another
 --     customer, pointing at one of the erased customer's records: set to null. Amounts, times and titles stay.
 --   - customer_relationships naming the customer as related_customer_id (NOT NULL, so it can't be emptied): revoked
@@ -14,8 +15,8 @@
 --   - customer_consents.given_by_customer_id (NOT NULL) is kept (owner decision, 5 Dec 2026): the consent stays valid for
 --     the other customer and points at the erased, empty customer row, which holds no personal data; revoking another
 --     customer's consent would harm that customer.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 5abcb8f485460cf3b5e5f069ba494750
--- (-> 31c6aa8066d5192a34467b1429d6d097) or this file's; otherwise VERSION_MISMATCH and nothing changes.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 3's version 8e40f6ad219c38b95b8e9fe1f0adb072
+-- (-> beb63cb450dee39f68278a700bd619bc) or this file's; otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_unkeyed_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
 -- WHO CAN DO WHAT AFTER: unchanged.
@@ -37,12 +38,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '31c6aa8066d5192a34467b1429d6d097') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '31c6aa8066d5192a34467b1429d6d097')) k where k.value = v)) then
+  if not (jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'beb63cb450dee39f68278a700bd619bc') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'beb63cb450dee39f68278a700bd619bc')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '31c6aa8066d5192a34467b1429d6d097') ? v then
+  if jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'beb63cb450dee39f68278a700bd619bc') ? v then
     if (length(d) - length(replace(d, $o$
 end
 $function$$o$, ''))) / length($o$
@@ -55,7 +56,12 @@ $function$$o$, $n$
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
   -- points at the erased, empty customer row); a consent this customer gave for someone else is left as it is (see
   -- docs/admin/DEPLOY_ORDER.md).
-  update public.record_approvals set approver_customer_id = null where business_id = p_business_id and approver_customer_id = p_customer_id;
+  -- an approval the customer gave, directly or through a relationship naming them: both references end
+  update public.record_approvals set approver_customer_id = null, approver_relationship_id = null
+   where business_id = p_business_id
+     and (approver_customer_id = p_customer_id
+          or approver_relationship_id in (select r.id from public.customer_relationships r
+                                           where r.business_id = p_business_id and r.related_customer_id = p_customer_id));
   update public.appointments set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.appointments set record_suggested_id = null
@@ -69,9 +75,9 @@ $function$$o$, $n$
    where business_id = p_business_id and related_customer_id = p_customer_id and customer_id is distinct from p_customer_id;
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '31c6aa8066d5192a34467b1429d6d097') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'beb63cb450dee39f68278a700bd619bc') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '31c6aa8066d5192a34467b1429d6d097') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'beb63cb450dee39f68278a700bd619bc') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 commit;

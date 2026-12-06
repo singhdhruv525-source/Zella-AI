@@ -6,18 +6,23 @@
 -- WHAT (zella_erase_customer_records, first, in the erasing business only): a row is touched only when it carries one of
 -- the customer's ids (the customer, their calls, conversations, appointments, records, callbacks, charges, messages,
 -- requests, tasks and the like); a row with no such id is never guessed at (listed in docs/admin/DEPLOY_ORDER.md).
---   - staff_notifications (by entity_id): title '[removed]', body cleared; an alert not yet sent is skipped.
---   - notifications (by an id in metadata or action_url): title '[removed]', message cleared, metadata redacted.
---   - automation_events (by an id key in the payload): payload redacted; an event not yet processed is rejected; and the
+--   - staff_notifications (by entity_id): title '[removed]', body cleared; an alert not yet sent is skipped. The staff
+--     texts zella_claim_staff_sms copied from those alerts (sms_messages, no customer id, dedupe key
+--     'staffsms:<alert id>:...'): text '[removed]', a queued one blocked.
+--   - notifications (by an id at any depth of metadata, or in action_url): title '[removed]', message cleared, metadata
+--     redacted. Metadata that is not an object is read without error.
+--   - automation_events (by an id key at any depth of the payload): payload redacted; an event not yet processed is rejected; and the
 --     workflow_executions those events started: steps redacted, error_message cleared.
 --   - meta_events (by the customer's Meta sender id, read from meta_contacts before #686's erasure replaces it):
 --     payload redacted; a pending one is ignored.
 --   - usage_processing_issues (by call_id): detail redacted, last_error cleared.
---   - audit_logs (by entity_id): user_id, action, entity, created_at kept; old_data and new_data redacted.
+--   - audit_logs (by entity_id): user_id, action, entity, created_at kept; old_data and new_data redacted; ip_address
+--     and user_agent cleared (on a customer link action they are the customer's own).
 --   Redacted means zella_erase_redact_json, a new server internal function (no grants): the same JSON shape and keys,
---   keeping ids, times, statuses and kinds; every other value becomes '[removed]', including a sender's or recipient's id.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version 369ffeb0a72ebe6216a1118c2a4fb1a1
--- (-> 5abcb8f485460cf3b5e5f069ba494750) or this file's; zella_erase_redact_json absent or this file's (3b6446d42ed6bf3a7f6574a225824322).
+--   keeping ids, times, statuses and kinds; every other value (text, number, true/false) becomes '[removed]', including
+--   a sender's or recipient's id.
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version aaf1742af60473a1890c423ce71e1cb8
+-- (-> 8e40f6ad219c38b95b8e9fe1f0adb072) or this file's; zella_erase_redact_json absent or this file's (5c7454fd4d2e1b22a050accf1dcd4e9d).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -37,7 +42,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 -- the JSON redaction helper: absent or exactly this file's version (no grants)
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '3b6446d42ed6bf3a7f6574a225824322' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5c7454fd4d2e1b22a050accf1dcd4e9d' then
     raise exception 'VERSION_MISMATCH: public.zella_erase_redact_json(jsonb) exists with another definition';
   end if;
 end $zdo$;
@@ -48,7 +53,7 @@ create or replace function public.zella_erase_redact_json(p jsonb)
  set search_path to ''
 as $function$
   -- D-139 follow up 3: a JSON value with the same shape and keys, keeping only ids, times, statuses and kinds; every
-  -- other value becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's or recipient's id is
+  -- other value (text, number or true/false) becomes '[removed]' (DB-13 style: which field, not what was in it). A sender's or recipient's id is
   -- removed too, since it identifies the person. Used only by zella_erase_customer_records; no grants.
   select case jsonb_typeof(p)
     when 'object' then coalesce((select jsonb_object_agg(e.key,
@@ -58,6 +63,7 @@ as $function$
     when 'array' then coalesce((select jsonb_agg(public.zella_erase_redact_json(x.v) order by x.n) from jsonb_array_elements(p) with ordinality x(v, n)), '[]'::jsonb)
     when 'string' then to_jsonb('[removed]'::text)
     when 'number' then to_jsonb('[removed]'::text)
+    when 'boolean' then to_jsonb('[removed]'::text)
     else p
   end
 $function$;
@@ -69,12 +75,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('369ffeb0a72ebe6216a1118c2a4fb1a1', '5abcb8f485460cf3b5e5f069ba494750') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('369ffeb0a72ebe6216a1118c2a4fb1a1', '5abcb8f485460cf3b5e5f069ba494750')) k where k.value = v)) then
+  if not (jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('369ffeb0a72ebe6216a1118c2a4fb1a1', '5abcb8f485460cf3b5e5f069ba494750') ? v then
+  if jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v then
     if (length(d) - length(replace(d, $o$  -- the customer's own rows
 $o$, ''))) / length($o$  -- the customer's own rows
 $o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
@@ -102,17 +108,29 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
       || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
     select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
     -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
-    update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
-           delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
-           sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
-     where business_id = p_business_id and entity_id::text = any (v_all);
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id::text = any (v_all)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       and (exists (select 1 from jsonb_each_text(n.metadata) e where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
-     where e.business_id = p_business_id and exists (select 1 from jsonb_each_text(e.payload) k where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status = 'received' then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -124,15 +142,17 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
     update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
      where call_id = any (v_calls) and business_id = p_business_id;
     -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
-    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
      where business_id = p_business_id and entity_id::text = any (v_all);
   end;
 
   -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('369ffeb0a72ebe6216a1118c2a4fb1a1', '5abcb8f485460cf3b5e5f069ba494750') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('369ffeb0a72ebe6216a1118c2a4fb1a1', '5abcb8f485460cf3b5e5f069ba494750') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 commit;

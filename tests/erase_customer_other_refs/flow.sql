@@ -9,7 +9,7 @@ do $$
 declare
   owner_id constant uuid := gen_random_uuid(); staff_id constant uuid := gen_random_uuid();
   biz uuid; other_biz uuid; target uuid; child uuid; neighbour uuid; elsewhere uuid; elsewhere_child uuid;
-  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; appt uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
+  t_rec uuid; c_rec uuid; o_rec uuid; rel uuid; cons uuid; appr uuid; rel_appr uuid; appt uuid; chg uuid; plan uuid; o_rel uuid; o_appr uuid;
   child_before jsonb; other_rows jsonb; cons_before jsonb;
 begin
   insert into public.businesses (name, industry_id, is_active) select 'Other refs test', id, true from public.industries limit 1 returning id into biz;
@@ -33,6 +33,9 @@ begin
     values (biz, child, 'treatment', 'granted', target, now(), 'Signed form') returning id into cons;
   insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, method, decided_at)
     values (biz, c_rec, 'estimate', 'Brake work', 'approved', target, 'phone', now()) returning id into appr;
+  -- an approval the target gave through that relationship (both references set)
+  insert into public.record_approvals (business_id, record_id, kind, title, status, approver_customer_id, approver_relationship_id, method, decided_at)
+    values (biz, c_rec, 'estimate', 'Tyre work', 'approved', target, rel, 'phone', now()) returning id into rel_appr;
   set local session_replication_role = replica;   -- an older link: the child's appointment, charge and plan on the target's car
   insert into public.appointments (business_id, customer_id, title, start_time, end_time, record_id, record_suggested_id)
     values (biz, child, 'Child visit', now() + interval '2 days', now() + interval '2 days' + interval '1 hour', t_rec, t_rec) returning id into appt;
@@ -66,6 +69,12 @@ begin
   if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
 
   if (select approver_customer_id from public.record_approvals where id = appr) is not null then raise exception 'TEST_FAIL: the approval still names the erased customer'; end if;
+  if exists (select 1 from public.record_approvals where id = rel_appr and (approver_customer_id is not null or approver_relationship_id is not null)) then
+    raise exception 'TEST_FAIL: the approval given through a relationship still points to the erased customer';
+  end if;
+  if not exists (select 1 from public.record_approvals where id = rel_appr and status = 'approved' and title = 'Tyre work' and method = 'phone') then
+    raise exception 'TEST_FAIL: the approval given through a relationship changed';
+  end if;
   if not exists (select 1 from public.record_approvals where id = appr and status = 'approved' and title = 'Brake work' and method = 'phone') then
     raise exception 'TEST_FAIL: the child''s approval itself changed';
   end if;

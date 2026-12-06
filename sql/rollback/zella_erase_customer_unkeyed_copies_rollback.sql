@@ -12,7 +12,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $zdo$ begin
   if to_regprocedure('public.zella_erase_redact_json(jsonb)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '3b6446d42ed6bf3a7f6574a225824322' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_erase_redact_json(jsonb)'))) <> '5c7454fd4d2e1b22a050accf1dcd4e9d' then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_redact_json(jsonb) changed';
   end if;
 end $zdo$;
@@ -22,12 +22,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '369ffeb0a72ebe6216a1118c2a4fb1a1') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '369ffeb0a72ebe6216a1118c2a4fb1a1')) k where k.value = v)) then
+  if not (jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'aaf1742af60473a1890c423ce71e1cb8') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'aaf1742af60473a1890c423ce71e1cb8')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '369ffeb0a72ebe6216a1118c2a4fb1a1') ? v then
+  if jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'aaf1742af60473a1890c423ce71e1cb8') ? v then
     if (length(d) - length(replace(d, $o$  -- copies in tables with no customer key (D-139 follow up 3), done first, while the customer's Meta ids still exist:
   -- only rows that carry one of the customer's ids are touched; a row with no such id is never guessed at
   declare
@@ -51,17 +51,29 @@ begin
       || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
     select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
     -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
-    update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
-           delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
-           sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
-     where business_id = p_business_id and entity_id::text = any (v_all);
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id::text = any (v_all)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       and (exists (select 1 from jsonb_each_text(n.metadata) e where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
-     where e.business_id = p_business_id and exists (select 1 from jsonb_each_text(e.payload) k where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status = 'received' then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -73,7 +85,9 @@ begin
     update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
      where call_id = any (v_calls) and business_id = p_business_id;
     -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
-    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
      where business_id = p_business_id and entity_id::text = any (v_all);
   end;
 
@@ -101,17 +115,29 @@ $o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow 
       || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
     select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
     -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
-    update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
-           delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
-           sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
-     where business_id = p_business_id and entity_id::text = any (v_all);
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id::text = any (v_all)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       and (exists (select 1 from jsonb_each_text(n.metadata) e where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
-     where e.business_id = p_business_id and exists (select 1 from jsonb_each_text(e.payload) k where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status = 'received' then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -123,7 +149,9 @@ $o$, ''))) / length($o$  -- copies in tables with no customer key (D-139 follow 
     update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
      where call_id = any (v_calls) and business_id = p_business_id;
     -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
-    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
      where business_id = p_business_id and entity_id::text = any (v_all);
   end;
 
@@ -152,17 +180,29 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
       || array(select id::text from public.customer_relationships where customer_id = p_customer_id and business_id = p_business_id);
     select coalesce(array_agg(external_id), '{}') into v_psids from public.meta_contacts where customer_id = p_customer_id and business_id = p_business_id;
     -- staff alerts and the older notifications: words removed; an alert not yet sent is skipped
-    update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
-           delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
-           sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
-     where business_id = p_business_id and entity_id::text = any (v_all);
+    -- and the staff texts zella_claim_staff_sms copied from them (sms_messages with no customer id, tied by their
+    -- dedupe key 'staffsms:<alert id>:<member>'): words removed, a text still queued is blocked
+    with alerts as (
+      update public.staff_notifications set title = '[removed]', body = null, delivery_error = null,
+             delivery_status = case when delivery_status = 'pending' then 'skipped' else delivery_status end,
+             sms_status = case when sms_status = 'pending' then 'skipped' else sms_status end
+       where business_id = p_business_id and entity_id::text = any (v_all)
+      returning id)
+    update public.sms_messages s set message_body = '[removed]', status = case when s.status = 'queued' then 'blocked' else s.status end
+      from alerts
+     where s.business_id = p_business_id and s.customer_id is null and s.metadata ->> 'staff_alert' = 'true'
+       and s.metadata ->> 'dedupe_key' like 'staffsms:' || alerts.id::text || ':%';
     update public.notifications n set title = '[removed]', message = null, metadata = public.zella_erase_redact_json(n.metadata)
      where n.business_id = p_business_id
-       and (exists (select 1 from jsonb_each_text(n.metadata) e where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
+       -- an id at any depth; metadata that is not an object (a list, a plain value) is read without error
+       and (exists (select 1 from jsonb_path_query(n.metadata, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) e
+                     where e.key ~ '(^id$|_id$)' and e.value = any (v_all))
             or exists (select 1 from unnest(v_all) x where n.action_url like '%' || x || '%'));
     -- events and the workflow runs they started: values removed; an event not yet processed is rejected
     select coalesce(array_agg(e.id), '{}') into v_events from public.automation_events e
-     where e.business_id = p_business_id and exists (select 1 from jsonb_each_text(e.payload) k where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
+     where e.business_id = p_business_id
+       and exists (select 1 from jsonb_path_query(e.payload, 'strict $.** ? (@.type() == "object")') o, jsonb_each_text(o) k
+                    where k.key ~ '(^id$|_id$)' and k.value = any (v_all));
     update public.automation_events set payload = public.zella_erase_redact_json(payload), error_message = null,
            status = case when status = 'received' then 'rejected' else status end
      where id = any (v_events) and business_id = p_business_id;
@@ -174,16 +214,18 @@ $o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_reco
     update public.usage_processing_issues set detail = public.zella_erase_redact_json(detail), last_error = null
      where call_id = any (v_calls) and business_id = p_business_id;
     -- audit records about the customer's rows: who did what and when stay; each value becomes '[removed]' (DB-13)
-    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data)
+    -- (the address and browser go too: on a customer link action they are the customer's own)
+    update public.audit_logs set old_data = public.zella_erase_redact_json(old_data), new_data = public.zella_erase_redact_json(new_data),
+           ip_address = null, user_agent = null
      where business_id = p_business_id and entity_id::text = any (v_all);
   end;
 
   -- the customer's own rows
 $o$, $n$  -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '369ffeb0a72ebe6216a1118c2a4fb1a1') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'aaf1742af60473a1890c423ce71e1cb8') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('5abcb8f485460cf3b5e5f069ba494750', '369ffeb0a72ebe6216a1118c2a4fb1a1') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('8e40f6ad219c38b95b8e9fe1f0adb072', 'aaf1742af60473a1890c423ce71e1cb8') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 set local client_min_messages = warning;

@@ -1,7 +1,7 @@
 -- Zella Voice: undoes sql/zella_erase_customer_everything.sql (D-139) exactly. zella_erase_customer goes back to the
--- PR #684 version that file patched, with its owner and grants (CREATE OR REPLACE keeps both), and
--- zella_erase_customer_records is dropped. No row changes; customers erased in between stay erased. Refuses
--- (ROLLBACK_DRIFT) if either function changed since; safe to run twice. Runs at read committed only and takes the
+-- PR #684 version that file patched and zella_fulfil_data_rights_request to production's version, with their owners
+-- and grants (CREATE OR REPLACE keeps both), and zella_erase_customer_records is dropped. No row changes; customers
+-- erased in between stay erased. Refuses (ROLLBACK_DRIFT) if any of them changed since; safe to run twice. Runs at read committed only and takes the
 -- schema change lock first. Run it before sql/rollback/zella_erase_customer_lost_reason_rollback.sql, with the owner's
 -- approval (NN-4, NN-10). Rules: DB-4, NN-10.
 begin;
@@ -30,7 +30,7 @@ declare
 begin
   if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer(uuid,uuid) is missing'; end if;
   d := pg_get_functiondef(f); v := md5(d);
-  if h is not null and md5(pg_get_functiondef(h)) <> 'b083380f8c395fb6af957e9adec28a81' then
+  if h is not null and md5(pg_get_functiondef(h)) <> '76f117f5b404341d4e47383b8dcab442' then
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_erase_customer_records(uuid,uuid) definition';
   end if;
   if exists (select 1 from jsonb_each_text(known) k where k.value = v) then
@@ -42,6 +42,23 @@ begin
   else
     raise exception 'ROLLBACK_DRIFT: unexpected public.zella_erase_customer(uuid,uuid) definition';
   end if;
+end $$;
+-- zella_fulfil_data_rights_request back to production's version
+do $$
+declare
+  f constant regprocedure := to_regprocedure('public.zella_fulfil_data_rights_request(uuid,text)');
+  old_text constant text := $o$note = case when r.kind = 'erase' then null else coalesce(left(p_note, 1000), note) end where id = r.id;$o$;
+  new_text constant text := $n$note = coalesce(left(p_note, 1000), note) where id = r.id;$n$;
+  known constant jsonb := jsonb_build_object('1c641c8d8181871e4cbf6755f1c378c0', 'ba75daeee40c586aa63d36f6a0ed57a6');
+  d text; v text;
+begin
+  if f is null then raise exception 'ROLLBACK_DRIFT: public.zella_fulfil_data_rights_request(uuid,text) is missing'; end if;
+  d := pg_get_functiondef(f); v := md5(d);
+  if exists (select 1 from jsonb_each_text(known) k where k.value = v) then return; end if;   -- already restored
+  if not known ? v then raise exception 'ROLLBACK_DRIFT: unexpected public.zella_fulfil_data_rights_request(uuid,text) definition'; end if;
+  d := replace(d, old_text, new_text);
+  if md5(d) <> known ->> v then raise exception 'ROLLBACK_DRIFT: unexpected restored zella_fulfil_data_rights_request definition'; end if;
+  execute d;
 end $$;
 set local client_min_messages = warning;
 drop function if exists public.zella_erase_customer_records(uuid, uuid);
