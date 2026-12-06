@@ -1093,8 +1093,8 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
    right after step 2, and after a backup of the rows it touches (the read-only query in the file's header).
    Apply `sql/zella_callback_customer_backfill.sql` (read committed; the schema change lock; it holds callback writes
-   while it marks). It marks `contact_unverified` on live callbacks with no customer whose call's caller ID differs
-   from their number (made before the fix from a number the caller only said), and records each one in
+   while it marks). It marks `contact_unverified` on live callbacks with no customer whose number isn't their own call's
+   caller ID (a number the caller only said, no call, or another business's call; made before the fix), and records each one in
    `zella_callback_unverified_backfill`. Nothing else changes. Verify: `select count(*) from
    public.zella_callback_unverified_backfill;` equals the backup's row count. Rollback: run
    `sql/rollback/zella_callback_customer_backfill_rollback.sql` before step 3's rollback (that one refuses while the
