@@ -340,10 +340,15 @@ async function findReceptionist(admin: SupabaseClient, businessId: string) {
   return { agent, config };
 }
 
-// D-228: the fallback number calls are routed to, by the receptionist's saved rules (the number Finish setup checks), or
-// null: missing, not E.164, or the business line that forwards to Zella Voice. The database checks it again.
+// D-228: the fallback number calls are routed to, or null: missing, not E.164, the business line that forwards to
+// Zella Voice, or an active Zella Voice number. The database's own rule (zella_fallback_number) decides; only before
+// sql/zella_fallback_number_required.sql is applied are the receptionist's saved rules checked here alone.
 export const FALLBACK_REQUIRED = "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.";
 async function savedFallbackNumber(admin: SupabaseClient, business: { id: string; setup_data?: unknown }) {
+  const { data, error } = await admin.rpc("zella_fallback_number", { p_business: business.id });
+  if (!error) return typeof data === "string" && data ? data : null;
+  const notInstalled = (error as { code?: string }).code === "PGRST202" || /Could not find the function|does not exist/.test(String(error.message ?? ""));
+  if (!notInstalled) throw error;
   const { config } = await findReceptionist(admin, business.id);
   const n = toE164(obj(config?.escalation_rules).fallback_number);
   const forwardFrom = obj(obj(obj(business.setup_data).integrations).phone).forward_from;

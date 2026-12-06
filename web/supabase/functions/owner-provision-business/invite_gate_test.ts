@@ -16,7 +16,7 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string } = {}) {
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string; dbFallback?: string | null | "missing" } = {}) {
   let asked = 0;
   const log: string[] = [];
   const query = (table: string) => {
@@ -50,6 +50,11 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boo
       log.push(`rpc:${name}`);
       if (name === "zella_invite_email_gate") { asked++; return Promise.resolve({ data: { live: rows.gates?.[asked - 1] ?? false }, error: null }); }
       if (name === "zella_platform_is_approver") return Promise.resolve({ data: args.p_user === OWNER, error: null });
+      // the database's own rule for the fallback number (sql/zella_fallback_number_required.sql); "missing": not applied
+      if (name === "zella_fallback_number") {
+        if (rows.dbFallback === "missing") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.zella_fallback_number" } });
+        return Promise.resolve({ data: rows.dbFallback === undefined ? (rows.fallback ?? null) : rows.dbFallback, error: null });
+      }
       if (name === "zella_admin_access_set") return Promise.resolve({ data: { reason: null }, error: null });
       return Promise.resolve({ data: true, error: null });
     },
@@ -149,4 +154,32 @@ Deno.test("D-228: Resend invitation without a valid fallback number: refused bef
   const resend = src.slice(src.indexOf("async function invitationResend"), src.indexOf("const invited = { user: { id: sent.userId } }"));
   const check = resend.indexOf("savedFallbackNumber(");
   assert(check > 0 && check < resend.indexOf("const lease =") && check < resend.indexOf("sendOwnerEmail("), "before the claim and the email");
+});
+
+// CodeAnt P1 on #681 (6 Dec 2026): Resend asks the database's rule, which also refuses a number that is an active Zella
+// Voice number; only when that file isn't applied yet does it use the saved rules alone.
+Deno.test("D-228: Resend refuses a fallback number the database doesn't accept (a Zella Voice number), before any email", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} },
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: null },
+    gates: [true, true], fallback: "+15550103000", dbFallback: null,
+  });
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assert(err instanceof Error, "refused");
+  assertEquals((err as { status?: number }).status, 409);
+  assert(log.includes("rpc:zella_fallback_number"), log.join(", "));
+  assertEquals(log.filter((l) => l.startsWith("email:") || l.startsWith("update:") || l.startsWith("insert:")), []);
+});
+
+Deno.test("D-228: before the fallback file is applied, Resend checks the saved rules alone", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} },
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: null },
+    gates: [true, true], dbFallback: "missing",
+  });
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assertEquals((err as { status?: number })?.status, 409);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
 });

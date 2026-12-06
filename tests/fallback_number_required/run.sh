@@ -138,6 +138,14 @@ setfb "$GX" '"+15125550993"' > /dev/null
 [ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GA'; update public.ai_agents set is_default = true where id = '$GX'; commit;")" = "" ] \
   && [ "$(q "select is_default from public.ai_agents where id = '$GX'")" = t ] && ok "switching the default to one with a valid number is allowed" || bad "switch ok"
 [ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GX'; update public.ai_agents set is_default = true where id = '$GA'; commit;")" = "" ] && ok "and back" || bad "switch back"
+# switching the default to a receptionist whose number another session is registering as a Zella Voice number: the
+# switch waits on that number's lock at commit and is refused (CodeAnt P2 on #681, 6 Dec 2026)
+"${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550993', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+sleep 0.7
+[ "$(qe "begin; update public.ai_agents set is_default = false where id = '$GA'; update public.ai_agents set is_default = true where id = '$GX'; commit;")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(q "select is_default from public.ai_agents where id = '$GA'")" = t ] && ok "switching the default while its number is being registered as a Zella Voice number waits and is refused" || bad "race default switch"
+wait $bgp
+q "delete from public.business_phone_numbers where e164 = '+15125550993'" > /dev/null
 N=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Two', 'started') returning id" | head -1)
 GN=$(agent "$N" true '{}' | head -1)
 [ "$(qe "update public.ai_agents set is_default = false where id = '$GN'")" = "" ] && ok "a business in setup isn't checked" || bad "setup switch"

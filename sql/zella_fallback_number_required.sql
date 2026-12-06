@@ -28,6 +28,8 @@
 -- number today keeps working and its other settings still save; there is no constraint that would fail on it.
 -- DEPLOY_ORDER has the read only query that lists those businesses, run before the apply (with the owner's approval) so
 -- each gets a number.
+-- A business can't be inserted live: its receptionist (and so its number) is added after the business row, so a live
+-- business is created in setup and then switched to live, which is checked (CodeAnt on #681).
 --   zella_fallback_number(business, value)   the business's valid fallback number, or null (server only)
 --   zella_fallback_number_guard()            trigger function for the five checks (five triggers)
 -- Who can do what after it: no grant changes; both functions are server only (SEC-7).
@@ -47,7 +49,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "35d203b9c6bc46888a8cf55e2d382425"
+    "public.zella_fallback_number_guard()": "58ca36ff05436955c9c2c9f3588f60c2"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -125,9 +127,17 @@ begin
     if coalesce(old.is_default, false) or coalesce(new.is_default, false) then
       for v_business in select distinct b from unnest(array[old.business_id, new.business_id]) b where b is not null order by 1 loop
         perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || v_business, 0));
-        if exists (select 1 from public.businesses x where x.id = v_business and x.onboarding_status = 'active')
-           and public.zella_fallback_number(v_business) is null then
-          raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s default receptionist must have a valid fallback number.';
+        if exists (select 1 from public.businesses x where x.id = v_business and x.onboarding_status = 'active') then
+          -- the new default's number is locked and read again, so a Zella Voice number being registered with it
+          -- meanwhile is waited for and seen (CodeAnt on #681)
+          v_number := public.zella_fallback_number(v_business);
+          if v_number is not null then
+            perform pg_advisory_xact_lock(hashtextextended('zella_fallback_number:' || v_number, 0));
+            v_number := public.zella_fallback_number(v_business);
+          end if;
+          if v_number is null then
+            raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'A live business''s default receptionist must have a valid fallback number.';
+          end if;
         end if;
       end loop;
     end if;
