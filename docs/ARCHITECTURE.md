@@ -375,9 +375,10 @@ Every access is checked **in the database**, against the business that owns the 
 
 ```mermaid
 flowchart TB
-  req(["RPC or read from the app,<br/>an edge function or a worker"]) --> fn
+  req(["RPC from the app,<br/>an edge function or a worker"]) --> fn
+  read(["Direct read from the app<br/>(no function involved)"]) --> rls
   subgraph DB["Postgres: the rules engine and the data"]
-    fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business"]
+    fn["SECURITY DEFINER function:<br/>pinned search_path, first statement<br/>authorizes the caller against the row's business<br/>(it runs as the owner, so row security<br/>does not do this check for it)"]
     rls["Row security on every table:<br/>membership policy on tenant tables,<br/>two step sign in policy zella_mfa_required<br/>(most tables; the 60-table gap fix is built, not applied)"]
     fk["Composite foreign keys (business_id, id)<br/>required on every link (TEN-5);<br/>today most links are single-column keys"]
     trg["Guard triggers as a backstop:<br/>refuse with a stable code,<br/>for example TENANT_MISMATCH"]
@@ -385,7 +386,7 @@ flowchart TB
     plat[("Platform owned tables:<br/>no business_id, platform writes only")]
     mix[("Mixed tables:<br/>scope column with a check constraint")]
   end
-  fn --> rls
+  fn -- "after its own check" --> tbl
   rls --> tbl
   rls --> plat
   rls --> mix
@@ -978,7 +979,7 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
   ins["New row in one of the<br/>eight queue tables"] -. "zella_kick_dispatch trigger:<br/>built, not applied, created off" .-> kick["At most one kick<br/>every 2 seconds"]
-  job["zella_dispatch scheduled job,<br/>once a minute (safety net)"] --> disp
+  job["zella_dispatch scheduled job,<br/>once a minute (safety net):<br/>switched off in production"] -. "only once the owner switches it on" .-> disp
   kick --> disp["zella_dispatch_n8n()"]
   disp --> sw{"Master switch<br/>n8n_dispatch_enabled on?"}
   sw -- no --> idle(["No wake up"])
@@ -2745,13 +2746,15 @@ owner and the partner only (O3).
 
 ```mermaid
 flowchart TD
-  m(["Minutes reach 100%"]) --> ch{"The owner's choice (D-44)"}
-  ch -- stop --> fb["New calls go to the fallback number"]
-  fb --> fin["A call already in progress is never cut (BIL-5);<br/>its minutes after the stop are not charged"]
-  ch -- "auto reload" --> cap{"Within the monthly spend cap?"}
+  thr(["Owner chose auto reload (D-44): minutes left<br/>fall to the owner's threshold (REQ-BIL-23)"]) --> cap{"Within the monthly<br/>spending limit?"}
   cap -- yes --> pack["The chosen pack is bought,<br/>charged and receipted<br/>(only once payments are switched on)"]
   cap -- no --> fb
-  ch -- "pay as you go" --> pg["The AI keeps answering; each minute is billed<br/>at the business's rate at the end of the cycle,<br/>within the monthly spending limit"]
+  m(["Owner chose stop or pay as you go (D-44):<br/>minutes reach 100%"]) --> ch{"Which?"}
+  ch -- stop --> fb["New calls go to the fallback number"]
+  fb --> fin["A call already in progress is never cut (BIL-5);<br/>its minutes after the stop are not charged"]
+  ch -- "pay as you go" --> pg{"Within the monthly<br/>spending limit?"}
+  pg -- yes --> pay["The AI keeps answering; each minute is billed<br/>at the business's rate at the end of the cycle"]
+  pg -- no --> fb
 ```
 
 | ID | Requirement |
