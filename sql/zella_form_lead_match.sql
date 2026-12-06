@@ -151,7 +151,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'a5ef7175aabfdec6f73c8f3e2e443712')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'f38e021c068ba57268e80fa7274b49f2')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd2f6a9ff37a443440cb27f6452ad2e16')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -203,7 +203,8 @@ begin
   -- a lead of its own; the insert below claims the key, and a concurrent one waits for it and reuses that lead
   v_key := coalesce(v_digits, '') || '|' || coalesce(v_email, '');
   update public.customers set metadata = metadata #- '{form_lead,key}'
-   where business_id = p_business_id and metadata -> 'form_lead' ->> 'key' = v_key and created_at <= now() - interval '10 minutes';
+   where business_id = p_business_id and (metadata -> 'form_lead') ? 'key' and (metadata -> 'form_lead') ->> 'key' = v_key   -- the key index
+     and created_at <= now() - interval '10 minutes';
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
@@ -226,7 +227,8 @@ begin
   if v_new is null then   -- another submission with the same details holds the key: its lead, as a duplicate
     -- (if staff since merged that lead into a customer, the customer it became)
     select coalesce((select m.id from public.customers m where m.id = (c.metadata ->> 'merged_into')::uuid and m.business_id = p_business_id), c.id)
-      into v_new from public.customers c where c.business_id = p_business_id and c.metadata -> 'form_lead' ->> 'key' = v_key;
+      into v_new from public.customers c
+     where c.business_id = p_business_id and (c.metadata -> 'form_lead') ? 'key' and (c.metadata -> 'form_lead') ->> 'key' = v_key;
     return jsonb_build_object('customer_id', v_new, 'duplicate', true);
   end if;
   -- held: no review (the record that asked not to be contacted is archived), a task for staff
