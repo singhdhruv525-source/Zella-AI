@@ -543,6 +543,30 @@ Rollback, newest first:
    is not applied, skip this step.
 3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.
 
+## Customer erasure completes (qualification answers; branch `claude/fix-erase-customer-qualification`, 5 Dec 2026)
+
+Built, not applied. On production `zella_erase_customer` sets `customers.qualification` (NOT NULL) to null, so every
+customer erasure, and every erasure request, fails with a not-null violation and changes nothing (PRV-5).
+`sql/zella_erase_customer_qualification.sql` sets the column's default `'{}'` instead. The owner approves applying it
+(`NN-4`), with a backup of the function's definition before and its md5 after (the header names it).
+
+1. Before applying, two read only checks on production, each needing the owner's approval. **Waiting for the owner;
+   not done yet (5 Dec 2026).**
+   - The nullability of `customers.qualification`: `select is_nullable from information_schema.columns where
+     table_schema = 'public' and table_name = 'customers' and column_name = 'qualification'` (`NO` expected).
+   - Erasure requests that failed and still wait: `select count(*), min(created_at) from public.data_rights_requests
+     where kind = 'erase' and status = 'open'`. A failed erasure rolls back, so it stays `open`; the owner retries
+     them once the file is applied.
+2. If `sql/zella_erase_customer_resolution_note.sql` (#215), `sql/zella_erased_notes_cleanup.sql` (#231) or
+   `sql/zella_customer_erasure_hold.sql` (#223) ship in the same deploy, apply them first, in the order of the section
+   above. Their guards accept only the versions without this fix and refuse (`VERSION_MISMATCH`, nothing changes) after it.
+3. `sql/zella_erase_customer_qualification.sql`, at read committed. It accepts production's version and each of
+   those versions.
+
+Rollback: `sql/rollback/zella_erase_customer_qualification_rollback.sql` first, before any rollback of #223, #215 or
+`sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
+between stay erased.
+
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
