@@ -18,15 +18,23 @@
 --      locks) that the release would free, oldest first, at most the batch (1 to 200, default 50);
 --      older ones that keep their hold never fill the batch. The billing worker runs it
 --      each time (web/supabase/functions/_shared/billingWorker.ts), so the database-scheduled worker job does it (ARC-5).
+--   3. Request holds (CodeAnt P2 on #604): the start hands the same preparing checkout to concurrent requests of a
+--      business, so billing-api takes zella_billing_checkout_hold(business) before each start (a random token; only its
+--      sha256 is kept in billing_checkout_holds, for 15 minutes) and zella_billing_checkout_unhold(token) when the
+--      request ends. The release (now with the request's hold: release(checkout, reason, hold)) drops its own hold and
+--      keeps the checkout while any other live hold of that business is left; the sweep too. Server only; the table has
+--      row security on, no grant, and only the restrictive two step sign in policy.
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
 -- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
 -- applied). Independent of the owner-pay chain; takes the billing chain lock.
 -- Who can do what after it: nobody new; the two functions are for service_role only (billing-api, the billing worker).
 -- Version guard (DB-3): changes no existing function. Each function it makes must be absent or exactly this file's
--- version (md5), otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2). Runs only at read committed
--- (ISOLATION_REQUIRED) and takes the billing chain lock (zella_billing_chain) before the version check.
--- Verify: tests/checkout_never_sent/run.sh. Rollback: sql/rollback/zella_checkout_never_sent_rollback.sql (drops the two
--- functions; keeps every checkout, command and audit row as it is, DB-4).
+-- version (md5), and billing_checkout_holds absent or exactly this file's (one md5 over its definition), otherwise
+-- VERSION_MISMATCH and nothing changes; an earlier draft's two argument release is refused (OLD_RELEASE_SIGNATURE).
+-- Safe to run twice (DB-2). Runs only at read committed (ISOLATION_REQUIRED) and takes the billing chain lock
+-- (zella_billing_chain) before the version check.
+-- Verify: tests/checkout_never_sent/run.sh. Rollback: sql/rollback/zella_checkout_never_sent_rollback.sql (drops the four
+-- functions and the holds table; keeps every checkout, command and audit row as it is, DB-4).
 -- Needs the owner's approval before it is applied to production (NN-4). Nothing here calls Stripe or charges anyone.
 begin;
 do $$ begin
@@ -38,12 +46,36 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "7ce2d98febf965594b23f6abed49c7f4",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59",
+                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
+                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
+  t regclass := to_regclass('public.billing_checkout_holds'); v_path text := current_setting('search_path');
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
     raise exception 'VERSION_MISMATCH: billing_checkouts and billing_outbox are needed (sql/zella_stripe_checkout.sql)';
   end if;
+  -- an earlier draft of this file had a two argument release (before the holds): never left beside the new one
+  if to_regprocedure('public.zella_billing_checkout_release(uuid,text)') is not null then
+    raise exception 'OLD_RELEASE_SIGNATURE: zella_billing_checkout_release(uuid,text) from an earlier draft exists; roll it back first';
+  end if;
+  -- the holds table, when there, must be exactly this file's (columns, defaults, constraints, indexes, no trigger,
+  -- row security on, only the restrictive two step sign in policy); names read with search_path public, then restored
+  perform set_config('search_path', 'public', true);
+  if t is not null and (
+       (select md5(string_agg(x, ',' order by x)) from (
+          select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+            from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+           where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+          union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+          union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+          union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) z) is distinct from '65cb5e20fa930acc8a261395e9153994'
+       or not (select relrowsecurity from pg_class where oid = t)
+       or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_checkout_holds'
+                    and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
+    raise exception 'VERSION_MISMATCH: a different billing_checkout_holds already exists';
+  end if;
+  perform set_config('search_path', v_path, true);
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> owned ->> s then
       raise exception 'VERSION_MISMATCH: a different % already exists', s;
@@ -51,13 +83,55 @@ begin
   end loop;
 end $$;
 
-create or replace function public.zella_billing_checkout_release(p_checkout_id uuid, p_reason text) returns text
+-- Holds (CodeAnt P2 on #604): the start returns the same preparing checkout to concurrent requests of a business, so
+-- a release by one request must not fail a checkout another request is continuing. Each billing-api checkout start
+-- takes a hold on its business first (before the start), and its release drops it; a release keeps the checkout while
+-- another hold of that business is live. A hold ends by itself after 15 minutes (a request that stopped without
+-- releasing; billing-api answers in far less). Only the token's sha256 is stored. Server only: no grant to anyone,
+-- row security on with only the restrictive two step sign in policy.
+create table if not exists public.billing_checkout_holds (
+  token_hash text not null primary key check (token_hash ~ '^[0-9a-f]{64}$'),
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index if not exists billing_checkout_holds_business_idx on public.billing_checkout_holds (business_id, expires_at);
+alter table public.billing_checkout_holds enable row level security;
+revoke all on table public.billing_checkout_holds from public, anon, authenticated, service_role;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_checkout_holds' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.billing_checkout_holds as restrictive for all to authenticated using (public.zella_mfa_satisfied()) with check (public.zella_mfa_satisfied())';
+  end if;
+end $$;
+
+create or replace function public.zella_billing_checkout_hold(p_business_id uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  if p_business_id is null or not exists (select 1 from public.businesses where id = p_business_id) then raise exception 'NOT_FOUND'; end if;
+  delete from public.billing_checkout_holds where business_id = p_business_id and expires_at < now();   -- ended ones (SCL-3)
+  insert into public.billing_checkout_holds (token_hash, business_id, expires_at)
+  values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), p_business_id, now() + interval '15 minutes');
+  return v_token;
+end $$;
+
+-- the request's end (billing-api, whatever its answer): its hold is dropped. Only the holder knows the token.
+create or replace function public.zella_billing_checkout_unhold(p_hold text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.billing_checkout_holds where p_hold is not null and token_hash = encode(sha256(convert_to(p_hold, 'UTF8')), 'hex');
+$$;
+
+create or replace function public.zella_billing_checkout_release(p_checkout_id uuid, p_reason text, p_hold text default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare c public.billing_checkouts; v_biz uuid; v_all integer; v_locked integer;
 begin
   if p_checkout_id is null or p_reason is null or p_reason not in ('consent_mismatch', 'interrupted', 'stale') then raise exception 'INVALID_INPUT'; end if;
   select business_id into v_biz from public.billing_checkouts where id = p_checkout_id;
   if v_biz is null then return 'not_found'; end if;
+  -- this request's own hold ends now, whatever follows (only a hold of the checkout's own business, TEN-3)
+  if p_hold is not null then
+    delete from public.billing_checkout_holds where business_id = v_biz and token_hash = encode(sha256(convert_to(p_hold, 'UTF8')), 'hex');
+  end if;
   -- lock order: the business row (a checkout start takes it), then the checkout's commands, then the checkout. An
   -- outbox result locks its command first and its after-send step the checkout next, so both go the same way and never
   -- deadlock (CodeAnt on #604). A worker's claim (FOR UPDATE SKIP LOCKED) either finished first, and is seen below, or
@@ -69,6 +143,11 @@ begin
   perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = p_checkout_id order by id for update;
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
+  -- another request of this business may be continuing this checkout (the start hands it to every concurrent request):
+  -- kept while any live hold of the business is left (CodeAnt P2 on #604)
+  if exists (select 1 from public.billing_checkout_holds h where h.business_id = c.business_id and h.expires_at > now()) then
+    return 'kept';
+  end if;
   -- a command queued while this waited for the checkout (a continuation holds the checkout while it adds one) is locked
   -- now too; one a worker or a result already holds is in flight, so the hold stays. With the checkout locked no new
   -- command can be added, and the commands are taken without waiting, so this never deadlocks (CodeAnt P1 on #604)
@@ -121,15 +200,21 @@ begin
   return n;
 end $$;
 
-revoke all on function public.zella_billing_checkout_release(uuid, text) from public, anon, authenticated;
+revoke all on function public.zella_billing_checkout_release(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.zella_billing_checkout_sweep_preparing(integer) from public, anon, authenticated;
-grant execute on function public.zella_billing_checkout_release(uuid, text) to service_role;
+revoke all on function public.zella_billing_checkout_hold(uuid) from public, anon, authenticated;
+revoke all on function public.zella_billing_checkout_unhold(text) from public, anon, authenticated;
+grant execute on function public.zella_billing_checkout_release(uuid, text, text) to service_role;
+grant execute on function public.zella_billing_checkout_hold(uuid) to service_role;
+grant execute on function public.zella_billing_checkout_unhold(text) to service_role;
 grant execute on function public.zella_billing_checkout_sweep_preparing(integer) to service_role;
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "7ce2d98febf965594b23f6abed49c7f4",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59",
+                           "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
+                           "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;

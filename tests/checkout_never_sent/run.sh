@@ -39,6 +39,14 @@ S1=$(fnsum)
 [ "$(code "$RB")" = ROLLBACK_DRIFT ] && [ "$(fnsum)" = "$S1" ] && ok "rollback refuses a function changed after it (ROLLBACK_DRIFT)" || bad "rollback over a changed function"
 q "drop function public.zella_billing_checkout_sweep_preparing(integer)" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the drift test"
+# an earlier draft's two argument release (before the holds) is refused, never left beside the new one; the rollback
+# removes it
+q "create function public.zella_billing_checkout_release(p_checkout_id uuid, p_reason text) returns text language sql as \$\$ select 'kept' \$\$" > /dev/null
+S2=$(fnsum)
+[ "$(code "$F")" = OLD_RELEASE_SIGNATURE ] && [ "$(fnsum)" = "$S2" ] && ok "an earlier draft's two argument release: apply refuses (OLD_RELEASE_SIGNATURE), nothing changed" || bad "old release signature"
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ -z "$(q "select to_regprocedure('public.zella_billing_checkout_release(uuid,text)')")" ] && [ "$(fnsum)" = "$B0" ] \
+  && ok "the rollback removes it too" || bad "rollback left the old release"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the old signature test"
 # both take the billing chain lock first: an apply waits while another session holds it
 "${P[@]}" -c "select pg_advisory_lock(hashtextextended('zella_billing_chain', 0)); select pg_sleep(3); select pg_advisory_unlock(hashtextextended('zella_billing_chain', 0))" > /dev/null &
 sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wait
@@ -46,8 +54,8 @@ sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wai
 
 # ---- who may call them: the server only
 G=$(q "select string_agg(r || ':' || has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon', 'authenticated', 'service_role']) r,
-  unnest(array['public.zella_billing_checkout_release(uuid,text)', 'public.zella_billing_checkout_sweep_preparing(integer)']) f")
-[ "$G" = "anon:false,anon:false,authenticated:false,authenticated:false,service_role:true,service_role:true" ] && ok "server only: never anon or a signed-in user (SEC-7)" || bad "grants: $G"
+  unnest(array['public.zella_billing_checkout_release(uuid,text,text)', 'public.zella_billing_checkout_sweep_preparing(integer)', 'public.zella_billing_checkout_hold(uuid)', 'public.zella_billing_checkout_unhold(text)']) f")
+[ "$G" = "anon:false,anon:false,anon:false,anon:false,authenticated:false,authenticated:false,authenticated:false,authenticated:false,service_role:true,service_role:true,service_role:true,service_role:true" ] && ok "server only: never anon or a signed-in user (SEC-7)" || bad "grants: $G"
 
 # ---- fixtures: fake businesses, each with a plan and one checkout
 mk() {   # <name> <checkout status> <age interval> -> checkout id
@@ -62,6 +70,8 @@ cmd() {   # <checkout> <kind> <status> <attempts>
        from public.billing_checkouts where id = '$1'" > /dev/null; }
 st() { q "select status from public.billing_checkouts where id = '$1'"; }
 rel() { q "select public.zella_billing_checkout_release('$1', '$2')"; }
+relh() { q "select public.zella_billing_checkout_release('$1', '$2', '$3')"; }   # with the request's hold
+hold() { q "select public.zella_billing_checkout_hold('$1')"; }
 
 # a consent mismatch before anything was sent: released, its own queued session command cancelled, audited, plan free.
 # A setup command it queued that was never sent (the business's customer, key customer:<business>) is cancelled too,
@@ -179,7 +189,47 @@ DLF=$(mktemp)
 sleep 0.7; RD=$(rel "$CD" interrupted 2>&1); wait; DL=$(cat "$DLF"); rm -f "$DLF"
 [[ "$RD$DL" != *deadlock* ]] && [[ "$RD" == released || "$RD" == kept ]] && ok "a release at the same moment as a result's after-send step never deadlocks" || bad "lock order: $RD | $DL"
 
+# ---- a checkout another request may be using is never released (CodeAnt P2 on #604): every billing-api start holds
+# its business first (zella_billing_checkout_hold, before the start, which returns the same preparing checkout to
+# concurrent requests); a release by one request drops its own hold and keeps the checkout while another request of
+# that business still holds it. A hold ends by itself after 15 minutes (a request that stopped without releasing).
+CS=$(mk shared preparing '1 minute'); BS=$(q "select business_id from public.billing_checkouts where id = '$CS'")
+H1=$(hold "$BS"); H2=$(hold "$BS")
+[ ${#H1} -ge 32 ] && [ "$H1" != "$H2" ] && [ "$(q "select count(*) from public.billing_checkout_holds where business_id = '$BS'")" = 2 ] \
+  && [ "$(q "select count(*) from public.billing_checkout_holds where token_hash in ('$H1', '$H2')")" = 0 ] \
+  && ok "each request gets its own hold; only its sha256 is stored, never the token" || bad "holds: '$H1' '$H2'"
+[ "$(relh "$CS" interrupted "$H1")/$(st "$CS")" = "kept/preparing" ] \
+  && [ "$(q "select count(*) from public.billing_checkout_holds where business_id = '$BS'")" = 1 ] \
+  && ok "a request stopped while another request of the business holds it: kept, and only its own hold is dropped" || bad "shared: $(st "$CS")"
+[ "$(relh "$CS" consent_mismatch "$H2")/$(st "$CS")" = "released/failed" ] \
+  && [ "$(q "select count(*) from public.billing_checkout_holds where business_id = '$BS'")" = 0 ] \
+  && ok "the last request holding it releases it" || bad "last holder: $(st "$CS")"
+CE=$(mk expired-hold preparing '1 minute'); BE=$(q "select business_id from public.billing_checkouts where id = '$CE'")
+HE1=$(hold "$BE"); HE2=$(hold "$BE")
+q "update public.billing_checkout_holds set expires_at = now() - interval '1 second' where business_id = '$BE' and token_hash = encode(sha256(convert_to('$HE2', 'UTF8')), 'hex')" > /dev/null
+[ "$(relh "$CE" interrupted "$HE1")/$(st "$CE")" = "released/failed" ] && ok "a hold that ended by itself (15 minutes) no longer keeps the checkout" || bad "expired hold: $(st "$CE")"
+CO=$(mk other-biz preparing '1 minute'); CX=$(mk other-biz-x preparing '1 minute')
+HO=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CO'")"); HX=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CX'")")
+[ "$(relh "$CO" interrupted "$HX")/$(st "$CO")" = "kept/preparing" ] && [ "$(q "select count(*) from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HX', 'UTF8')), 'hex')")" = 1 ] \
+  && ok "another business's hold token drops nothing and frees nothing here (TEN-3)" || bad "cross business hold: $(st "$CO")"
+[ "$(relh "$CO" interrupted "$HO")/$(st "$CO")" = "released/failed" ] && ok "with its own business's hold, the same release goes through" || bad "own hold: $(st "$CO")"
+CW=$(mk sweep-held preparing '2 hours'); HW=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CW'")")
+[ "$(rel "$CW" stale)/$(st "$CW")" = "kept/preparing" ] && ok "the sweep keeps a stale checkout while a request of its business holds it" || bad "sweep held: $(st "$CW")"
+o3=$("${P[@]}" -c "select public.zella_billing_checkout_hold(gen_random_uuid())" 2>&1)
+[[ "$o3" == *NOT_FOUND* ]] && ok "a hold for an unknown business: NOT_FOUND" || bad "unknown business hold: $o3"
+o4=$("${P[@]}" -c "set role authenticated; select count(*) from public.billing_checkout_holds" 2>&1)
+[[ "$o4" == *"permission denied"* ]] && [ "$(q "select relrowsecurity from pg_class where oid = 'public.billing_checkout_holds'::regclass")" = t ] \
+  && ok "nobody signed in reads the holds table (no grant, row security on)" || bad "holds table access: $o4"
+# a request that ends any other way (an open session, a refusal) drops its hold at its end, so a later request's
+# release is not kept for 15 minutes by a request that is already over
+CU=$(mk unhold preparing '1 minute'); BU=$(q "select business_id from public.billing_checkouts where id = '$CU'")
+HU1=$(hold "$BU"); HU2=$(hold "$BU")
+q "select public.zella_billing_checkout_unhold('$HU1')" > /dev/null; q "select public.zella_billing_checkout_unhold('$HU1')" > /dev/null
+[ "$(relh "$CU" interrupted "$HU2")/$(st "$CU")" = "released/failed" ] && ok "a request's end drops its hold (twice is the same), so the next release goes through" || bad "unhold: $(st "$CU")"
+q "delete from public.billing_checkout_holds" > /dev/null
+
 # ---- the rollback keeps every checkout as it is (released ones stay failed: a record, DB-4)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ "$(st "$C1")/$(st "$NEWC")" = "failed/preparing" ] \
-  && ok "rollback: production's functions exactly, every checkout row kept as it is" || bad "final rollback"
+  && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] \
+  && ok "rollback: production's functions exactly, the holds table gone, every checkout row kept as it is" || bad "final rollback"
 finish

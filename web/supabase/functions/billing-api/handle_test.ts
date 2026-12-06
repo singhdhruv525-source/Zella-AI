@@ -97,6 +97,7 @@ globalThis.fetch = async (input: Request | URL | string, init?: RequestInit) => 
   if (db.commands && fn === "zella_billing_checkout_next_command") return json(db.commands.find((c) => c.checkout_id === args.p_checkout_id && c.status === "pending")?.id ?? null);
   if (db.commands && fn === "zella_billing_outbox_claim") { const c = db.commands.find((x) => x.id === args.p_id && x.status === "pending"); if (c) c.status = "sending"; return json(c ? [c] : []); }
   if (db.commands && fn === "zella_billing_outbox_result") { const c = db.commands.find((x) => x.id === args.p_id)!; c.status = args.p_ok ? "sent" : "retry_wait"; return json(c.status); }
+  if (fn === "zella_billing_checkout_hold") return json("hold-token-test");
   if (fn === "zella_billing_events_claim" || fn.startsWith("zella_billing_")) return json(null);
   if (fn === "zella_platform_alert") return json(null);
   return json(null);
@@ -737,8 +738,16 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   const r = await act({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-001", consent: true, consent_hash: wrong });
   assertEquals([r.status, r.body.code], [409, "CONSENT_MISMATCH"]);
   const rel = calls.filter((c) => c.fn === "zella_billing_checkout_release");
-  assertEquals(rel.map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch" }, "server"]]);
+  assertEquals(rel.map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch", p_hold: "hold-token-test" }, "server"]]);
   assert(!calls.some((c) => c.fn === "zella_billing_checkout_continue"), "nothing is prepared at Stripe");
+  // CodeAnt P2 on #604: the request holds its business before the start, as the server, so a release by another request
+  // of the business keeps a checkout this one may be continuing; its own release passes its hold
+  const order = calls.map((c) => c.fn).filter((f) => f === "zella_billing_checkout_hold" || f === "zella_owner_billing_checkout_start");
+  assertEquals(order, ["zella_billing_checkout_hold", "zella_owner_billing_checkout_start"]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold").map((c) => [c.args, c.as]), [[{ p_business_id: BIZ }, "server"]]);
+  // and whatever the end (here a refusal), the request drops its hold last
+  assertEquals(calls.at(-1)?.fn, "zella_billing_checkout_unhold");
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_unhold").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test" }, "server"]]);
   // an open checkout (a session at Stripe) is never released by a refusal
   db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "open", ...START_FIGURES } };
   calls.length = 0;
@@ -749,7 +758,7 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   calls.length = 0;
   const stopped = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-003" }));
   assertEquals(stopped.status, 500);
-  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]]);
   // CodeAnt on #604: the browser key missing or in the other mode stops the start before Stripe: released too
   db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES } };
   Deno.env.set("STRIPE_PUBLISHABLE_KEY", "pk_live_handle0001");
@@ -757,7 +766,7 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   const closed = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-004" }));
   Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
   assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
-  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted", p_hold: "hold-token-test" }, "server"]]);
   // CodeAnt on #604 (12:01): when the start itself refuses the agreement, this request reserved nothing (its start rolled
   // back); the preparing checkout it found belongs to another request that agreed and may be continuing it, so it is
   // never released here. A retry with the current figures reuses or replaces it, and the sweep frees one left behind.
