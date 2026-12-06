@@ -37,7 +37,7 @@ declare
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_sms_stop_last(text)', '97ec6606b5f791d7a8ba5615dee23b5a'),
     jsonb_build_array('public.zella_sms_code_before_stop(text)', 'f58604b62789867374e20805b7563f89'),
-    jsonb_build_array('public.zella_sms_stop_at(text,boolean)', 'cf5b689719356a66730495aac3bd75a2'),
+    jsonb_build_array('public.zella_sms_stop_at(text,boolean)', '5c7f7fdbb875bde54de37d4e462f3ddf'),
     jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '2ad445bc32e808bbe671a6d1d7baee38'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
     jsonb_build_array('public.zella_sms_fit(text)', '6ed2e5cdc36916dafef4750945e369fb'));

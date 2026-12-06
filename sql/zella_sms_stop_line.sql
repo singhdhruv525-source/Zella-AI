@@ -134,7 +134,7 @@ begin
   end loop;
   if (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'f58604b62789867374e20805b7563f89')
-     or (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> 'cf5b689719356a66730495aac3bd75a2')
+     or (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> '5c7f7fdbb875bde54de37d4e462f3ddf')
      or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2ad445bc32e808bbe671a6d1d7baee38')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
      or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> '6ed2e5cdc36916dafef4750945e369fb') then
@@ -169,17 +169,23 @@ end $$;
 -- responde|envíe|envía|mande STOP") that is not negated. Negation is checked over the instruction's own clause, from the
 -- last ". ! ? ;" or line end before it (CodeAnt P2s on #727): a whole-word "don't", "dont", "do not", "never" or "no
 -- need to" (Spanish "no", "nunca") anywhere in that clause makes it not an instruction ("Don't ever reply STOP"); one in
--- an earlier sentence doesn't ("Don't worry. Reply STOP to opt out."). Plain SQL, no lookbehind
+-- an earlier sentence doesn't ("Don't worry. Reply STOP to opt out."). A comma ends the clause only after a leading
+-- conditional, "if", "unless" or "when" (Spanish "si", "cuando"), whose negator is then not the instruction's
+-- (coordinator's ruling on #727): "If you don't want these texts, reply STOP." counts; "Please never, ever text STOP."
+-- and "No need to, reply STOP." don't. Plain SQL, no lookbehind
 create or replace function public.zella_sms_stop_at(p_body text, p_spanish boolean) returns setof integer
 language sql immutable set search_path = '' as $f$
   select m.pos
     from (select case when p_spanish then '\m(responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'
                       else '\m(reply|text|send)\s+["“'']?stop\M' end as re,
                  case when p_spanish then '\m(no|nunca)\M'
-                      else '\m(don''t|don’t|dont|do not|never|no need to)\M' end as neg) r,
+                      else '\m(don''t|don’t|dont|do not|never|no need to)\M' end as neg,
+                 case when p_spanish then '^\s*(si|cuando)\M[^,]*,'
+                      else '^\s*(if|unless|when)\M[^,]*,' end as cond) r,
          generate_series(1, coalesce(regexp_count(p_body, r.re, 1, 'i'), 0)) n,
          lateral (select regexp_instr(p_body, r.re, 1, n, 0, 'i') as pos) m,
-         lateral (select regexp_replace(left(p_body, m.pos - 1), '^.*[.!?;\n]', '') as clause) c
+         lateral (select regexp_replace(left(p_body, m.pos - 1), '^.*[.!?;\n]', '') as clause) c0,
+         lateral (select case when c0.clause ~* r.cond then substr(c0.clause, strpos(c0.clause, ',') + 1) else c0.clause end as clause) c
    where c.clause !~* r.neg
    order by m.pos
 $f$;

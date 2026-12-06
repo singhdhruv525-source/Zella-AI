@@ -70,6 +70,15 @@ select pg_temp.check(not public.zella_sms_has_stop_line('Don''t ever reply STOP.
                      and public.zella_sms_has_stop_line('See you.' || E'\n' || 'Don''t forget your card' || E'\n' || 'Reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('No hay problema. Responda STOP para cancelar.', 'es-US'),
                      'a negator anywhere in the instruction''s own clause makes it not one; one in an earlier sentence doesn''t');
+-- a conditional clause ending in a comma (coordinator's ruling on #727): its negator doesn't negate the instruction
+-- after the comma; any other comma does not end the clause
+select pg_temp.check(public.zella_sms_has_stop_line('If you don''t want these texts, reply STOP.', 'en-US')
+                     and public.zella_sms_has_stop_line('Si no desea recibir mensajes, responda STOP.', 'es-US')
+                     and not public.zella_sms_has_stop_line('Please never, ever text STOP.', 'en-US')
+                     and not public.zella_sms_has_stop_line('Don''t ever reply STOP.', 'en-US')
+                     and not public.zella_sms_has_stop_line('No need to, reply STOP.', 'en-US')
+                     and public.zella_sms_has_stop_line('Don''t worry. Reply STOP to opt out.', 'en-US'),
+                     'a conditional "if/unless/when (si/cuando) ..., reply STOP" counts; "never, ever", "Don''t ever" and "No need to," stay refused');
 select pg_temp.check(pg_temp.as_user('05700000-0000-0000-0000-0000000000e1',
                        $q$select public.zella_save_template('05700000-0000-0000-0000-0000000000a1', 'zz_negated', 'sms', 'See you soon. Don''t reply STOP; contact us.')$q$) = 'SMS_NEEDS_STOP'
                      and not exists (select 1 from public.message_templates where business_id = '05700000-0000-0000-0000-0000000000a1' and key = 'zz_negated'),
