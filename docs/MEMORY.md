@@ -556,7 +556,9 @@ most often needed:
   Kept: the opt-out record (`contact_consents`, `NN-8`), a minimal "deletion done" record (`data_rights_requests`
   without the requester's name, contact or note; whether a law needs them is a question for counsel), and money records
   (amounts kept for taxes, descriptions and names removed). Built in `sql/zella_erase_customer_everything.sql`, stacked
-  on #684, not applied. What it can't erase is listed in `docs/admin/DEPLOY_ORDER.md`.
+  on #684, not applied. Review fixes (6 Dec 2026): it also clears call failure reasons, free text callback outcomes and
+  callback attempt errors, locks the customer row first (a booking made during the erasure is erased too), and a
+  fulfilled erasure request no longer takes a note. What it can't erase is listed in `docs/admin/DEPLOY_ORDER.md`.
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
   `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
