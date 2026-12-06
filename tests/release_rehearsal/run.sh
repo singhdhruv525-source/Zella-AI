@@ -12,7 +12,9 @@
 #             exists. Its format: docs/admin/deploy-order.txt's header.
 #   base      a fresh database of this run: sql/baseline plus sql/MANIFEST (tests/lib/build_live.sh), whose fingerprint
 #             must equal production's (sql/live/production.fingerprint)
-#   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it
+#   apply     each file in order, in its own read committed transaction (psql -X, ON_ERROR_STOP), as production gets it:
+#             a file that is not one transaction itself (begin first, commit last) is refused unapplied, and a failed
+#             apply must leave nothing behind (else it is reported and nothing more is applied, even with --keep-going)
 #   second run   each file again at once: it must succeed and change nothing in the schema or in any table's number of
 #             rows (DB-2)
 #   security  tests/security/run.sh on copies (ZSEC_FROM) of the base and of the result. The suite is written for
@@ -157,7 +159,18 @@ else
 fi
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
-# a migration as production gets it: its own transaction, read committed, stop at the first error, no ~/.psqlrc
+# a migration as production gets it: its own transaction, read committed, stop at the first error, no ~/.psqlrc.
+# psql -f wraps nothing in a transaction (and -1 can't wrap a file that has its own begin/commit), so the file must be
+# one transaction itself (CodeAnt P2 on #284): its first statement begin, its last commit, one of each at the start of a
+# line (comments and blank lines aside). The loop below refuses any other file unapplied, and checks that a failed
+# apply left nothing behind, which catches a commit this reading can't see
+one_transaction() { # file: exits 0 when the file is one transaction as above
+  local body; body=$(sed -e 's/--.*//' "$1" | grep -v '^[[:space:]]*$')
+  [ "$(head -1 <<< "$body" | tr -d ' \t;' | tr '[:upper:]' '[:lower:]')" = begin ] \
+    && [ "$(tail -1 <<< "$body" | tr -d ' \t;' | tr '[:upper:]' '[:lower:]')" = commit ] \
+    && [ "$(grep -ciE '^[[:space:]]*(begin|start[[:space:]]+transaction)[[:space:]]*;' <<< "$body")" = 1 ] \
+    && [ "$(grep -ciE '^[[:space:]]*(commit|rollback|abort)[[:space:]]*;' <<< "$body")" = 1 ]
+}
 apply_file() { # file log
   PGOPTIONS='-c default_transaction_isolation=read\ committed' "${P[@]}" -d "$WORK" -f "$1" > "$2" 2>&1
 }
@@ -223,11 +236,25 @@ snap "$TMP/start"; rows "$TMP/startrows"
 STOPPED=""
 for n in "${ORDERED[@]}"; do
   if [ -n "${SKIP_REASON[$n]:-}" ]; then echo "SKIP $n: ${SKIP_REASON[$n]}"; SKIPPED+=("$n: ${SKIP_REASON[$n]}"); continue; fi
-  if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed; --keep-going applies the rest)"; continue; fi
+  if [ -n "$STOPPED" ]; then echo "NOT RUN $n: apply (stopped after $STOPPED failed$([ -f "$TMP/partial" ] && echo ", leaving changes behind" || echo "; --keep-going applies the rest"))"; continue; fi
   f="$SQL/$n.sql"
-  snap "$TMP/before.$n"
+  if ! one_transaction "$f"; then
+    fail "$n: apply: not one transaction (its first statement must be begin and its last commit, one of each), so an error part way would leave its earlier statements committed; not applied"
+    [ $KEEP_GOING = 1 ] || STOPPED=$n
+    continue
+  fi
+  snap "$TMP/before.$n"; rows "$TMP/beforerows.$n"
   if ! apply_file "$f" "$TMP/apply.$n"; then
     fail "$n: apply: $(err "$TMP/apply.$n")"
+    # a failed file must leave nothing: anything it left is reported, and nothing more is applied even with --keep-going
+    # (the state is no longer production's plus the files). Its items are known, so a file rolled back later is not
+    # blamed for them
+    snap "$TMP/failed.$n"; rows "$TMP/failedrows.$n"
+    if differs "$TMP/before.$n" "$TMP/failed.$n" > "$TMP/dd" || differs "$TMP/beforerows.$n" "$TMP/failedrows.$n" >> "$TMP/dd"; then
+      fail "$n: the failed apply left changes behind (a statement committed before the error):"; cat "$TMP/dd"
+      diff "$TMP/before.$n" "$TMP/failed.$n" | grep -E '^[<>] ' >> "$TMP/partial"
+      STOPPED=$n; continue
+    fi
     [ $KEEP_GOING = 1 ] || STOPPED=$n
     continue
   fi
@@ -292,6 +319,7 @@ fi
 
 # ---- rollback, newest first ---------------------------------------------------------------------------------------
 : > "$TMP/known"   # items a rollback already left behind, so an earlier file is not blamed for them again
+[ -f "$TMP/partial" ] && sort -u "$TMP/partial" -o "$TMP/known"   # and what a failed apply left (reported above)
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
 # data): a table (with its columns, constraints, indexes, policies, triggers and the sequences it owns) or one column,
 # public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be

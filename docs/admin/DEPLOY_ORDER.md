@@ -757,7 +757,10 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
-  read committed transaction and runs it a second time (DB-2), runs the security suite, rolls everything back newest
+  read committed transaction and runs it a second time (DB-2). `psql -f` wraps nothing, so each file must be one
+  transaction itself (its first statement `begin`, its last `commit`, one of each), or it is refused unapplied; a failed
+  apply that still left something behind (a commit the check can't see) is reported with what it left, and nothing more
+  is applied, even with `--keep-going`. It runs the security suite, rolls everything back newest
   first and checks the schema after each rollback against the snapshot taken before that file's apply (functions with
   their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
