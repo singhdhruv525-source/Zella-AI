@@ -153,13 +153,39 @@ comment on table public.staff_invitation_admin_reasons is
 -- the failed payment stop's list of tables (sql/zella_payment_stop_writes.sql, #676; D-124): the reasons table is
 -- written only by Zella Voice staff through a server function, so it is listed as not guarded (DEPLOY_ORDER, R12b
 -- step 2). The list is made here, empty and exactly as #676 makes it, when #676 isn't applied yet, so either file can go
--- first and #676 can run again; #676 keeps it. A list of another shape stops this file (VERSION_MISMATCH).
-do $$ begin
-  if to_regclass('public.payment_stop_tables') is not null
-     and (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' order by a.attnum)
-            from pg_attribute a where a.attrelid = to_regclass('public.payment_stop_tables') and a.attnum > 0 and not a.attisdropped)
-         is distinct from 'table_name:text:true,guarded:boolean:true,why:text:true' then
-    raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+-- first and #676 can run again; #676 keeps it. A list already there is used only when its whole definition (columns
+-- with type, not null and default; constraints; indexes; triggers, as one md5) and its security (owner, grants, row
+-- security on and not forced, no policy, #676's comment; one md5) are #676's, as #671 checks payment_stop_events
+-- (CodeAnt on #671); any other is refused (VERSION_MISMATCH), never adopted, and nothing changes.
+do $$
+declare t regclass := to_regclass('public.payment_stop_tables'); v_shape text; v_sec text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    -- owned by the role running this file; its grants to anyone but the owner (through aclexplode, so the owner's own
+    -- privilege letters, which differ between Postgres 16 and 17, don't count); row security and its force flag; its
+    -- policies and comment
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+    end if;
   end if;
 end $$;
 create table if not exists public.payment_stop_tables (
@@ -167,6 +193,8 @@ create table if not exists public.payment_stop_tables (
   guarded boolean not null,
   why text not null
 );
+comment on table public.payment_stop_tables is
+  'Zella Voice failed payment stop: every table with a business''s rows, guarded or not and why (sql/zella_payment_stop_writes.sql)';
 alter table public.payment_stop_tables enable row level security;
 revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
 grant select on table public.payment_stop_tables to service_role;

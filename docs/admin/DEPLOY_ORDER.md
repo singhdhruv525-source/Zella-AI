@@ -737,7 +737,8 @@ turns the stop on.
    Zella Voice owners through a server function, so each is added as
    `('<table>', false, 'Zella Voice platform data')`, not guarded, in whichever order they are applied.
    `sql/zella_admin_staff_invite.sql` (#705) adds its own row itself, making the list (empty, in this file's shape) if
-   this file isn't applied yet, so the two apply in either order and this file can run again
+   this file isn't applied yet (a list already there is used only when its definition and security are this file's,
+   as #671 checks `payment_stop_events`), so the two apply in either order and this file can run again
    (`tests/admin_staff_invite/apply_order.sh`). Verify: `select count(*) from pg_trigger where tgname =
    'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
    archived first), so no invitation email goes out while the business is stopped: **apply
