@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # sql/zella_merge_keeps_opt_out.sql (owner decision D-247) on ISOLATED copies of production's database
-# (tests/lib/build_live.sh), never production (QA-1). Made up data (SEC-4). Checks: the behavior fails on production and
+# (tests/lib/build_live.sh) with sql/zella_consent_tie_opt_out.sql applied (it needs zella_consent_latest), never
+# production (QA-1). Made up data (SEC-4). Checks: the behavior fails on production and
 # passes after the file; read committed only; applies twice; grants and owner unchanged; drift stops the file and the
 # rollback; the rollback refuses a missing archived original; the rollback is exact, twice; the finding is back; the
 # file applies again.
@@ -21,14 +22,21 @@ behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASS
 F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
 acl="select coalesce(proacl::text, '') || ':' || proowner::regrole::text from pg_proc where oid = $F"
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+# it uses zella_consent_latest, from sql/zella_consent_tie_opt_out.sql: before that, it refuses and changes nothing
+p0=$(fp "$DB")
+[ "$("${P[@]}" -d "$DB" -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1)" = "VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)" ] \
+  && [ "$(fp "$DB")" = "$p0" ] && ok "before sql/zella_consent_tie_opt_out.sql it refuses, naming that file, changing nothing" || bad "dependency guard"
+[ "$(err "$DB" "$REPO/sql/zella_consent_tie_opt_out.sql")" = "" ] || { bad "apply sql/zella_consent_tie_opt_out.sql"; exit 1; }
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
-case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
+case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is, with the tie rule (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
+[ "$(err "$DB" "$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$after" ] \
+  && ok "the tie rule's rollback refuses while this file is applied (roll this back first), changing nothing" || bad "rollback order"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
 def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($F)")
 q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($F), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
@@ -43,7 +51,7 @@ d=$(fp "$DB")
 q "$DB" "insert into public.zella_function_archive select * from public.zz_mko; drop table public.zz_mko" > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not undo the archive case"
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
-  && ok "the rollback, run twice, restores production's structure exactly" || bad "rollback not exact"
+  && ok "the rollback, run twice, restores the structure it found exactly" || bad "rollback not exact"
 case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -3,7 +3,9 @@
 --   for a channel and purpose by recorded_at alone. An opt-in and an opt-out at the same moment (an import, a merge, two
 --   writes in one transaction) left it to chance which one counted, so a person who opted out could be contacted.
 -- WHAT (exact text edits, one rule): each of those lookups orders `recorded_at desc, (status = 'opted_out') desc`, so
---   at the same moment the opt-out is the latest state. Nothing else changes. The same rule is in zella_merge_customers
+--   at the same moment the opt-out is the latest state. zella_can_contact's lookup moves, unchanged otherwise, into the
+--   new server-only zella_consent_latest (a customer's own rows plus its number's and address's), which the customer
+--   merge also uses (ARC-7). Nothing else changes. The same rule is in zella_merge_customers
 --   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
@@ -24,9 +26,13 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   v constant jsonb := jsonb_build_array(
-    jsonb_build_object('sig', 'public.zella_can_contact(uuid,uuid,text,text)', 'from', 'db66f83dd854c97d30c5ee08b6b310db', 'to', '2ed90b212ea053bbec9776f2c007df7f',
-      'edits', jsonb_build_array(jsonb_build_array($o$   order by recorded_at desc limit 1;$o$,
-        $n$   order by recorded_at desc, (status = 'opted_out') desc limit 1;   -- zella_consent_tie_opt_out (D-247): an opt-out wins a tie$n$, 1))),
+    jsonb_build_object('sig', 'public.zella_can_contact(uuid,uuid,text,text)', 'from', 'db66f83dd854c97d30c5ee08b6b310db', 'to', 'afa07dc5f588757d45e9e7dfccae6f4b',
+      'edits', jsonb_build_array(jsonb_build_array($o$  select status into v_latest from public.contact_consents
+   where business_id = p_business_id and channel = p_channel and purpose = p_purpose
+     and (customer_id = c.id or (v_digits is not null and phone_digits = v_digits) or (v_mail is not null and email_lower = v_mail))
+   order by recorded_at desc limit 1;$o$,
+        $n$  -- zella_consent_tie_opt_out (D-247): the one effective-consent rule, shared with the customer merge; an opt-out wins a tie
+  v_latest := public.zella_consent_latest(p_business_id, c.id, v_digits, v_mail, p_channel, p_purpose);$n$, 1))),
     jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', '2c85c0694e159bd68235a7a902b721d6',
       'edits', jsonb_build_array(jsonb_build_array($o$order by c.recorded_at desc limit 1$o$,
         $n$order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
@@ -36,6 +42,10 @@ declare
   r jsonb; e jsonb; s text; d text; v_new text; n integer;
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
+  if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '1b76ac591b1d9632f24abd719c08ef84' then
+    raise exception 'VERSION_MISMATCH: zella_consent_latest is not this file''s';
+  end if;
   -- check everything first, change nothing until every function is a version this file knows
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
@@ -65,4 +75,17 @@ begin
     execute v_new;
   end loop;
 end $$;
+
+-- the one effective-consent rule (ARC-7): a customer's latest consent for a channel and purpose, from its own rows and
+-- the rows of its number and address (as zella_can_contact has always read it), an opt-out first at the same moment.
+-- zella_can_contact and zella_merge_customers both use it, so they can't drift apart. Server only
+create or replace function public.zella_consent_latest(p_business_id uuid, p_customer_id uuid, p_digits text, p_email text, p_channel text, p_purpose text)
+returns text
+language sql stable security definer set search_path = '' as $f$
+  select k.status from public.contact_consents k
+   where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
+     and (k.customer_id = p_customer_id or (p_digits is not null and k.phone_digits = p_digits) or (p_email is not null and k.email_lower = p_email))
+   order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1
+$f$;
+revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text, text) from public, anon, authenticated, service_role;
 commit;

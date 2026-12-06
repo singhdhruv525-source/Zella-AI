@@ -84,6 +84,27 @@ select pg_temp.merge('0e500000-0000-0000-0000-000000000601', '0e500000-0000-0000
 select pg_temp.check((select do_not_call and do_not_email and not do_not_sms from public.customers where id = '0e500000-0000-0000-0000-000000000601')
                      and not pg_temp.can('0e500000-0000-0000-0000-000000000601', 'call') and pg_temp.can('0e500000-0000-0000-0000-000000000601', 'sms'),
                      'do-not-contact flags carry over to the kept record; other channels are untouched');
+-- 7. an opt-out recorded on the dropped record's number or address alone (no customer id: a STOP before the customer
+--    existed) counts, as it does for zella_can_contact; merged into a record with another number or address, it stays
+--    the kept record's latest state (CodeAnt P1 on #728)
+insert into public.customers (id, business_id, first_name, phone, email) values
+  ('0e500000-0000-0000-0000-000000000701', '0e500000-0000-0000-0000-0000000000a1', 'K7', '+15555550821', 'k7@mergekeep.test'),
+  ('0e500000-0000-0000-0000-000000000702', '0e500000-0000-0000-0000-0000000000a1', 'D7', '+15555550822', 'd7@mergekeep.test'),
+  ('0e500000-0000-0000-0000-000000000801', '0e500000-0000-0000-0000-0000000000a1', 'K8', '+15555550823', 'k8@mergekeep.test'),
+  ('0e500000-0000-0000-0000-000000000802', '0e500000-0000-0000-0000-0000000000a1', 'D8', '+15555550824', 'd8@mergekeep.test');
+insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at) values
+  ('0e500000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550822'), null, 'sms', 'transactional', 'opted_out', 'inbound_sms_keyword', now() - interval '3 days'),
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000000701', null, null, 'sms', 'transactional', 'opted_in', 'staff', now() - interval '1 day'),
+  ('0e500000-0000-0000-0000-0000000000a1', null, null, 'd8@mergekeep.test', 'email', 'transactional', 'opted_out', 'email_link', now() - interval '3 days'),
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-000000000801', null, null, 'email', 'transactional', 'opted_in', 'staff', now() - interval '1 day');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000702', 'sms') and not pg_temp.can('0e500000-0000-0000-0000-000000000802', 'email'),
+                     'before the merge, the dropped records are opted out by their number and address alone');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000701', '0e500000-0000-0000-0000-000000000702');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000801', '0e500000-0000-0000-0000-000000000802');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000701', 'sms'),
+                     'a STOP on the dropped record''s number alone, merged into a record with another number: the kept record stays opted out');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000801', 'email'),
+                     'an opt-out on the dropped record''s address alone, merged into a record with another address: the kept record stays opted out');
 select pg_temp.check(not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
                      'another business is untouched');
 select 'ALL PASSED';

@@ -4,11 +4,14 @@
 --   opted in after the kept record opted out (or the other way round), the merged customer became contactable again,
 --   and an opt-in and an opt-out at the same moment left it to chance. Do-not-contact flags were already kept (the merge
 --   joins them with OR).
--- WHAT (one exact edit of zella_merge_customers): before the rows meet, each record's latest state per channel and
---   purpose is read (an opt-out wins a tie on its record); after the move, for every channel and purpose where either
---   record's latest state is an opt-out and the kept record's latest row is not plainly that opt-out, one opt-out row
---   is added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every
---   row the kept customer has for it (now, or a millisecond after a future-dated row). Nothing else changes.
+-- WHAT (one exact edit of zella_merge_customers): before the rows meet, each record's effective latest state per
+--   channel and purpose is read exactly as zella_can_contact reads it, through zella_consent_latest (its own rows and
+--   its number's and address's, so an opt-out recorded on a number or address alone counts; an opt-out wins a tie;
+--   CodeAnt P1 on #728); after the move, for every channel and purpose where either record's state is an opt-out and
+--   the kept record, with the number and address it has now, does not already read as opted out, one opt-out row is
+--   added for the kept customer ('system', evidence carried_by_merge and the record it came from), dated after every row
+--   that reading looks at (now, or a millisecond after a future-dated row). Nothing else changes.
+-- NEEDS: sql/zella_consent_tie_opt_out.sql first (zella_consent_latest); before it, VERSION_MISMATCH naming it.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_merge_customers production's (08ab5747), edited by exact
 --   text and checked against its result; anything else VERSION_MISMATCH, nothing changes. Original archived.
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
@@ -28,36 +31,42 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '03a3a50e8740876eeaa4c2b1d39c57d3';
+  v_to constant text := 'b108b0a1bea295dc5033f532a48de83c';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
-  n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb;$n$;
+  n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text;$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;$o$;
-  n2 constant text := $n$  -- zella_merge_keeps_opt_out (D-247, NN-8): each record's latest state per channel and purpose, before they meet (an
-  -- opt-out wins a tie on its record)
-  select coalesce(jsonb_agg(jsonb_build_object('channel', x.channel, 'purpose', x.purpose, 'from', x.customer_id)), '[]'::jsonb) into v_outs
-    from (select distinct on (c.customer_id, c.channel, c.purpose) c.customer_id, c.channel, c.purpose, c.status
-            from public.contact_consents c where c.business_id = p_business_id and c.customer_id in (p_keep, p_drop)
-           order by c.customer_id, c.channel, c.purpose, c.recorded_at desc, (c.status = 'opted_out') desc) x
-   where x.status = 'opted_out';
+  n2 constant text := $n$  -- zella_merge_keeps_opt_out (D-247, NN-8): each record's effective latest state per channel and purpose before they
+  -- meet, read as zella_can_contact reads it (zella_consent_latest: its own rows and its number's and address's; an
+  -- opt-out wins a tie), so an opt-out recorded on a number or address alone counts too (CodeAnt P1 on #728)
+  select coalesce(jsonb_agg(jsonb_build_object('channel', p.channel, 'purpose', p.purpose, 'from', r.id)), '[]'::jsonb) into v_outs
+    from (select distinct c.channel, c.purpose from public.contact_consents c
+           where c.business_id = p_business_id
+             and (c.customer_id in (p_keep, p_drop) or c.phone_digits in (public.zella_digits(k.phone), public.zella_digits(d.phone))
+                  or c.email_lower in (lower(k.email), lower(d.email)))) p
+    cross join (values (k.id, public.zella_digits(k.phone), lower(k.email)), (d.id, public.zella_digits(d.phone), lower(d.email))) r(id, digits, mail)
+   where public.zella_consent_latest(p_business_id, r.id, r.digits, r.mail, p.channel, p.purpose) = 'opted_out';
   update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;
-  -- an opt-out on either stays the kept record's latest state: unless its latest row is plainly an opt-out (no other row
-  -- at the same moment), one opt-out row dated after every row it has for that channel and purpose
+  -- an opt-out on either stays the kept record's latest state: unless the kept record, with the number and address it
+  -- has now, already reads as opted out, one opt-out row on it dated after every row that reading looks at
+  select c.phone, c.email into v_kp, v_km from public.customers c where c.id = p_keep and c.business_id = p_business_id;
   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, evidence, recorded_by, recorded_at)
   select p_business_id, p_keep, o.channel, o.purpose, 'opted_out', 'system',
          jsonb_build_object('carried_by_merge', true, 'from', o.src), auth.uid(),
          greatest(clock_timestamp(), (select max(c.recorded_at) + interval '1 millisecond' from public.contact_consents c
-                                       where c.business_id = p_business_id and c.customer_id = p_keep and c.channel = o.channel and c.purpose = o.purpose))
+                                       where c.business_id = p_business_id and c.channel = o.channel and c.purpose = o.purpose
+                                         and (c.customer_id = p_keep or (public.zella_digits(v_kp) is not null and c.phone_digits = public.zella_digits(v_kp))
+                                              or (v_km is not null and c.email_lower = lower(v_km)))))
     from (select distinct on (e ->> 'channel', e ->> 'purpose') e ->> 'channel' as channel, e ->> 'purpose' as purpose, e ->> 'from' as src
             from jsonb_array_elements(v_outs) e order by e ->> 'channel', e ->> 'purpose', (e ->> 'from' = p_drop::text) desc) o
-   where not exists (
-     select 1 from (select c.status, c.recorded_at, max(c.recorded_at) over () as top from public.contact_consents c
-                     where c.business_id = p_business_id and c.customer_id = p_keep and c.channel = o.channel and c.purpose = o.purpose) y
-      where y.recorded_at = y.top group by y.top having bool_and(y.status = 'opted_out'));$n$;
+   where public.zella_consent_latest(p_business_id, p_keep, public.zella_digits(v_kp), lower(v_km), o.channel, o.purpose) is distinct from 'opted_out';$n$;
   d text; v_new text;
 begin
   if to_regprocedure(s) is null or to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+  if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is null then
+    raise exception 'VERSION_MISMATCH: apply sql/zella_consent_tie_opt_out.sql first (zella_consent_latest is missing)';
+  end if;
   d := pg_get_functiondef(s::regprocedure);
   if md5(d) = v_to then
     if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_merge_keeps_opt_out' and a.signature = s

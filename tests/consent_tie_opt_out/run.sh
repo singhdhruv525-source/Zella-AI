@@ -39,6 +39,8 @@ case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on pro
 after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(acl "$DB" "$F3")" = "$before_acl" ] && ok "grants and owners of the three functions unchanged" || bad "grants changed"
+[ "$(q "$DB" "select bool_or(has_function_privilege(r, 'public.zella_consent_latest(uuid,uuid,text,text,text,text)', 'execute')) from unnest(array['anon', 'authenticated', 'service_role']) r")" = f ] \
+  && ok "zella_consent_latest (the shared effective-consent rule) is server only" || bad "helper grants"
 case "$(behavior "$DB" behavior.sql)" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB" behavior.sql)";; esac
 F="'public.zella_unsubscribe_email(text)'::regprocedure"
 def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($F)")

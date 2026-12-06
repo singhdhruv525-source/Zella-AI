@@ -16,7 +16,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := '03a3a50e8740876eeaa4c2b1d39c57d3';
+  v_to constant text := 'b108b0a1bea295dc5033f532a48de83c';
   cur text; a record;
 begin
   if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;

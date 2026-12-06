@@ -1262,12 +1262,15 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 an opt-out on either record as the kept record's latest state. It needs the owner's approval (`NN-4`), with a backup of
 `zella_merge_customers`'s definition before (its archive keeps it too) and proof after.
 
-1. Order: it accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
+1. Order: after `sql/zella_consent_tie_opt_out.sql` (below), whose `zella_consent_latest` it uses to read each record's
+   effective consent, as `zella_can_contact` does; before it, it refuses (`VERSION_MISMATCH`, naming it) and changes
+   nothing. It accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
    it unchanged, before or after.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives 03a3a50e8740876eeaa4c2b1d39c57d3.
+   gives b108b0a1bea295dc5033f532a48de83c.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
-   `ROLLBACK_DRIFT` on change). Opt-out rows a merge carried meanwhile stay.
+   `ROLLBACK_DRIFT` on change), before the tie rule's rollback (which refuses while this is applied). Opt-out rows a
+   merge carried meanwhile stay.
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
 
@@ -1279,8 +1282,11 @@ After them every latest-consent lookup reads an opt-out first when an opt-in and
 functions' definitions before (the archive keeps them too) and proof after.
 
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
-   production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. Verify the md5s:
-   2ed90b212ea053bbec9776f2c007df7f, 2c85c0694e159bd68235a7a902b721d6, da9871d630419b90c817b0e32d3550cc.
+   production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
+   `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge). Apply it
+   before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
+   2c85c0694e159bd68235a7a902b721d6, da9871d630419b90c817b0e32d3550cc, and `zella_consent_latest`
+   1b76ac591b1d9632f24abd719c08ef84.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:

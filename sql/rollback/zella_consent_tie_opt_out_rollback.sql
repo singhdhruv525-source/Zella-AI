@@ -1,5 +1,6 @@
 -- Rollback of sql/zella_consent_tie_opt_out.sql: exact. zella_can_contact, zella_unsubscribe_email and
--- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive). After it, a tie
+-- zella_admin_contact_lookup go back to the definitions that file found (from zella_function_archive), and
+-- zella_consent_latest is dropped (sql/rollback/zella_merge_keeps_opt_out_rollback.sql first: the merge uses it). After it, a tie
 -- between an opt-in and an opt-out is again left to chance in those lookups (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every function and its archived original are exactly that file's
 -- (applied), or every function is exactly what it found with no archive row (already rolled back). Checks the result.
@@ -15,11 +16,18 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   v constant jsonb := '[
-    {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "2ed90b212ea053bbec9776f2c007df7f"},
+    {"sig": "public.zella_can_contact(uuid,uuid,text,text)", "from": "db66f83dd854c97d30c5ee08b6b310db", "to": "afa07dc5f588757d45e9e7dfccae6f4b"},
     {"sig": "public.zella_unsubscribe_email(text)", "from": "90e424307e1e33acfe9b83c478531325", "to": "2c85c0694e159bd68235a7a902b721d6"},
     {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "da9871d630419b90c817b0e32d3550cc"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0;
+  h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
+  v_helper constant text := '1b76ac591b1d9632f24abd719c08ef84';
 begin
+  -- the customer merge's edit uses zella_consent_latest: roll that back first
+  if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = 'b108b0a1bea295dc5033f532a48de83c' then
+    raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
+  end if;
   for r in select * from jsonb_array_elements(v) loop
     s := r ->> 'sig';
     if to_regprocedure(s) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', s; end if;
@@ -30,12 +38,14 @@ begin
     else raise exception 'ROLLBACK_DRIFT: % or its archived original is not what zella_consent_tie_opt_out.sql made or found. Nothing was changed.', s;
     end if;
   end loop;
-  if n_original = 3 then return; end if;   -- already rolled back
-  if n_applied <> 3 then raise exception 'ROLLBACK_DRIFT: only some of the functions are this file''s version. Nothing was changed.'; end if;
+  if n_original = 3 and to_regprocedure(h) is null then return; end if;   -- already rolled back
+  if n_applied <> 3 or to_regprocedure(h) is null or md5(pg_get_functiondef(to_regprocedure(h))) <> v_helper then raise exception 'ROLLBACK_DRIFT: only some of the functions are this file''s version. Nothing was changed.'; end if;
   for r in select * from jsonb_array_elements(v) loop
     execute (select definition from public.zella_function_archive where migration = 'zella_consent_tie_opt_out' and signature = r ->> 'sig');
   end loop;
   delete from public.zella_function_archive where migration = 'zella_consent_tie_opt_out';
+  execute 'drop function ' || h;
+  if to_regprocedure(h) is not null then raise exception 'ROLLBACK_DRIFT: zella_consent_latest was not dropped'; end if;
   for r in select * from jsonb_array_elements(v) loop
     if md5(pg_get_functiondef((r ->> 'sig')::regprocedure)) <> r ->> 'from' then
       raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', r ->> 'sig';
