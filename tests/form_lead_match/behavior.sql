@@ -465,6 +465,41 @@ select pg_temp.check((select v #>> '{}' from got where k = 'o3r') = 'ok'
                      and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'refused:23514' from public.customers where id = pg_temp.lead_of('o3'))
                      and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'callback_skipped' = 'refused:23514'),
                      'a refused callback: the review is resolved, no callback, and the error code is kept with the reason');
+create function pg_temp.a3call(p_cust uuid) returns boolean language sql as $$   -- exactly one staff task and notification to call
+  select (select count(*) = 1 and bool_and(title = 'Return call requested: ' || (select concat_ws(' ', first_name, last_name) from public.customers where id = p_cust)
+                 and body = 'This customer asked to be called back through your website form. Please call them at your earliest convenience.')
+            from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a3' and customer_id = p_cust and kind = 'follow_up')
+     and exists (select 1 from public.staff_notifications where business_id = '0f100000-0000-0000-0000-0000000000a3' and kind = 'form_lead_call'
+                   and entity_id = p_cust and title = 'New callback request' and body = 'A customer has requested a call back.');
+$$;
+select pg_temp.check(pg_temp.a3call('0f100000-0000-0000-0000-0000000000c7'),
+                     'a refused callback (a rule, not an opt-out): staff are asked to call, one task and one notification (AUT-4)');
+-- a refusal for no usable number: staff call instead
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000f2', '0f100000-0000-0000-0000-0000000000a3', 'Nia', 'Num', '+15555550725'),
+  ('0f100000-0000-0000-0000-0000000000f3', '0f100000-0000-0000-0000-0000000000a3', 'Ola', 'Out', '+15555550726');
+insert into got values ('o7', pg_temp.webo('o7', 'Nia Num', '+15555550725')), ('o8', pg_temp.webo('o8', 'Ola Out', '+15555550726'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('o7', 'o8');
+create or replace function public.zella_create_callback(p_business_id uuid, p_contact_number text, p_reason text DEFAULT 'other'::text, p_priority text DEFAULT 'normal'::text,
+  p_summary text DEFAULT NULL::text, p_preferred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_customer_id uuid DEFAULT NULL::uuid,
+  p_call_id uuid DEFAULT NULL::uuid, p_appointment_id uuid DEFAULT NULL::uuid, p_created_by text DEFAULT 'ai'::text, p_automation text DEFAULT 'missed_call_follow_up'::text)
+returns uuid language plpgsql as $f$ begin raise exception 'NO_CONTACT'; end $f$;
+insert into got values ('o7r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o7'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'o7r') = 'ok' and pg_temp.a3call('0f100000-0000-0000-0000-0000000000f2')
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000f2'),
+                     'a callback refused for no usable number: no callback, one staff task and notification to call');
+-- a refusal because the person is not to be contacted is final: no task, the reason audited (NN-8)
+create or replace function public.zella_create_callback(p_business_id uuid, p_contact_number text, p_reason text DEFAULT 'other'::text, p_priority text DEFAULT 'normal'::text,
+  p_summary text DEFAULT NULL::text, p_preferred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_customer_id uuid DEFAULT NULL::uuid,
+  p_call_id uuid DEFAULT NULL::uuid, p_appointment_id uuid DEFAULT NULL::uuid, p_created_by text DEFAULT 'ai'::text, p_automation text DEFAULT 'missed_call_follow_up'::text)
+returns uuid language plpgsql as $f$ begin raise exception 'DO_NOT_CONTACT'; end $f$;
+insert into got values ('o8r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o8'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'o8r') = 'ok'
+                     and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000000f3' and kind = 'follow_up')
+                     and not exists (select 1 from public.staff_notifications where kind = 'form_lead_call' and entity_id = '0f100000-0000-0000-0000-0000000000f3')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('o8')::text
+                                   and new_data ->> 'callback_skipped' = 'do_not_contact'),
+                     'a callback refused because the person is not to be contacted: no task, no notification, the reason audited');
 -- a fault that is not a rule (here a division by zero): the review still resolves, no callback, the code is kept as
 -- an error and the platform is alerted
 insert into public.customers (id, business_id, first_name, last_name, phone) values
@@ -480,9 +515,12 @@ select pg_temp.check((select v #>> '{}' from got where k = 'o4r') = 'ok'
                      and (select status = 'merged' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('o4')::text)
                      and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000c8')
                      and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'error:22012' from public.customers where id = pg_temp.lead_of('o4'))
-                     and exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and business_id = '0f100000-0000-0000-0000-0000000000a3'),
-                     'a fault that is not a rule: the staff''s decision stands, no callback, the error code kept and the platform alerted');
-select pg_temp.check(not exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and detail like '%23514%'),
+                     and (select count(*) = 1 and bool_and(title = 'Callback could not be created' and meta ->> 'code' = '22012'
+                                 and detail = 'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.')
+                            from public.platform_alerts where kind = 'form_lead_callback_failed' and business_id = '0f100000-0000-0000-0000-0000000000a3')
+                     and pg_temp.a3call('0f100000-0000-0000-0000-0000000000c8'),
+                     'a fault that is not a rule: the staff''s decision stands, no callback, staff asked to call (task and notification), so the platform alert is true');
+select pg_temp.check(not exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and meta ->> 'code' in ('23514', 'P0001')),
                      'a rule''s refusal raises no platform alert');
 do $$ begin execute (select d from real_cc); end $$;
 -- kept separate, with an opt-out on the typed phone (here a STOP on the number since the form; CodeAnt P2 on #726): the

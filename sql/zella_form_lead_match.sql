@@ -157,7 +157,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'b41e0dc2ccc15206ebabd81373ee3e9f')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'a8ed854e619685b48fdb76f61c4b6f33')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -416,17 +416,41 @@ begin
        or (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1
        or not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.status = 'active' and m.role = 'owner') then
       v_cb_why := 'staff_follow_up';
-      -- the lead's form, by an explicit match on its source (NN-11): only zella_capture_web_lead ('website',
-      -- 'website_chat') and zella_meta_capture_lead ('facebook', 'instagram') make these leads (run.sh checks it); any
-      -- other source is never named wrongly: the review still resolves (its consent above stands), no task, the skip
-      -- audited, and the platform is alerted to add the source (owner, D-248)
+    else
+      begin
+        v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',
+                                             null, t.id, null, null, 'system', v_hold ->> 'automation');
+      exception
+        -- a rule said no (zella_create_callback's own refusals; the code is kept, OBS-1): one about not contacting this
+        -- person is final (NN-8: no task, as above); any other leaves the call to staff, below
+        when check_violation or raise_exception then
+          if sqlerrm in ('DO_NOT_CONTACT', 'DO_NOT_CALL', 'OPTED_OUT', 'CONTACT_BLOCKED') then
+            v_cb_why := 'do_not_contact';
+          elsif sqlstate = '23514' or sqlerrm in ('NO_CONTACT', 'BUSINESS_NOT_FOUND') then
+            v_cb_why := 'refused:' || sqlstate;
+          else
+            v_cb_why := 'error:' || sqlstate;
+          end if;
+        -- anything else is a fault, not a rule: the staff's decision stands (the review stays resolved), no callback;
+        -- staff are asked to call and the platform is alerted, below
+        when others then
+          v_cb_why := 'error:' || sqlstate;
+      end;
+    end if;
+    -- no automatic callback but nothing forbids the call (several members, kept separate, a refusal that isn't about
+    -- contacting this person, or an error): staff call. One task and one notification in the owner's words (D-244,
+    -- D-248, AUT-4). The lead's form is named by an explicit match on its source (NN-11): only zella_capture_web_lead
+    -- ('website', 'website_chat') and zella_meta_capture_lead ('facebook', 'instagram') make these leads (run.sh checks
+    -- it); any other source is never named wrongly: no task, the skip audited, the platform alerted to add the source
+    if v_cb_why = 'staff_follow_up' or v_cb_why like 'refused:%' or v_cb_why like 'error:%' then
       v_form := case when l.source in ('website', 'website_chat') then 'website form'
                      when l.source in ('facebook', 'instagram') then 'Facebook or Instagram lead form' end;
       if v_form is null then
-        v_cb_why := 'unknown_source';
         perform public.zella_platform_alert('form_lead_source_unknown', 'Unrecognized lead form source',
           'A confirmed lead came from a form source we don''t have wording for, so no callback task was created. Please add this source.', 'warning',
-          new.business_id, 'form_lead_source_unknown:' || new.id::text, jsonb_build_object('review', new.id, 'source', left(l.source, 40)));
+          new.business_id, 'form_lead_source_unknown:' || new.id::text,
+          jsonb_build_object('review', new.id, 'source', left(l.source, 40), 'callback', v_cb_why));
+        v_cb_why := 'unknown_source';
       else
         -- the words are the owner's (D-248, Version A, and its Meta wording), exactly
         perform public.zella_create_task(new.business_id, t.id, 'follow_up',
@@ -436,30 +460,13 @@ begin
           case when v_hold ->> 'priority' = 'high' then 'high' else 'normal' end, now(), null, 'automation', t.id);
         perform public.zella_notify(new.business_id, 'form_lead_call', 'New callback request',
           'A customer has requested a call back.', 'info', 'customers', t.id);
-      end if;
-    else
-      begin
-        v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',
-                                             null, t.id, null, null, 'system', v_hold ->> 'automation');
-      exception
-        -- a rule said no (zella_create_callback's own refusals): no callback, staff call; the code is kept (OBS-1)
-        when check_violation or raise_exception then
-          if sqlstate = '23514' or sqlerrm in ('NO_CONTACT', 'BUSINESS_NOT_FOUND') then
-            v_cb_why := 'refused:' || sqlstate;
-          else
-            v_cb_why := 'error:' || sqlstate;
-            perform public.zella_platform_alert('form_lead_callback_failed', 'Callback could not be created',
-              'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.', 'warning',
-              new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id, 'code', sqlstate));
-          end if;
-        -- anything else is a fault, not a rule: the staff's decision stands (the review stays resolved), no callback, and
-        -- the platform is alerted with the code, never the typed details
-        when others then
-          v_cb_why := 'error:' || sqlstate;
+        -- a fault making the callback: the platform is told, and its words are now true (staff were asked to call)
+        if v_cb_why like 'error:%' then
           perform public.zella_platform_alert('form_lead_callback_failed', 'Callback could not be created',
             'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.', 'warning',
-            new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id, 'code', sqlstate));
-      end;
+            new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id, 'code', substr(v_cb_why, 7)));
+        end if;
+      end if;
     end if;
     update public.customers set metadata = jsonb_set(metadata, '{form_lead,callback_done}',
              jsonb_build_object('review', new.id, 'callback', v_cb, 'skipped', v_cb_why, 'at', now()))
