@@ -2592,6 +2592,19 @@ for (const file of ['zella-sms-sender.json', 'zella-email-sender.json']) {
     assert.equal(w.settings.saveManualExecutions, false); assert.equal(w.settings.saveExecutionProgress, false);
   });
 }
+// CodeAnt P1 on #672: a 429's completion, with the envelope the Finish step adds, has exactly the arguments of the six
+// argument envelope completion sql/zella_reminder_retry_wait.sql makes; any other failure, the five argument one
+test('a reminder refused with a 429 finishes with the envelope and the wait, the arguments of the six argument completion', () => {
+  const ENV6 = ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id', 'p_retry_in_minutes'];
+  const sql = readFileSync(new URL('../sql/zella_reminder_retry_wait.sql', import.meta.url), 'utf8');
+  const six = /zella_complete_reminder\((p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_ok boolean, p_error text, p_retry_in_minutes integer)\)/.exec(sql);
+  assert.ok(six, 'the six argument envelope completion is defined');
+  assert.deepEqual(six[1].split(', ').map((a) => a.split(' ')[0]).sort(), ENV6);
+  const a = runCode('email-after-send.js', { json: { statusCode: 429, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), a.finish, want)).sort(), ENV6);
+  const b = runCode('email-after-send.js', { json: { statusCode: 500, body: {} }, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1', transport: 'resend' } } }).json;
+  assert.deepEqual(Object.keys(finishBody(wfJson('zella-email-sender.json'), b.finish, want)).sort(), ['p_business_id', 'p_claim_token', 'p_error', 'p_ok', 'p_reminder_id']);
+});
 test('a paced mailbox reminder is requeued with exactly the arguments zella_business_email_paced takes', () => {
   const d = edecide(200, { ...okEmail, live: true, from: 'salon@gmail.example', transport: 'gmail', sender_route: 'mailbox', sender_note: 'mailbox_paced', pace_until: '2026-11-27T10:00:30+00:00' });
   assert.deepEqual(finishBody(wfJson('zella-email-sender.json'), d.finish, want), { p_item: 'reminder', p_id: R.reminder_id, p_until: '2026-11-27T10:00:30+00:00' });

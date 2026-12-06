@@ -675,16 +675,19 @@ the From address. Each step needs the owner's approval on its own, with a backup
 (`n8n/workflows/zella-email-sender.json`, node `After send` only). Each step needs the owner's approval on its own, with
 a backup before and proof after (`NN-4`, `DEC-1`):
 
-1. Read only, before applying: `select md5(pg_get_functiondef('public.zella_complete_reminder(uuid,boolean,text)'::regprocedure));`
-   must be `d94c4eaa8b17c5d9320d98a8711efd98`. Any other value: stop and report (the file refuses anyway).
-2. Apply `sql/zella_reminder_retry_wait.sql` (read committed; it takes the `zella_schema_change` lock). Verify: the
-   three argument version is `6aeaa464d1351c74f6cf00435a55c37c` and `zella_complete_reminder(uuid,boolean,text,integer)`
-   is `dda141c1d4bfb40999cd76f2c818f100`. Nothing else calls the new version yet, so nothing changes for anyone.
+1. After `sql/zella_envelope_reminders.sql` (the work envelope for reminders; this file builds on its completion,
+   CodeAnt on #672). Read only, before applying:
+   `select md5(pg_get_functiondef('public.zella_complete_reminder(uuid,uuid,text,boolean,text)'::regprocedure));` must be
+   `2e2ebb809de474f6d3a08eb94311081d`. Any other value: stop and report (the file refuses anyway).
+2. Apply `sql/zella_reminder_retry_wait.sql` (read committed; it takes the `zella_schema_change` lock). Verify: the five
+   argument envelope completion is `7025088afd7ce58a262d91bd63a69960` and
+   `zella_complete_reminder(uuid,uuid,text,boolean,text,integer)` is `25b476c429805101d0a146629cbc4e73`. Nothing calls the
+   new version yet, so nothing changes for anyone.
 3. Then update the Email Sender workflow's `After send` node from the repository (only that node; credentials,
    webhook ids and published state kept, `AUT-7`). From then on a 429 is worded as a rate limit and waits 30 minutes.
 4. Rollback if needed, in reverse: the workflow's `After send` node first, then
    `sql/rollback/run.sh sql/rollback/zella_reminder_retry_wait_rollback.sql ...` (refuses if either function changed
-   since; restores the three argument version and drops the new one).
+   since; restores the envelope's five argument version exactly and drops the new one).
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
 `sql/zella_tenant_mismatch_log.sql` is built, not applied. It adds new objects only: the append only table

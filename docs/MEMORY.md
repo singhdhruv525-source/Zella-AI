@@ -1483,8 +1483,8 @@ most often needed:
   (CodeAnt issue #334). A reminder email the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
   trying again later." and waits 30 minutes before its next try; no answer is recorded as "No answer from the provider
   (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. Built in
-  `n8n/src/email-after-send.js` and `sql/zella_reminder_retry_wait.sql` (`zella_complete_reminder` with a wait in minutes,
-  1 to 60), built, not applied; the file goes first, then the Email Sender workflow (`docs/admin/DEPLOY_ORDER.md`).
+  `n8n/src/email-after-send.js` and `sql/zella_reminder_retry_wait.sql` (the work envelope's `zella_complete_reminder` with a wait in minutes,
+  1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the file goes first, then the Email Sender workflow (`docs/admin/DEPLOY_ORDER.md`).
   Text reminders are not changed.
 Waiting on the owner:
 
