@@ -629,13 +629,15 @@ function and the admin web app. Each step needs the owner's approval on its own 
 
 1. Deploy `owner-provision-business` first (removes `export_download`; `export_status` returns named fields only), so
    no new staff link can be signed from this moment. Verify with a harmless request: `export_download` answers
-   "Unknown action" (400).
+   "Unknown action" (400). Record the time that answer came back as the cutoff, in the psql session used for step 2:
+   `\set cutoff '<that time, with its time zone>'`.
 2. Read only, right after step 1: links the old `export_download` signed before step 1 stay usable until their export
    expires (at most 7 days); removing the action doesn't revoke them. This returns how many exports could still have
-   such a link and when the last of them ends, and changes nothing:
-   `select count(*), max(expires_at) from public.business_export_jobs where status = 'ready' and expires_at > now();`
-   Record both in the deploy notes: that is the remaining window. Only exports already ready at step 1 can have such
-   a link; one that becomes ready later never can, since step 1 closed the signing. Ending those links sooner means deleting those exports' files, which deletes a business's data: only as
+   such a link and when the last of them ends, and changes nothing. Only exports already finished at the cutoff can
+   have such a link (one that becomes ready later never can, since step 1 closed the signing), so the count stops
+   there:
+   `select count(*), max(expires_at) from public.business_export_jobs where status = 'ready' and expires_at > now() and finished_at <= :'cutoff'::timestamptz;`
+   Record both in the deploy notes: that is the remaining window. Ending those links sooner means deleting those exports' files, which deletes a business's data: only as
    its own owner approval (`NN-4`, `DEC-1`), never a deploy step (`sql/zella_export_file_purge.sql`, PR #700, deletes
    them when they expire once its switch is on).
 3. Deploy the web app (the Whole business export card has no Download button and says Zella Voice can't open it).
