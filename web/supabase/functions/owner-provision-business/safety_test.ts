@@ -167,7 +167,7 @@ Deno.test("the approvers read admits exactly whom the database admits: security.
   assertEquals(other.calls.length, 0);
   // owner decision (4 Dec 2026): the owner and the partner decide live switches and access requests whatever their
   // role, as the database admits them (zella_live_switch_decide, zella_access_decide)
-  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "rollback_approve"]);
+  assertEquals(APPROVER_ACTIONS, ["platform_approvers", "access_requests_list", "live_switch_decide", "access_request_decide", "rollback_approve", "provider_deletion_retry"]);
   for (const a of ["live_switch_decide", "access_request_decide"]) {
     const d2 = db((fn) => ({ data: fn === "zella_platform_is_approver" }));
     assertEquals(await approverMayAct(d2.admin, a, "partner-without-the-permission"), true);
@@ -252,4 +252,15 @@ Deno.test("rollback approval: the partner without the permission reaches the dat
   assertEquals(APPROVER_ACTIONS.includes("rollback_approve"), true);
   assertEquals(await approverMayAct(db(() => ({ data: true })).admin, "rollback_approve", "partner"), true);
   assertEquals(await approverMayAct(db(() => ({ data: false })).admin, "rollback_approve", "an-admin"), false);
+});
+
+// owner decision D-118 (review on #232): the partner may lack security.manage, so retrying a stuck deletion reaches the
+// database's own owner-only check through the approver path, like the other owner-or-partner actions; nobody else does
+Deno.test("retrying a stuck deletion: the partner without the permission reaches the database; nobody else does", async () => {
+  assertEquals(APPROVER_ACTIONS.includes("provider_deletion_retry"), true);
+  const partner = db(() => ({ data: true }));
+  assertEquals(await approverMayAct(partner.admin, "provider_deletion_retry", "partner-without-the-permission"), true);
+  assertEquals(partner.calls, [["zella_platform_is_approver", { p_user: "partner-without-the-permission" }]]);
+  assertEquals(await approverMayAct(db(() => ({ data: false })).admin, "provider_deletion_retry", "an-admin"), false);
+  assertEquals(await approverMayAct(db(() => ({ error: "Could not find the function" })).admin, "provider_deletion_retry", "x"), false);
 });

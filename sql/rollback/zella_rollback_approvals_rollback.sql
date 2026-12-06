@@ -18,8 +18,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   mine constant jsonb := '{
-    "public.zella_rollback_approve(uuid,text,text)": "50bbe5ce42cb0a23a6121453698b969f",
-    "public.zella_rollback_approval_use(text)": "3fbb756ed8183632e20985a5ad7eb75b",
+    "public.zella_rollback_approve(uuid,text,text)": "4772fd23298a0083112cbf8ecff1853f",
+    "public.zella_rollback_approval_use(text)": "b28d1dba915e99f66593172dee551935",
     "public.zella_rollback_owner(uuid)": "1f8da0f78f63a610dfcf2f8bf419c681"
   }';
   s text; v_rows boolean;

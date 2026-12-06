@@ -9,19 +9,23 @@
 --
 -- WHAT:
 --   1. Table rollback_approvals (platform owned, no business_id, TEN-10; server only: row security on, no policies, no
---      grants): one row per approval, for one guarded rollback (migration), by one owner (approved_by), with a reason,
+--      grants, the service role included, which bypasses row security): one row per approval, for one guarded rollback (migration), by one owner (approved_by), with a reason,
 --      valid 24 hours (expires_at), used once (used_at, used_by: the database role that ran the rollback). At most one
 --      open approval per rollback.
 --   2. zella_rollback_approve(actor, migration, reason), server only (owner-provision-business rollback_approve, with a
 --      fresh two step code): only a Zella Voice owner (the owner or the partner, D-80: sql/zella_platform_approvers.sql's
 --      zella_platform_is_approver once that file is applied, the zella_owner role before it; OWNER_REQUIRED otherwise),
 --      only a guarded rollback (ROLLBACK_NOT_GUARDED), a reason of 3 to 300 characters (REASON_REQUIRED), one open
---      approval at a time (ROLLBACK_ALREADY_APPROVED; an expired one is closed first, used_by 'expired'). Audited:
+--      approval at a time (ROLLBACK_ALREADY_APPROVED; an expired one is closed first, used_by 'expired', and so is one whose
+--      giver is no longer a Zella Voice owner, used_by 'approver_not_owner', since it can never be used). Audited:
 --      platform.rollback_approved.
 --   3. zella_rollback_approval_use(migration), for the rollback scripts only (no grants: they run as the database
 --      owner): takes the open, unexpired approval whose giver is still a Zella Voice owner, marks it used and audits the
 --      run (platform.rollback_run, with the approving owner). Otherwise ROLLBACK_NOT_APPROVED and the rollback changes
---      nothing. A guarded rollback calls it only when it has something to undo, so running it again is still safe.
+--      nothing. Expiry is checked at the moment of use (clock_timestamp), so an approval that expires while a rollback
+--      waits for its locks doesn't count. A guarded rollback calls it only when it has something to undo, so running it
+--      again is still safe, and first checks that this function and zella_rollback_owner are this file's versions (md5),
+--      so a replaced check can never let it run.
 --   Guarded rollbacks: zella_admin_mfa_enrollment, zella_platform_approvers.
 --
 -- ISOLATION AND LOCKS: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Approving and using
@@ -51,8 +55,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare
   mine constant jsonb := '{
-    "public.zella_rollback_approve(uuid,text,text)": "50bbe5ce42cb0a23a6121453698b969f",
-    "public.zella_rollback_approval_use(text)": "3fbb756ed8183632e20985a5ad7eb75b",
+    "public.zella_rollback_approve(uuid,text,text)": "4772fd23298a0083112cbf8ecff1853f",
+    "public.zella_rollback_approval_use(text)": "b28d1dba915e99f66593172dee551935",
     "public.zella_rollback_owner(uuid)": "1f8da0f78f63a610dfcf2f8bf419c681"
   }';
   s text;
@@ -86,7 +90,7 @@ create table if not exists public.rollback_approvals (
 );
 create unique index if not exists rollback_approvals_one_open on public.rollback_approvals (migration) where used_at is null;
 alter table public.rollback_approvals enable row level security;
-revoke all on public.rollback_approvals from public, anon, authenticated;
+revoke all on public.rollback_approvals from public, anon, authenticated, service_role;   -- service_role bypasses row security: no direct access at all
 
 -- the one owner rule (ARC-7): the D-80 rule where it exists (called by name only then), the owner role before it
 create or replace function public.zella_rollback_owner(p_actor uuid) returns boolean
@@ -113,8 +117,11 @@ begin
   end if;
   if length(v_reason) < 3 then raise exception 'REASON_REQUIRED'; end if;
   perform pg_advisory_xact_lock(hashtextextended('zella_rollback_approvals', 0));
-  update public.rollback_approvals set used_at = now(), used_by = 'expired'
-   where migration = p_migration and used_at is null and expires_at <= now();
+  update public.rollback_approvals set used_at = clock_timestamp(), used_by = 'expired'
+   where migration = p_migration and used_at is null and expires_at <= clock_timestamp();
+  -- an approval whose giver is no longer a Zella Voice owner can never be used: close it so it never blocks a new one
+  update public.rollback_approvals set used_at = clock_timestamp(), used_by = 'approver_not_owner'
+   where migration = p_migration and used_at is null and not public.zella_rollback_owner(approved_by);
   if exists (select 1 from public.rollback_approvals where migration = p_migration and used_at is null) then
     raise exception 'ROLLBACK_ALREADY_APPROVED';
   end if;
@@ -133,11 +140,12 @@ declare r public.rollback_approvals;
 begin
   perform pg_advisory_xact_lock(hashtextextended('zella_rollback_approvals', 0));
   select * into r from public.rollback_approvals
-   where migration = p_migration and used_at is null and expires_at > now() for update;
+   where migration = p_migration and used_at is null and expires_at > clock_timestamp()   -- now, not when a waiting rollback began
+     for update;
   if not found or not public.zella_rollback_owner(r.approved_by) then
     raise exception 'ROLLBACK_NOT_APPROVED: a Zella Voice owner approves this rollback first (owner-provision-business rollback_approve, valid 24 hours, used once; owner decision D-119). Nothing was changed.';
   end if;
-  update public.rollback_approvals set used_at = now(), used_by = session_user where id = r.id;
+  update public.rollback_approvals set used_at = clock_timestamp(), used_by = session_user where id = r.id;
   perform public.zella_actor_audit(r.approved_by, 'platform.rollback_run', 'rollback_approval', r.id, null, null,
     jsonb_build_object('migration', p_migration, 'run_by', session_user, 'approved_at', r.approved_at));
   return r.id;
@@ -147,8 +155,8 @@ revoke all on function public.zella_rollback_approval_use(text) from public, ano
 do $$
 declare
   mine constant jsonb := '{
-    "public.zella_rollback_approve(uuid,text,text)": "50bbe5ce42cb0a23a6121453698b969f",
-    "public.zella_rollback_approval_use(text)": "3fbb756ed8183632e20985a5ad7eb75b",
+    "public.zella_rollback_approve(uuid,text,text)": "4772fd23298a0083112cbf8ecff1853f",
+    "public.zella_rollback_approval_use(text)": "b28d1dba915e99f66593172dee551935",
     "public.zella_rollback_owner(uuid)": "1f8da0f78f63a610dfcf2f8bf419c681"
   }';
   s text;
