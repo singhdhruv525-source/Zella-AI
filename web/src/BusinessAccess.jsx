@@ -4,7 +4,10 @@ import { supabase } from "./supabase";
 import { Field, Icon, Modal, Pill, initials } from "./BusinessUI";
 import { timeAgo } from "./businessTime";
 import { Empty, Notice, PageHead, friendly, orThrow, plural, useLoad } from "./BusinessShared";
-import { humanize } from "./copy/labels";
+import { MEMBER_ROLES, humanize } from "./copy/labels";
+import { INVITE_EMAILS_OFF_TEXT, emailsOffPopup, inviteOutcome, notEmailedYet } from "./copy/inviteOutcome";
+import { formatInstant } from "./lib/time";
+import { keepBrand } from "./ui/popupLogic";
 
 // Approvals, Team access, Failed work and the Security log.
 // Every action goes through a Supabase function that checks the person's role itself.
@@ -23,14 +26,16 @@ const ERRORS = {
   NOT_RETRYABLE: "This can't be retried anymore. It may already have been retried, or the appointment has passed.",
   CANNOT_CANCEL: "This invitation is already closed.",
   CANNOT_RESEND: "This invitation is already closed.",
+  INVITE_EMAILS_OFF: INVITE_EMAILS_OFF_TEXT,
 };
 const say = (error) => {
   const code = Object.keys(ERRORS).find((k) => (error?.message ?? "").includes(k));
   return code ? ERRORS[code] : friendly(error);
 };
 // Sends the invitation email and ties the invitation to that person's account (staff-invite function).
-async function sendInvitationEmail(invitationId) {
-  const { data, error } = await supabase.functions.invoke("staff-invite", { body: { invitationId } });
+// resend: Send again (D-199): its checks, limits and re-dating run on the server right before the email
+async function sendInvitationEmail(invitationId, resend = false) {
+  const { data, error } = await supabase.functions.invoke("staff-invite", { body: resend ? { invitationId, resend: true } : { invitationId } });
   if (error) {
     let message = "The invitation email could not be sent. Please try again.";
     try { message = (await error.context?.json())?.error ?? message; } catch { /* keep the general message */ }
@@ -38,12 +43,12 @@ async function sendInvitationEmail(invitationId) {
   }
   return data ?? {};
 }
-const sentMessage = (email, result) => result.existingAccount
-  ? `${email} already has a Zella Voice account. They'll see this workspace the next time they sign in.`
-  : `Invitation emailed to ${email}. The link works once and the invitation is valid for 14 days.`;
+// R6 (D-113): "sent" only when staff-invite says it was; while invitation emails are off it is saved, not emailed
+const sentMessage = inviteOutcome;
 
 const words = humanize;
-const ROLES = [["staff", "Staff"], ["manager", "Manager"], ["viewer", "View only"], ["admin", "Admin"]];
+// one role list for both apps (copy/labels.js MEMBER_ROLES, BRD-4)
+const ROLES = MEMBER_ROLES.map((r) => [r.value, r.label]);
 
 /* ---------- Approvals ---------- */
 export function ApprovalsPage({ workspace, refreshKey, onNotice }) {
@@ -126,7 +131,7 @@ function InviteModal({ workspace, onClose, onDone }) {
         {problem && <div className="ba-banner error" role="alert"><span>{problem}</span></div>}
         <Field label="Email"><input type="email" value={form.email} onChange={set("email")} autoFocus /></Field>
         <Field label="Name" hint="Optional."><input value={form.name} onChange={set("name")} /></Field>
-        <Field label="Role" hint="Managers can run the day. Admins can also manage access. View only can look but not change.">
+        <Field label="Role" hint="Managers can run the day. Admins can also manage access. Viewers can look but not change.">
           <select value={form.role} onChange={set("role")}>
             {ROLES.filter(([k]) => k !== "admin" || workspace.role === "owner").map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>
@@ -198,6 +203,19 @@ function HandoverModal({ workspace, people, me, onClose, onDone }) {
   );
 }
 
+// D-187: Send again while invitation emails are off. Nothing was sent or changed; a business can't turn them on.
+function EmailsOffModal({ invite, timeZone, onClose }) {
+  let expires = "";
+  try { expires = formatInstant(invite.expires_at, timeZone, { style: "date" }); } catch { expires = ""; }
+  const p = emailsOffPopup("crm", expires);
+  return (
+    <Modal icon="info" title={p.title} onClose={onClose}
+      footer={<button type="button" className="ba-btn primary" onClick={onClose}>{p.close}</button>}>
+      <div className="ba-modal-body"><p>{keepBrand(p.body)}</p></div>
+    </Modal>
+  );
+}
+
 export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
   const [modal, setModal] = useState(null);
   const resendLock = useRef(null);
@@ -226,9 +244,11 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
     resendLock.current = invite.id;
     setResending(invite.id);
     try {
-      const { error: e } = await supabase.rpc("zella_resend_invitation", { p_invitation_id: invite.id });
-      if (e) { onNotice(say(e)); reload(); return; }
-      onNotice(sentMessage(invite.email, await sendInvitationEmail(invite.id)));
+      // D-199: one request; D-187: while invitation emails are off nothing changed, and a pop-up says so (the
+      // invitation keeps its expiry), even when they went off after the press
+      const result = await sendInvitationEmail(invite.id, true);
+      if (result?.sent === false && result?.emailsOff === true) { setModal({ kind: "emailsOff", invite }); return; }
+      onNotice(sentMessage(invite.email, result));
       reload();
     } catch (err) {
       onNotice(err.message);
@@ -277,9 +297,9 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
               {data.invites.map((i) => (
                 <li key={i.id}>
                   <span className="ba-thread-icon"><Icon name="mail" size="sm" /></span>
-                  <div><strong>{i.email}</strong><small>{words(i.role)}, invited {timeAgo(i.invited_at)}{i.status === "expired" ? ", expired" : ""}{i.last_error ? `, ${i.last_error}` : ""}</small></div>
+                  <div><strong>{i.email}</strong><small>{words(i.role)}, invited {timeAgo(i.invited_at)}{notEmailedYet(i.status)}{i.status === "expired" ? ", expired" : ""}{i.last_error ? `, ${i.last_error}` : ""}</small></div>
                   <div className="ba-thread-meta">
-                    <button type="button" className="ba-btn sm" disabled={resending === i.id} onClick={() => resend(i)}>Send again</button>
+                    <button type="button" className="ba-btn sm" data-resend={i.id} disabled={resending === i.id} onClick={() => resend(i)}>Send again</button>
                     <button type="button" className="ba-btn sm" disabled={resending === i.id} onClick={() => act("zella_cancel_invitation", { p_invitation_id: i.id }, "Invitation canceled.")}>Cancel</button>
                   </div>
                 </li>
@@ -291,6 +311,11 @@ export function AccessPage({ workspace, refreshKey, onNotice, userId }) {
 
       {modal?.kind === "invite" && <InviteModal workspace={workspace} onClose={() => setModal(null)} onDone={done} />}
       {modal?.kind === "remove" && <RemoveModal workspace={workspace} member={modal.member} others={roster.filter((r) => r.user_id !== modal.member.user_id)} onClose={() => setModal(null)} onDone={done} />}
+      {modal?.kind === "emailsOff" && <EmailsOffModal invite={modal.invite} timeZone={workspace.timezone} onClose={() => {
+        // focus goes back to that row's Send again (it was disabled while asking, so the pop-up can't know its opener; UX-17)
+        const id = modal.invite.id; setModal(null);
+        setTimeout(() => document.querySelector(`[data-resend="${id}"]`)?.focus(), 0);
+      }} />}
       {modal?.kind === "handover" && <HandoverModal workspace={workspace} people={roster} me={userId} onClose={() => setModal(null)} onDone={done} />}
     </>
   );
