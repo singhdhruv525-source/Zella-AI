@@ -1,5 +1,5 @@
 -- Zella Voice: erasing a customer also reaches the copies of them in business exports (D-139 follow-up 2, PRV-5).
--- An export that is ready ends now (its download links stop), and an export still being made drops its copies of the
+-- An export that is ready ends now (no new download link is issued), and an export still being made drops its copies of the
 -- tables and starts again from the erased data. Exports made before the customer existed, and other businesses'
 -- exports, are untouched. Isolated test database only (QA-1); fake values.
 begin;
@@ -53,7 +53,7 @@ begin
   if public.zella_erase_customer(biz, target) is distinct from 'erased' then raise exception 'TEST_FAIL: erasure'; end if;
 
   if not exists (select 1 from public.business_export_jobs where id = j_ready and status = 'expired' and expires_at <= now()) then
-    raise exception 'TEST_FAIL: a ready export that holds the customer still has open download links';
+    raise exception 'TEST_FAIL: a ready export that holds the customer can still issue download links';
   end if;
   if exists (select 1 from public.business_export_rows where job_id = j_running) or exists (select 1 from public.business_export_tables where job_id = j_running) then
     raise exception 'TEST_FAIL: an export being made still holds its copy of the customer';
