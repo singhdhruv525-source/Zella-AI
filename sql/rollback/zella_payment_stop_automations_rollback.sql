@@ -1,6 +1,7 @@
 -- Zella Voice: undo sql/zella_payment_stop_automations.sql exactly (#169 rebuild R12d): zella_message_only comes back
 -- from zella_function_archive (sql/zella_live_switches.sql's version) and zella_payment_stop_state is dropped. Each
--- must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing changes. No row is changed. Safe to
+-- must be exactly this file's version first, otherwise ROLLBACK_DRIFT and nothing changes; so does a missing archived
+-- zella_message_only while this file's version is installed. No row is changed. Safe to
 -- run twice. Refuses while payment_stop_live is on (ROLLBACK_SWITCH_ON) or a request to turn it on waits
 -- (ROLLBACK_REQUEST_WAITING), under the switch's own lock (CodeAnt on #676). Read committed only, under the
 -- zella_schema_change lock. Verify: tests/payment_stop_automations/run.sh.
@@ -31,6 +32,14 @@ begin
   if to_regprocedure('public.zella_payment_stop_state(uuid)') is not null
      and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_state(uuid)'))) <> 'c4312b3fd449bd6b1407155d0d26083d' then
     raise exception 'ROLLBACK_DRIFT: public.zella_payment_stop_state(uuid) is not the version sql/zella_payment_stop_automations.sql installed';
+  end if;
+  -- this file's zella_message_only with its archived version missing: refuse, never drop the state read and leave R12d's
+  -- message_only behind (CodeAnt on #682). Live switches' version (already rolled back) passes.
+  if md5(pg_get_functiondef('public.zella_message_only(uuid)'::regprocedure)) = '77e1311e44c7ddda984c0480a48880f7'
+     and (to_regclass('public.zella_function_archive') is null
+          or not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_automations'
+                           and signature = 'public.zella_message_only(uuid)' and definition_md5 = '176ea134ef1067b01619d89c5ff4decd')) then
+    raise exception 'ROLLBACK_DRIFT: the archived zella_message_only is missing; nothing was changed';
   end if;
   if to_regclass('public.zella_function_archive') is not null then
     for a in select definition from public.zella_function_archive where migration = 'zella_payment_stop_automations' loop

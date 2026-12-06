@@ -598,7 +598,9 @@ turns the stop on.
    tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Verify: `select count(*) from pg_trigger where tgname =
-   'zella_payment_stop_guard';` gives 89.
+   'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
+   archived first), so no invitation email goes out while the business is stopped: **apply
+   `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1. It replaces `zella_call_gate` and `zella_assistant_for_call`
    from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already
@@ -627,9 +629,9 @@ turns the stop on.
    owner approval, given before step 6, so owners and admins are told when the stop starts. While `payment_stop_live` is
    off the job only records a dry run. Verify: `select mode, recipients from payment_stop_notices order by created_at desc limit 5;`.
 5a. `sql/zella_payment_stop_renewal.sql` (R12f, D-137), after step 5 (it refuses with `VERSION_MISMATCH` before steps 1, 4
-   and 5). It replaces `zella_payment_stop` (`4ee94156…` to `669c5013…`), `zella_payment_stop_notify_due` (`490bb602…` to
-   `b5b60ebe…`) and `zella_payment_stop_state` (`c4312b3f…` to `d43eab21…`), widens the `payment_stop_events` reason check
-   and adds `subscriptions_payment_stop_renewal_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
+   and 5). It replaces `zella_payment_stop` (`adab91fd…` to `699b943a…`), `zella_payment_stop_notify_due` (`b87469d5…` to
+   `58caf63d…`) and `zella_payment_stop_state` (`c4312b3f…` to `d43eab21…`), widens the `payment_stop_events` reason check
+   and adds `subscriptions_payment_stop_renewal_idx` and `subscriptions_payment_stop_autopay_idx`. It takes `zella_schema_change` and then `zella_billing_chain`.
    **It also needs the billing chain to `sql/zella_stripe_owner_pay.sql` applied first:** that file's
    `customer.subscription.updated` handler is the only writer of the subscription's `collection_method`, which this
    check reads. The file accepts only that handler exactly as owner-pay (`9042c946…`) or
@@ -646,7 +648,7 @@ turns the stop on.
    Verify: `select md5(pg_get_functiondef('public.zella_billing_maybe_reload(uuid,text)'::regprocedure));` gives one of
    the two results above.
 5c. `sql/zella_prepaid_bills.sql` (G-03, D-138), after step 5a (and step 5b when it is applied) and the billing chain to `sql/zella_extra_line_money_rules.sql`
-   (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`669c5013…` to `39bb5bce…`),
+   (it refuses with `VERSION_MISMATCH` otherwise). It changes `zella_payment_stop` (`699b943a…` to `3e8e65c9…`),
    `zella_stripe_grant_subscription_cycle` (`96ca750a…` to `50773555…`), `zella_billing_email_invoice_trg` (`9ed45258…`
    to `64f26592…`) and `zella_stripe_on_invoice_finalized` (`a29576fe…` to `803a18ba…`), adds `prepaid_bills` and its 37
    functions (each absent or exactly its version, md5, in the apply and the rollback), and needs the billing worker that calls
@@ -671,6 +673,15 @@ turns the stop on.
    each renewal with it raises "Owed top-up at renewal: G-38 not built".
 6. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
+   **Blockers before step 6 (D-153):**
+   - G-28 must be built first: turning automatic payment back on while paused must charge the open plan bill at once
+     (`POST /v1/invoices/{id}/pay`, with the owner's agreement to the amount recorded first). Until it is built, an
+     owner who turns auto pay back on while paused stays stopped until they pay the bill themselves, and nothing tells
+     them that the switch alone doesn't pay.
+   - The gap where turning auto pay back on lifted the `renewal_unpaid` stop without payment is closed in step 5a
+     (tested in `tests/payment_stop_renewal/run.sh`). Check that this version is the one applied:
+     `select md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure));` gives `699b943a…` (or the
+     version of a later file that extends it, such as #703's).
 
 Rollback, newest part first (`sql/rollback/zella_prepaid_changes_rollback.sql` first: it refuses while a bill holds G-23
 data (a reissued version, a replacement, a held change, a top-up); then `sql/rollback/zella_prepaid_bills_rollback.sql`: it

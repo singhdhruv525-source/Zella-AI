@@ -662,7 +662,7 @@ most often needed:
   the owner's merge of #214 is the written approval. Open for build: what callers hear while stopped (D-76). Apple and
   Google are approved as sub-processors for sign-in (`PRV-8`, `docs/ARCHITECTURE.md` §39).
 - **Failed payment stop, R12a (#169 rebuild, 5 Dec 2026; built, not applied):** `sql/zella_payment_stop.sql` adds the
-  live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due or paused_nonpayment
+  live switch `payment_stop_live` (off), the one check `zella_payment_stop(business)` (past_due, paused_nonpayment or the old grace_period
   is stopped at once, D-123; `enforced` only while the switch is on, D-125) and `payment_stop_events` (one row per
   business for its latest stop, a dry run while off, marked ended by the first check after it is paid). Every later part (R12b writes, R12c calls, R12d automations) asks this one check.
 - **R12b (5 Dec 2026; built, not applied):** `sql/zella_payment_stop_writes.sql` guards 89 tables from one list
@@ -690,7 +690,9 @@ most often needed:
   applied):** `sql/zella_payment_stop_renewal.sql` makes `zella_payment_stop` also stop a Stripe subscription with
   automatic payment off (`send_invoice`) once its renewal moment passes unpaid (reason `renewal_unpaid`, since the
   renewal moment); paying ends it at once. Automatic payment on stops only on the failed charge. The notice job finds
-  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Stripe later marking
+  these businesses and says the bill is unpaid; `zella_payment_stop_state` answers the reason. Turning automatic
+  payment back on after the renewal moment keeps the stop until the renewal is paid (D-153; the charge itself is G-28,
+  a blocker for switching the stop on). Stripe later marking
   the unpaid renewal past due keeps the same stop (no second notice). G-03 (the 7-day early
   bill, D-138) must extend the check so a paid early bill is not stopped in the gap before Stripe's $0 renewal invoice.
 - **G-03, the plan bill 7 days early (owner decision D-138; lead review 5 Dec 2026; built, not applied):**
