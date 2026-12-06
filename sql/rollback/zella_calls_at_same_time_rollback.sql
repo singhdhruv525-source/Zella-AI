@@ -19,14 +19,14 @@ do $$
 declare f record;
 begin
   if to_regprocedure('public.zella_concurrent_call_limit(uuid)') is null and to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)') is null
-     and to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)') is null
+     and to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer,uuid)') is null
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_calls_at_same_time') then
     raise notice 'zella_calls_at_same_time: already rolled back, nothing to do';
     return;
   end if;
   if md5(pg_get_functiondef(to_regprocedure('public.zella_concurrent_call_limit(uuid)'))) is distinct from '570a103e34e8e3a30c4a11aa3b2de12d'
      or md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)'))) is distinct from '6aa174e6af1e3ccf58acd7688fb0b7cb'
-     or md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)'))) is distinct from '58ffa7238be62179e198954a5531882e' then
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer,uuid)'))) is distinct from '8e80ca890d181d3664d99170c43ad7d8' then
     raise exception 'ROLLBACK_DRIFT: zella_concurrent_call_limit, zella_admin_set_concurrent_calls or zella_admin_concurrent_call_reasons has changed since zella_calls_at_same_time';
   end if;
   for f in select signature, definition from public.zella_function_archive where migration = 'zella_calls_at_same_time' loop
@@ -36,7 +36,7 @@ begin
     execute f.definition;
   end loop;
   delete from public.zella_function_archive where migration = 'zella_calls_at_same_time';
-  drop function if exists public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer);
+  drop function if exists public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer, uuid);
   drop function if exists public.zella_admin_set_concurrent_calls(uuid, integer, text);
   drop function if exists public.zella_concurrent_call_limit(uuid);
 end $$;

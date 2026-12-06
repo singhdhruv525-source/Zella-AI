@@ -27,8 +27,9 @@
 --   concurrent_call_limit_reasons  new table: the reason, with its audit row, who set it and the old and new limit.
 --     Row security on (not forced, so the functions that run as its owner work), no grant, and no permissive policy
 --     (only the restrictive two step sign in policy every table has): no member of any business reads it.
---   zella_admin_concurrent_call_reasons(business, before, limit)  new: a Zella Voice owner with two step sign in reads
---     a business's reasons, newest first, 20 a page (at most 100).
+--   zella_admin_concurrent_call_reasons(business, before, limit, before_id)  new: a Zella Voice owner with two step
+--     sign in reads a business's reasons, newest first, 20 a page (at most 100); the next page starts after the last
+--     row's time and id.
 -- DATA: none changed. Read only count of businesses whose limit changes: docs/admin/DEPLOY_ORDER.md.
 -- WHO CAN DO WHAT AFTER: callers are counted as before; only Zella Voice owners set a Custom business's limit; members
 --   of a business can't read or set it (no grant to them, TEN-6).
@@ -137,7 +138,7 @@ begin
       raise exception 'VERSION_MISMATCH: a different concurrent_call_limit_reasons already exists';
     end if;
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)'))) <> '58ffa7238be62179e198954a5531882e' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer,uuid)'))) <> '8e80ca890d181d3664d99170c43ad7d8' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_concurrent_call_reasons already exists';
   end if;
 end $$;
@@ -202,8 +203,11 @@ revoke execute on function public.zella_admin_set_concurrent_calls(uuid, integer
 grant execute on function public.zella_admin_set_concurrent_calls(uuid, integer, text) to authenticated, service_role;
 
 -- a Zella Voice owner (the same check as setting it) with two step sign in reads a business's reasons, newest first,
--- 20 a page (at most 100), before a given time for the next page (SCL-1)
-create or replace function public.zella_admin_concurrent_call_reasons(p_business_id uuid, p_before timestamptz default null, p_limit integer default 20) returns jsonb
+-- 20 a page (at most 100). The next page starts after the last row shown: its time and id (p_before, p_before_id), a
+-- cursor no two rows share, so rows with the same time are never skipped (SCL-1; CodeAnt on #287). p_before alone
+-- (no id) gives the rows strictly before that time.
+create or replace function public.zella_admin_concurrent_call_reasons(p_business_id uuid, p_before timestamptz default null, p_limit integer default 20,
+  p_before_id uuid default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); v_owner boolean;
 begin
@@ -215,12 +219,13 @@ begin
   end if;
   if not coalesce(v_owner, false) then raise exception 'NOT_ALLOWED'; end if;
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
-  return coalesce((select jsonb_agg(jsonb_build_object('at', r.created_at, 'set_by', r.set_by, 'old_limit', r.old_limit, 'new_limit', r.new_limit,
-                                                       'reason', r.reason) order by r.created_at desc, r.id)
+  return coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'at', r.created_at, 'set_by', r.set_by, 'old_limit', r.old_limit,
+                                                       'new_limit', r.new_limit, 'reason', r.reason) order by r.created_at desc, r.id desc)
                      from (select * from public.concurrent_call_limit_reasons c
-                            where c.business_id = p_business_id and (p_before is null or c.created_at < p_before)
-                            order by c.created_at desc, c.id limit greatest(1, least(coalesce(p_limit, 20), 100))) r), '[]'::jsonb);
+                            where c.business_id = p_business_id
+                              and (p_before is null or c.created_at < p_before or (p_before_id is not null and c.created_at = p_before and c.id < p_before_id))
+                            order by c.created_at desc, c.id desc limit greatest(1, least(coalesce(p_limit, 20), 100))) r), '[]'::jsonb);
 end $$;
-revoke execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer) from public, anon;
-grant execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer) to authenticated, service_role;
+revoke execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer, uuid) from public, anon;
+grant execute on function public.zella_admin_concurrent_call_reasons(uuid, timestamptz, integer, uuid) to authenticated, service_role;
 commit;

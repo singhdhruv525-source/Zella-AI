@@ -163,11 +163,29 @@ begin
   perform set_config('request.jwt.claims', '{"sub":"cc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
   assert public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc') #>> '{0,reason}' = 'Contract of 1 Dec', 'a Zella Voice owner reads the reason';
   assert jsonb_array_length(public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000c1')) = 0, 'another business: none of these reasons';
+  -- pages never skip a reason that shares its time with the last one shown (CodeAnt P2 on #287): the cursor is the
+  -- time and the id. Two more changes in this transaction, so all three reasons have the same created_at (now()).
+  perform public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 8, 'Second change');
+  perform public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 9, 'Third change');
+  declare p1 jsonb; p2 jsonb; p3 jsonb;
+  begin
+    p1 := public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc', p_limit => 2);
+    p2 := public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc', p_before => (p1 #>> '{1,at}')::timestamptz,
+                                                     p_limit => 2, p_before_id => (p1 #>> '{1,id}')::uuid);
+    p3 := public.zella_admin_concurrent_call_reasons('cc000000-0000-0000-0000-0000000000cc', p_before => (p2 #>> '{0,at}')::timestamptz,
+                                                     p_limit => 2, p_before_id => (p2 #>> '{0,id}')::uuid);
+    assert jsonb_array_length(p1) = 2 and jsonb_array_length(p2) = 1 and jsonb_array_length(p3) = 0,
+           format('pages of 2: 2, then 1, then none (got %s, %s, %s)', jsonb_array_length(p1), jsonb_array_length(p2), jsonb_array_length(p3));
+    assert (select count(distinct x ->> 'id') from jsonb_array_elements(p1 || p2) x) = 3
+       and (select array_agg(x ->> 'reason' order by x ->> 'reason') from jsonb_array_elements(p1 || p2) x)
+           = array['Contract of 1 Dec', 'Second change', 'Third change'], 'every reason once, none skipped across the tie';
+    assert (select count(distinct x ->> 'at') from jsonb_array_elements(p1 || p2) x) = 1, 'the three reasons share one time (the tie this case needs)';
+  end;
 end $$;
 reset role;
 do $$ begin
   assert not has_table_privilege('anon', 'public.concurrent_call_limit_reasons', 'select'), 'anon can''t read the reasons table';
-  assert not has_function_privilege('anon', 'public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer)', 'execute'), 'anon can''t call the reader';
+  assert not has_function_privilege('anon', 'public.zella_admin_concurrent_call_reasons(uuid,timestamptz,integer,uuid)', 'execute'), 'anon can''t call the reader';
   -- row security on, not forced: like every other table here, so the two functions (security definer, run as the
   -- table's owner) keep working where the owner has no BYPASSRLS; no grant and no permissive policy keep members out
   assert (select relrowsecurity and not relforcerowsecurity from pg_class where oid = 'public.concurrent_call_limit_reasons'::regclass), 'row security on, not forced';
