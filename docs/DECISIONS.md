@@ -144,12 +144,12 @@ Not found (no record anywhere).
 | [D-123](#d-123) | 5 Dec 2026 | Decided | How a failed payment stops service | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
 | [D-124](#d-124) | 5 Dec 2026 | Decided | Writes refused while unpaid | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
 | [D-125](#d-125) | 5 Dec 2026 | Decided | Payment stop behind a live switch | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12) |
-| [D-126](#d-126) | 5 Dec 2026 | Decided | Fallback number is mandatory | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c) |
+| [D-126](#d-126) | 5 Dec 2026 | Decided (refined by D-228) | Fallback number is mandatory | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c) |
 | [D-127](#d-127) | 5 Dec 2026 | Decided | Returning a released number at the plan's number limit | [#266](https://github.com/singhdhruv525-source/Zella-AI/pull/266) (open) |
 | [D-128](#d-128) | 5 Dec 2026 | Decided | Linking a message from an unrecognized caller | [#262](https://github.com/singhdhruv525-source/Zella-AI/pull/262) (merged) (records it; build is its own PR) |
 | [D-129](#d-129) | 5 Dec 2026 | Decided | Reminder emails and texts retry like follow-ups | [#677](https://github.com/singhdhruv525-source/Zella-AI/pull/677) (open) |
 | [D-130](#d-130) | n/a | Not used | Never used | none |
-| [D-131](#d-131) | 5 Dec 2026 | Decided | Fallback number enforced by the database | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
+| [D-131](#d-131) | 5 Dec 2026 | Decided (refined by D-228) | Fallback number enforced by the database | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) |
 | [D-132](#d-132) | 5 Dec 2026 | Decided | What stays allowed while stopped for non-payment | [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12b) |
 | [D-133](#d-133) | 5 Dec 2026 | Decided | Ending support access and reads in flight | [#274](https://github.com/singhdhruv525-source/Zella-AI/pull/274) (open) |
 | [D-134](#d-134) | 5 Dec 2026 | Decided (being recorded) | Sample data in the release rehearsal | branch stacked on [#284](https://github.com/singhdhruv525-source/Zella-AI/pull/284) (open), being recorded by another agent |
@@ -246,6 +246,8 @@ Not found (no record anywhere).
 | [D-225](#d-225) | 6 Dec 2026 | Decided | The Settings dropdown applies to both apps | [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open) (business app); admin dashboard PR later |
 | [D-226](#d-226) | 6 Dec 2026 | Decided | "No sidebar" means no second sidebar inside pages | TopTabs shell (REQ-ADM-23); CRM after the admin dashboard (D-148) |
 | [D-227](#d-227) | 6 Dec 2026 | Decided | A mock-up the owner approves before every visible change | working process |
+| [D-228](#d-228) | 6 Dec 2026 | Decided | When the database checks the fallback number | [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open) |
+| [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
 
 ## Each decision
 
@@ -751,7 +753,7 @@ No document on main or on any remote branch uses D-55. It may have been skipped 
 
 ### D-126
 
-**Fallback number is mandatory.** Every business gets a fallback (forwarding) number when it is created. If one is missing anyway, the call gate ends the call politely and raises a platform alert. _(5 Dec 2026; Decided; rules: BIL-6, OBS-2; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c))_
+**Fallback number is mandatory.** Every business gets a fallback (forwarding) number when it is created. If one is missing anyway, the call gate ends the call politely and raises a platform alert. _(5 Dec 2026; Decided (refined by D-228); rules: BIL-6, OBS-2; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open) (R12c))_
 
 ### D-127
 
@@ -771,7 +773,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-131
 
-**Fallback number enforced by the database.** A live business always has a valid fallback number; it can be replaced but never cleared; business creation refuses a business without one; checked on write. _(5 Dec 2026; Decided; rules: NN-6, DB-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
+**Fallback number enforced by the database.** A live business always has a valid fallback number; it can be replaced but never cleared; business creation refuses a business without one; checked on write. _(5 Dec 2026; Decided (refined by D-228); rules: NN-6, DB-8; [#296](https://github.com/singhdhruv525-source/Zella-AI/pull/296) (open))_
 
 ### D-132
 
@@ -1156,6 +1158,14 @@ This number was never given to a decision. _(Not used; none)_
 ### D-227
 
 **A mock-up the owner approves before every visible change.** Every visible change, words included, gets a mock-up that the owner approves before it is built. Screenshots of the real app don't replace the mock-up. Reconfirms D-149 and the agents' working rule 34. _(6 Dec 2026; Decided; rules: UX-1, AGT-7; working process)_
+
+### D-228
+
+**When the database checks the fallback number.** The database checks the fallback number when it matters. A draft owner invitation during setup is allowed without one; sending the owner invitation, any owner invitation on a live business, and going live are refused without a valid fallback number. Refines D-126 and D-131. _(6 Dec 2026; Decided; rules: NN-6, BIL-6, P1; [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open))_
+
+### D-229
+
+**Written TEN-10 exception for export purge records.** A written exception to TEN-10: export_file_purges and business_export_jobs may have business_id set to null after the business is deleted, so its export files are still removed (PRV-4). Both tables are server only. _(6 Dec 2026; Decided; rules: TEN-10, PRV-4, SEC-7; the export file purge work (#700))_
 
 ## Needs a number or conflicts
 

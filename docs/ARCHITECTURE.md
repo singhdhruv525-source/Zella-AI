@@ -3714,6 +3714,8 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-225 | The Settings dropdown (D-222) applies to both apps: the business app in #683, the admin dashboard in its own pull request later. | §18, `UX-15` |
 | D-226 | D-221 clarified: "no sidebar" means no second sidebar inside pages. Each app keeps its main menu (left on desktop, bottom bar on phones). | §18, `UX-24` |
 | D-227 | Every visible change, words included, gets a mock-up the owner approves first; real-app screenshots don't replace it (reconfirms D-149). | process, `AGT-7` |
+| D-228 | The database checks the fallback number when it matters: a draft owner invitation during setup is allowed; sending the owner invitation, any owner invitation on a live business, and going live are refused without a valid fallback number. Refines D-126 and D-131 (#681). | §17, REQ-BIL-34 |
+| D-229 | Written `TEN-10` exception: `export_file_purges` and `business_export_jobs` may have `business_id` set to null after the business is deleted, so its export files are still removed (`PRV-4`); both tables are server only. | §6.4, `TEN-10` |
 
 ### 23.3 Rulebook alignment
 
