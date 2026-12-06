@@ -1,0 +1,1009 @@
+{
+ "plans": {
+  "reminder": {
+   "reminder_id": "11111111-1111-4111-8111-111111111111",
+   "business_id": "b1",
+   "customer_id": "c1"
+  },
+  "task": {
+   "task_id": "22222222-2222-4222-8222-222222222222",
+   "business_id": "b1",
+   "customer_id": "c1"
+  }
+ },
+ "files": {
+  "sms-decide.js": [
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "+15555550123",
+     "from": null,
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": false,
+     "from": null,
+     "to": "+15555550123",
+     "text": "Hi Ana",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "+15555550123",
+      "p_from": "",
+      "p_body": "Hi Ana",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "dry_run",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "+15555550123",
+     "from": "+15555550100",
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": true,
+     "from": "+15555550100",
+     "to": "+15555550123",
+     "text": "Hi Ana",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "+15555550123",
+      "p_from": "+15555550100",
+      "p_body": "Hi Ana",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "queued",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "+15555550123",
+     "from": null,
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_complete_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_ok": false,
+       "p_error": "sender_number_not_set"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false,
+     "reason": "no_consent"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_skip_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_reason": "no_consent"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_skip_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_reason": "not_allowed"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 500,
+    "body": {},
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_complete_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_ok": false,
+       "p_error": "The database call zella_prepare_sms returned 500."
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": "text",
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_skip_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_reason": "not_allowed"
+      }
+     }
+    }
+   }
+  ],
+  "sms-task-decide.js": [
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "+15555550123",
+     "from": null,
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": false,
+     "from": null,
+     "to": "+15555550123",
+     "text": "Hi Ana",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "+15555550123",
+      "p_from": "",
+      "p_body": "Hi Ana",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "dry_run",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "+15555550123",
+     "from": "+15555550100",
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": true,
+     "from": "+15555550100",
+     "to": "+15555550123",
+     "text": "Hi Ana",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "+15555550123",
+      "p_from": "+15555550100",
+      "p_body": "Hi Ana",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "queued",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "+15555550123",
+     "from": null,
+     "body": "Hi Ana",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_complete_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_outcome": "failed",
+       "p_notes": "sender_number_not_set",
+       "p_retry_in_minutes": 15
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false,
+     "reason": "no_consent"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_skip_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_reason": "no_consent"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_skip_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_reason": "not_allowed"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 500,
+    "body": {},
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_complete_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_outcome": "failed",
+       "p_notes": "The database call zella_prepare_sms returned 500.",
+       "p_retry_in_minutes": 15
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": "text",
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_skip_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_reason": "not_allowed"
+      }
+     }
+    }
+   }
+  ],
+  "email-decide.js": [
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "dry_run",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": "r@example.com",
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "transport": "gmail",
+     "sender_route": "mailbox"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": true,
+     "transport": "gmail",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": "r@example.com",
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "hi@example.com",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "queued",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false,
+       "transport": "gmail",
+       "sender_route": "mailbox"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "transport": "smtp",
+     "sender_route": "Bad Route!"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": true,
+     "transport": "resend",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "hi@example.com",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "queued",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_complete_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_ok": false,
+       "p_error": "sender_address_not_set"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "unsubscribe_url": "https://example.com/u/abc"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "dry_run",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "unsubscribe_url": "http://example.com/u"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "reminder:11111111-1111-4111-8111-111111111111",
+      "p_status": "dry_run",
+      "p_meta": {
+       "reminder_id": "11111111-1111-4111-8111-111111111111",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "pace_until": "2026-12-05T10:00:00Z"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_business_email_paced",
+      "body": {
+       "p_item": "reminder",
+       "p_id": "11111111-1111-4111-8111-111111111111",
+       "p_until": "2026-12-05T10:00:00Z"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false,
+     "reason": "quiet_hours"
+    },
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_skip_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_reason": "quiet_hours"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 503,
+    "body": {},
+    "result": {
+     "reminder_id": "11111111-1111-4111-8111-111111111111",
+     "finish": {
+      "rpc": "zella_complete_reminder",
+      "body": {
+       "p_reminder_id": "11111111-1111-4111-8111-111111111111",
+       "p_ok": false,
+       "p_error": "The database call zella_prepare_email returned 503."
+      }
+     }
+    }
+   }
+  ],
+  "email-task-decide.js": [
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "unsubscribe_url": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "dry_run",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": "r@example.com",
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "transport": "gmail",
+     "sender_route": "mailbox"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": true,
+     "transport": "gmail",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": "r@example.com",
+     "unsubscribe_url": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "hi@example.com",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "queued",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false,
+       "transport": "gmail",
+       "sender_route": "mailbox"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "transport": "smtp",
+     "sender_route": "Bad Route!"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": true,
+     "transport": "resend",
+     "from": "hi@example.com",
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "unsubscribe_url": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "hi@example.com",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "queued",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": false,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": true,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_complete_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_outcome": "failed",
+       "p_notes": "sender_address_not_set",
+       "p_retry_in_minutes": 15
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "unsubscribe_url": "https://example.com/u/abc"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "unsubscribe_url": "https://example.com/u/abc",
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "dry_run",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "unsubscribe_url": "http://example.com/u"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "live": false,
+     "transport": "resend",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "unsubscribe_url": null,
+     "to": "ana@example.com",
+     "subject": "Reminder",
+     "text": "Hi Ana",
+     "html": "<p>Hi Ana</p>",
+     "finish": null,
+     "log": {
+      "p_business_id": "b1",
+      "p_customer_id": "c1",
+      "p_to": "ana@example.com",
+      "p_from": "",
+      "p_subject": "Reminder",
+      "p_body_text": "Hi Ana",
+      "p_body_html": "<p>Hi Ana</p>",
+      "p_dedupe_key": "task:22222222-2222-4222-8222-222222222222",
+      "p_status": "dry_run",
+      "p_meta": {
+       "task_id": "22222222-2222-4222-8222-222222222222",
+       "template_id": "t1",
+       "template_version": 1,
+       "dry_run": true,
+       "transport": "resend",
+       "sender_route": "fallback"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": true,
+     "live": false,
+     "to": "ana@example.com",
+     "from": null,
+     "from_name": "Test Salon",
+     "reply_to": null,
+     "subject": "Reminder",
+     "body_text": "Hi Ana",
+     "body_html": "<p>Hi Ana</p>",
+     "template_id": "t1",
+     "template_version": 1,
+     "pace_until": "2026-12-05T10:00:00Z"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_business_email_paced",
+      "body": {
+       "p_item": "task",
+       "p_id": "22222222-2222-4222-8222-222222222222",
+       "p_until": "2026-12-05T10:00:00Z"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 200,
+    "body": {
+     "allowed": false,
+     "reason": "quiet_hours"
+    },
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_skip_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_reason": "quiet_hours"
+      }
+     }
+    }
+   },
+   {
+    "statusCode": 503,
+    "body": {},
+    "result": {
+     "task_id": "22222222-2222-4222-8222-222222222222",
+     "finish": {
+      "rpc": "zella_complete_followup_task",
+      "body": {
+       "p_task_id": "22222222-2222-4222-8222-222222222222",
+       "p_outcome": "failed",
+       "p_notes": "The database call zella_prepare_email returned 503.",
+       "p_retry_in_minutes": 15
+      }
+     }
+    }
+   }
+  ]
+ }
+}
