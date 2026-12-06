@@ -242,16 +242,33 @@ select pg_temp.check((select count(*) from public.sms_messages where conversatio
 -- a template on file at 1600 characters without the line: its own text is shortened (with an ellipsis) so text and line
 -- fit in 1600, and it still ends with the line
 insert into public.message_templates (key, channel, purpose, locale, body) values ('zz_long_text', 'sms', 'transactional', 'en-US', repeat('a', 1600));
-select pg_temp.check((select length(body) <= 1600 and body like '%...' || ' Reply STOP to opt out.' and body like 'aaaa%'
-                          and body ~ '^[ -~]*$'
-                        from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', 'en-US')),
+-- (the template is read with the line added, zella_resolve_template; it is fitted once rendered, as the preview shows
+-- and zella_prepare_sms sends: CodeAnt P2 on #727)
+select pg_temp.check((select body = repeat('a', 1600) || ' Reply STOP to opt out.'
+                        from public.zella_resolve_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', 'en-US'))
+                     and (select length(v ->> 'body') <= 1600 and (v ->> 'body') like '%...' || ' Reply STOP to opt out.' and (v ->> 'body') like 'aaaa%'
+                          and (v ->> 'body') ~ '^[ -~]*$'
+                        from (select public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_text', 'sms', '{}'::jsonb) as v) w),
                      'a 1600 character template is sent at 1600 or less, shortened with three dots, still ends with the line, and gains no character outside the GSM alphabet');
 -- the outbound log keeps at most 1600 characters: never by cutting the line off the end
 select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('b', 1700) || ' Reply STOP to opt out.', 'zz-long-log-1', 'dry_run', '{}');
-select public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', repeat('c', 1700), 'zz-long-log-2', 'dry_run', '{}');
-select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1')
-                     and (select message_body = repeat('c', 1600) from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-2'),
-                     'the outbound log shortens a long text before its stop line, never cutting the line (a text without one is cut as before)');
+select pg_temp.check((select length(message_body) <= 1600 and message_body like 'bbbb%...' || ' Reply STOP to opt out.' and message_body ~ '^[ -~]*$' from public.sms_messages where metadata ->> 'dedupe_key' = 'zz-long-log-1'),
+                     'the outbound log shortens a long text before its stop line, never cutting the line');
+-- the log is the last database step before the provider: a text without a real stop instruction is refused there, long
+-- or short (CodeAnt P2 on #727; its callers, the three customer text workers, all send zella_prepare_sms's text, which
+-- has the line, so the refusal is the backstop for a caller that skips prepare). Nothing is queued
+create function pg_temp.log_err(p_body text, p_key text) returns text language plpgsql as $$
+begin
+  perform public.zella_log_outbound_sms('05700000-0000-0000-0000-0000000000a1', null, '+15555550792', '', p_body, p_key, 'dry_run', '{}');
+  return 'ok';
+exception when others then return sqlerrm;
+end $$;
+select pg_temp.check(pg_temp.log_err('See you at 3.', 'zz-short-no-line') like 'SMS_NEEDS_STOP%'
+                     and pg_temp.log_err(repeat('c', 1700), 'zz-long-no-line') like 'SMS_NEEDS_STOP%'
+                     and pg_temp.log_err('See you. Don''t reply STOP; contact us.', 'zz-negated') like 'SMS_NEEDS_STOP%'
+                     and not exists (select 1 from public.sms_messages where metadata ->> 'dedupe_key' in ('zz-short-no-line', 'zz-long-no-line', 'zz-negated'))
+                     and pg_temp.log_err('See you at 3. Reply STOP to opt out.', 'zz-short-line') = 'ok',
+                     'the outbound log refuses a text without a real stop instruction (short, long or negated): SMS_NEEDS_STOP, nothing queued');
 -- the instruction is kept wherever it sits (CodeAnt P2 on #727): followed by a footer on its own line, by more words on
 -- its line, or before a footer in Spanish, a long text keeps every accepted stop instruction, at most 1600 characters,
 -- with no character outside the GSM alphabet added, and the code sentence before it kept
@@ -341,5 +358,20 @@ select pg_temp.check((select length(b) <= 1600 and right(b, 62) = '... Your conf
                                 jsonb_build_object('v1', repeat('g', 250), 'v2', repeat('g', 250), 'v3', repeat('g', 250), 'v4', repeat('g', 250), 'v5', repeat('g', 250),
                                                    'reschedule_line', ' Your confirmation code is ABCDEF.'), 'transactional') ->> 'body' as b) z),
                      'a long booking text with a "Text STOP" template keeps the code right before the instruction, both at the end');
+-- rendered first, then the line, then fitted (CodeAnt P2 on #727): a long template ending in {{first_name}} is never sent,
+-- or previewed, with half a placeholder; and a partial "{{" is caught as unfilled
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_long_name', 'sms', 'transactional', 'en-US', repeat('n', 1560) || ' Hi {{first_name}}');
+select pg_temp.check((select (r ->> 'allowed')::boolean and (r ->> 'body') !~ '\{\{|\}\}' and length(r ->> 'body') <= 1600
+                             and public.zella_sms_has_stop_line(r ->> 'body', 'en-US')
+                        from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'zz_long_name', '{}'::jsonb, 'transactional') as r) z)
+                     and (select (v ->> 'body') !~ '\{\{|\}\}' and length(v ->> 'body') <= 1600 and public.zella_sms_has_stop_line(v ->> 'body', 'en-US')
+                            from (select public.zella_preview_template('05700000-0000-0000-0000-0000000000a1', 'zz_long_name', 'sms', '{}'::jsonb) as v) w),
+                     'a long template ending in {{first_name}} is rendered, then given the line and fitted: no broken placeholder, sent or previewed');
+insert into public.message_templates (business_id, key, channel, purpose, locale, body) values
+  ('05700000-0000-0000-0000-0000000000a1', 'zz_half_token', 'sms', 'transactional', 'en-US', 'See you {{first_na. Reply STOP to opt out.');
+select pg_temp.check((select (r ->> 'allowed')::boolean is false and r ->> 'reason' = 'unfilled_placeholder'
+                        from (select public.zella_prepare_sms('05700000-0000-0000-0000-0000000000a1', '05700000-0000-0000-0000-0000000000c1', 'zz_half_token', '{}'::jsonb, 'transactional') as r) z),
+                     'a partial placeholder ("{{" with no "}}") is caught as unfilled, never sent');
 select 'ALL PASSED';
 rollback;

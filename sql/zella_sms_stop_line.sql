@@ -52,15 +52,23 @@ insert into zella_sms_stop_versions values
   -- (both earlier in docs/admin/deploy-order.txt; each holds the cut once)
   ('public.zella_log_outbound_sms(uuid,uuid,text,text,text,text,text,jsonb)',
    array['cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'],
-   array['cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a'],
-   jsonb_build_array(jsonb_build_array($o7$left(p_body, 1600),$o7$, $n7$public.zella_sms_fit(p_body),$n7$))),
+   array['e33b6272cc3ec06e59685e3ac84c7ae6', 'e0da1b39d78d6334df92c52c1cdb7467', 'd44ad95c09b3895f34601b5c265dae78'],
+   jsonb_build_array(jsonb_build_array($o7$left(p_body, 1600),$o7$, $n7$public.zella_sms_log_body(p_body),$n7$))),
   -- the text actually sent: zella_prepare_sms fills the variables and the code sentence after the template is read, so
   -- its rendered body is fitted too (the coordinator on #727). Production's version, sql/zella_live_switches.sql's,
   -- sql/zella_contact_window.sql's or sql/zella_texting_sender.sql's (all earlier in docs/admin/deploy-order.txt)
   ('public.zella_prepare_sms(uuid,uuid,text,jsonb,text)',
    array['8d7704f5f3400e7242fe00caede48b90', 'd4d29b8c4ae326b01873024e20180de1', 'b2189a1192db5b1148e99993408e9c6f', '9e02db2e835824ad6748e66d8293de95'],
-   array['eb35530b0d2cba05be286c0871311e58', '2fdb6f5a05025277d978d06d46f90310', '7674afd68b622a122837905e0ade8569', 'b07fbb55758bd5e9c8b81450154beca9'],
-   jsonb_build_array(jsonb_build_array($o8$    'body', v_body, 'template_id', t.id,$o8$, $n8$    'body', public.zella_sms_fit(case when v_raw is not null then public.zella_sms_code_before_stop(v_body) else v_body end), 'template_id', t.id,$n8$))),
+   array['16d73dae2565be7c21b4b624215c6e3b', '21655e11b9589cf16376fbdbbc3f9303', '455109317fffc8238ad9165d2c609c67', '10c58fa1807f35d56db4dd1d1385bc8b'],
+   jsonb_build_array(jsonb_build_array($o8$    'body', v_body, 'template_id', t.id,$o8$, $n8$    'body', public.zella_sms_finish(v_body, v_raw is not null), 'template_id', t.id,$n8$),
+                     -- a partial placeholder ("{{" with no "}}", or the reverse) is unfilled too (CodeAnt P2 on #727)
+                     jsonb_build_array($o9$  if v_body ~ '\{\{[^}]*\}\}' then$o9$, $n9$  if v_body ~ '\{\{|\}\}' then$n9$))),
+  -- the preview shows what would be sent: rendered, then fitted, by the same finisher as zella_prepare_sms (CodeAnt P2 on
+  -- #727). Production's version
+  ('public.zella_preview_template(uuid,text,text,jsonb)',
+   array['3f806488101f268a29e34ed2315bf398'], array['417dd73e0cc8ba39b8bfb820c770433e'],
+   jsonb_build_array(jsonb_build_array($o10$'subject', nullif(v_subject, ''), 'body', v_body, 'missing'$o10$,
+                                       $n10$'subject', nullif(v_subject, ''), 'body', case when p_channel = 'sms' then public.zella_sms_finish(v_body, false) else v_body end, 'missing'$n10$))),
   ('public.zella_save_template(uuid,text,text,text,text,text)', array['b837a4c4bc85e55aeb32c5bb5430fb40'], array['ba2f22c2e0a8c07fb2cef7909ded1bd0'],
    jsonb_build_array(jsonb_build_array($o1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;$o1$,
      $n1$  if p_body ~* '\$[0-9]|[0-9]\s*(usd|dollars)' then raise exception 'NO_PRICES'; end if;
@@ -123,7 +131,7 @@ begin
   -- archived), or this file's (the result paired with the archived original, which must be intact). Anything else,
   -- an already applied function with its original missing or changed included, is VERSION_MISMATCH
   for r in select v.sig, v.froms, v.tos from zella_sms_stop_versions v
-           union all select 'public.zella_resolve_template(uuid,text,text,text)', array['952a14d561fc8abcb068140a24730370'], array['ba5e72e2247142c20f026f57bacbac8d'] loop
+           union all select 'public.zella_resolve_template(uuid,text,text,text)', array['952a14d561fc8abcb068140a24730370'], array['6145586f9036a2cd4808e6cc05983496'] loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
     d := md5(pg_get_functiondef(r.sig::regprocedure));
     select a.definition, a.definition_md5 into v_def, v_md5 from public.zella_function_archive a where a.migration = 'zella_sms_stop_line' and a.signature = r.sig;
@@ -132,7 +140,9 @@ begin
       raise exception 'VERSION_MISMATCH: % or its archived original is not a state this file was written for (%)', r.sig, d;
     end if;
   end loop;
-  if (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2c768e0187cc59aa3d04b70602f7bcd8')
+  if (to_regprocedure('public.zella_sms_finish(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_finish(text,boolean)'))) <> '3b4a12af20c6181d5fdbcff511d0d4de')
+     or (to_regprocedure('public.zella_sms_log_body(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_log_body(text)'))) <> '1dbefd7b4c157fc224baacbe542e3f7c')
+     or (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2c768e0187cc59aa3d04b70602f7bcd8')
      or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '239f9aba4c2801e182008990ebb3ae12')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
                   and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
@@ -257,6 +267,28 @@ begin
   return case when v_pos = 1 then v_code || ' ' || v_rest
               else rtrim(left(v_rest, v_pos - 1)) || ' ' || v_code || ' ' || substr(v_rest, v_pos) end;
 end $f$;
+-- the one way a text is finished for sending or preview (CodeAnt P2 on #727; ARC-7): rendered first (by the caller),
+-- then a confirmation code sentence the caller added moved right before the real instruction, then fitted to 1600
+-- characters. Fitting after rendering means a placeholder is never cut in half
+create or replace function public.zella_sms_finish(p_body text, p_code_added boolean) returns text
+language sql immutable set search_path = '' as $f$
+  select public.zella_sms_fit(case when p_code_added then public.zella_sms_code_before_stop(p_body) else p_body end)
+$f$;
+-- the outbound log is the last database step before the provider: a customer text without a real stop instruction is
+-- refused there (SMS_NEEDS_STOP; CodeAnt P2 on #727), whatever the caller. Its callers (the reminder, automation and
+-- follow-up text workers) all send zella_prepare_sms's text, which always has the line, and send their own copy of it,
+-- so the log refuses rather than adds: a logged text never differs from the one sent. Typed inbox replies (D-245's
+-- once-a-day exception) and member alerts never come through here
+create or replace function public.zella_sms_log_body(p_body text) returns text
+language plpgsql immutable set search_path = '' as $f$
+begin
+  if not public.zella_sms_has_stop_line(p_body, 'es') then   -- English or Spanish wording
+    raise exception 'SMS_NEEDS_STOP: a customer text is logged for sending only with a stop instruction';
+  end if;
+  return public.zella_sms_fit(p_body);
+end $f$;
+revoke all on function public.zella_sms_finish(text, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.zella_sms_log_body(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_at(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line_key(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_last(text) from public, anon, authenticated, service_role;
@@ -360,7 +392,7 @@ do $$
 declare d text;
 begin
   d := pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure);
-  if md5(d) = 'ba5e72e2247142c20f026f57bacbac8d' then return; end if;
+  if md5(d) = '6145586f9036a2cd4808e6cc05983496' then return; end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_sms_stop_line', 'public.zella_resolve_template(uuid,text,text,text)', d, md5(d)) on conflict (migration, signature) do nothing;
   execute $r$CREATE OR REPLACE FUNCTION public.zella_resolve_template(p_business_id uuid, p_key text, p_channel text, p_locale text DEFAULT 'en-US'::text)
@@ -380,12 +412,12 @@ begin
   -- zella_sms_stop_line: every text says how to stop (D-245, COM-7); a template on file without the line gets it here,
   -- where every text is read for sending, in the template's language; the stored template is never rewritten
   if r.id is not null and r.channel = 'sms' and not public.zella_sms_has_stop_line(r.body, r.locale) then
-    r.body := public.zella_sms_fit(r.body || public.zella_sms_stop_line(r.locale));   -- within 1600, the line kept
+    r.body := r.body || public.zella_sms_stop_line(r.locale);   -- fitted after rendering (zella_sms_finish; CodeAnt P2 on #727)
   end if;
   return r;
 end $function$
 $r$;
-  if md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure)) <> 'ba5e72e2247142c20f026f57bacbac8d' then
+  if md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure)) <> '6145586f9036a2cd4808e6cc05983496' then
     raise exception 'VERSION_MISMATCH: zella_resolve_template did not become this file''s version (%)', md5(pg_get_functiondef('public.zella_resolve_template(uuid,text,text,text)'::regprocedure));
   end if;
 end $$;

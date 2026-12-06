@@ -1271,21 +1271,25 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
    `zella_texting_range_guard.sql`'s, which leaves it as it is), so it goes after all of them (tested on each). Those
    files guard `zella_prepare_sms` against the versions before them only: applied after this file they refuse
    (`VERSION_MISMATCH`, changing nothing). Any file that replaces `zella_prepare_sms` and merges after this one adds
-   this file's result versions to its own guard (`eb35530b0d2cba05be286c0871311e58` on production's,
-   `2fdb6f5a05025277d978d06d46f90310`, `7674afd68b622a122837905e0ade8569`, `b07fbb55758bd5e9c8b81450154beca9` on the
+   this file's result versions to its own guard (`16d73dae2565be7c21b4b624215c6e3b` on production's,
+   `21655e11b9589cf16376fbdbbc3f9303`, `455109317fffc8238ad9165d2c609c67`, `10c58fa1807f35d56db4dd1d1385bc8b` on the
    three files' in that order) and keeps the fit (conduct 20). It edits `zella_log_outbound_sms` once (its 1600-character cut
    keeps the stop line, CodeAnt on #727): production's version, `zella_texting_sender.sql`'s or
    `zella_texting_range_guard.sql`'s, so it goes after those two in `docs/admin/deploy-order.txt` (tested on each).
    With the failed payment stop (#676) either order works (tested).
-2. Before, read only: how many active text templates lack the line (the send-time line covers them; nothing is
-   rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status = 'active'
-   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' group by purpose;`.
+2. The estimate uses the runtime rule itself, `zella_sms_has_stop_line(body, locale)`, so it matches what is sent exactly
+   (negated wording such as "Don't reply STOP" counts as missing; Spanish templates are judged in Spanish; CodeAnt on
+   #727). The function exists only once this file is applied, so run these right after step 3, read only, before
+   texting goes live (applying changes no row): how many active text templates lack the line (the send-time line covers
+   them; nothing is rewritten): `select purpose, count(*) from public.message_templates where channel = 'sms' and status
+   = 'active' and not public.zella_sms_has_stop_line(body, locale) group by purpose;`.
    Cost (CST-1, BIL-9): the line adds 23 characters (30 in Spanish), which can push a text from one segment to two.
    Count those, read only: `select count(*) from public.message_templates where channel = 'sms' and status = 'active'
-   and body !~* '\m(reply|text|send)\s+["“'']?stop\M' and ((body ~ '^[ -~]*$' and length(body) <= 160 and length(body) + 23 > 160)
-   or (body !~ '^[ -~]*$' and length(body) <= 70 and length(body) + 30 > 70));` (printable ASCII stands in for the GSM-7
-   alphabet; accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. A scan of the seed files in `sql/` finds
-   about 58 of 75 text bodies without one (history copies included).
+   and not public.zella_sms_has_stop_line(body, locale) and ((body ~ '^[ -~]*$' and length(body) <= 160
+   and length(body || public.zella_sms_stop_line(locale)) > 160) or (body !~ '^[ -~]*$' and length(body) <= 70
+   and length(body || public.zella_sms_stop_line(locale)) > 70));` (printable ASCII stands in for the GSM-7 alphabet;
+   accents, as in Spanish, make a text use 70-character segments). Show the owner the number before go-live. A scan of
+   the seed files in `sql/` finds about 58 of 75 text bodies without one (history copies included).
 3. Apply at read committed. Verify: `select public.zella_sms_has_stop_line('Reply STOP to opt out.', 'en-US')` is true.
    After it, a business saving a text over 1600 characters gets `BODY_LENGTH`, and a typed inbox reply over 1600, or
    that would pass 1600 with the line, gets `MESSAGE_TOO_LONG`, and a text over 1600 is shortened before its stop line with three plain
