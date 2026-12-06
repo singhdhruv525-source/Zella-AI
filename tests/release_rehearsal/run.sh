@@ -119,6 +119,10 @@ pass "order: ${#PENDING[@]} pending files, each listed once, ${#SKIP_REASON[@]} 
 # ---- databases: this run's own ------------------------------------------------------------------------------------
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -X -q -tA -v ON_ERROR_STOP=1)
 WORK="${RID}_w"
+# the security suite's databases: <prefix><test name>, which the isolation guard allows up to 41 characters (z + 40). The
+# run id (up to 14 characters) plus "_s_" left the longest test name over it (CodeAnt P1 on #284), so the prefix is
+# short and still this run's own: "zs", 8 characters of the run id's md5, "_" (11 characters)
+SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
 CREATED=(); declare -A OIDS=()
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
@@ -133,9 +137,9 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
 finish() {
   local d
   for d in "${CREATED[@]}"; do dropdb_ "$d"; done
-  # the security suite's copies carry this run's prefix (${RID}_s_) and drop themselves; any left by an interrupted test
+  # the security suite's copies carry this run's prefix ($SPREFIX) and drop themselves; any left by an interrupted test
   # is this run's own by name
-  for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${RID}\_s\_%'"); do
+  for d in $("${P[@]}" -d postgres -c "select datname from pg_database where datname like '${SPREFIX%_}\_%'"); do
     zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$d" 2> /dev/null || continue
     "${P[@]}" -d postgres -c "drop database if exists \"$d\"" > /dev/null 2>&1 && echo "dropped database $d"
   done
@@ -207,7 +211,7 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   # with an error and no FAIL line (its isolation guard refused, it could not copy, ...) gave no result: that is a failure
   # of its own, never an empty list that would let the rehearsal pass (out.noresult)
   local rc
-  ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$SUITE" > "$1" 2>&1; rc=$?
+  ZSEC_FROM="$WORK" ZSEC_PREFIX="$SPREFIX" "$SUITE" > "$1" 2>&1; rc=$?
   grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
   # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
@@ -216,7 +220,12 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   nr=$(grep -E '^FAIL (copy [^ ]+ for |restore for )' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )([a-z0-9_]+).*/\2/' | sort -u)
   for t in $nr; do fail "security suite on $2: $t did not run (its database copy failed)"; done
   if [ -n "$nr" ]; then grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"; fi
-  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
+  # a suite refused part way (its guard, a name, the server) stopped before its last test, even after earlier PASS and
+  # FAIL lines: its result is incomplete, a failure of its own, never a list of failures to compare (CodeAnt P1 on #284)
+  if grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
+    echo "refused part way: $(grep -m1 '^REFUSED' "$1"); the tests after it never ran" > "$1.noresult"
+    fail "security suite on $2: $(cat "$1.noresult")"
+  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi
@@ -320,9 +329,11 @@ fi
 # what a rollback keeps on purpose, declared in the order file ("keeps:", with its reason; DB-4: a rollback never deletes
 # data): a table (with its columns, constraints, indexes, policies, triggers and the sequences it owns) or one column,
 # public schema. Only those items are left out of the comparisons, and each is reported (KEPT); everything else must be
-# exact.
+# exact. A file's keeps apply to its own rollback's comparison only (CodeAnt P2 on #284: a newer file's keep never hides
+# an older file's leftover); the items it did keep then go to the known items, so an older file is not blamed for them,
+# and the whole-run comparison uses every file's keeps ($TMP/keep_pat)
 : > "$TMP/keep_pat"
-add_keeps() { # file
+add_keeps() { # file: its patterns to $TMP/keep_pat.<file> and to the whole run's $TMP/keep_pat
   local o t c
   for o in ${KEEPS[$1]//,/ }; do
     if [[ "$o" == *.* ]]; then t=${o%%.*}; c=${o#*.}; echo "^> c\|public\.$t\.$c\|"
@@ -330,7 +341,8 @@ add_keeps() { # file
       "^> i\|.* ON public\.$t USING " "^> p\|public\.$t\." "^> t\|(public\.)?$t\." \
       "^> r\|[^|]*\|S\|.*\|owned_by=(public\.)?$t\.[^|]*$"
     fi
-  done >> "$TMP/keep_pat"
+  done > "$TMP/keep_pat.$1"
+  cat "$TMP/keep_pat.$1" >> "$TMP/keep_pat"
   echo "KEPT $1: ${KEEPS_TEXT[$1]}; ${KEEP_REASON[$1]}"
 }
 unkept() { if [ -s "$TMP/keep_pat" ]; then grep -v -E -f "$TMP/keep_pat"; else cat; fi; }
@@ -352,7 +364,11 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   fi
   snap "$TMP/rolled.$n"; rows "$TMP/rolledrows.$n"
   [ -n "${KEEPS[$n]:-}" ] && add_keeps "$n"
-  diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | unkept | sort > "$TMP/now"
+  diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | sort > "$TMP/now"
+  if [ -s "$TMP/keep_pat.$n" ]; then   # this file's own keeps only
+    grep -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/kept"; grep -v -E -f "$TMP/keep_pat.$n" "$TMP/now" > "$TMP/now2"; mv "$TMP/now2" "$TMP/now"
+    sort -u "$TMP/known" "$TMP/kept" -o "$TMP/known"
+  fi
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
   if [ -s "$TMP/d" ]; then
     fail "$n: rollback not exact ($(wc -l < "$TMP/d") items; - as before the apply, + as after the rollback):"

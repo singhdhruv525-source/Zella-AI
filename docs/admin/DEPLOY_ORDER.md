@@ -760,9 +760,10 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   read committed transaction and runs it a second time (DB-2). `psql -f` wraps nothing, so each file must be one
   transaction itself (its first statement `begin`, its last `commit`, one of each), or it is refused unapplied; a failed
   apply that still left something behind (a commit the check can't see) is reported with what it left, and nothing more
-  is applied, even with `--keep-going`. It runs the security suite, rolls everything back newest
+  is applied, even with `--keep-going`. It runs the security suite (on copies named with a short prefix of its own, so every test's database name passes the isolation guard; a suite refused part way is a failure, never a partial result), rolls everything back newest
   first and checks the schema after each rollback against the snapshot taken before that file's apply (functions with
-  their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
+  their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs; a file's declared keeps
+  hide only its own rollback's items), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
 - A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
   marks "never apply"; the reason is printed. Two do: `zella_stripe_plan_guard`, superseded by

@@ -19,6 +19,14 @@ PSQL="psql -h $ZPG_HOST -p $ZPG_PORT -U postgres -X -q -v ON_ERROR_STOP=1"
 FAILS=0; fail() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 MIGRATIONS=(${MIGRATIONS:-zella_invitation_hardening zella_billing_hardening zella_mfa_enforcement zella_platform_roles_fix zella_platform_alerts_policy_fix zella_viewer_read_only zella_staff_add_lead zella_call_content_privacy zella_capabilities zella_record_links_secrets zella_money zella_presets_v2 zella_automation_presets_v2 zella_receptionist_industry_rules zella_readiness zella_appointment_records zella_record_files zella_ai_caller_fixes zella_message_courtesy zella_google_leads zella_calendar_providers zella_store_orders zella_record_files_purge_retry zella_callback_scheduling_edit zella_owner_invitation_acceptance zella_preset_field_privacy zella_callback_call_tenant_fk zella_tenant_mismatch_log zella_dispatch_destination})
 
+# every test's database name is checked before any test runs: a name the guard refuses (a prefix too long for the
+# longest test name) stops the suite here, never half way with some tests run (CodeAnt P1 on #284)
+if [ -n "$FROM" ]; then
+  for t in "$HERE"/*_test.sql; do
+    [[ "$PREFIX$(basename "$t" _test.sql)" =~ ^z[a-z0-9_]{1,40}$ ]] \
+      || { echo "REFUSED: '$PREFIX$(basename "$t" _test.sql)' is not a test database name (z + at most 40 characters); use a shorter ZSEC_PREFIX" >&2; exit 1; }
+  done
+fi
 for t in "$HERE"/*_test.sql; do
   name=$(basename "$t" _test.sql); db="$PREFIX$name"
   if [ -n "$FROM" ]; then
