@@ -550,7 +550,9 @@ most often needed:
   a downgrade included), not by paying an invoice (D-217, updates D-210 and D-216); with automatic payment off the
   early bill is that same checkout, offered from 7 days before renewal, with no separate plan bill (D-218); paying to
   resume cancels the earlier failed charge, and an uncollectible bill comes back through the same checkout (D-219,
-  D-220); no sidebar, all navigation on top, the CRM too (D-221).
+  D-220); no sidebar, all navigation on top, the CRM too (D-221); two ways back from a pause: turning automatic
+  payment back on (the card is charged for the current plan straight away, D-153 confirmed 6 Dec) or the Pay to
+  resume checkout (D-217).
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
