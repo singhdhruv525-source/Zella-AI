@@ -262,14 +262,17 @@ export async function trackSetup<T>(admin: SupabaseClient, action: string, field
   };
   if (action === "setup_finish") {
     // the owner invitation email is its own step; the finish is done when the workspace is activated
-    if (r.invitationStatus === "failed") {
+    // D-145: with invitation emails off nothing was sent, so an earlier failed status is not this finish's failure
+    // (CodeAnt on #704); the invitation step stays as it was
+    if (r.invitationStatus === "failed" && r.emailsOff !== true) {
       await track(admin, businessId, "owner_invitation", "failed", typeof r.invitationError === "string" ? r.invitationError : "The invitation email failed");
       await finish("failed", "The owner invitation email failed");
     } else if (r.completed === false) {
       // the invitation was cancelled while it went out: nothing failed, nothing finished
       await finish("restore");
     } else {
-      if (r.invitationStatus) await track(admin, businessId, "owner_invitation", "done");
+      // D-145: with invitation emails off the invitation is saved, not emailed, so its step is not done (CodeAnt on #704)
+      if (r.invitationStatus && r.emailsOff !== true) await track(admin, businessId, "owner_invitation", "done");
       await finish("done");
     }
   } else {
@@ -423,7 +426,7 @@ export function lifecycleHandlers(admin: SupabaseClient, fields: Json, kit: Life
     // the footer's legal line names the postal address once it is set (AA30), as every other email does
     const { data: la } = await admin.from("platform_settings").select("value").eq("key", "legal_postal_address").maybeSingle();
     const legalAddress = typeof (la as { value?: unknown } | null)?.value === "string" ? String((la as { value: string }).value).trim() : "";
-    const m = to ? renderEmail("S4", { business: String(b.name), role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
+    const m = to ? renderEmail("S4", { business: String(b.name), businessId, role, recipientEmail: to, appUrl: Deno.env.get("ZELLA_APP_URL") ?? "",
       ...(legalAddress ? { legalAddress } : {}) } as unknown as Parameters<typeof renderEmail>[1], { strict: true }) : null;
     // sql/zella_document_requests.sql: the wait check, the email and the audit row as one database step, one request at
     // a time per business. Before it is applied (PGRST202), the steps below run one by one.
