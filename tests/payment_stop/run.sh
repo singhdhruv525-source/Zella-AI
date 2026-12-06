@@ -4,7 +4,7 @@
 # check zella_payment_stop(business) and the record payment_stop_events (a dry run while the switch is off).
 # Checks: before (nothing); refuses repeatable read; applies, twice; the switch is listed and off, and a re-run never
 # turns it off again or on; the server key can't turn it on directly; on needs both owners (one person is not enough);
-# the check: past_due and paused_nonpayment are stopped at once (D-123), active, trial, cancelled, no subscription,
+# the check: past_due and paused_nonpayment are stopped at once (D-123), grace_period too (still unpaid), active, trial, cancelled, no subscription,
 # an unknown business and null are not; enforced only while the switch is on (D-125); paying ends it at once; the record:
 # one row per business, a dry run while off, stopped while on, counts per area, a new stop starts a new record, nothing
 # for a business that isn't stopped, an unknown area refused; server only (signed in, a business's owner, signed out);
@@ -52,6 +52,15 @@ M1=$(mds)
 # the check (D-123): at once, no 5 day wait
 [ "$(stop "'$A'" stopped)/$(stop "'$A'" reason)/$(stop "'$A'" enforced)" = "true/past_due/false" ] && ok "past_due counts as stopped at once; not enforced while off" || bad "A $(stop "'$A'" stopped)"
 [ "$(stop "'$C'" stopped)/$(stop "'$C'" reason)" = "true/paused_nonpayment" ] && ok "paused for non-payment counts as stopped" || bad "C"
+# CodeAnt on #671 (P1): the daily zella_apply_payment_policy job (production) moves a past_due subscription to
+# grace_period after 7 days, still unpaid; it stays stopped, reason past_due, since it went past due
+G=ca000000-0000-0000-0000-0000000000f2
+q "insert into public.businesses (id, name, industry_id, onboarding_status, phone, timezone) values
+     ('$G', 'Ginkgo Test Salon', (select id from public.industries where slug = 'beauty-salon'), 'active', '+15125550106', 'America/Chicago');
+   insert into public.subscriptions (business_id, status, past_due_since) values ('$G', 'grace_period', now() - interval '8 days')" > /dev/null || bad "grace seed"
+[ "$(stop "'$G'" stopped)/$(stop "'$G'" reason)" = "true/past_due" ] \
+  && [ "$(q "select (public.zella_payment_stop('$G') ->> 'since')::timestamptz = past_due_since from public.subscriptions where business_id = '$G'")" = t ] \
+  && ok "grace_period (the old daily job's step after 7 days past due, still unpaid) stays stopped: reason past_due, since it went past due" || bad "grace_period $(stop "'$G'" stopped)/$(stop "'$G'" reason)"
 [ "$(stop "'$B'" stopped)/$(stop "'$D'" stopped)/$(stop "'$E'" stopped)/$(stop "'$S'" stopped)" = "false/false/false/false" ] \
   && ok "active, trial, cancelled and no subscription are not stopped" || bad "others"
 [ "$(stop "'ca000000-0000-0000-0000-000000000999'" stopped)/$(stop null stopped)" = "false/false" ] && ok "an unknown business and null are not stopped" || bad "unknown"

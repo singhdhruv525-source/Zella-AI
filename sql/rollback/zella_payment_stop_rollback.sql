@@ -20,7 +20,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_li
 do $$
 declare f record; v_users text;
   owned constant jsonb := '{
-    "public.zella_payment_stop(uuid)": "4ee94156889eee3793d870e53dcabb94",
+    "public.zella_payment_stop(uuid)": "adab91fd1a350efda09b86933f21437d",
     "public.zella_payment_stop_note(uuid,text)": "72b0acfbc261b987e0bea44ff338b020"
   }';
 begin
