@@ -45,7 +45,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "937522adab6ce56ceec689873016a435",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "4e51ca0ae3a1f96c275bd79843cef176",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
   }';
 begin
@@ -134,6 +134,11 @@ begin
   perform 1 from public.businesses b where b.id = i.business_id for update of b;
   -- a cancellation meanwhile is honored, as the admin invite does
   if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
+  -- D-150 once more under the lock: a stop that began while this waited is honored, and nothing is saved or counted
+  -- (the whole call is undone). Read only here; the first check recorded it (CodeAnt on #705)
+  v_stop := public.zella_payment_stop(i.business_id);
+  if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
+  if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   if i.status in ('failed', 'expired') and not public.zella_entitlement_allows(i.business_id, 'team_members', 1) then
     raise exception 'TEAM_LIMIT_REACHED';
   end if;
@@ -176,7 +181,7 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '937522adab6ce56ceec689873016a435'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '4e51ca0ae3a1f96c275bd79843cef176'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;

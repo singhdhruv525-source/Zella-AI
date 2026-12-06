@@ -480,3 +480,12 @@ Deno.test("platform first send: the stop is recorded once, before the limits, an
   assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
   assertEquals(seen, ["note", "limit", "limit", "limit", "read"]);
 });
+
+// CodeAnt on #705: the step can wait on locks, so the payment stop is read once more after it, right before Auth
+Deno.test("platform Send again: a payment stop that begins during the step sends no email", async () => {
+  let reads = 0;
+  const { deps, calls } = fake({ paymentStopEnforced: async () => { reads += 1; return reads > 1; } }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [409, "PAUSED_FOR_PAYMENT", []]);
+  assertEquals(calls.some((c) => c.startsWith("admin-resend:")), true);
+});

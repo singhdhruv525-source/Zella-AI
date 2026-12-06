@@ -252,6 +252,12 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
   if (!last.live) return { status: 200, body: { sent: false, emailsOff: true } };
+  // the admin Send again's step can wait on locks, so the payment stop is read once more after it, right before Auth
+  // (CodeAnt on #705): a stop that began meanwhile sends nothing; the invitation stays saved, not emailed
+  if (platform && resend) {
+    const stop = await stopCheck(false);
+    if (stop) return stop;
+  }
   try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.

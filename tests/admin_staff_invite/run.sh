@@ -126,6 +126,18 @@ for bad_answer in "null::jsonb" "'{}'::jsonb" "'{\"enforced\": \"no\"}'::jsonb";
 done
 [ "$(invs unknown.stop@staffinvite.test "$C")" = 0 ] && ok "a payment stop answer that can't be read refuses the invitation; nothing saved" || bad "unreadable stop saved"
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null; q "delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
+# D-150 once more after the locks (CodeAnt on #705): a payment stop that begins while the admin invite waits for the business row
+# is honored under the lock; nothing is saved or counted
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$C', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+"${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$C' for update" \
+  -c "update public.subscriptions set status = 'past_due' where business_id = '$C'" \
+  -c "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" \
+  -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+PI=$(invite "${U}3" "$C" paused.wait@staffinvite.test staff); wait "$HOLDER"
+[ "$PI/$(invs paused.wait@staffinvite.test "$C")" = "PAUSED_FOR_PAYMENT/0" ] && ok "a payment stop that begins while the admin invite waits is refused under the lock; nothing saved" || bad "invite stop during wait: $PI"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$C';
+   delete from public.rate_limits where key like 'invite:business:$C:%'" > /dev/null
 
 # the invitation
 ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)

@@ -239,6 +239,21 @@ else
   echo "NOTE the cross path lock order test needs #722's sql/zella_resend_lock_order.sql; not in this checkout, not run"
 fi
 
+# D-150 once more after the locks (CodeAnt on #705): a payment stop that begins while Send again waits for the business row
+# is honored under the lock; nothing is saved or counted
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$B', 'active', now() - interval '1 day', now() + interval '29 days')" > /dev/null
+# the invitation is made first: its insert waits for the business row too (the seat check)
+PW=$(mk "$B" paused.wait@staffmanage.test failed staff); PWB=$(ROW "$PW"); HB=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$B:%'")
+"${P[@]}" -c "begin" -c "select 1 from public.businesses where id = '$B' for update" \
+  -c "update public.subscriptions set status = 'past_due' where business_id = '$B'" \
+  -c "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" \
+  -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+PR=$(resend "${U}3" "$B" "$PW"); wait "$HOLDER"
+[ "$PR/$(ROW "$PW")/$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'invite:business:$B:%'")" = "PAUSED_FOR_PAYMENT/$PWB/$HB" ] \
+  && ok "a payment stop that begins while Send again waits is refused under the lock: nothing reopened or counted" || bad "stop during wait: $PR/$(ROW "$PW")"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$B'" > /dev/null
+
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'
