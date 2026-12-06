@@ -71,7 +71,30 @@ end $$;
 insert into public.live_switch_catalog (key, sort) values ('payment_stop_live', 190) on conflict (key) do nothing;
 insert into public.platform_settings (key, value) values ('payment_stop_live', 'false'::jsonb) on conflict (key) do nothing;
 
--- 3. the record (before the functions that write it)
+-- 3. the record (before the functions that write it). A payment_stop_events already there is this file's only when its
+-- whole definition (columns with type, not null and default; constraints; indexes; triggers, as one md5) is this
+-- file's, with row security on and no policy; any other table of that name is refused, never adopted (CodeAnt on
+-- #671), so its comment, row security and grants are never changed and the rollback never drops it.
+do $$
+declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5'
+       or not (select relrowsecurity from pg_class where oid = t)
+       or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'payment_stop_events') then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_events already exists';
+    end if;
+  end if;
+end $$;
 create table if not exists public.payment_stop_events (
   business_id uuid primary key references public.businesses (id) on delete cascade,
   reason text not null check (reason in ('past_due', 'paused_nonpayment')),
@@ -82,8 +105,6 @@ create table if not exists public.payment_stop_events (
   last_at timestamptz not null default now(),
   ended_at timestamptz
 );
--- the stop being over is recorded, not left to look current (CodeAnt on #671): set by the first check after it ended
-alter table public.payment_stop_events add column if not exists ended_at timestamptz;
 comment on table public.payment_stop_events is
   'Zella Voice failed payment stop: one row per business for its latest stop; ended_at set by the first check after it ended (null while it lasts); dry_run while payment_stop_live is off (sql/zella_payment_stop.sql)';
 alter table public.payment_stop_events enable row level security;

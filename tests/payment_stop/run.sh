@@ -59,6 +59,13 @@ q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/
   && ok "a catalog row alone already there before the first install stops it too, changing nothing" || bad "catalog preset (no setting) accepted: $(fns)"
 q "delete from public.live_switch_catalog where key = 'payment_stop_live'" > /dev/null
 q "delete from public.platform_settings where key = 'payment_stop_live'" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec): a payment_stop_events table that isn't this file's whole definition is refused, never
+# adopted (its comment, row security and grants would be changed, and the rollback might drop it)
+q "create table public.payment_stop_events (business_id uuid primary key, note text)" > /dev/null || bad "foreign table seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
+  && [ "$(q "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'payment_stop_events' and column_name = 'note'")" = 1 ] \
+  && ok "a different payment_stop_events already there is refused, changing nothing" || bad "foreign table adopted: $(fns)"
+q "drop table public.payment_stop_events" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(mds)
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(q "select count(*) from public.live_switch_catalog where key = 'payment_stop_live'")" = 1 ] \
@@ -145,6 +152,13 @@ srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OF
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(setting)" = false ] && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] \
   && ok "applies again after the rollback, the records kept" || bad "reapply"
 q "delete from public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec): an empty table that is no longer this file's definition is kept, never dropped
+q "alter table public.payment_stop_events add column zpl2_extra text" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \
+  && ok "rollback keeps an empty table that isn't this file's definition (it never drops what it didn't make)" || bad "rb dropped a changed table"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*payment_stop_events* ]] && [ "$(fns)" = 0 ] && ok "and applying over it is refused" || bad "changed table adopted"
+q "alter table public.payment_stop_events drop column zpl2_extra" > /dev/null
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply over own table"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(q "select to_regclass('public.payment_stop_events') is null")" = t ] && ok "rollback with no records drops the table too" || bad "rb empty"
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "reapply 2"
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null

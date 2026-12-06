@@ -1,12 +1,13 @@
 -- Zella Voice: undo sql/zella_payment_stop.sql exactly (#169 rebuild R12a): drops zella_payment_stop and
 -- zella_payment_stop_note, and removes the live switch payment_stop_live (its catalog row and its setting, both made by
--- that file: on a first install it refuses a catalog row or a setting that was already there, SWITCH_PRESET). The record
--- payment_stop_events is dropped only when it is empty; a record with rows is kept, with a notice (DB-4: nothing
--- recorded is deleted). Refuses while the switch is on (ROLLBACK_SWITCH_ON: an owner turns it off first), while a
--- request to turn it on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version
--- (ROLLBACK_DRIFT), and while another function still asks the check (ROLLBACK_IN_USE: roll back the later R12 parts
--- first); nothing changes then. Safe to run twice. Read committed only,
--- under the zella_schema_change lock and then the payment_stop_live switch lock (the one the live switch functions take). -- Verify: tests/payment_stop/run.sh.
+-- that file: on a first install it refuses a catalog row or a setting that was already there, SWITCH_PRESET). The
+-- record payment_stop_events is dropped only when it is empty and still exactly the table that file makes; a record
+-- with rows, or a table changed since, is kept, with a notice (DB-4: nothing recorded is deleted, nothing it didn't
+-- make). Refuses while the switch is on (ROLLBACK_SWITCH_ON: an owner turns it off first), while a request to turn it
+-- on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version (ROLLBACK_DRIFT), and while another
+-- function still asks the check (ROLLBACK_IN_USE: roll back the later R12 parts first); nothing changes then. Safe to
+-- run twice. Read committed only, under the zella_schema_change lock and then the payment_stop_live switch lock (the
+-- one the live switch functions take). Verify: tests/payment_stop/run.sh.
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -49,14 +50,30 @@ begin
 end $$;
 drop function if exists public.zella_payment_stop_note(uuid, text);
 drop function if exists public.zella_payment_stop(uuid);
-do $$ begin
+do $$
+declare t regclass := to_regclass('public.payment_stop_events'); v_shape text; v_path text := current_setting('search_path');
+begin
   if to_regclass('public.live_switch_catalog') is not null then
     delete from public.live_switch_catalog where key = 'payment_stop_live';
   end if;
   delete from public.platform_settings where key = 'payment_stop_live';
-  if to_regclass('public.payment_stop_events') is not null then
+  if t is not null then
+    -- dropped only while empty and still exactly the table sql/zella_payment_stop.sql makes (the same one md5 over its
+    -- columns, constraints, indexes and triggers); otherwise kept, with a notice: never dropped when it is not this
+    -- file's (CodeAnt on #671)
+    perform set_config('search_path', 'public', true);
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    perform set_config('search_path', v_path, true);
     if exists (select 1 from public.payment_stop_events) then
       raise notice 'payment_stop_events has rows and is kept';
+    elsif v_shape is distinct from '577b7cfcdcd19fecb560ff4e764e9bf5' then
+      raise notice 'payment_stop_events is not the table sql/zella_payment_stop.sql makes and is kept';
     else
       drop table public.payment_stop_events;
     end if;

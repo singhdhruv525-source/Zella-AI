@@ -682,7 +682,8 @@ turns the stop on.
    `zella_payment_stop` and the record `payment_stop_events`. Verify: `select value from public.platform_settings where
    key = 'payment_stop_live';` gives `false`. Before it, check that `payment_stop_live` has no row in
    `platform_settings` or `live_switch_catalog`: on a first install the file refuses with `SWITCH_PRESET` over either,
-   so its rollback only removes what it created.
+   so its rollback only removes what it created. A `payment_stop_events` table already there is refused
+   (`VERSION_MISMATCH`) unless it is exactly the table this file makes.
 2. The later parts (R12b to R12e) come after step 1, each with its own approval.
 3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.
