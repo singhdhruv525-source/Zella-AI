@@ -14,12 +14,13 @@
 --      (ALREADY_INVITED), the same shared counters of 20 an hour and 60 a day per business (TOO_MANY_INVITES), the
 --      plan's seats (TEAM_LIMIT_REACHED, from zella_team_capacity_trg), 14 days to accept. A closed business is
 --      BUSINESS_CLOSED. The business row is held, so two admin invitations to one business run one at a time. Audit
---      staff_invited (role, reason, by platform_admin; never the email address, PRV-1, PRV-7) in the same transaction.
+--      staff_invited (role, reason_given, by platform_admin; never the email address, PRV-1, PRV-7, nor the reason text,
+--      which goes to staff_invitation_admin_reasons where business members can't read it, TEN-9) in the same transaction.
 --      Nothing is emailed here: the staff-invite function sends next, and only through zella_invite_email_gate (R6,
 --      D-113, D-145: while invitation emails are off the invitation is saved and not emailed).
 --      Every active owner of the business is told in the app, one notification each (owner decision D-151; no name or
 --      email address in it, UX-24; it says "Open Team access to see who." and doesn't repeat the reason, which is kept
---      in the staff_invited audit row). Answer { id, business_id, role, status, expires_at }.
+--      in staff_invitation_admin_reasons). Answer { id, business_id, role, status, expires_at }.
 --   2. zella_admin_staff_invite_finalize(actor, invitation, auth user, existing account): server only. staff-invite
 --      calls it right after the email went out, naming the admin it acts for; the admin is checked again here
 --      (businesses.manage). The same checks as the business app's zella_staff_invite_finalize: NOT_FOUND, CLOSED,
@@ -55,8 +56,9 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "517993a78448ce4517e48bf7cc62f204",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f"
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
+    "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -95,10 +97,59 @@ begin
   end if;
 end $$;
 
+-- the reasons Zella Voice admins give for staff invitations from the admin business page (TEN-9; as #287 does): one row
+-- per invite, Send again or cancel, beside its audit row, which says only reason_given (every member of the business
+-- reads audit rows). Row security on, no grant and no permissive policy: members never read it; Zella Voice staff with
+-- audit.view read it only through zella_admin_staff_invitation_reasons (TEN-6). Any other table of that name is refused.
+do $$
+declare t regclass := to_regclass('public.staff_invitation_admin_reasons'); v_shape text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from 'c8f0d387e405af18fb6bf92e58ba9e7c'
+       or not (select relrowsecurity from pg_class where oid = t)
+       or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'staff_invitation_admin_reasons'
+                    and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))
+       or has_table_privilege('authenticated', t, 'select') or has_table_privilege('anon', t, 'select') then
+      raise exception 'VERSION_MISMATCH: a different staff_invitation_admin_reasons already exists';
+    end if;
+  end if;
+end $$;
+create table if not exists public.staff_invitation_admin_reasons (
+  id uuid not null default gen_random_uuid() primary key,
+  business_id uuid not null references public.businesses (id) on delete cascade,
+  invitation_id uuid not null,
+  audit_log_id uuid not null,
+  action text not null check (action in ('staff_invited', 'staff_invitation.resend_requested', 'invitation_revoked')),
+  actor uuid not null,
+  reason text not null check (length(reason) between 10 and 300),
+  created_at timestamptz not null default now()
+);
+create index if not exists staff_invitation_admin_reasons_invitation_idx
+  on public.staff_invitation_admin_reasons (business_id, invitation_id, created_at desc);
+alter table public.staff_invitation_admin_reasons enable row level security;
+revoke all on table public.staff_invitation_admin_reasons from public, anon, authenticated, service_role;
+do $$ begin
+  if to_regprocedure('public.zella_mfa_satisfied()') is not null
+     and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'staff_invitation_admin_reasons' and policyname = 'zella_mfa_required') then
+    execute 'create policy zella_mfa_required on public.staff_invitation_admin_reasons as restrictive for all to authenticated using (public.zella_mfa_satisfied()) with check (public.zella_mfa_satisfied())';
+  end if;
+end $$;
+comment on table public.staff_invitation_admin_reasons is
+  'Reasons Zella Voice admins give for staff invitations from the admin business page (TEN-9): read only through zella_admin_staff_invitation_reasons';
+
 create or replace function public.zella_admin_staff_invite(p_actor uuid, p_business uuid, p_email text, p_name text, p_role text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_reason text := btrim(coalesce(p_reason, '')); v_email text := lower(btrim(coalesce(p_email, ''))); b record; i public.business_invitations;
-  v_stop jsonb;
+  v_stop jsonb; v_audit uuid;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   -- D-115: an owner is invited only by the owner invitation
@@ -169,7 +220,11 @@ begin
   end;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, p_actor, 'staff_invited', 'business_invitation', i.id, null,
-          jsonb_build_object('role', p_role, 'reason', v_reason, 'by', 'platform_admin'));
+          jsonb_build_object('role', p_role, 'reason_given', true, 'by', 'platform_admin'))
+  returning id into v_audit;
+  -- the reason text beside it, where business members never read it (TEN-9)
+  insert into public.staff_invitation_admin_reasons (business_id, invitation_id, audit_log_id, action, actor, reason)
+  values (p_business, i.id, v_audit, 'staff_invited', p_actor, v_reason);
   -- D-151: the business's owners are always told, in the app, by one notification each (no name or email address in
   -- it, so a push carries no personal data, UX-24)
   perform public.zella_notify(p_business, 'staff_invited_by_zella_voice', 'Zella Voice invited someone to your team',
@@ -225,6 +280,19 @@ grant execute on function public.zella_admin_staff_invite(uuid, uuid, text, text
 -- every invitation writer, the business app's zella_invite_staff included, takes a business's seats one at a time: the
 -- seat check holds the business row (as zella_admin_staff_invite and its Send again do) before it counts, so two
 -- writers can't both see the last seat free (CodeAnt on #705; DB-9). Owner invitations hold no seat and don't wait.
+-- Zella Voice staff with audit.view read an invitation's reasons, newest first (server only, the actor checked here)
+create or replace function public.zella_admin_staff_invitation_reasons(p_actor uuid, p_business uuid, p_invitation uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'audit.view'), false) then raise exception 'NOT_ALLOWED'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('at', r.created_at, 'action', r.action, 'by', r.actor, 'reason', r.reason)
+                                    order by r.created_at desc, r.id)
+                     from public.staff_invitation_admin_reasons r
+                    where r.business_id = p_business and r.invitation_id = p_invitation), '[]'::jsonb);
+end $$;
+revoke all on function public.zella_admin_staff_invitation_reasons(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.zella_admin_staff_invitation_reasons(uuid, uuid, uuid) to service_role;
+
 create or replace function public.zella_team_capacity_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -241,9 +309,10 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '517993a78448ce4517e48bf7cc62f204'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'a27b8320895b586b4f9cfbfa8d921869'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
-     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609' then
+     or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

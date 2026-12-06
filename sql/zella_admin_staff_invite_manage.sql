@@ -14,10 +14,12 @@
 --     out; ALREADY_INVITED; the plan's seats for a failed or expired one (TEAM_LIMIT_REACHED, checked again under the
 --     business row's lock); the business's shared counters of 20 an hour and 60 a day (TOO_MANY_INVITES) and the
 --     email limits (TOO_MANY_EMAILS). Locks in one order with every invitation writer: the invitation, the switch's
---     shared lock, the hour and day counters, the business row. Audit staff_invitation.resend_requested (status before and after, role, reason,
---     by platform_admin). Answer { id, business_id, role, status, expires_at }.
+--     shared lock, the hour and day counters, the business row. Audit staff_invitation.resend_requested (status before
+--     and after, role, reason_given, by platform_admin; the reason text in staff_invitation_admin_reasons, TEN-9).
+--     Answer { id, business_id, role, status, expires_at }.
 --   zella_admin_staff_invite_cancel(actor, business, invitation, reason): revoked (as zella_cancel_invitation), so its
---     link stops working. Audit invitation_revoked (status before, role, reason, by platform_admin).
+--     link stops working. Audit invitation_revoked (status before, role, reason_given, by platform_admin; the text
+--     in staff_invitation_admin_reasons).
 --     Answer { id, business_id, status: 'revoked', before }.
 -- Both: server only (staff-invite's Send again and the edge action member_invite_cancel, which checked the admin's
 -- session and two step sign in; the database checks the admin again: businesses.manage, NOT_ALLOWED). The invitation must
@@ -46,15 +48,15 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "b0aa345c68acc7f15b5138380b0db43e",
-    "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "e0980ca5ddd9e79ac99fb364873477c2"
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "21ebb1c0d7c07d66e5841eeadc732096",
+    "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "74c1f73941762aeaa85ab2c3d7906e4e"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
   if to_regprocedure('public.zella_payment_stop(uuid)') is null or to_regprocedure('public.zella_payment_stop_note(uuid,text)') is null then
     raise exception 'PAYMENT_STOP_MISSING: D-150 needs the failed payment stop check (sql/zella_payment_stop.sql, #671) applied first';
   end if;
-  if to_regclass('public.business_invitations_one_open_staff') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
+  if to_regclass('public.business_invitations_one_open_staff') is null or to_regclass('public.staff_invitation_admin_reasons') is null or to_regprocedure('public.zella_actor_can(uuid,text)') is null
      or to_regprocedure('public.zella_rate_limit(text,integer,integer)') is null
      or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
@@ -86,6 +88,7 @@ create or replace function public.zella_admin_staff_invite_resend(p_actor uuid, 
                                                                    p_send_limits jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; x public.business_invitations; v_stop jsonb; l jsonb;
+  v_audit uuid;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
@@ -160,13 +163,17 @@ begin
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'staff_invitation.resend_requested', 'business_invitation', i.id,
           jsonb_build_object('status', i.status),
-          jsonb_build_object('status', 'pending', 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
+          jsonb_build_object('status', 'pending', 'role', i.role, 'reason_given', true, 'by', 'platform_admin'))
+  returning id into v_audit;
+  -- the reason text where business members never read it (TEN-9; sql/zella_admin_staff_invite.sql)
+  insert into public.staff_invitation_admin_reasons (business_id, invitation_id, audit_log_id, action, actor, reason)
+  values (i.business_id, i.id, v_audit, 'staff_invitation.resend_requested', p_actor, v_reason);
   return jsonb_build_object('id', x.id, 'business_id', x.business_id, 'role', x.role, 'status', x.status, 'expires_at', x.expires_at);
 end $$;
 
 create or replace function public.zella_admin_staff_invite_cancel(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations;
+declare v_reason text := btrim(coalesce(p_reason, '')); i public.business_invitations; v_audit uuid;
 begin
   if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then raise exception 'NOT_ALLOWED'; end if;
   if length(v_reason) not between 10 and 300 then raise exception 'REASON_REQUIRED'; end if;
@@ -179,7 +186,10 @@ begin
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (i.business_id, p_actor, 'invitation_revoked', 'business_invitation', i.id,
           jsonb_build_object('status', i.status),
-          jsonb_build_object('status', 'revoked', 'role', i.role, 'reason', v_reason, 'by', 'platform_admin'));
+          jsonb_build_object('status', 'revoked', 'role', i.role, 'reason_given', true, 'by', 'platform_admin'))
+  returning id into v_audit;
+  insert into public.staff_invitation_admin_reasons (business_id, invitation_id, audit_log_id, action, actor, reason)
+  values (i.business_id, i.id, v_audit, 'invitation_revoked', p_actor, v_reason);
   return jsonb_build_object('id', i.id, 'business_id', i.business_id, 'status', 'revoked', 'before', i.status);
 end $$;
 
@@ -189,8 +199,8 @@ grant execute on function public.zella_admin_staff_invite_resend(uuid, uuid, uui
   to service_role;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> 'b0aa345c68acc7f15b5138380b0db43e'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> 'e0980ca5ddd9e79ac99fb364873477c2' then
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)'::regprocedure)) <> '21ebb1c0d7c07d66e5841eeadc732096'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)'::regprocedure)) <> '74c1f73941762aeaa85ab2c3d7906e4e' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

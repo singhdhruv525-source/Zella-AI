@@ -114,7 +114,8 @@ FAILED=$(mk "$A" failed@staffmanage.test failed staff "now() - interval '1 minut
      from public.business_invitations where id = '$FAILED'")" = "pending/0/none/true" ] \
   && ok "a failed one is reopened at once: pending, error and reminders cleared, 14 days again" || bad "resend failed"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invitation.resend_requested' and entity_id = '$FAILED' and business_id = '$A' and user_id = '${U}3'
-        and old_data ->> 'status' = 'failed' and new_data ->> 'status' = 'pending' and new_data ->> 'reason' = '$REASON' and new_data ->> 'by' = 'platform_admin'
+        and old_data ->> 'status' = 'failed' and new_data ->> 'status' = 'pending' and new_data ->> 'reason_given' = 'true' and not (new_data ? 'reason')
+        and (select count(*) from public.staff_invitation_admin_reasons r where r.audit_log_id = audit_logs.id and r.reason = '$REASON' and r.action = 'staff_invitation.resend_requested') = 1 and new_data ->> 'by' = 'platform_admin'
         and new_data::text not ilike '%staffmanage.test%'")" = 1 ] && ok "audited once with the status before, the reason, no email address (DB-13)" || bad "resend audit"
 EXPD=$(mk "$A" twice@staffmanage.test expired staff); mk "$A" twice@staffmanage.test pending manager > /dev/null
 [ "$(resend "${U}3" "$A" "$EXPD")" = ALREADY_INVITED ] && [ "$(st "$EXPD")" = expired ] && ok "never reopened next to another open invitation for that email (ALREADY_INVITED)" || bad "already invited"
@@ -269,7 +270,8 @@ wait "$H1" "$H2"
 # Cancel
 [ "$(cancel "${U}3" "$A" "$SENT")" = revoked ] && [ "$(st "$SENT")" = revoked ] && ok "cancel: revoked, so its link stops working" || bad "cancel"
 [ "$(q "select count(*) from public.audit_logs where action = 'invitation_revoked' and entity_id = '$SENT' and business_id = '$A' and user_id = '${U}3'
-        and old_data ->> 'status' = 'pending' and new_data ->> 'reason' = '$REASON' and new_data ->> 'by' = 'platform_admin' and new_data::text not ilike '%staffmanage.test%'")" = 1 ] \
+        and old_data ->> 'status' = 'pending' and new_data ->> 'reason_given' = 'true' and not (new_data ? 'reason')
+        and (select count(*) from public.staff_invitation_admin_reasons r where r.audit_log_id = audit_logs.id and r.reason = '$REASON' and r.action = 'invitation_revoked') = 1 and new_data ->> 'by' = 'platform_admin' and new_data::text not ilike '%staffmanage.test%'")" = 1 ] \
   && ok "cancel: audited once with the status before and the reason, no email address" || bad "cancel audit"
 [ "$(cancel "${U}3" "$A" "$SENT")/$(resend "${U}3" "$A" "$SENT")" = "CLOSED/CLOSED" ] && ok "a cancelled invitation is CLOSED for both" || bad "closed"
 ACC=$(mk "$A" accepted@staffmanage.test accepted staff)

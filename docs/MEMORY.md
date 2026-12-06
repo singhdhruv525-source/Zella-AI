@@ -1362,7 +1362,9 @@ most often needed:
   5 Dec 2026):** manager, staff or viewer only (D-173: only the business owner makes someone an Admin,
   `ADMIN_OWNER_ONLY`); `zella_admin_staff_invite`, `zella_admin_staff_invite_resend`, `zella_admin_staff_invite_cancel` and the
   finalizer `zella_admin_staff_invite_finalize` (all server only, `businesses.manage` checked again, a reason, audited
-  without the email address); never someone already an owner or Admin of the business, whatever their status (`MEMBER_ROLE_PROTECTED`, checked
+  without the email address, the audit rows say only `reason_given`: the reason text is in `staff_invitation_admin_reasons`,
+  which business members can't read; Zella Voice staff with `audit.view` read it through
+  `zella_admin_staff_invitation_reasons`, TEN-9, as #287 does); never someone already an owner or Admin of the business, whatever their status (`MEMBER_ROLE_PROTECTED`, checked
   again by the finalizer and when an admin page invitation is accepted, D-115, D-173); Send again is one staff-invite request (`asPlatformAdmin`, `resend`, a reason): its reopening runs in
   `zella_admin_staff_invite_resend` right before the email, so a switch turned off before it changes nothing (D-199 and
   D-187 on the admin path; `INVITE_EMAILS_OFF`, no dry run recorded); the switch is read once more, recording nothing,

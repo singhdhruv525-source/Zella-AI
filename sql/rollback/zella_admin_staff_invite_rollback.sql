@@ -16,8 +16,9 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "517993a78448ce4517e48bf7cc62f204",
-    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f"
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
+    "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
+    "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc"
   }';
 begin
   for s in select jsonb_object_keys(owned) loop
@@ -38,6 +39,18 @@ begin
 end $$;
 drop function if exists public.zella_admin_staff_invite(uuid, uuid, text, text, text, text);
 drop function if exists public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean);
+drop function if exists public.zella_admin_staff_invitation_reasons(uuid, uuid, uuid);
+-- the reasons table only while it is empty: a reason already given is never lost (DB-4); a later run drops it once
+-- a person has kept them elsewhere and emptied it
+do $$ begin
+  if to_regclass('public.staff_invitation_admin_reasons') is not null then
+    if exists (select 1 from public.staff_invitation_admin_reasons) then
+      raise notice 'staff_invitation_admin_reasons kept: it holds reasons (DB-4)';
+    else
+      drop table public.staff_invitation_admin_reasons;
+    end if;
+  end if;
+end $$;
 drop index if exists public.business_invitations_one_open_staff;
 -- production's seat check, exactly (sql/baseline)
 create or replace function public.zella_team_capacity_trg()

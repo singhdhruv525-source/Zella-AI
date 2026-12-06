@@ -158,8 +158,25 @@ ID=$(invite "${U}3" "$A" "  New.Person@StaffInvite.test " manager "$REASON" id)
         from public.business_invitations where id = '$ID'")" = "new.person@staffinvite.test/manager/pending/${U}3/true" ] \
   && ok "saved for that email in lower case, the role, pending, by the admin, for 14 days (the business app's rules)" || bad "row: $ID"
 [ "$(q "select count(*) from public.audit_logs where action = 'staff_invited' and business_id = '$A' and entity_id = '$ID' and user_id = '${U}3'
-        and new_data ->> 'role' = 'manager' and new_data ->> 'reason' = '$REASON' and new_data ->> 'by' = 'platform_admin'")" = 1 ] \
-  && ok "audited once on that business with the role, the reason and by platform_admin (DB-13)" || bad "audit"
+        and new_data ->> 'role' = 'manager' and new_data ->> 'reason_given' = 'true' and not (new_data ? 'reason') and new_data ->> 'by' = 'platform_admin'")" = 1 ] \
+  && ok "audited once on that business with the role, reason_given and by platform_admin; the reason text isn't in it (DB-13, TEN-9)" || bad "audit"
+# the reason text goes where only Zella Voice staff with audit.view read it (CodeAnt on #705; as #287 does)
+[ "$(q "select count(*) from public.staff_invitation_admin_reasons r join public.audit_logs a on a.id = r.audit_log_id
+        where r.invitation_id = '$ID' and r.business_id = '$A' and r.action = 'staff_invited' and r.reason = '$REASON' and r.actor = '${U}3' and a.entity_id = '$ID'")" = 1 ] \
+  && ok "the reason is kept beside its audit row, in a table only Zella Voice staff read" || bad "reason row"
+VW=ca000000-0000-0000-0000-0000000007a1
+q "insert into auth.users (id, email, invited_at) values ('$VW', 'viewer.a@staffinvite.test', now());
+   insert into public.business_members (business_id, user_id, role, status) values ('$A', '$VW', 'viewer', 'active')" > /dev/null
+member_sql() { "${P[@]}" -c "set client_min_messages = warning" -c "begin" -c "set local role authenticated" \
+  -c "select set_config('request.jwt.claims', '{\"sub\": \"$VW\", \"role\": \"authenticated\", \"aal\": \"aal2\", \"amr\": [{\"method\": \"totp\"}]}', true)" -c "$1" -c "commit" 2>&1; }
+[ "$(member_sql "select count(*) || '/' || count(*) filter (where new_data::text like '%$REASON%') from public.audit_logs where entity_id = '$ID'" | grep -E '^[0-9]+/[0-9]+$')" = "1/0" ] \
+  && ok "a viewer of the business reads the audit row but not the reason (TEN-9)" || bad "viewer audit: $(member_sql "select count(*) from public.audit_logs where entity_id = '$ID'")"
+[[ "$(member_sql "select count(*) from public.staff_invitation_admin_reasons")" == *"permission denied"* ]] \
+  && ok "a business member can't read the reasons table at all" || bad "viewer reasons table"
+[ "$(srv "select public.zella_admin_staff_invitation_reasons('${U}1', '$A', '$ID') -> 0 ->> 'reason'")/$(srv "select public.zella_admin_staff_invitation_reasons('${U}3', '$A', '$ID')")/$(srv "select jsonb_array_length(public.zella_admin_staff_invitation_reasons('${U}1', '$B', '$ID'))")" = "$REASON/NOT_ALLOWED/0" ] \
+  && ok "Zella Voice staff with audit.view read it through the server; without audit.view, or for another business, they don't" || bad "reasons reader: $(srv "select public.zella_admin_staff_invitation_reasons('${U}3', '$A', '$ID')")"
+[[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_admin_staff_invitation_reasons('${U}1', '$A', '$ID')" 2>&1)" == *"permission denied"* ]] \
+  && ok "the reasons reader is server only (SEC-7)" || bad "reader grant"
 [ "$(q "select count(*) from public.audit_logs where entity_id = '$ID' and (new_data::text ilike '%staffinvite.test%' or coalesce(old_data::text, '') ilike '%staffinvite.test%')")" = 0 ] \
   && ok "the audit row keeps no email address (PRV-1, PRV-7)" || bad "email in audit"
 [ "$(q "select count(*) || '/' || min(user_id::text) || '/' || min(severity) || '/' || min(entity_id::text) from public.staff_notifications where business_id = '$A' and kind = 'staff_invited_by_zella_voice'")" = "1/$O/info/$ID" ] \
