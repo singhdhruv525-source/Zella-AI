@@ -1600,15 +1600,23 @@ most often needed:
   purchase with no work started (was 14 days). Recorded in `docs/PAYMENTS_ARCHITECTURE.md` (the `pack_purchases` row).
   Not built yet: refund eligibility in `sql/zella_stripe_refunds.sql` still uses 14 days.
 
-- **D-129, reminder emails retry like follow-up emails (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
-  (CodeAnt issue #334). A reminder email the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
+- **D-129, reminder emails and texts retry like follow ups (owner, 5 Dec 2026):** "whatever CodeAnt is finding, fix it"
+  (CodeAnt issue #334). A reminder email or text the provider refuses for a rate limit (429) is recorded as "Rate limited (429);
   trying again later." and waits 30 minutes before its next try; no answer is recorded as "No answer from the provider
-  (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. (The platform provider's 429 only: a business's
-  Gmail or Outlook mailbox answering 429 is its daily limit, and the email goes out at once through the fallback,
-  `zella_business_email_mailbox_refused`, CodeAnt on #672.) Built in
-  `n8n/src/email-after-send.js` and `sql/zella_reminder_retry_wait.sql` (the work envelope's `zella_complete_reminder` with a wait in minutes,
-  1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the file goes first, then the Email Sender workflow (`docs/admin/DEPLOY_ORDER.md`).
-  Text reminders are not changed.
+  (timed out); trying again later."; any other refusal keeps its wording and the usual 10 minute wait. (The platform
+  provider's 429 only: a business's Gmail or Outlook mailbox answering 429 is its daily limit, and the email goes out at
+  once through the fallback, `zella_business_email_mailbox_refused`, CodeAnt on #672.) Built in
+  `n8n/src/email-after-send.js`, `n8n/src/sms-after-send.js` and `sql/zella_reminder_retry_wait.sql` (the work envelope's
+  `zella_complete_reminder` with a wait in minutes, 1 to 60), built, not applied; after `sql/zella_envelope_reminders.sql`, the
+  file goes first, then the Email Sender and SMS Sender workflows (`docs/admin/DEPLOY_ORDER.md`). Extended to text
+  reminders the same day (main session, relaying the owner's standing "fix what CodeAnt finds"), so reminder texts match
+  follow-up texts. A reminder text that gets no answer from Telnyx (the request timed out) is held as `unknown` in the
+  database (`zella_hold_reminder`, `sql/zella_reminder_unknown.sql`; the stuck-work sweep and the claim leave it alone),
+  never retried, no message update, one urgent `reminder_unknown` alert naming it; a Zella Voice admin reconciles it
+  (`zella_reminder_reconcile`: sent, or due again with the lost attempt's log row freed), and the messaging overview
+  counts it (ARC-4, OBS-4; senior review); CodeAnt on #677, main's
+  rulings 6 Dec 2026: the durable fix, expand only, no reconciliation worker; a staff screen to resolve it needs a
+  mock-up first, D-227).
 Waiting on the owner:
 
 - whether suspended businesses keep read-only access (L-5);
@@ -1625,6 +1633,15 @@ Waiting on the owner:
 - an Anthropic key for knowledge drafting, when the budget allows;
 - for pay before go live, once Stripe is live: whether a business on a trial goes live on its confirmed saved card
   trial setup (REQ-BIL-12) instead of a first payment.
+
+**Checkout that never reached Stripe (owner decision D-121, 5 Dec 2026, option B).** A "preparing" checkout that
+billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
+(`CHECKOUT_IN_PROGRESS` in the plan step) until the owner started a checkout again. Fixed in its own billing pull
+request: `sql/zella_checkout_never_sent.sql` (release and an hourly-age sweep, server only), billing-api releases on
+those refusals (only the checkout its own request reserved, and only when no other request of the business still holds
+it: billing_checkout_holds, CodeAnt on #604; when the start itself refuses, another request's
+preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
+applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
 

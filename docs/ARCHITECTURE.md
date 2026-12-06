@@ -1801,9 +1801,16 @@ flowchart TD
   Resend. The From address is the mailbox's own account (from the ID token). Secrets: `GOOGLE_MAIL_CLIENT_ID`,
   `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
   `MAILBOX_REDIRECT_URL`.
-- **Provider refusals** (n8n Email Sender and Follow up Emails, D-129): a 429 is recorded as a rate limit and waits 30
+- **Provider refusals** (n8n Email Sender, Follow up Emails, SMS Sender and Follow up Texts, D-129): a 429 is recorded as a rate limit and waits 30
   minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
-  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout; any other refusal waits
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout, except a reminder text:
+  the SMS Sender routes a Telnyx request that fails into `After send`, which holds the reminder as `unknown` through
+  `zella_hold_reminder` (`sql/zella_reminder_unknown.sql`, envelope checked; no message update): the claim and the
+  stuck-work sweep never take an `unknown` reminder, so it is never retried blindly, and no replan (a moved booking, a
+  settings resync) adds a second reminder beside it (`appointment_reminders_one_live_idx` covers `unknown`), and the database raises one urgent
+  `reminder_unknown` alert naming it (`ARC-4`); a Zella Voice admin resolves it with `zella_reminder_reconcile`, which then plans the booking's reminders again for its current time (a booking moved meanwhile gets them for the new time; COM-15) (sent,
+  or not sent: cancelled, the lost attempt's log row freed, and sent once only when no other reminder of its kind is pending, being sent or unknown, inside contact hours, an hour or more before the visit, with absolute wording, never on a channel its automation no longer uses; the claim skips such a reminder too, `channel_changed`), audited, and the messaging
+  overview counts `reminders_unknown` (no screen yet, D-227); any other refusal waits
   the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
   own Gmail or Outlook mailbox answering 429 has reached its daily sending limit: that goes to
   `zella_business_email_mailbox_refused`, and the email goes out at once through the fallback, without a wait.
@@ -3783,6 +3790,12 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-198 | The hand edit of `n8n/workflows/zella-call-intelligence.json` (commit 74b4e116), which only removes an AI model name, is a one-time exception to `AUT-6`, because that workflow has no source file in `n8n/src`; the held follow-up gives it one (#717). | §8, `AUT-6` |
 | D-199 | "Send again" on a staff invitation re-dates, counts limits and writes an audit row only after the final "invitation emails on" check passes, through a server-only step staff-invite calls after that check; `zella_resend_invitation` stops re-dating. Closes the D-187 gap (#704). | REQ-LC-06, `ARC-8` |
 | D-200 | Unpaid pay-as-you-go usage alone never stops a business's service; only an unpaid plan bill does (D-137); unpaid usage gets the normal unpaid-invoice reminders (#689). | §17, `BIL-6` |
+
+### 23.1g Decided by the owner (5 Dec 2026)
+
+| ID | Decision | Applied in |
+|---|---|---|
+| D-121 | **A checkout that never reached Stripe no longer holds the plan.** billing-api reserves a checkout as "preparing" before it checks the owner's agreement; when it refuses then (a consent mismatch) or the request stops, the reservation is released (failed), and a sweep releases "preparing" checkouts older than an hour that sent nothing to Stripe. Anything that may have reached Stripe (a session command tried, a session id, a setup command still in flight) keeps the hold (option B; its own billing pull request, not the plan step's). A checkout another request of the business may be continuing is kept too: each billing-api start holds its business first (`billing_checkout_holds`, 15 minutes, dropped when the request ends) and a release keeps the checkout while another live hold is left (CodeAnt on #604) | `sql/zella_checkout_never_sent.sql`, billing-api, the billing worker |
 
 ### 23.3 Rulebook alignment
 
