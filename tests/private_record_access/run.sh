@@ -56,9 +56,26 @@ insert into public.crm_records (business_id, type_key, title, status, assigned_t
   '{"unit":"c7b00000-0000-0000-0000-0000000000e1"}', null),
  ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'Old service', 'done', 'c7b00000-0000-0000-0000-00000000000c',
   '{"unit":"c7b00000-0000-0000-0000-0000000000e1"}', now());
+-- not counted, as the read rules give no access today (CodeAnt, PR #255): an open job linked to an archived unit with a
+-- private file, a unit with a private file assigned to a staff member whose membership isn't active, and an open job
+-- linked to a unit whose only private file is still being checked and was uploaded by someone else
+insert into auth.users (id, email, email_confirmed_at) values ('c7b00000-0000-0000-0000-00000000000d', 'gone@count.test', now());
+insert into public.business_members (business_id, user_id, role, status)
+  values ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-00000000000d', 'staff', 'suspended');
+insert into public.crm_records (id, business_id, type_key, title, status, archived_at, assigned_to) values
+ ('c7b00000-0000-0000-0000-0000000000e2', 'c7b00000-0000-0000-0000-0000000000a1', 'units', 'Old boiler', 'open', now(), null),
+ ('c7b00000-0000-0000-0000-0000000000e3', 'c7b00000-0000-0000-0000-0000000000a1', 'units', 'Gate', 'open', null, 'c7b00000-0000-0000-0000-00000000000d'),
+ ('c7b00000-0000-0000-0000-0000000000e4', 'c7b00000-0000-0000-0000-0000000000a1', 'units', 'Shed', 'open', null, null);
+insert into public.crm_record_files (business_id, record_id, path, file_name, mime_type, size_bytes, kind, private, status) values
+ ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-0000000000e2', 'c7b00000-0000-0000-0000-0000000000a1/e2/x.jpg', 'old.jpg', 'image/jpeg', 100, 'photo', true, 'ready'),
+ ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-0000000000e3', 'c7b00000-0000-0000-0000-0000000000a1/e3/x.jpg', 'gate.jpg', 'image/jpeg', 100, 'photo', true, 'ready'),
+ ('c7b00000-0000-0000-0000-0000000000a1', 'c7b00000-0000-0000-0000-0000000000e4', 'c7b00000-0000-0000-0000-0000000000a1/e4/x.jpg', 'shed.jpg', 'image/jpeg', 100, 'photo', true, 'pending');
+insert into public.crm_records (business_id, type_key, title, status, assigned_to, data) values
+ ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'Old boiler check', 'new', 'c7b00000-0000-0000-0000-00000000000c', '{"unit":"c7b00000-0000-0000-0000-0000000000e2"}'),
+ ('c7b00000-0000-0000-0000-0000000000a1', 'jobs', 'Shed check', 'new', 'c7b00000-0000-0000-0000-00000000000c', '{"unit":"c7b00000-0000-0000-0000-0000000000e4"}');
 SQL
 ) || { echo "FAIL the deploy order's review count query fails: $CQ: $c"; exit 1; }
-[ "$(tail -n1 <<< "$c")" = "1" ] || { echo "FAIL the deploy order's review count missed an open staff job linked to private details (or counted a closed one): $c"; exit 1; }
+[ "$(tail -n1 <<< "$c")" = "1" ] || { echo "FAIL the deploy order's review count missed an open staff job linked to private details, or counted one the read rules give no access to (a closed job, an archived target, an inactive member, a file still being checked): $c"; exit 1; }
 pass "the deploy order's review count runs as written and counts open staff jobs linked to private details"
 
 if "${P[@]}" -f "$T" > /dev/null 2>&1; then echo "FAIL the test passed without the migration"; exit 1; fi
