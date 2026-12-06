@@ -340,6 +340,16 @@ async function findReceptionist(admin: SupabaseClient, businessId: string) {
   return { agent, config };
 }
 
+// D-228: the fallback number calls are routed to, by the receptionist's saved rules (the number Finish setup checks), or
+// null: missing, not E.164, or the business line that forwards to Zella Voice. The database checks it again.
+export const FALLBACK_REQUIRED = "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.";
+async function savedFallbackNumber(admin: SupabaseClient, business: { id: string; setup_data?: unknown }) {
+  const { config } = await findReceptionist(admin, business.id);
+  const n = toE164(obj(config?.escalation_rules).fallback_number);
+  const forwardFrom = obj(obj(obj(business.setup_data).integrations).phone).forward_from;
+  return n && !sameLine(n, forwardFrom) ? n : null;
+}
+
 // The same for anything that changes the receptionist: no receptionist is a clear refusal.
 async function getReceptionist(admin: SupabaseClient, businessId: string) {
   const { agent, config } = await findReceptionist(admin, businessId);
@@ -2853,6 +2863,10 @@ export async function invitationResend(admin: SupabaseClient, fields: Json, acto
   if (gate === "off") {
     return withBefore({ businessId, email: invitation.email, invitationStatus: invitation.status, emailsOff: true }, { status: invitation.status });
   }
+  // D-228: never emailed without a valid fallback number, checked before anything is claimed or sent (the database
+  // refuses the resend's reopen and the sent write too, but for an invitation that failed earlier that write comes
+  // after the email)
+  if (!(await savedFallbackNumber(admin, business))) throw new InputError(FALLBACK_REQUIRED, 409);
   // before anything changes: without the app address the link would not open (BIZ-01)
   const appUrl = appUrlUsable(Deno.env.get("ZELLA_APP_URL"));
   if (!appUrl) throw new InputError(APP_URL_MISSING, 503);

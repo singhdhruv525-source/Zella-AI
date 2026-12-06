@@ -13,7 +13,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "6c0845a4cff1f081aee0dcf3669f68d8"
+    "public.zella_fallback_number_guard()": "7212e6d64bbb093d6328b5d660f4b3bd"
   }';
 begin
   for f in select key as sig, value #>> '{}' as want from jsonb_each(owned) loop

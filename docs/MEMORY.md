@@ -739,7 +739,8 @@ most often needed:
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
 - **Fallback number enforced (D-126, D-131, owner, 5 Dec 2026):** a fallback (forwarding) number is mandatory when a
   business is created and the database enforces it (`sql/zella_fallback_number_required.sql`, built, not applied): no
-  owner invitation and no going live without a valid one; a live business's number can be replaced, never cleared;
+  owner invitation sent and no going live without a valid one (D-228, owner, 6 Dec 2026, option A: the wizard's draft
+  owner invitation during setup is allowed; Resend checks the number before anything is emailed); a live business's number can be replaced, never cleared;
   checked on write only, with a read only verify query in DEPLOY_ORDER listing live businesses missing one.
 - **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
   existing customer only when the caller gives that customer's number and at least one more matching detail (full name,

@@ -1,11 +1,14 @@
--- Zella Voice: the database enforces the fallback number (owner decisions D-126 and D-131 of 5 Dec 2026, option A
--- relayed by the main session; REQ-BIL-34; rules NN-6, ARC-2, ARC-7, P1).
+-- Zella Voice: the database enforces the fallback number (owner decisions D-126 and D-131 of 5 Dec 2026, option A, and
+-- D-228 of 6 Dec 2026, option A, relayed by the main session; REQ-BIL-34; rules NN-6, ARC-2, ARC-7, P1).
 -- Purpose: every live business has a valid fallback number, the number its callers are forwarded to when the AI
 -- receptionist can't take a call (usage limits, a failed payment, D-76). Before this file only the edge function's
 -- Finish setup checked it, and nothing stopped a later write from clearing it. Now, for every writer (the edge, admin
 -- call routing, the setup sync, the server key), checked on write only:
---   1. the owner invitation (business_invitations, role owner), which Finish setup creates, is refused while the
---      business has no valid fallback number: creation can't finish without one;
+--   1. the owner invitation (business_invitations, role owner) can't be sent while the business has no valid fallback
+--      number (D-228, owner, 6 Dec 2026, option A): written as sent (Finish setup's claim, before the email), reopened
+--      from sent for a resend (a send lease, before the email), or written or reactivated on a live business. The
+--      wizard's draft (the Owner step saves it pending before Phone & integrations) is allowed during setup. Creation
+--      can't finish without one;
 --   2. a business can't become live (onboarding_status 'active', inserted or changed to it) without one;
 --   3. on a live business, the default receptionist's fallback number can be replaced by another valid number but never
 --      cleared or made invalid, and that receptionist's settings can't be deleted while it holds the number;
@@ -43,7 +46,7 @@ do $$
 declare f record;
   owned constant jsonb := '{
     "public.zella_fallback_number(uuid,text)": "f83ffe2c7e5cba586e15d5a4a50ee22f",
-    "public.zella_fallback_number_guard()": "6c0845a4cff1f081aee0dcf3669f68d8"
+    "public.zella_fallback_number_guard()": "7212e6d64bbb093d6328b5d660f4b3bd"
   }';
 begin
   if to_regprocedure('public.zella_strict_e164(text)') is null or to_regprocedure('public.zella_business_for_number(text,text,uuid)') is null then
@@ -84,10 +87,19 @@ begin
   -- every check takes a per business lock first (and, where a number is the input, a per number lock), so two writes
   -- that each pass alone can't both commit: the second waits and then checks what the first committed (CodeAnt on #681)
   if tg_table_name = 'business_invitations' then
-    if new.role = 'owner' then
+    -- D-228 (owner, 6 Dec 2026, option A): checked when the owner invitation is about to reach the owner, never on the
+    -- wizard's draft (the Owner step saves a pending owner invitation before Phone & integrations): written as sent
+    -- (Finish setup's claim, before the email); reopened from sent with a send lease (Resend, before the email; a claim
+    -- given back keeps its old time and isn't checked); or written or reactivated, pending or sent, on a live business
+    if new.role = 'owner' and (
+         (new.status = 'sent' and (tg_op = 'INSERT' or old.status is distinct from 'sent' or old.role is distinct from 'owner'))
+      or (tg_op = 'UPDATE' and old.status = 'sent' and new.status = 'pending' and new.updated_at > now())
+      or (new.status in ('pending', 'sent')
+          and (tg_op = 'INSERT' or old.status not in ('pending', 'sent') or old.role is distinct from 'owner')
+          and exists (select 1 from public.businesses b where b.id = new.business_id and b.onboarding_status = 'active'))) then
       perform pg_advisory_xact_lock(hashtextextended('zella_fallback:' || new.business_id, 0));
       if public.zella_fallback_number(new.business_id) is null then
-        raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'Save a valid fallback number before the owner is invited.';
+        raise exception 'FALLBACK_NUMBER_REQUIRED' using detail = 'Save a valid fallback number before the owner invitation is sent.';
       end if;
     end if;
     return new;
@@ -166,7 +178,7 @@ end $$;
 revoke all on function public.zella_fallback_number_guard() from public, anon, authenticated, service_role;
 
 drop trigger if exists zella_fallback_number_guard on public.business_invitations;
-create trigger zella_fallback_number_guard before insert on public.business_invitations
+create trigger zella_fallback_number_guard before insert or update of status, role on public.business_invitations
   for each row execute function public.zella_fallback_number_guard();
 drop trigger if exists zella_fallback_number_guard on public.businesses;
 create trigger zella_fallback_number_guard before insert or update of onboarding_status, setup_data on public.businesses

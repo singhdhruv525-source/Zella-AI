@@ -16,7 +16,7 @@ const BIZ = "3e000000-0000-0000-0000-00000000b000";
 
 // A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
 // the gate answers { live: false } to anyone who asks it.
-function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean } = {}) {
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean; fallback?: string } = {}) {
   let asked = 0;
   const log: string[] = [];
   const query = (table: string) => {
@@ -28,6 +28,9 @@ function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boo
       if (table === "platform_admins") return { data: filters.user_id === OWNER ? { role: "zella_owner", is_active: true } : null, error: null };
       if (table === "businesses") return { data: rows.business ?? null, error: null };
       if (table === "business_invitations") return { data: rows.invitation ?? null, error: null };
+      // the receptionist and its saved rules (D-228: Resend checks the fallback number)
+      if (table === "ai_agents") return { data: rows.fallback ? { id: "agent-1", name: "Receptionist", status: "active" } : null, error: null };
+      if (table === "ai_agent_configs") return { data: rows.fallback ? { escalation_rules: { fallback_number: rows.fallback } } : null, error: null };
       return { data: null, error: null };
     };
     const chain: Record<string, unknown> = {};
@@ -115,7 +118,7 @@ Deno.test("onboarding checks: an owner invitation that is saved but not emailed 
 // after the claim: the claim is given back (status and updated_at as they were), nothing is emailed, the answer says so
 Deno.test("Resend: switched off between the first check and the email: claim given back, nothing emailed", async () => {
   const { admin, log } = fakeAdmin({
-    business: { id: BIZ, name: "Glow", cancelled_at: null }, gates: [true, false], updates: true,
+    business: { id: BIZ, name: "Glow", cancelled_at: null }, gates: [true, false], updates: true, fallback: "+15550103000",
     invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: "2026-12-01T10:00:00.000Z" },
   });
   Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
@@ -125,4 +128,25 @@ Deno.test("Resend: switched off between the first check and the email: claim giv
   assertEquals(log.filter((l) => l === "rpc:zella_invite_email_gate").length, 2);
   const updates = log.filter((l) => l.startsWith("update:business_invitations"));
   assertEquals(updates.at(-1), 'update:business_invitations:{"status":"failed","updated_at":"2026-12-01T10:00:00.000Z"}');
+});
+
+// D-228 (owner, 6 Dec 2026, option A): Resend invitation checks the fallback number before anything is claimed or
+// emailed, so an invitation that failed earlier is never emailed (and only then refused by the database) while the
+// business has no valid fallback number. The database refuses the claim too.
+Deno.test("D-228: Resend invitation without a valid fallback number: refused before the claim and the email", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null, setup_data: {} },
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: null },
+    gates: [true, true],
+  });
+  let err: unknown = null;
+  try { await invitationResend(admin, { businessId: BIZ }, OWNER); } catch (e) { err = e; }
+  assert(err instanceof Error, "refused");
+  assertEquals((err as Error).message, "This business needs a valid fallback number: the owner can't be invited and the business can't go live without one, and a live business's number can be replaced but not removed. Nothing was saved.");
+  assertEquals((err as { status?: number }).status, 409);
+  assertEquals(log.filter((l) => l.startsWith("email:") || l.startsWith("update:") || l.startsWith("insert:")), []);
+  const src = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  const resend = src.slice(src.indexOf("async function invitationResend"), src.indexOf("const invited = { user: { id: sent.userId } }"));
+  const check = resend.indexOf("savedFallbackNumber(");
+  assert(check > 0 && check < resend.indexOf("const lease =") && check < resend.indexOf("sendOwnerEmail("), "before the claim and the email");
 });

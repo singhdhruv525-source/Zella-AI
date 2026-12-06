@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The fallback number is enforced by the database (owner decisions D-126 and D-131 of 5 Dec 2026; REQ-BIL-34),
 # sql/zella_fallback_number_required.sql. Checks: before (an owner invitation without a number, and clearing a live
-# business's number, both pass: the gap); refuses repeatable read; applies, twice; the owner invitation is refused
-# without a valid number (a staff invitation isn't), and accepted once there is one; a business can't go live (insert or
+# business's number, both pass: the gap); refuses repeatable read; applies, twice; the owner invitation (D-228) is
+# saved as the wizard's draft during setup, but refused without a valid number when it is sent, reopened for a resend or
+# written on a live business (a staff invitation isn't affected), and sent once there is one; a business can't go live (insert or
 # change) without one; a live business's number can be replaced, never cleared, emptied, made invalid, pointed at a
 # Zella Voice number or at its own forwarding line, also with the server key; its receptionist settings can't be deleted
 # while they hold the number; a live business that has no number today still saves its other settings (checked on write
@@ -33,19 +34,43 @@ setfb "$GA" '"+15125550999"' > /dev/null; q "delete from public.business_invitat
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(q "select count(*) from pg_trigger where tgname = 'zella_fallback_number_guard'")" = 5 ] && ok "applies again (five triggers)" || bad "twice"
 
-# 1. creation can't finish without the number
-[ "$(invite "$S" owner1@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "the owner invitation is refused without a fallback number" || bad "owner invite"
-[ "$(invite "$S" staff1@aiphone.test staff)" = "" ] && ok "a staff invitation isn't affected" || bad "staff invite"
-[ "$(setfb "$GS" '"+15125550101"')" = "" ] && [ "$(invite "$S" owner2@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "a number that would loop doesn't count (a business in setup may still save it)" || bad "loop setup"
+# 1. creation can't finish without the number (owner decision, option A, 6 Dec 2026): the wizard's Owner step saves a
+# draft owner invitation before Phone & integrations, so a draft during setup is allowed; sending it is not
+inv() { q "$1" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1; }
+claim() { inv "update public.business_invitations set status = 'sent', updated_at = now() where email = '$1'"; }
+st() { q "select status from public.business_invitations where email = '$1'"; }
+[ "$(invite "$S" owner1@aiphone.test owner)" = "" ] && [ "$(st owner1@aiphone.test)" = pending ] && ok "the wizard's draft owner invitation saves during setup without a number" || bad "draft"
+[ "$(claim owner1@aiphone.test)" = FALLBACK_NUMBER_REQUIRED ] && [ "$(st owner1@aiphone.test)" = pending ] && ok "Finish setup's claim (to sent, before the email) is refused without a fallback number" || bad "claim"
+[ "$(inv "update public.business_invitations set status = 'failed' where email = 'owner1@aiphone.test'")" = "" ] \
+  && [ "$(inv "update public.business_invitations set status = 'pending' where email = 'owner1@aiphone.test'")" = "" ] && ok "the Owner step may save a failed draft again during setup" || bad "draft again"
+[ "$(inv "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status) values ('$S', 'owner9@aiphone.test', 'Test Person', '${U}1', 'owner', 'sent')")" = FALLBACK_NUMBER_REQUIRED ] \
+  && ok "an owner invitation can't be written as sent without one" || bad "insert sent"
+[ "$(inv "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status) values ('$S', 'staff9@aiphone.test', 'Test Person', '${U}1', 'staff', 'sent')")" = "" ] \
+  && [ "$(invite "$S" staff1@aiphone.test staff)" = "" ] && ok "a staff invitation isn't affected" || bad "staff invite"
+[ "$(setfb "$GS" '"+15125550101"')" = "" ] && [ "$(claim owner1@aiphone.test)" = FALLBACK_NUMBER_REQUIRED ] && ok "a number that would loop doesn't count (a business in setup may still save it)" || bad "loop setup"
 setfb "$GS" '"+15125550201"' > /dev/null
-[ "$(invite "$S" owner3@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "a Zella Voice number doesn't count" || bad "zella number"
-[ "$(setfb "$GS" '"(512) 555-0996"')" = "" ] && [ "$(invite "$S" owner4@aiphone.test owner)" = "" ] && ok "with a valid number the owner is invited" || bad "valid invite"
+[ "$(claim owner1@aiphone.test)" = FALLBACK_NUMBER_REQUIRED ] && ok "a Zella Voice number doesn't count" || bad "zella number"
+[ "$(setfb "$GS" '"(512) 555-0996"')" = "" ] && [ "$(claim owner1@aiphone.test)" = "" ] && [ "$(st owner1@aiphone.test)" = sent ] && ok "with a valid number the owner invitation is sent" || bad "valid claim"
+# Resend reopens a sent invitation (to pending, with a send lease) before it emails: checked; giving a claim back after
+# the email switch went off (to pending or failed, the time as it was) isn't
+setfb "$GS" null > /dev/null
+[ "$(inv "update public.business_invitations set status = 'pending', updated_at = now() + interval '7 minutes' where email = 'owner1@aiphone.test'")" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(st owner1@aiphone.test)" = sent ] && ok "Resend's reopen (a send lease) is refused without a number" || bad "resend reopen"
+[ "$(inv "update public.business_invitations set status = 'pending', updated_at = now() - interval '1 minute' where email = 'owner1@aiphone.test'")" = "" ] \
+  && ok "a claim given back (no email went out) is never refused" || bad "unclaim"
+setfb "$GS" '"(512) 555-0996"' > /dev/null
 # 2. going live
 setfb "$GS" null > /dev/null
 [ "$(live "$S")" = FALLBACK_NUMBER_REQUIRED ] && ok "a business can't go live without one" || bad "live without"
 [ "$(q "insert into public.businesses (name, onboarding_status) values ('New Live', 'active')" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1)" = FALLBACK_NUMBER_REQUIRED ] && ok "a business can't be created live without one" || bad "insert live"
 setfb "$GS" '"+15125550996"' > /dev/null
 [ "$(live "$S")" = "" ] && ok "with one it goes live" || bad "live with"
+# on a live business every owner invitation is checked (B is live with no number yet)
+[ "$(invite "$B" ownerb@aiphone.test owner)" = FALLBACK_NUMBER_REQUIRED ] && ok "an owner invitation on a live business without a number is refused" || bad "live invite"
+q "insert into public.business_invitations (business_id, email, owner_name, invited_by, role, status) values ('$B', 'ownerb2@aiphone.test', 'Test Person', '${U}1', 'staff', 'expired')" > /dev/null
+[ "$(inv "update public.business_invitations set role = 'owner' where email = 'ownerb2@aiphone.test'")" = "" ] \
+  && [ "$(inv "update public.business_invitations set status = 'pending' where email = 'ownerb2@aiphone.test'")" = FALLBACK_NUMBER_REQUIRED ] \
+  && ok "reactivating an owner invitation on a live business without a number is refused" || bad "live reactivate"
 # 3. a live business's number: replaced, never cleared
 for v in null '""' '"not a number"' '"+15125550202"' '"+15125550101"'; do
   [ "$(setfb "$GA" "$v")" = FALLBACK_NUMBER_REQUIRED ] || bad "cleared with $v"; done
