@@ -54,6 +54,15 @@ q "alter table public.business_phone_numbers enable trigger zella_phone_routing_
 after=$(fp)
 "${P[@]}" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(gap "$NA" "$EA" "$B")" = "NUMBER_RELEASED_ELSEWHERE" ] && ok "after: the same steps are refused (NUMBER_RELEASED_ELSEWHERE)" || bad "after gap: $(gap "$NA" "$EA" "$B")"
+# the same with the server key doing both steps (CodeAnt on #263): service_role deletes the row and inserts the number
+# for another business; the record is kept whoever deletes, and the insert is refused
+EK=+15125550212
+q "insert into public.business_phone_numbers (business_id, e164, label, status) values ('$A', '$EK', 'Key', 'paused')" > /dev/null
+skey=$("${P[@]}" -c "set client_min_messages = warning" -c "begin; set local role service_role;
+  delete from public.business_phone_numbers where e164 = '$EK';
+  insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '$EK', 'active') returning business_id;
+  commit;" 2>&1 | code)
+[ "$skey" = NUMBER_RELEASED_ELSEWHERE ] && [ "$(owner_of "$EK")" = "$A/paused" ] && ok "the server key can't delete a number and insert it for another business either" || bad "service role delete and insert: $skey $(owner_of "$EK")"
 
 # a release still in progress when another business is given the number: the assignment waits for it and is refused
 # (CodeAnt, PR #266)
