@@ -66,7 +66,7 @@ begin
   end if;
   -- the invitation email gate (sql/zella_invite_email_gate.sql) is changed below: its version, or this file's
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is null
-     or md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
+     or md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first (zella_invite_email_gate is missing or another version)';
   end if;
 end $$;
@@ -415,15 +415,15 @@ $q$;
   -- on only when set to true; missing or anything else is off (a dry run, ARC-8)
 $q$;
 begin
-  d := pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure);
+  d := pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'));
   if md5(d) = 'c39bee09345cefbc0b32271ac6d6720a' then return; end if;
   if md5(d) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then raise exception 'VERSION_MISMATCH: public.zella_invite_email_gate(uuid,uuid) is not a version this file was written for'; end if;
   if (length(d) - length(replace(d, o0, ''))) / length(o0) <> 1 then raise exception 'VERSION_MISMATCH: the text to change is not there exactly once'; end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5)
   values ('zella_payment_stop_writes', 'public.zella_invite_email_gate(uuid,uuid)', d, md5(d)) on conflict (migration, signature) do nothing;
   execute replace(d, o0, n0);
-  if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> 'c39bee09345cefbc0b32271ac6d6720a' then
-    raise exception 'VERSION_MISMATCH: the changed zella_invite_email_gate is not the expected version (%)', md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure));
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) <> 'c39bee09345cefbc0b32271ac6d6720a' then
+    raise exception 'VERSION_MISMATCH: the changed zella_invite_email_gate is not the expected version (%)', md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)')));
   end if;
 end $x$;
 commit;
