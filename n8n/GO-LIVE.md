@@ -122,7 +122,8 @@ n8n (done 2026-10-28, all unpublished): Follow-up Texts and Follow-up Emails sen
 Each business's own sign-in (`sql/zella_google_profile_sign_in.sql`): the worker gets that business's token for its claim
 only and exchanges it with the Custom Auth credential "Zella Google profile client" (client id and secret of the Google
 Cloud client the owner creates; select it on "Get fetch token" and "Get post token"). "Get Google reviews" and "Post
-reply on Google" carry no credential. Remove the old Google OAuth2 credential from the live workflow when the source
+reply on Google" carry no credential. A refused sign-in (`invalid_grant` at the token exchange, or a 401 from the
+Business Profile API itself) is reported with the sign-in the token is from, and the owner is asked to connect again. Remove the old Google OAuth2 credential from the live workflow when the source
 change is written back (`AUT-7`), and Zella Voice's Google account as manager from businesses' profiles once none need
 it. The Anthropic key stays on "Ask AI". Google's v4 review endpoints are untested against the real API.
 Tests: `tests/features/run.sh` (staging only, 69 checks).

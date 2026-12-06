@@ -2128,9 +2128,12 @@ test('reviews: the workflow posts nothing without an approved claim and ships wi
 // D-87, D-90: each business's own Google sign-in, never one shared Zella Voice Google login
 test('reviews: the database hands out a business\'s Google token only for its claim; anything else stops', () => {
   const plan = (json, PLAN) => runCode('review-token-plan.js', { json, nodes: { [PLAN]: { business_id: 'b1' } }, vars: { PLAN } }).json;
-  assert.deepEqual(plan({ statusCode: 200, body: { refresh_token: 'test-refresh' } }, 'Plan fetch'), { key_fail: null, business_id: 'b1', token_form: { refresh_token: 'test-refresh' } });
-  for (const bad of [{ statusCode: 400, body: { message: 'NOT_ALLOWED' } }, { statusCode: 200, body: {} }, { statusCode: 200, body: { refresh_token: '' } }, {}]) {
-    assert.deepEqual(plan(bad, 'Plan post'), { key_fail: 'no_key', business_id: 'b1', token_form: null }, JSON.stringify(bad));
+  // with the sign-in the token is from, which a refusal names, so a late refusal for an earlier sign-in changes nothing (CodeAnt on #267)
+  const SI = 'e0000000-0000-4000-8000-000000000001';
+  assert.deepEqual(plan({ statusCode: 200, body: { refresh_token: 'test-refresh', sign_in: SI } }, 'Plan fetch'), { key_fail: null, business_id: 'b1', token_form: { refresh_token: 'test-refresh' }, sign_in: SI });
+  for (const bad of [{ statusCode: 400, body: { message: 'NOT_ALLOWED' } }, { statusCode: 200, body: {} }, { statusCode: 200, body: { refresh_token: '' } }, {},
+    { statusCode: 200, body: { refresh_token: 'test-refresh' } }, { statusCode: 200, body: { refresh_token: 'test-refresh', sign_in: 'not-a-uuid' } }]) {
+    assert.deepEqual(plan(bad, 'Plan post'), { key_fail: 'no_key', business_id: 'b1', token_form: null, sign_in: null }, JSON.stringify(bad));
   }
 });
 test('reviews: the token box answer: an access token, a refused sign-in, or a failure to retry', () => {
@@ -2185,9 +2188,23 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   assert.equal(w.nodes.filter((x) => String(x.parameters.url).endsWith('/rpc/zella_review_post_begin')).length, 1);
   assert.deepEqual(next('Post sign-in refused'), ['Report post refused']); assert.deepEqual(next('Report post refused'), ['Release reply']);
   assert.deepEqual(next('Post sign-in refused', 1), ['Read result']);
-  for (const r of ['Report fetch refused', 'Report post refused']) {
+  for (const [r, p] of [['Report fetch refused', 'fetch'], ['Report post refused', 'post']]) {
     assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
     assert.ok(n(r).parameters.jsonBody.includes("p_reason: 'invalid_grant'"), r);
+    assert.ok(n(r).parameters.jsonBody.includes(`p_sign_in: $('Plan ${p} token').item.json.sign_in`), r);
+  }
+  // CodeAnt P2 on #270: a 401 from the Business Profile API itself (the owner's access withdrawn after the token was
+  // minted) is reported as a refused sign-in ("unauthorized"), so the owner is asked to connect again; any other answer
+  // goes to the database as before. A post that got a 401 is also recorded as the attempt it was (nothing was posted)
+  assert.deepEqual(next('Get Google reviews'), ['Reviews unauthorized']);
+  assert.equal(n('Reviews unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 401 }}');
+  assert.deepEqual(next('Reviews unauthorized'), ['Report fetch unauthorized']); assert.deepEqual(next('Reviews unauthorized', 1), ['Read reviews']);
+  assert.deepEqual(next('Post reply on Google'), ['Reply unauthorized']);
+  assert.equal(n('Reply unauthorized').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 401 }}');
+  assert.deepEqual(next('Reply unauthorized'), ['Report post unauthorized', 'Read result']); assert.deepEqual(next('Reply unauthorized', 1), ['Read result']);
+  for (const [r, p] of [['Report fetch unauthorized', 'fetch'], ['Report post unauthorized', 'post']]) {
+    assert.ok(n(r).parameters.url.endsWith('/rpc/zella_google_profile_refused'), r);
+    assert.equal(n(r).parameters.jsonBody, `={{ JSON.stringify({ p_business_id: $('Plan ${p}').item.json.business_id, p_reason: 'unauthorized', p_sign_in: $('Plan ${p} token').item.json.sign_in }) }}`, r);
   }
   assert.ok(n('Release reply').parameters.url.endsWith('/rpc/zella_review_post_result'));
   assert.ok(n('Release reply').parameters.jsonBody.includes("$('Plan post').item.json.review_id") && n('Release reply').parameters.jsonBody.includes('p_status_code: null'));
