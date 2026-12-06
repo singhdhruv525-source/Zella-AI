@@ -25,7 +25,7 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 
 # production's state as sql/MANIFEST rebuilds it (tests/lib/build_live.sh), with zella_function_archive (the file archives
 # the version it replaces)
-mkdb() { "${P[@]}" -d postgres -c "set client_min_messages = warning" -c "drop database if exists $1" > /dev/null || exit 1
+mkdb() { zella_drop_test_db "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1   # never a template, whatever ZPG_TEMPLATE says (CodeAnt on #288)
          "$REPO/tests/lib/build_live.sh" "$1" > /dev/null 2>&1 || { echo "could not build production's state in $1"; exit 1; }; }
 mkdb "$DB"
 q() { "${P[@]}" -d "${2:-$DB}" -c "set client_min_messages = warning" -c "$1"; }

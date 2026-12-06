@@ -9,6 +9,9 @@
 #                                                   now: the full manifest, as without --until
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
+#   The template is marked as a database template (datistemplate): the server refuses DROP DATABASE on it from any script,
+#   so no runner that drops its own target first can drop it (CodeAnt on #288). Only build_live.sh clears the mark, to
+#   rebuild its own template; a runner that built a template itself (the release rehearsal) clears it before its drop.
 #   A target equal to the template is refused (a suite would then change the template every other test copies from;
 #   CodeAnt on #288) unless ZPG_BUILD_TEMPLATE=1 says that building the template itself is the point (live_check.sh,
 #   the release rehearsal, billing_migration_order).
@@ -31,7 +34,8 @@ for n in $(printf '%s\n' "$DB" "$TPL" | sort -u); do
   exec {fd}> "$LOCKS/$n.lock" && flock "$fd" || { echo "build_live: could not lock $n" >&2; exit 1; }
 done
 # a target is dropped before it is built: never one that is another test's template (marked with its inputs below)
-if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ ]]; then
+if [ "$DB" != "$TPL" ] && [[ "$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$DB'")" =~ ^[0-9a-f]{12}$ \
+     || "$("${P[@]}" -d postgres -c "select datistemplate from pg_database where datname = '$DB'")" = t ]]; then
   echo "build_live: $DB is a template of other tests; choose another target database" >&2; exit 1
 fi
 
@@ -52,7 +56,10 @@ apply_files() { # db, then files in order until $UNTIL
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
 }
-drop() { "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null; "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
+drop() { # its own template (to rebuild it) or a target checked above: the template mark is cleared first
+  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
+  [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] && "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
 
 if [ -n "$UNTIL" ]; then   # a past state is built fresh each time
   drop "$DB"
@@ -71,6 +78,8 @@ if [ "$have" != "$inputs" ]; then
   apply_files $TPL || { drop $TPL; exit 1; }
   "${P[@]}" -d postgres -c "comment on database \"$TPL\" is '$inputs'" > /dev/null
 fi
+# marked (again) as a database template: no runner's direct DROP DATABASE can remove it
+"${P[@]}" -d postgres -c "alter database \"$TPL\" is_template true" > /dev/null || { echo "build_live: could not mark $TPL as a template" >&2; exit 1; }
 [ "$DB" = $TPL ] && exit 0
 "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
 drop "$DB"

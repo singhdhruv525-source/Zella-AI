@@ -34,3 +34,17 @@ zella_require_not_template() {
   done
   return 0
 }
+
+# One way for a runner to drop a database of its own before rebuilding it (CodeAnt on #288): refuses a name that is a
+# template, whatever this process's ZPG_TEMPLATE says: this process's template, one build_live.sh stamped (a 12 character
+# inputs hash), or any database marked as a template. The server refuses DROP DATABASE on a marked template too.
+zella_drop_test_db() { # host port db
+  local host=$1 port=$2 db=$3 info
+  zella_require_isolated "$host" "$port" "$db" || return 1
+  zella_require_not_template "$db" || return 1
+  info=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select datistemplate::text || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || return 1
+  if [[ "$info" == t\|* || "$info" =~ \|[0-9a-f]{12}$ ]]; then
+    echo "REFUSED: '$db' is a template other tests copy from; this runner never drops it (choose another database name)" >&2; return 1
+  fi
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" -c "drop database if exists \"$db\"" > /dev/null
+}

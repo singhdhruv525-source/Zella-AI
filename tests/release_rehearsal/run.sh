@@ -138,6 +138,8 @@ dropdb_() { # only a database this run created, and only the very one (same oid)
   local o; o=$(dboid "$1")
   if [ -n "$o" ] && [ "$o" = "${OIDS[$1]:-x}" ]; then
     "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
+    # the base build makes $WORK a template (build_live.sh marks it): this run's own, so the mark is cleared to drop it
+    "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null 2>&1
     "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1 && echo "dropped database $1"
   fi
 }

@@ -9,7 +9,8 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 OTHER=zbltest_other_tpl; MINE=zbltest_my_tpl
 for d in $OTHER $MINE; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" $d || exit 1; done
-cleanup() { for d in $OTHER $MINE; do "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done; }
+cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused; do   # this test's own databases; a template one is unflagged first
+  "${P[@]}" -c "update pg_database set datistemplate = false where datname = '$d'" -c "drop database if exists $d" > /dev/null 2>&1; done; }
 trap cleanup EXIT; cleanup
 "${P[@]}" -c "create database $OTHER" > /dev/null && "${P[@]}" -c "comment on database $OTHER is '0123456789ab'" > /dev/null || { echo "FAIL setup"; exit 1; }
 fails=0
@@ -51,4 +52,26 @@ out=$(ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $O
 [ $rc -ne 0 ] && echo "$out" | grep -q "build_live: WARNING ZPG_BUILD_TEMPLATE=1" \
   && echo "PASS build_live: ZPG_BUILD_TEMPLATE=1 is never silent, whatever the target" \
   || { echo "FAIL build_live: ZPG_BUILD_TEMPLATE=1 silent for another target (exit $rc: $out)"; fails=$((fails + 1)); }
+# CodeAnt on #288: a runner that drops its target itself (before build_live.sh, or instead of it) never drops a template
+# build_live.sh keeps, whatever ZPG_TEMPLATE that runner has: build_live.sh marks its template as a database template
+# (datistemplate), which the server refuses to drop, from any script. Here MINE stands for an up-to-date template: an
+# empty database stamped with the current inputs, so build_live.sh only copies it (nothing is rebuilt)
+mapfile -t F < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
+IN=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST"); for f in "${F[@]}"; do IN+=("$REPO/sql/$f.sql"); done
+inputs=$(cat "${IN[@]}" | md5sum | cut -c1-12)
+"${P[@]}" -c "drop database if exists zbltest_copy" -c "create database $MINE" -c "comment on database $MINE is '$inputs'" > /dev/null
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" zbltest_copy 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$MINE'")" = t ] \
+  && echo "PASS build_live: its template is marked as a database template" \
+  || { echo "FAIL build_live: template not marked (exit $rc: $out)"; fails=$((fails + 1)); }
+out=$("${P[@]}" -c "drop database $MINE" 2>&1); rc=$?
+[ $rc -ne 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 1 ] \
+  && echo "PASS a direct drop of build_live's template is refused by the server" \
+  || { echo "FAIL a direct drop removed the template (exit $rc: $out)"; fails=$((fails + 1)); }
+# the runner CodeAnt named: tests/no_card_details/run.sh drops its target before build_live.sh; with MINE as its target
+# (its own ZPG_TEMPLATE is another name) it stops, and MINE is still there
+out=$(DB=$MINE ZPG_TEMPLATE=zbltest_unused bash "$REPO/tests/no_card_details/run.sh" 2>&1); rc=$?
+[ $rc -ne 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 1 ] && ! grep -q '^PASS' <<< "$out" \
+  && echo "PASS no_card_details: a target that is another run's template is refused, never dropped" \
+  || { echo "FAIL no_card_details dropped or used another run's template (exit $rc: $(head -2 <<< "$out"))"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]
