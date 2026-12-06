@@ -857,8 +857,10 @@ most often needed:
 - **Lead forms with a phone or email on file (owner, 6 Dec 2026):** a website or Meta lead form never changes that
   customer: a new lead under duplicate review, the typed details only in its notes and review (main's call, as #678),
   no automatic call, text or callback until staff link it or keep it separate (owner), and the form's consent kept as
-  evidence until staff confirm it (owner): merged, it applies to that customer except where they opted out; kept
-  separate, to the lead alone. Built in `sql/zella_form_lead_match.sql` (built, not applied).
+  evidence until a member who is staff or above confirms it, then recorded under the business's authority with an
+  audit record (owner, D-243): merged, it applies to that customer except where they opted out; kept separate, to the
+  lead alone. After a confirmed merge, the AI's callback only when the owner is the only active member, through every
+  contact rule; otherwise staff call (owner, D-244 amended). Built in `sql/zella_form_lead_match.sql` (built, not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up

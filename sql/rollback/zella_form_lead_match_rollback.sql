@@ -19,9 +19,9 @@ declare r record; cur text; a record;
 begin
   for r in select * from (values
       ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-       array['9135680d4ed9bf46b4651320caf7b106'], array['42bf57db49efd0da1933e60b630448b2']),
+       array['9135680d4ed9bf46b4651320caf7b106'], array['753d43344da217e0002518fc2746604d']),
       ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-       array['aaa1ee963b439f35899042b924081109'], array['519ff7facefcdc918f57b40ea1984bbb'])
+       array['aaa1ee963b439f35899042b924081109'], array['40363b85ade7156dd69517d96dd77887'])
   ) x(sig, froms, tos)
   loop
     cur := md5(pg_get_functiondef(r.sig::regprocedure));
@@ -35,7 +35,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd3471b0be56cd044c5b31de17fb0b1d')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '860f6fa72da83f5c4249c9a416c15024')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '45e5feb7f48772f4d18d5494c764b6ac')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'ROLLBACK_DRIFT: zella_form_lead_review or zella_form_consent_confirm is not the version zella_form_lead_match.sql made';

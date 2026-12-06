@@ -1375,8 +1375,12 @@ Sources:
   6 Dec 2026; `sql/zella_form_lead_match.sql`, #678's pattern): it makes a new lead with a duplicate review against
   each customer who has them, the typed details only in its notes and the review, never its phone or email. Nobody is
   called, texted or given a callback until staff link it or keep it separate, and the form's consent is kept on the
-  lead as evidence (`metadata.form_consent`) until then: merged, it applies to that customer except where they opted
-  out (`NN-8`); kept separate, to the lead alone, never to the number or email on file.
+  lead as evidence (`metadata.form_consent`) until then. When a member who is staff or above confirms the review, it is
+  recorded under the business's authority, with an audit record of who confirmed it (owner, D-243): merged, it applies
+  to that customer except where they opted out or asked not to be contacted (`NN-8`); kept separate, to the lead
+  alone, never to the number or email on file. After a confirmed merge, the system callback the form would have made
+  is created only when the owner is the business's only active member and every contact rule allows it; otherwise
+  staff call (owner, D-244 as amended).
 
 ### 13.3 Outgoing call configuration (per business)
 

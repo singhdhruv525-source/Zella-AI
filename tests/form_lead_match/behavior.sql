@@ -12,6 +12,7 @@ insert into public.customers (id, business_id, first_name, last_name, phone, ema
   ('0f100000-0000-0000-0000-0000000000c1', '0f100000-0000-0000-0000-0000000000a1', 'Ana', 'Lee', '+15555550701', 'ana@example.com'),
   ('0f100000-0000-0000-0000-0000000000c3', '0f100000-0000-0000-0000-0000000000a1', 'Cy', 'Park', '+15555550703', null),
   ('0f100000-0000-0000-0000-0000000000c4', '0f100000-0000-0000-0000-0000000000a1', 'Dee', 'Park', '(555) 555-0703', null),
+  ('0f100000-0000-0000-0000-0000000000c2', '0f100000-0000-0000-0000-0000000000a1', 'Bo', 'Grant', null, 'bo@example.com'),
   ('0f100000-0000-0000-0000-0000000000c9', '0f100000-0000-0000-0000-0000000000a2', 'Eve', 'Moss', '+15555550711', 'eve@example.com');
 -- Ana came from a past campaign (so a "last touch" written onto her shows)
 update public.customers set metadata = '{"attribution": {"first_touch": {"channel": "website", "utm_source": "old"}}}'::jsonb where id = '0f100000-0000-0000-0000-0000000000c1';
@@ -19,11 +20,14 @@ update public.customers set metadata = '{"attribution": {"first_touch": {"channe
 insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at) values
   ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000c1', public.zella_digits('+15555550701'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 day');
 insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e1', 'owner@formlead.test', now()),
-  ('0f100000-0000-0000-0000-0000000000e3', 'staff@formlead.test', now());
-insert into public.profiles (id) values ('0f100000-0000-0000-0000-0000000000e1'), ('0f100000-0000-0000-0000-0000000000e3') on conflict do nothing;
+  ('0f100000-0000-0000-0000-0000000000e3', 'staff@formlead.test', now()), ('0f100000-0000-0000-0000-0000000000e2', 'viewer@formlead.test', now());
+insert into public.profiles (id) values ('0f100000-0000-0000-0000-0000000000e1'), ('0f100000-0000-0000-0000-0000000000e3'), ('0f100000-0000-0000-0000-0000000000e2') on conflict do nothing;
 insert into public.business_members (business_id, user_id, role, status) values
   ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000e1', 'owner', 'active'),
-  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000e3', 'staff', 'active');
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000e3', 'staff', 'active'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000e2', 'viewer', 'active');
+-- Bo asked not to be contacted at all
+update public.customers set do_not_contact = true where id = '0f100000-0000-0000-0000-0000000000c2';
 insert into public.website_forms (id, business_id, public_key) values ('0f100000-0000-0000-0000-0000000000f1', '0f100000-0000-0000-0000-0000000000a1', 'formleadtestkeyA');
 insert into public.meta_connections (business_id, page_id, call_consent_confirmed) values ('0f100000-0000-0000-0000-0000000000a1', 'pg-formlead-a', false);
 
@@ -61,6 +65,14 @@ begin
   v := public.zella_resolve_duplicate(p_review, p_action);
   execute 'reset role';
   return v;
+end $$;
+create function pg_temp.try_resolve(p_review uuid, p_action text, p_user uuid) returns text language plpgsql as $$
+begin
+  perform pg_temp.resolve(p_review, p_action, p_user);
+  return 'allowed';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
 end $$;
 create function pg_temp.can(p_cust uuid, p_channel text, p_purpose text) returns boolean language sql as $$
   select public.zella_can_contact('0f100000-0000-0000-0000-0000000000a1', p_cust, p_channel, p_purpose);
@@ -160,24 +172,106 @@ select pg_temp.check(exists (select 1 from public.contact_consents k where k.cus
                      and not pg_temp.can('0f100000-0000-0000-0000-0000000000c1', 'sms', 'marketing')
                      and not exists (select 1 from public.contact_consents k where k.customer_id = '0f100000-0000-0000-0000-0000000000c1' and k.channel = 'sms' and k.status = 'opted_in'),
                      'merging the lead into the customer applies its consent then, except where the customer opted out');
+select pg_temp.check(not exists (select 1 from public.followup_tasks where customer_id in ('0f100000-0000-0000-0000-0000000000c1', pg_temp.lead_of('w1')) and id not in (select id from ft0)),
+                     'merged within minutes, nothing queued for the lead (it had no phone or email) reaches the customer');
 --    keep separate: the consent goes on the lead only, never on the shared number or email
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('m1')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check((select count(*) = 2 and bool_and(k.phone_digits is null and k.email_lower is null) from public.contact_consents k where k.customer_id = pg_temp.lead_of('m1'))
                      and (select c.metadata -> 'form_consent' ->> 'status' = 'applied' from public.customers c where c.id = pg_temp.lead_of('m1')),
                      'keeping it separate applies its consent to the lead alone, never to the number on file');
---    a staff member (who can't record an opt-in) keeps it separate: resolved, the consent stays pending
+--    a staff member confirms (keeps it separate): recorded under the business's authority, with who confirmed it
+--    (owner, D-243)
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c3'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e3');
-select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w3'))
-                     and (select c.metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers c where c.id = pg_temp.lead_of('w3')),
-                     'kept separate by a staff member who can''t record an opt-in: the consent stays pending');
+select pg_temp.check((select count(*) = 1 and bool_and(k.recorded_by = '0f100000-0000-0000-0000-0000000000e3' and k.phone_digits is null) from public.contact_consents k where k.customer_id = pg_temp.lead_of('w3'))
+                     and exists (select 1 from public.audit_logs a where a.business_id = '0f100000-0000-0000-0000-0000000000a1' and a.action = 'consent.form_confirmed'
+                                   and a.user_id = '0f100000-0000-0000-0000-0000000000e3' and a.new_data ->> 'lead' = pg_temp.lead_of('w3')::text),
+                     'a staff member confirming the review records the opt-in, with an audit record of who confirmed it');
 --    the owner resolves the other review: applied once
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w3')::text and customer_id = '0f100000-0000-0000-0000-0000000000c4'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check((select count(*) = 1 from public.contact_consents where customer_id = pg_temp.lead_of('w3'))
                      and not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550703')),
                      'resolved by the owner, its consent is applied once, to the lead only');
+--    a viewer can't resolve the review, so nothing is recorded
+select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e2') = 'NOT_ALLOWED'
+                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2'))
+                     and (select status = 'open' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text),
+                     'a viewer can''t resolve the review, so nothing is recorded');
+--    the trigger's own check: a review marked resolved by a viewer by any other path records nothing
+create temp table w2r as select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
+update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e2', resolved_at = now() where id in (select id from w2r);
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2'))
+                     and (select c.metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers c where c.id = pg_temp.lead_of('w2')),
+                     'a review resolved by a viewer by any path records nothing: the consent stays pending');
+update public.duplicate_reviews set status = 'open', resolved_by = null, resolved_at = null where id in (select id from w2r);
+--    another business's lead named in a review records nothing
+insert into public.customers (id, business_id, first_name, metadata) values ('0f100000-0000-0000-0000-0000000000cb', '0f100000-0000-0000-0000-0000000000a2', 'Other lead',
+  '{"form_lead": {"phone_digits": null, "email": "eve@example.com"}, "form_consent": {"status": "pending", "channels": [{"channel": "email", "purpose": "marketing"}], "email": "eve@example.com", "evidence": {}}}');
+insert into public.duplicate_reviews (id, business_id, customer_id, incoming) values ('0f100000-0000-0000-0000-0000000000d9', '0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000c1',
+  '{"duplicate_customer_id": "0f100000-0000-0000-0000-0000000000cb"}');
+update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e1', resolved_at = now() where id = '0f100000-0000-0000-0000-0000000000d9';
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000cb' or email_lower = 'eve@example.com')
+                     and (select metadata -> 'form_consent' ->> 'status' = 'pending' from public.customers where id = '0f100000-0000-0000-0000-0000000000cb'),
+                     'a review naming another business''s lead records nothing for it');
+--    do-not-contact still wins: Bo's email typed with marketing consent, merged: nothing recorded, the audit says why
+insert into got values ('w6', pg_temp.web('w6', 'Bea Grant', null, 'bo@example.com', true));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w6';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w6')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000c2' and status = 'opted_in')
+                     and exists (select 1 from public.audit_logs a where a.action = 'consent.form_confirmed' and a.entity_id = '0f100000-0000-0000-0000-0000000000c2'
+                                   and a.new_data -> 'skipped' @> '[{"reason": "do_not_contact"}]' and a.user_id = '0f100000-0000-0000-0000-0000000000e1'),
+                     'do-not-contact still wins: merged, nothing is recorded and the audit says why');
+select pg_temp.check(not exists (select 1 from public.audit_logs a where a.action = 'consent.form_confirmed'
+                                   and (a.new_data::text like '%555%07%' or a.new_data::text like '%@example.com%')),
+                     'the audit records name the confirmer, review and decision, never the typed phone or email');
 --    dismissed: nothing
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'dismiss', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2') or email_lower = 'ana@example.com'),
                      'a dismissed review applies nothing');
+-- 8. D-244 (amended): after a confirmed merge, the system callback the form would have made, only when the owner is the
+--    business's only active member, and only if every contact rule allows it; otherwise staff call
+select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a1'
+                                   and customer_id in ('0f100000-0000-0000-0000-0000000000c1', '0f100000-0000-0000-0000-0000000000c2', pg_temp.lead_of('w3'), pg_temp.lead_of('m1'))),
+                     'a business with staff: no automatic callback after the review, staff call');
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0f100000-0000-0000-0000-0000000000a3', 'Owner Only', 'UTC', true, 'active');
+insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e4', 'solo@formlead.test', now());
+insert into public.profiles (id) values ('0f100000-0000-0000-0000-0000000000e4') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000000e4', 'owner', 'active');
+insert into public.customers (id, business_id, first_name, last_name, phone, do_not_call) values
+  ('0f100000-0000-0000-0000-0000000000c5', '0f100000-0000-0000-0000-0000000000a3', 'Pia', 'Ray', '+15555550721', false),
+  ('0f100000-0000-0000-0000-0000000000c6', '0f100000-0000-0000-0000-0000000000a3', 'Quin', 'Ray', '+15555550722', true);
+insert into public.website_forms (business_id, public_key) values ('0f100000-0000-0000-0000-0000000000a3', 'formleadtestkeyO');
+create function pg_temp.webo(p_k text, p_name text, p_phone text) returns jsonb language sql as $$
+  select public.zella_capture_web_lead('formleadtestkeyO', 'callback_request', p_name, p_phone, null, 'Please call', '{}'::jsonb, false, null, 'ip-' || p_k, null, 'website');
+$$;
+create function pg_temp.resolve_o(p_lead uuid, p_action text) returns text language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0f100000-0000-0000-0000-0000000000e4', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  perform public.zella_resolve_duplicate((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = p_lead::text), p_action);
+  execute 'reset role';
+  return 'ok';
+exception when others then
+  execute 'reset role';
+  return sqlerrm;
+end $$;
+insert into got values ('o1', pg_temp.webo('o1', 'Pia Ray', '+15555550721'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o1';
+select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a3'),
+                     'owner-only business: no callback before the review is confirmed');
+select pg_temp.resolve_o(pg_temp.lead_of('o1'), 'merge');
+select pg_temp.check((select count(*) = 1 and bool_and(c.customer_id = '0f100000-0000-0000-0000-0000000000c5' and c.created_by = 'system' and c.reason = 'requested')
+                        from public.callbacks c where c.business_id = '0f100000-0000-0000-0000-0000000000a3'),
+                     'owner-only business: confirming the merge makes the callback the form would have made, for the confirmed customer');
+select pg_temp.check(pg_temp.resolve_o(pg_temp.lead_of('o1'), 'merge') <> 'ok'
+                     and (select count(*) = 1 from public.callbacks c where c.business_id = '0f100000-0000-0000-0000-0000000000a3'),
+                     'resolving again makes no second callback');
+insert into got values ('o2', pg_temp.webo('o2', 'Quin Ray', '+15555550722'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o2';
+select pg_temp.resolve_o(pg_temp.lead_of('o2'), 'merge');
+select pg_temp.check(not exists (select 1 from public.callbacks c where c.business_id = '0f100000-0000-0000-0000-0000000000a3' and c.customer_id = '0f100000-0000-0000-0000-0000000000c6'),
+                     'owner-only business, a customer who said don''t call: no callback');
+select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a2')
+                     and (select h from snap where id = '0f100000-0000-0000-0000-0000000000c9') = (select md5(c::text) from public.customers c where id = '0f100000-0000-0000-0000-0000000000c9'),
+                     'another business is untouched');
 select 'ALL PASSED';
 rollback;
