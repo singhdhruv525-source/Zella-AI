@@ -942,8 +942,12 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    `c845850aab5be0ca467bfb44a9a1eb76`), `appointment_reminders_status_check` lists `'unknown'`, and
    `select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass);` ends with
    `ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))` (an unknown reminder keeps its slot, so no replan adds a
-   second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...` or `sql/zella_reminder_times.sql`'s
-   `cbe05693...`, archived first) gains one check: a reminder on a channel its automation no longer sends with is skipped
+   second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...`, `sql/zella_reminder_times.sql`'s
+   `cbe05693...` or `sql/zella_contact_window.sql`'s `f43db5ae...`, archived first) gains one check. Apply order: the only
+   pending files that replace this claim are `zella_reminder_times` and `zella_contact_window`, both before
+   `zella_envelope_reminders` in `docs/admin/deploy-order.txt`, so this file meets one of those three versions; a file
+   applied after it that replaces the claim would refuse on its own version check, never silently drop this one. The
+   check: a reminder on a channel its automation no longer sends with is skipped
    (`channel_changed`), through the new server-only `zella_reminder_channel_stale(uuid)` (md5
    `8095280e7ac228c5bd82bc62aa09a3c1`). Rebuilding that index blocks reminder writes for the moment it takes (the table is
    small); apply outside the reminder burst.
