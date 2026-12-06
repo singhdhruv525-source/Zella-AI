@@ -5,9 +5,10 @@
 \set ON_ERROR_STOP 1
 set client_min_messages = notice; reset role;
 select set_config('request.jwt.claims', '', false);
--- platform settings a ready assistant needs (test values)
+-- platform settings a ready assistant needs (test values; voice_llm_model is a model the voice function accepts: the first of the list in its body while production writes one there, else the test value on voice_llm_vapi_models (sql/zella_voice_model_list.sql). No model name is written here (REL-11))
 insert into platform_settings (key, value) values ('vapi_server_url', '"https://example.test/functions/v1/voice-rules"'), ('vapi_credential_id', '"cred-test"'),
-  ('voice_llm_provider', '"anthropic"'), ('voice_llm_model', '"claude-sonnet-5"'), ('voice_tts_provider', '"11labs"'), ('voice_tts_voice_id', '"testvoice01"')
+  ('voice_llm_provider', '"anthropic"'), ('voice_llm_vapi_models', '["test-llm-model"]'), ('voice_tts_provider', '"11labs"'), ('voice_tts_voice_id', '"testvoice01"'),
+  ('voice_llm_model', to_jsonb(coalesce((select (regexp_match(prosrc, 'v_vapi_models text\[\] := array\[''([^'']+)'''))[1] from pg_proc where oid = 'public.zella_assistant_config(uuid)'::regprocedure), 'test-llm-model')))
 on conflict (key) do update set value = excluded.value;
 insert into businesses (id, name, industry_id, timezone, is_active, onboarding_status)
 select v.id::uuid, v.name, i.id, 'UTC', true, 'active' from (values ('5b000000-0000-0000-0000-00000000000a', 'Delivery Salon', 'beauty-salon'), ('5b000000-0000-0000-0000-00000000000b', 'Delivery Plumbing', 'plumbing')) v(id, name, slug)
@@ -117,4 +118,4 @@ exception when raise_exception then if sqlerrm <> 'NOT_ALLOWED' then raise; end 
 reset role;
 do $$ begin raise notice 'PASS the CRM shows the live version, last call served and last problem to managers and up; staff can''t; only the server can fetch an assistant'; end $$;
 -- the test platform settings go (production has none of these keys; other suites share this database)
-delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_provider', 'voice_llm_model', 'voice_tts_provider', 'voice_tts_voice_id', 'assistant_fallback_id');
+delete from platform_settings where key in ('vapi_server_url', 'vapi_credential_id', 'voice_llm_provider', 'voice_llm_model', 'voice_llm_vapi_models', 'voice_tts_provider', 'voice_tts_voice_id', 'assistant_fallback_id');
