@@ -1096,8 +1096,8 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 `sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
 
-1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235) and
-   `sql/zella_emergency_alert_email.sql`, for whichever of them go in; it accepts their versions of
+1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
+   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in; it accepts their versions of
    `zella_create_callback` and `zella_ai_voice`, and each of them refuses with `VERSION_MISMATCH` if it comes later
    (tested). Open PRs that change the same functions (#278, #292, #678): the guards list main's versions only (conduct
    20); whichever of them and this PR merges later adds the others' versions to its own guard, in that PR (owner,

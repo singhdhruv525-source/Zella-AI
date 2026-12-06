@@ -29,15 +29,18 @@
 --        customer's own text reply). A number from the receptionist ('ai', 'phone_assistant') never picks a customer;
 --      - it records contact_unverified, and the conflict target names the new index.
 --   4. zella_ai_voice, emergency: the customer comes from the call's caller ID, never from a number the caller said.
---      What the caller hears is unchanged in every case (AI-5). The message path is #678's (zella_message_customer).
+--      What the caller hears is unchanged in every case (AI-5). On #678's message path (zella_message_customer), its
+--      check that undoes a merge into a callback linked to nobody keeps one case: the callback of the same unknown
+--      caller ID (not contact_unverified, and this call's caller ID is the number), as the owner decided.
 --   5. zella_staff_create_callback: owners, admins, managers and staff only (NOT_ALLOWED for viewers, TEN-9).
 -- VERSIONS ACCEPTED (DB-3; main's only, conduct 20; each is edited by exact text, then checked against the result list):
 --   zella_create_callback: production (f9221c13), sql/zella_contact_window.sql's (d64861c5), sql/zella_tool_policy_shared.sql's
 --     on production (0e45263a) and on contact_window (dc595ffe).
---   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba).
+--   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba),
+--     and sql/zella_message_caller_match.sql's (#678, merged) on each of those (fa8c1422, 6a0e0618, b91f68de).
 --   zella_staff_create_callback: production (35116839).
---   Open PRs that change these functions (#278, #292, #678): whichever merges later adds the others' versions to its own
---   guard, in that PR (owner, 6 Dec 2026).
+--   Open PRs that change these functions (#278, #292): whichever merges later adds the others' versions to its own
+--   guard, in that PR (owner, 6 Dec 2026). #678 merged first, so this file carries its versions.
 --   The old index: if a pre-baseline bootstrap file (sql/zella_run_all.sql, sql/zella_workflows.sql) is ever run again and
 --   brings callbacks_one_live_idx back, running this file again drops it (tested); those files are history, never re-run.
 --   Anything else: VERSION_MISMATCH, nothing changes. Apply this file after those files (DEPLOY_ORDER); if one of them
@@ -102,8 +105,10 @@ $n4$  -- zella_callback_customer: merged only into a live callback of the same c
                (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
     where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$))),
   ('public.zella_ai_voice(text,uuid,text,jsonb)',
-   array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341'],
-   array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68'],
+   array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
+         'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
+   array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
+         'c3c2848effa710ce93ebe69375363119', '1aa8ab02c21c9a252ee63cc11c517031', '784be7243709f49a7922357b2e676674'],
    jsonb_build_array(jsonb_build_array(
 $o5$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
@@ -116,7 +121,15 @@ $n5$    begin
        where m.certainty = 'exact' and public.zella_digits(v_call.from_number) is not null limit 1;
     exception when others then v_cust := null; end;
     insert into public.call_messages (business_id, call_id, customer_id, kind, caller_name, caller_phone, message, after_hours)
-    values (v_biz, v_call.id, v_cust, 'emergency'$n5$))),
+    values (v_biz, v_call.id, v_cust, 'emergency'$n5$),
+     -- #678's message path (only #678's versions hold this text): its check keeps a merge into the callback of the same
+     -- unknown caller ID (verified: not contact_unverified, and this call's caller ID is the number); every other case
+     -- stays undone (owner, 6 Dec 2026)
+     jsonb_build_array(
+$o7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()))) then$o7$,
+$n7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()
+                         and not (not cb.contact_unverified and public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone))))) then$n7$,
+       true))),
   ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
    array['3511683904b5cf75d65ca63b07efae72'],
    array['b6618fdb7df878f2b015de11f8719e13'],
@@ -184,14 +197,17 @@ drop index if exists public.callbacks_one_live_idx;
 -- 3 to 5. exact text edits of the functions, originals archived first; grants and owners are kept
 do $$
 declare
-  r record; d text; v_new text; e record;
+  r record; d text; v_new text; e record; n integer;
 begin
   for r in select * from zella_callback_customer_versions loop
     d := pg_get_functiondef(r.sig::regprocedure);
     if md5(d) = any (r.tos) then continue; end if;   -- already this file's version
     v_new := d;
-    for e in select value ->> 0 as old_text, value ->> 1 as new_text from jsonb_array_elements(r.edits) loop
-      if (length(v_new) - length(replace(v_new, e.old_text, ''))) / length(e.old_text) <> 1 then
+    for e in select value ->> 0 as old_text, value ->> 1 as new_text, coalesce((value ->> 2)::boolean, false) as optional
+               from jsonb_array_elements(r.edits) loop
+      n := (length(v_new) - length(replace(v_new, e.old_text, ''))) / length(e.old_text);
+      if e.optional and n = 0 then continue; end if;   -- a text only some accepted versions hold (#678's)
+      if n <> 1 then
         raise exception 'VERSION_MISMATCH: % does not hold the text this file edits exactly once', r.sig;
       end if;
       v_new := replace(v_new, e.old_text, e.new_text);

@@ -30,8 +30,10 @@ begin
        array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
        array['48b3c5241d1e718a3f8ad2094c471b46', 'cb26c7329f534790709a33acaf6fbd11', '0d533f5bc6c26087de1e2b72ad15ac93', 'fce0ad01da64954521297f9d4146e708']),
       ('public.zella_ai_voice(text,uuid,text,jsonb)',
-       array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341'],
-       array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68']),
+       array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
+             'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
+       array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
+             'c3c2848effa710ce93ebe69375363119', '1aa8ab02c21c9a252ee63cc11c517031', '784be7243709f49a7922357b2e676674']),
       ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
        array['3511683904b5cf75d65ca63b07efae72'],
        array['b6618fdb7df878f2b015de11f8719e13'])

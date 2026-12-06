@@ -30,6 +30,29 @@ acl="select string_agg(p.proname || ':' || coalesce(p.proacl::text, '') || ':' |
        from pg_proc p where p.oid in ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure,
                                       'public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure,
                                       'public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)'::regprocedure)"
+# the same unknown caller ID leaving two phone messages, each in its own transaction as real calls are: one callback,
+# with the second message (owner, 6 Dec 2026). On #678's message path its check must keep this merge. With this file,
+# #678's cases 16 and 16b change as the owner decided: the earlier callback keeps its words, and the said number (or
+# the new lead) gets a callback of its own.
+two_messages() {   # $1 database; echoes "count:second-message-kept"
+  local d=$1 Y=0c900000-0000-0000-0000-0000000000
+  "${P[@]}" -d "$d" -c "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('${Y}a1', 'Two messages', 'UTC', true, 'active');
+    insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values ('${Y}d1', '${Y}a1', 'inbound', 'answered', '+15555550668', 'two-msg-call')" > /dev/null
+  for m in "First note" "Second note"; do
+    "${P[@]}" -d "$d" -c "select public.zella_ai_voice('two-msg-call', '${Y}a1', 'message', '{\"message\": \"$m\", \"phone\": \"+15555550668\", \"name\": \"Sam Lowe\"}')" > /dev/null
+  done
+  # and a message saying a number nobody has, which already has an earlier caller's live callback: that callback keeps
+  # its words; the said number is a callback of its own (owner, 6 Dec 2026: a spoken number stays separate)
+  "${P[@]}" -d "$d" -c "insert into public.callbacks (business_id, customer_id, reason, status, contact_number, summary, due_at, created_by, created_at)
+    select '${Y}a1', null, x, 'scheduled', '+15555550667', 'Earlier caller', now() + interval '1 hour', 'ai', now() - interval '1 hour' from unnest(array['requested', 'after_hours']) x" > /dev/null
+  "${P[@]}" -d "$d" -c "select public.zella_ai_voice('two-msg-call', '${Y}a1', 'message', '{\"message\": \"Said number\", \"phone\": \"+15555550667\", \"name\": \"Al Fox\"}')" > /dev/null
+  "${P[@]}" -d "$d" -c "select (select count(*) || ':' || coalesce(bool_and(summary like '%Second note%' and customer_id is null), false) from public.callbacks
+      where business_id = '${Y}a1' and contact_number = '+15555550668' and status not in ('completed', 'cancelled', 'needs_review'))
+    || ':' || (select count(*) filter (where summary = 'Earlier caller') || '/' || count(*) filter (where summary like '%Said number%' and contact_unverified)
+      from public.callbacks where business_id = '${Y}a1' and contact_number = '+15555550667' and status not in ('completed', 'cancelled', 'needs_review'))" | tail -1
+  "${P[@]}" -d "$d" -c "delete from public.callbacks where business_id = '${Y}a1'; delete from public.call_messages where business_id = '${Y}a1';
+    delete from public.calls where business_id = '${Y}a1'; delete from public.businesses where id = '${Y}a1'" > /dev/null
+}
 fresh() { zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$1" || exit 1; made+=("$1"); "$REPO/tests/lib/build_live.sh" "$1" > /dev/null || { bad "build $1"; return 1; }; }
 
 fresh "$DB" || exit 1
@@ -42,6 +65,7 @@ after=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
 [ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owners of the three functions unchanged" || bad "grants changed: $(q "$DB" "$acl")"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+[ "$(two_messages "$DB")" = "1:true:2/1" ] && ok "an unknown caller leaving two messages from the same caller ID (two transactions) gets one callback, with the second message; a said number beside an earlier caller's callback leaves it as it is and gets its own" || bad "two messages: $(two_messages "$DB")"
 
 # two sessions at once (read committed, as every request runs)
 seed="insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0c600000-0000-0000-0000-0000000000a1', 'Race', 'UTC', true, 'active');
@@ -181,19 +205,21 @@ chain() {   # $1 database, then file paths in order; echoes the first failing fi
   local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
 s() { echo "$REPO/sql/$1.sql"; }
 n=0
-for combo in "cw" "t" "cwt" "e"; do
+for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
   files=()
   case $combo in cw|cwt) for f in $CWPRE zella_contact_window; do files+=("$(s $f)"); done;; esac
-  case $combo in t|cwt|e) files+=("$(s zella_tool_policy_shared)");; esac
-  case $combo in e) files+=("$(s zella_emergency_alert_email)");; esac
+  case $combo in t|cwt|e|mt|me) files+=("$(s zella_tool_policy_shared)");; esac
+  case $combo in e|me) files+=("$(s zella_emergency_alert_email)");; esac
+  case $combo in m|mt|me) files+=("$(s zella_message_caller_match)");; esac
   r=$(chain "$V" "${files[@]}" "$M")
   b=$(behavior "$V")
-  [ -z "$r" ] && [ "$b" = "ALL PASSED" ] && ok "on [$combo]: applies after those files and the behavior passes" || bad "on [$combo]: chain [$r] behavior [$b]"
+  t2=$(two_messages "$V")
+  [ -z "$r" ] && [ "$b" = "ALL PASSED" ] && [ "$t2" = "1:true:2/1" ] && ok "on [$combo]: applies after those files, the behavior passes, and two messages from one unknown caller ID make one callback" || bad "on [$combo]: chain [$r] behavior [$b] two messages [$t2]"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 # the other order: each of those files coming after this one refuses and changes nothing
-for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email; do
+for f in zella_contact_window zella_tool_policy_shared zella_emergency_alert_email zella_message_caller_match; do
   n=$((n + 1)); V="${DB}_v$n"; fresh "$V" || continue
   pre=(); [ $f = zella_contact_window ] && for x in $CWPRE; do pre+=("$(s $x)"); done
   [ $f = zella_emergency_alert_email ] && pre+=("$(s zella_tool_policy_shared)")
