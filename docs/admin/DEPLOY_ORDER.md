@@ -1077,6 +1077,11 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
    (tested). Open PRs that change the same functions (#278, #292, #678): the guards list main's versions only (conduct
    20); whichever of them and this PR merges later adds the others' versions to its own guard, in that PR (owner,
    6 Dec 2026).
+   **With #678 (whichever merges second must do this):** #678's message path undoes any merge into a callback with no
+   customer (`v_cust is null and cb.created_at <> now()`). Under the owner's rule a second message from the same unknown
+   caller ID combines with that caller's callback, so that check must allow exactly this case: the existing row is
+   `not contact_unverified` and the call's caller ID digits equal the number; every other case stays undone. Test: the
+   same unknown caller ID leaves two messages and there is one callback, with the second summary.
 2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
    writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
    read only: `select count(*) from public.callbacks;`.
@@ -1085,7 +1090,17 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
    `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
    a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
-4. Never re-run the pre-baseline bootstrap files `sql/zella_run_all.sql` or `sql/zella_workflows.sql` after this file:
+4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
+   right after step 2, and after a backup of the rows it touches (the read-only query in the file's header).
+   Apply `sql/zella_callback_customer_backfill.sql` (read committed; the schema change lock; it holds callback writes
+   while it marks). It marks `contact_unverified` on live callbacks with no customer whose call's caller ID differs
+   from their number (made before the fix from a number the caller only said), and records each one in
+   `zella_callback_unverified_backfill`. Nothing else changes. Verify: `select count(*) from
+   public.zella_callback_unverified_backfill;` equals the backup's row count. Rollback: run
+   `sql/rollback/zella_callback_customer_backfill_rollback.sql` before step 3's rollback (that one refuses while the
+   record exists); it turns back exactly the recorded rows, and refuses with `BACKFILL_CONFLICT` if one would then share
+   its number and reason with another live callback of an unknown caller.
+5. Never re-run the pre-baseline bootstrap files `sql/zella_run_all.sql` or `sql/zella_workflows.sql` after this file:
    they would bring the old index back, and a second customer's callback on a shared number would fail. If it happens,
    running this file again drops the old index (tested).
 

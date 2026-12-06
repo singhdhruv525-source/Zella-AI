@@ -22,6 +22,9 @@ do $$
 declare
   r record; cur text; a record;
 begin
+  if to_regclass('public.zella_callback_unverified_backfill') is not null then
+    raise exception 'ROLLBACK_BLOCKED: roll back sql/zella_callback_customer_backfill.sql first (sql/rollback/zella_callback_customer_backfill_rollback.sql). Nothing was changed.';
+  end if;
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
        array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
