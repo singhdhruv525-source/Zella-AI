@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import { gateState } from "./mfaGate.js";
 import { pendingFactorAction } from "./mfaPending.js";
 
-// Two-step sign-in with an authenticator app (Supabase Auth TOTP factors).
+// Two step sign in with an authenticator app (Supabase Auth TOTP factors).
 // After the password, people who set it up must enter a 6-digit code before
 // the app opens. The admin server function also refuses requests without it.
 
