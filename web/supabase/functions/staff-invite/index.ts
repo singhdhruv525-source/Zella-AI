@@ -170,6 +170,8 @@ Deno.serve(withCors(async (req: Request) => {
       if (code) return code;
       throw new Error(`zella_admin_staff_invite_resend: ${error.message}`);
     },
+    // CodeAnt on #705: the admin first send's step (zella_admin_staff_invite_send_step, server only); "ok" or a stable code
+    adminSendStep: (id, actorId, limits) => rpcText(admin, "zella_admin_staff_invite_send_step", { p_actor: actorId, p_invitation: id, p_send_limits: limits }),
     rateLimit: async (key, max, seconds) => (await rpcText(admin, "zella_rate_limit", { p_key: key, p_max: max, p_window_seconds: seconds })) === "true",
     now: () => new Date(),
   };

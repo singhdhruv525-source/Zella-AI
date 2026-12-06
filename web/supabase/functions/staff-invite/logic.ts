@@ -49,6 +49,9 @@ export interface Deps {
   emailsLive(): Promise<boolean>;
   adminResendStep(invitationId: string, actorId: string, businessId: string, reason: string,
                   limits: readonly (readonly [string, number, number])[]): Promise<string>;
+  // CodeAnt on #705: the admin first send's step, zella_admin_staff_invite_send_step (server only): the switch under its
+  // lock, every email limit and the payment stop in one transaction, all or nothing; "ok" or the database's refusal code
+  adminSendStep(invitationId: string, actorId: string, limits: readonly (readonly [string, number, number])[]): Promise<string>;
   now(): Date;
 }
 
@@ -99,6 +102,16 @@ const RESEND_MESSAGES: Record<string, [number, string]> = {
 export type SendMode = { asPlatformAdmin?: boolean; resend?: boolean; reason?: string };
 
 // the admin Send again step's refusals (sql/zella_admin_staff_invite_manage.sql); each says nothing was sent
+// the admin first send's step refusals (zella_admin_staff_invite_send_step); nothing is counted or emailed for any
+const ADMIN_SEND_MESSAGES: Record<string, [number, string]> = {
+  TOO_MANY_EMAILS: [429, "Too many invitation emails were sent for this invitation or workspace. Try again later. Nothing was sent."],
+  PAUSED_FOR_PAYMENT: [409, "This business is paused for payment, so the invitation wasn't emailed. It stays saved."],
+  PAYMENT_STOP_UNKNOWN: [503, "The invitation is saved, but no email was sent because Zella Voice couldn't check the business's payment status. Use Send again in a few minutes."],
+  CLOSED: [409, "This invitation is already closed."],
+  NOT_FOUND: [404, "This invitation no longer exists."],
+  NOT_ALLOWED: [403, "You don't have permission to do that."],
+  NOT_ADMIN_INVITATION: [409, "This invitation wasn't made on the admin page, so it can't be sent from here."],
+};
 const ADMIN_RESEND_MESSAGES: Record<string, [number, string]> = {
   RESEND_TOO_SOON: [409, "An email for this invitation went out less than 10 minutes ago. Nothing was sent."],
   TOO_MANY_INVITES: [429, "Too many invitations for this business in a short time (20 an hour, 60 a day). Nothing was sent."],
@@ -249,10 +262,17 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(status, message, code);
     }
   }
-  // the admin first send counts its email limits here, after every check that can refuse before it (CodeAnt on #705)
+  // the admin first send counts its email limits here, after every check that can refuse before it, in one server step
+  // (CodeAnt on #705): every limit and the payment stop in one transaction, under the switch's lock, all or nothing
   if (platform && !resend) {
-    const limited = await countLimits();
-    if (limited) return limited;
+    let code: string;
+    try { code = await deps.adminSendStep(invitation.id, callerId, limitKeys); }
+    catch { return err(500, "Something went wrong. Nothing was sent. Please try again."); }
+    if (code === "INVITE_EMAILS_OFF") return { status: 200, body: { sent: false, emailsOff: true } };
+    if (code !== "ok") {
+      const [status, message] = ADMIN_SEND_MESSAGES[code] ?? [409, "The invitation could not be sent. Reload and try again. Nothing was sent."];
+      return err(status, message, code);
+    }
   }
   // on the admin path the payment stop, the owner or Admin check and the switch are the last reads before Auth, after
   // Send again's step (which can wait on locks) and after the first send's limits (CodeAnt on #705): a stop that began

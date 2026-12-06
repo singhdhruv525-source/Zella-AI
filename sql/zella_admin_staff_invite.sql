@@ -58,7 +58,8 @@ declare s text; n integer;
   owned constant jsonb := '{
     "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
-    "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc"
+    "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "bd90a85267014be7d00972410cb9a8d5"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -280,6 +281,44 @@ grant execute on function public.zella_admin_staff_invite(uuid, uuid, text, text
 -- every invitation writer, the business app's zella_invite_staff included, takes a business's seats one at a time: the
 -- seat check holds the business row (as zella_admin_staff_invite and its Send again do) before it counts, so two
 -- writers can't both see the last seat free (CodeAnt on #705; DB-9). Owner invitations hold no seat and don't wait.
+-- the admin first send's server step (CodeAnt on #705): right before the email, staff-invite hands it the email limits;
+-- it holds the invitation, takes the switch's shared lock, then counts every limit and reads the payment stop again,
+-- all or nothing (the business app's lock order: the invitation, the switch, the counters). Only a pending invitation
+-- made on the admin page; never an owner or Admin one. 'ok', or a refusal code with nothing counted.
+create or replace function public.zella_admin_staff_invite_send_step(p_actor uuid, p_invitation uuid, p_send_limits jsonb)
+returns text language plpgsql security definer set search_path = public as $$
+declare i public.business_invitations; l jsonb; v_stop jsonb;
+begin
+  if p_actor is null or not coalesce(public.zella_actor_can(p_actor, 'businesses.manage'), false) then return 'NOT_ALLOWED'; end if;
+  select * into i from public.business_invitations where id = p_invitation for update;
+  if not found then return 'NOT_FOUND'; end if;
+  if i.role in ('owner', 'admin') then return 'NOT_ALLOWED'; end if;
+  if not exists (select 1 from public.audit_logs a where a.business_id = i.business_id and a.entity_type = 'business_invitation'
+                   and a.entity_id = i.id and a.action = 'staff_invited' and a.new_data ->> 'by' = 'platform_admin') then
+    return 'NOT_ADMIN_INVITATION';
+  end if;
+  if i.status <> 'pending' then return 'CLOSED'; end if;
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:auth_invite_emails_live:', 0));
+  if coalesce((select value = 'true'::jsonb from public.platform_settings where key = 'auth_invite_emails_live'), false) is not true then
+    return 'INVITE_EMAILS_OFF';
+  end if;
+  begin
+    for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
+      if not public.zella_rate_limit(l ->> 0, (l ->> 1)::integer, (l ->> 2)::integer) then raise exception 'TOO_MANY_EMAILS'; end if;
+    end loop;
+    v_stop := public.zella_payment_stop(i.business_id);
+    if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
+    if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
+  exception when raise_exception then
+    -- the block is undone, so no limit stays counted
+    if sqlerrm in ('TOO_MANY_EMAILS', 'PAYMENT_STOP_UNKNOWN', 'PAUSED_FOR_PAYMENT') then return sqlerrm; end if;
+    raise;
+  end;
+  return 'ok';
+end $$;
+revoke all on function public.zella_admin_staff_invite_send_step(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.zella_admin_staff_invite_send_step(uuid, uuid, jsonb) to service_role;
+
 -- Zella Voice staff with audit.view read an invitation's reasons, newest first (server only, the actor checked here)
 create or replace function public.zella_admin_staff_invitation_reasons(p_actor uuid, p_business uuid, p_invitation uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -312,7 +351,8 @@ do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'a27b8320895b586b4f9cfbfa8d921869'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> 'bd90a85267014be7d00972410cb9a8d5' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

@@ -270,12 +270,34 @@ EXP=$(q "insert into public.business_invitations (business_id, email, owner_name
 q "insert into public.business_members (business_id, user_id, role, status) values ('$A','$NEWU','staff','active'); update public.business_invitations set expires_at = now() + interval '1 day' where id = '$EXP'" > /dev/null
 [ "$(fin "${U}3" "$EXP" "$NEWU")" = ALREADY_MEMBER ] && ok "finalizer: someone already a member is ALREADY_MEMBER" || bad "fin member already"
 
+# the admin first send's server step (CodeAnt on #705): its email limits counted all or nothing, with the switch and the
+# payment stop read again inside it, under the business app's lock order (the invitation, the switch, the counters)
+q "insert into public.platform_settings (key, value) values ('auth_invite_emails_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
+STI=$(invite "${U}3" "$A" step.one@staffinvite.test staff "$REASON" id)
+sstep() { srv "select public.zella_admin_staff_invite_send_step('$1', '$2', '$3'::jsonb)"; }
+hits() { q "select coalesce(sum(hits), 0) from public.rate_limits where key = '$1'"; }
+[ "$(sstep "${U}3" "$STI" '[["zt:a:60", 5, 60], ["zt:b:60", 5, 60]]')/$(hits zt:a:60)/$(hits zt:b:60)" = "ok/1/1" ] && ok "send step: ok, every email limit counted" || bad "send step ok: $(sstep "${U}3" "$STI" '[]')"
+q "select public.zella_rate_limit('zt:d:60', 1, 60)" > /dev/null
+[ "$(sstep "${U}3" "$STI" '[["zt:c:60", 5, 60], ["zt:d:60", 1, 60]]')/$(hits zt:c:60)" = "TOO_MANY_EMAILS/0" ] \
+  && ok "send step: a later limit reached refuses and the earlier one isn't counted either (all or nothing)" || bad "send step atomic: $(hits zt:c:60)"
+q "insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$A', 'past_due', now() - interval '1 day', now() + interval '29 days');
+   insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
+[ "$(sstep "${U}3" "$STI" '[["zt:e:60", 5, 60]]')/$(hits zt:e:60)" = "PAUSED_FOR_PAYMENT/0" ] && ok "send step: a business paused for payment is refused, nothing counted (D-150)" || bad "send step paused"
+q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'; delete from public.subscriptions where business_id = '$A'" > /dev/null
+q "update public.platform_settings set value = 'false'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
+[ "$(sstep "${U}3" "$STI" '[["zt:f:60", 5, 60]]')/$(hits zt:f:60)" = "INVITE_EMAILS_OFF/0" ] && ok "send step: emails off, nothing counted (D-187)" || bad "send step off"
+q "update public.platform_settings set value = 'true'::jsonb where key = 'auth_invite_emails_live'" > /dev/null
+[ "$(sstep "${U}4" "$STI" '[]')/$(sstep "${U}3" ca000000-0000-0000-0000-0000000009ff '[]')" = "NOT_ALLOWED/NOT_FOUND" ] && ok "send step: businesses.manage needed; an unknown invitation is NOT_FOUND" || bad "send step who"
+q "update public.business_invitations set status = 'revoked' where id = '$STI'" > /dev/null
+[ "$(sstep "${U}3" "$STI" '[]')" = CLOSED ] && ok "send step: only a pending invitation" || bad "send step closed"
+[[ "$("${P[@]}" -c "set role authenticated" -c "select public.zella_admin_staff_invite_send_step('${U}3', '$STI', '[]'::jsonb)" 2>&1)" == *"permission denied"* ]] && ok "send step: server only (SEC-7)" || bad "send step grant"
 ROWS=$(q "select count(*) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")
 # the rollback drops only the index this file made: one of that name that isn't it stops the rollback (CodeAnt on #705)
 q "drop index public.business_invitations_one_open_staff; create index business_invitations_one_open_staff on public.business_invitations (business_id)" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(fns)/$(idx)" = "2/1" ] && ok "rollback refuses an index of that name it didn't make, changing nothing" || bad "rollback index drift: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 q "drop index public.business_invitations_one_open_staff" > /dev/null; "${P[@]}" -f "$F" > /dev/null 2>&1
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)/$(TRG)" = "0/0/$TRG0" ] && ok "rollback removes both functions and the index, and puts production's seat check back exactly" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+[ "$(q "select count(*) from pg_proc where proname = 'zella_admin_staff_invite_send_step'")" = 0 ] && ok "rollback removes the send step" || bad "rollback send step"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)/$(idx)" = "0/0" ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) from public.business_invitations")" = "$ROWS" ] && [ "$(q "select count(*) from public.audit_logs where action in ('staff_invited', 'staff_invitation.sent')")" = "$AUD" ] \
   && ok "rollback keeps every invitation and audit row" || bad "rollback rows"

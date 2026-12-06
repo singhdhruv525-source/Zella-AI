@@ -26,6 +26,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     finalizeAsPlatformAdmin: async (_i, actor, user, existing) => { calls.push(`admin-finalize:${actor}:${user}:${existing}`); return "sent"; },
     resendStep: async (_i, actor, limits) => { calls.push(`resend:${actor}:${limits.length}`); return "ok"; },
     emailsLive: async () => { calls.push("live"); return true; },
+    adminSendStep: async (_i, actor, limits) => { calls.push(`admin-send:${actor}:${limits.length}`); return "ok"; },
     adminResendStep: async (_i, actor, business, reason, limits) => { calls.push(`admin-resend:${actor}:${business}:${reason}:${limits.length}`); return "ok"; },
     appUrlSet: () => true,
     now: () => new Date("2026-11-04T12:00:00Z"),
@@ -232,7 +233,7 @@ Deno.test("platform admin mode: businesses.manage checked, the one gate asked (a
   const { deps, calls } = fake({}, { role: "manager" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals(r, { status: 200, body: { sent: true, existingAccount: false } });
-  assertEquals(calls, ["gate:u-zella-admin", "gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
+  assertEquals(calls, ["gate:u-zella-admin", "admin-send:u-zella-admin:3", "gate:u-zella-admin", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"]);
 });
 
 Deno.test("platform admin mode: an admin without businesses.manage is refused before any email or gate", async () => {
@@ -467,7 +468,7 @@ Deno.test("platform Send again: a switch that can't be read after the step sends
 Deno.test("platform first send: a paused or unreadable payment stop counts no email limit", async () => {
   for (const stop of [async () => true, async () => { throw new Error("down"); }]) {
     const counted: string[] = [];
-    const { deps } = fake({ paymentStopEnforced: stop, rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
+    const { deps } = fake({ paymentStopEnforced: stop, adminSendStep: async (_i, _a, l) => { counted.push(...l.map((x) => x[0])); return "ok"; } }, { role: "staff" });
     const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
     assertEquals([r.status >= 400, counted], [true, []]);
   }
@@ -476,9 +477,9 @@ Deno.test("platform first send: a paused or unreadable payment stop counts no em
 Deno.test("platform first send: the stop is recorded once, before the limits, and read again without recording before Auth", async () => {
   const seen: string[] = [];
   const { deps } = fake({ paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "read" : "note"); return false; },
-    rateLimit: async () => { seen.push("limit"); return true; } }, { role: "staff" });
+    adminSendStep: async () => { seen.push("limits"); return "ok"; } }, { role: "staff" });
   assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
-  assertEquals(seen, ["note", "read", "limit", "limit", "limit", "read"]);
+  assertEquals(seen, ["note", "read", "limits", "read"]);
 });
 
 // CodeAnt on #705: the step can wait on locks, so the payment stop is read once more after it, right before Auth
@@ -543,7 +544,7 @@ Deno.test("platform Send again: the switch is read last, after the payment stop 
 Deno.test("platform first send: a payment stop that begins during the lookups counts no email limit", async () => {
   let reads = 0; const counted: string[] = [];
   const { deps } = fake({ paymentStopEnforced: async () => { reads += 1; return reads > 1; },
-    rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
+    adminSendStep: async (_i, _a, l) => { counted.push(...l.map((x) => x[0])); return "ok"; } }, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.body.code, counted], ["PAUSED_FOR_PAYMENT", []]);
 });
@@ -552,7 +553,7 @@ Deno.test("platform first send: a payment stop that begins during the lookups co
 // reads before Auth, after the email limits; a stop or a role that changes while the limits are counted sends nothing
 Deno.test("platform first send: a payment stop that begins while the limits are counted sends no email", async () => {
   let on = false;
-  const { deps, calls } = fake({ rateLimit: async () => { on = true; return true; }, paymentStopEnforced: async () => on }, { role: "staff" });
+  const { deps, calls } = fake({ adminSendStep: async () => { on = true; return "ok"; }, paymentStopEnforced: async () => on }, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], ["PAUSED_FOR_PAYMENT", []]);
 });
@@ -561,7 +562,7 @@ Deno.test("platform first send: someone who becomes an owner or Admin while the 
   let on = false;
   const { deps, calls } = fake({
     findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
-    rateLimit: async () => { on = true; return true; }, protectedMember: async () => on,
+    adminSendStep: async () => { on = true; return "ok"; }, protectedMember: async () => on,
   }, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], ["MEMBER_ROLE_PROTECTED", []]);
@@ -571,7 +572,7 @@ Deno.test("platform first send: limits, then the payment stop, the owner or Admi
   const seen: string[] = [];
   const { deps } = fake({
     findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
-    rateLimit: async () => { seen.push("limit"); return true; },
+    adminSendStep: async () => { seen.push("limit"); return "ok"; },
     paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "stop" : "note"); return false; },
     protectedMember: async () => { seen.push("protected"); return false; },
     emailGate: async () => { seen.push("gate"); return { live: true }; },
@@ -580,4 +581,23 @@ Deno.test("platform first send: limits, then the payment stop, the owner or Admi
   assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
   const tail = seen.slice(seen.lastIndexOf("limit"));
   assertEquals(tail, ["limit", "stop", "protected", "gate", "email"]);
+});
+
+// CodeAnt on #705: the admin first send counts its email limits in one server step (zella_admin_staff_invite_send_step),
+// all or nothing, with the payment stop read again inside it; never one counter at a time
+Deno.test("platform first send: the email limits are counted in one server step, never one by one", async () => {
+  const counted: string[] = [];
+  const { deps, calls } = fake({ rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
+  assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
+  assertEquals([counted, calls.filter((c) => c.startsWith("admin-send:"))], [[], ["admin-send:u-zella-admin:3"]]);
+});
+
+Deno.test("platform first send: the step's refusals are said and nothing is emailed", async () => {
+  for (const [code, status] of [["PAUSED_FOR_PAYMENT", 409], ["PAYMENT_STOP_UNKNOWN", 503], ["TOO_MANY_EMAILS", 429], ["CLOSED", 409]] as const) {
+    const { deps, calls } = fake({ adminSendStep: async () => code }, { role: "staff" });
+    const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+    assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], [status, code, []], code);
+  }
+  const off = fake({ adminSendStep: async () => "INVITE_EMAILS_OFF" }, { role: "staff" });
+  assertEquals(await sendInvitation(off.deps, PLATFORM, "i1", { asPlatformAdmin: true }), { status: 200, body: { sent: false, emailsOff: true } });
 });

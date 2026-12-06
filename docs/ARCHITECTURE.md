@@ -125,7 +125,9 @@ the shared 20 an hour and 60 a day counters, the plan's seats, checked again whe
 sent again). Someone already an owner or Admin of the business, whatever their status, is never invited there, and the
 finalizer and acceptance check it again (D-115, D-173). Send again is one staff-invite request whose reopening runs in
 `zella_admin_staff_invite_resend` right before the email, so a switch turned off before it changes nothing (D-199 and
-D-187 on the admin path). The email goes only through the invitation emails
+D-187 on the admin path). The first send counts its email limits in one server step,
+`zella_admin_staff_invite_send_step`, which also reads the switch under its lock and the payment stop again, all or
+nothing (CodeAnt on #705). The email goes only through the invitation emails
 switch (D-113, D-145). Every active owner of the business is told in the app, one notification each with no name or
 email; it says "Open Team access to see who." and doesn't repeat the reason, which is kept in the audit row
 (D-151). When that person accepts, "joined your team" goes to each active owner too, never to the Zella Voice admin,
