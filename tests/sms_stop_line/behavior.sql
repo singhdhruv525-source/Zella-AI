@@ -202,6 +202,14 @@ select public.zella_update_outbound_sms((select id from public.sms_messages wher
 select pg_temp.reply('Tercero.');
 select pg_temp.check((select pg_temp.sent()) @> array['Tercero.'],
                      'after the line went out, the next reply that day is sent as typed');
+-- a dry run (texting off) was never sent either (senior review on #727): any status but queued, sent or delivered
+-- releases the day, so a status added later fails safe
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1';
+select pg_temp.reply('Cuarto.');
+update public.sms_messages set status = 'dry_run' where conversation_id = '05700000-0000-0000-0000-0000000000d1' and message_body = 'Cuarto. Responda STOP para cancelar.';
+select pg_temp.reply('Quinto.');
+select pg_temp.check((select pg_temp.sent()) @> array['Quinto. Responda STOP para cancelar.'],
+                     'the day''s first reply carried the line as a dry run: the next reply that day carries the line');
 -- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a hash salted with the business; and days older
 -- than two are purged when the business next writes
 select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'

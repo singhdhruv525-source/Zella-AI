@@ -117,7 +117,7 @@ file_drift "update public.payment_stop_tables set why = 'changed' where table_na
 # the release trigger on sms_messages exactly as the file made it (CodeAnt P2 on #727): a changed one stops the file
 # and the rollback, changing nothing
 TRG_OK="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
-  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status in ('failed', 'blocked')) execute function public.zella_sms_stop_line_release_trg()"
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status not in ('queued', 'sent', 'delivered')) execute function public.zella_sms_stop_line_release_trg()"
 TRG_BAD="drop trigger zella_sms_stop_line_release on public.sms_messages; create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
   for each row when (new.status = 'failed') execute function public.zella_sms_stop_line_release_trg()"
 file_drift "$TRG_BAD" "$TRG_OK" "a changed release trigger"

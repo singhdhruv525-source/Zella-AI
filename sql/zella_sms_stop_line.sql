@@ -135,7 +135,7 @@ begin
   if (to_regprocedure('public.zella_sms_stop_line_key(uuid,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_key(uuid,text)'))) <> '2c768e0187cc59aa3d04b70602f7bcd8')
      or (to_regprocedure('public.zella_sms_stop_line_release_trg()') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line_release_trg()'))) <> '239f9aba4c2801e182008990ebb3ae12')
      or exists (select 1 from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release'
-                  and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from 'd729c0ba0d71d66d2dff58737d6a7fd2')
+                  and md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) is distinct from '9589a51a560e01870945f6a85acc6b84')
      or (to_regprocedure('public.zella_sms_stop_last(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_last(text)'))) <> '97ec6606b5f791d7a8ba5615dee23b5a')
      or (to_regprocedure('public.zella_sms_code_before_stop(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_code_before_stop(text)'))) <> 'f58604b62789867374e20805b7563f89')
      or (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> '5c7f7fdbb875bde54de37d4e462f3ddf')
@@ -279,9 +279,10 @@ comment on table public.zella_sms_stop_line_days is
 alter table public.zella_sms_stop_line_days enable row level security;
 revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, service_role;
 
--- a typed reply that carried the line and then failed, or was blocked, never reached the customer, so it doesn't count
--- for the day (CodeAnt P2 on #727): its day row is removed, through every path that marks a text failed or blocked
--- (zella_update_outbound_sms, the dispatch guard, any other), and the next reply that day carries the line. A text that
+-- a typed reply that carried the line and then didn't go out (failed, blocked, a dry run while texting is off, or any
+-- status but queued, sent or delivered, so one added later fails safe) never reached the customer, so it doesn't count
+-- for the day (CodeAnt P2 and senior review on #727): its day row is removed, through every path that sets the status,
+-- and the next reply that day carries the line. A text that
 -- is later sent after all may mean a second line that day: the safe side. Same business, same number key, the day the
 -- reply was written in the business's time zone
 create or replace function public.zella_sms_stop_line_release_trg() returns trigger
@@ -298,7 +299,7 @@ end $f$;
 revoke all on function public.zella_sms_stop_line_release_trg() from public, anon, authenticated, service_role;
 drop trigger if exists zella_sms_stop_line_release on public.sms_messages;
 create trigger zella_sms_stop_line_release after insert or update of status on public.sms_messages
-  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status in ('failed', 'blocked'))
+  for each row when (new.direction = 'outbound' and new.conversation_id is not null and new.status not in ('queued', 'sent', 'delivered'))
   execute function public.zella_sms_stop_line_release_trg();
 
 -- the failed payment stop's list (#676, D-124): this table is not guarded. An existing list must be #676's exactly

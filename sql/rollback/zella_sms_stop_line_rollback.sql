@@ -92,7 +92,7 @@ begin
   st := st || (v_row || ':payment_stop_row');
   -- the release trigger on sms_messages, exactly as the file made it (CodeAnt P2 on #727)
   st := st || (select case when count(*) = 0 then 'original:release_trigger'
-                           when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = 'd729c0ba0d71d66d2dff58737d6a7fd2') then 'applied:release_trigger'
+                           when bool_and(md5(replace(pg_get_triggerdef(g.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ')) = '9589a51a560e01870945f6a85acc6b84') then 'applied:release_trigger'
                            else 'drift:release_trigger' end
                  from pg_trigger g where g.tgrelid = 'public.sms_messages'::regclass and g.tgname = 'zella_sms_stop_line_release');
   if exists (select 1 from unnest(st) x where x like 'drift:%')
