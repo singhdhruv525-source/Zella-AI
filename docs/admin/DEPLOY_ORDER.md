@@ -1104,7 +1104,8 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
    guard, in that PR (owner, 6 Dec 2026).
    **#678 (merged first, so this file does it):** #678's message path undoes any merge into a callback with no customer
    (`v_cust is null and cb.created_at <> now()`). This file lets that check keep exactly the owner's case: the existing
-   callback is `not contact_unverified` and this call's caller ID is the number (the same unknown caller ID). Tested:
+   callback is `not contact_unverified` and this call's caller ID is the number (the same unknown caller ID), compared
+   null-safely so a withheld caller ID keeps the check strict. Tested:
    two messages from one unknown caller ID, in two transactions, make one callback with the second message. With this
    file applied, #678's cases 16 and 16b change as the owner decided: the earlier callback keeps its words, and the new
    lead (16) or the said number (16b) gets a callback of its own instead of none.

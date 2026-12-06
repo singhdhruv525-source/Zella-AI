@@ -108,7 +108,7 @@ $n4$  -- zella_callback_customer: merged only into a live callback of the same c
    array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
          'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
    array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
-         'c3c2848effa710ce93ebe69375363119', '1aa8ab02c21c9a252ee63cc11c517031', '784be7243709f49a7922357b2e676674'],
+         'cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'],
    jsonb_build_array(jsonb_build_array(
 $o5$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
@@ -128,7 +128,7 @@ $n5$    begin
      jsonb_build_array(
 $o7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()))) then$o7$,
 $n7$                    and (cb.customer_id is distinct from v_cust or (v_cust is null and cb.created_at <> now()
-                         and not (not cb.contact_unverified and public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone))))) then$n7$,
+                         and not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))))) then$n7$,
        true))),
   ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
    array['3511683904b5cf75d65ca63b07efae72'],

@@ -216,6 +216,15 @@ for combo in "cw" "t" "cwt" "e" "m" "mt" "me"; do
   b=$(behavior "$V")
   t2=$(two_messages "$V")
   [ -z "$r" ] && [ "$b" = "ALL PASSED" ] && [ "$t2" = "1:true:2/1" ] && ok "on [$combo]: applies after those files, the behavior passes, and two messages from one unknown caller ID make one callback" || bad "on [$combo]: chain [$r] behavior [$b] two messages [$t2]"
+  # #678's undo check stays strict when the caller ID is withheld: the kept case compares with coalesce(..., false), so
+  # a null caller ID can never turn the whole check null (unreachable through the paths today: a withheld caller ID
+  # makes the request unverified, keyed by its own id; this keeps it so if the index changes)
+  case $combo in m|mt|me)
+    ns=$(q "$V" "select (d like '%not (not cb.contact_unverified and coalesce(public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone), false))%')::text
+                       || ':' || (d like '%and public.zella_digits(v_call.from_number) = public.zella_digits(v_cphone))%')::text
+                  from (select pg_get_functiondef('public.zella_ai_voice(text,uuid,text,jsonb)'::regprocedure) d) x")
+    [ "$ns" = "true:false" ] && ok "on [$combo]: #678's undo check compares the caller ID null-safely (withheld caller ID keeps it strict)" || bad "on [$combo]: null-safe undo check [$ns]";;
+  esac
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 # the other order: each of those files coming after this one refuses and changes nothing
