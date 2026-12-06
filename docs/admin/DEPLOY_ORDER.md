@@ -1293,7 +1293,7 @@ functions' definitions before (the archive keeps them too) and proof after.
    d3fbcfc9eb8144eaafc00b455681d0c1. Its rollback comes before contact window's (which refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
-4. #726's form lead functions carry the same rule in their own file. Postgres 17: apply once on an isolated 17 copy
+4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy
    before the deploy window (never production).
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
