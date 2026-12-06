@@ -32,7 +32,9 @@
 #             so the rehearsal compares schema (functions and relations with their owner) and, for each second run,
 #             row counts; that a rollback keeps customer rows (DB-4) is each file's own suite's test, not this one's
 #   whole run the schema after every rollback equals the one before the first apply
-#   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2)
+#   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2): its
+#             schema and every table's number of rows (CodeAnt on #284). The schema snapshot includes each column's
+#             identity mode and generated kind, so a rollback that turns GENERATED ALWAYS into BY DEFAULT is reported
 # By default the first failing apply stops the applies (later files build on it, as in a real deploy); the files applied
 # before it are still rolled back and checked. --keep-going applies the rest too, to list every failing file.
 #
@@ -233,7 +235,7 @@ for n in "${ORDERED[@]}"; do
     else pass "$n: second run (DB-2)"; fi
   fi
 done
-snap "$TMP/applied"
+snap "$TMP/applied"; rows "$TMP/appliedrows"
 
 # ---- security suite on the result ---------------------------------------------------------------------------------
 if [ "$SECURITY" != 1 ]; then echo "NOT RUN security suite (ZRR_SECURITY=0)"
@@ -342,9 +344,11 @@ else
     apply_file "$SQL/$n.sql" "$TMP/again.$n" || { fail "$n: second apply (after the rollback): $(err "$TMP/again.$n")"; again=0; break; }
   done
   if [ $again = 1 ]; then
-    snap "$TMP/again"
+    snap "$TMP/again"; rows "$TMP/againrows"
     if differs "$TMP/applied" "$TMP/again" > "$TMP/dd"; then fail "second apply (after the rollback) differs from the first:"; cat "$TMP/dd"
-    else pass "second apply (after the rollback) reproduces the first: ${#APPLIED[@]} files"; fi
+    # the rows too, not only the schema: the apply after the rollback must give the first apply's state (CodeAnt on #284)
+    elif differs "$TMP/appliedrows" "$TMP/againrows" > "$TMP/dd"; then fail "second apply (after the rollback) left other row counts than the first:"; cat "$TMP/dd"
+    else pass "second apply (after the rollback) reproduces the first, schema and row counts: ${#APPLIED[@]} files"; fi
   fi
 fi
 result

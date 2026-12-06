@@ -1,7 +1,8 @@
 -- Zella Voice release rehearsal: one line per schema item, so a rollback can be compared with the state before the
 -- migration, item by item. Read only: it reads catalog tables. Every schema except Postgres's own.
 -- f function or procedure (md5 of its full definition) with its owner and grants; r table, view, sequence (its owner, row
--- security on and forced, grants; a sequence also names the column that owns it); c column (type, not null, default, column grants); k constraint; i index; p policy; t trigger
+-- security on and forced, grants; a sequence also names the column that owns it); c column (type, not null, default,
+-- identity mode and generated kind (CodeAnt on #284), column grants); k constraint; i index; p policy; t trigger
 -- (definition and enabled state); v view definition; e enum labels; n schema with its owner and grants; d default privileges;
 -- j scheduled job (cron.job, when the schema has it). Grants are sorted: the same grants in another order are equal.
 with ns as (
@@ -24,6 +25,7 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 'c|' || ns.nspname || '.' || c.relname || '.' || a.attname || '|' || format_type(a.atttypid, a.atttypmod)
          || '|notnull=' || a.attnotnull || '|default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+         || '|identity=' || a.attidentity::text || '|generated=' || a.attgenerated::text
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(a.attacl) a), '')
     from pg_attribute a join pg_class c on c.oid = a.attrelid join ns on ns.oid = c.relnamespace
     left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
