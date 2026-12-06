@@ -1097,16 +1097,17 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 `sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
 
 1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
-   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in; it accepts their versions of
-   `zella_create_callback` and `zella_ai_voice`, and each of them refuses with `VERSION_MISMATCH` if it comes later
-   (tested). Open PRs that change the same functions (#278, #292, #678): the guards list main's versions only (conduct
-   20); whichever of them and this PR merges later adds the others' versions to its own guard, in that PR (owner,
-   6 Dec 2026).
-   **With #678 (whichever merges second must do this):** #678's message path undoes any merge into a callback with no
-   customer (`v_cust is null and cb.created_at <> now()`). Under the owner's rule a second message from the same unknown
-   caller ID combines with that caller's callback, so that check must allow exactly this case: the existing row is
-   `not contact_unverified` and the call's caller ID digits equal the number; every other case stays undone. Test: the
-   same unknown caller ID leaves two messages and there is one callback, with the second summary.
+   `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;
+   it accepts their versions of `zella_create_callback` and `zella_ai_voice`, and each of them refuses with
+   `VERSION_MISMATCH` if it comes later (tested). Open PRs that change the same functions (#278, #292): the guards list
+   main's versions only (conduct 20); whichever of them and this PR merges later adds the others' versions to its own
+   guard, in that PR (owner, 6 Dec 2026).
+   **#678 (merged first, so this file does it):** #678's message path undoes any merge into a callback with no customer
+   (`v_cust is null and cb.created_at <> now()`). This file lets that check keep exactly the owner's case: the existing
+   callback is `not contact_unverified` and this call's caller ID is the number (the same unknown caller ID). Tested:
+   two messages from one unknown caller ID, in two transactions, make one callback with the second message. With this
+   file applied, #678's cases 16 and 16b change as the owner decided: the earlier callback keeps its words, and the new
+   lead (16) or the said number (16b) gets a callback of its own instead of none.
 2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
    writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
    read only: `select count(*) from public.callbacks;`.
