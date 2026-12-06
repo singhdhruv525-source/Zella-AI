@@ -736,7 +736,7 @@ most often needed:
   bought until ordering is on and an owner approves; the database refuses to place an order while
   `number_orders_enabled` is off (`sql/zella_number_order_requests_off.sql`, built, not applied).
 - **Limits on the admin business page (#169 rebuild R5, built, not applied):** Phone tab "N of M numbers" with open
-  number requests and "Request a number", People tab "N of M seats", from `zella_admin_business_limits`, which shares one
+  number requests and "Ask to buy a number", People tab "N of M seats", from `zella_admin_business_limits`, which shares one
   internal read with `zella_plan_limit_state` (`sql/zella_admin_business_limits.sql`); "Not known" when the read fails.
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools

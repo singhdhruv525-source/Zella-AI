@@ -36,7 +36,7 @@ export function ConnectionsCard({ connections }) {
 }
 
 export default function PhoneTab({ data, setupData, phone, esc, can, businessId, edit = () => null, load = () => {} }) {
-  // R5: "Request a number" opens the one "Ask to buy a number" dialog (R1) with this business filled in; the database
+  // R5: "Ask to buy a number" opens the one "Ask to buy a number" dialog (R1) with this business filled in; the database
   // records the request and an owner decides (nothing is bought from here)
   const [asking, setAsking] = useState(null);
   const [notice, setNotice] = useState("");

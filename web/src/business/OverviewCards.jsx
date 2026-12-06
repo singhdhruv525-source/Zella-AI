@@ -137,7 +137,7 @@ export function NumbersCard({ numbers, title = "Phone numbers", canAssign, busin
   );
   const actions = (onRequest || canAssign) && (
     <div className="bd-row-actions">
-      {onRequest && <button type="button" className="owner-secondary-button op-small" onClick={onRequest}>Request a number</button>}
+      {onRequest && <button type="button" className="owner-secondary-button op-small" onClick={onRequest}>Ask to buy a number</button>}
       {canAssign && <button type="button" className="owner-secondary-button op-small" onClick={() => navigate(`/ai-phone/numbers?assign=${businessId}`)}>Assign a number</button>}
     </div>
   );

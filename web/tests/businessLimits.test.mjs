@@ -46,3 +46,11 @@ test("open number requests", () => {
   assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 1 }), { value: "1 open", detail: "Waiting for an owner, approved, being placed or needing a check at Telnyx. It is on AI and phone, Numbers, Orders and moves." });
   assert.deepEqual(requestsLine({ ...plan, openNumberRequests: 0 }), { value: "None open", detail: null });
 });
+
+// one name for one action (BRD-4, #688 UX M1): the Phone tab's button opens "Ask to buy a number" and says so
+test("the Phone tab's button is named like the dialog it opens: Ask to buy a number", async () => {
+  const { readFileSync } = await import("node:fs");
+  const card = readFileSync(new URL("../src/business/OverviewCards.jsx", import.meta.url), "utf8");
+  assert.match(card, />Ask to buy a number<\/button>/);
+  assert.doesNotMatch(card, /Request a number/);
+});

@@ -642,7 +642,7 @@ them (wrapping across the groups), Home and End go to the ends, and Up and Down 
   language, the other languages and the greeting, saved within the plan and audited (`receptionist.languages_changed`);
   the voice list below reloads after a save (built, not applied: `sql/zella_admin_languages.sql`). **Phone & integrations:** the numbers card with "Assign a number" for
   `telephony.manage`, the plan's number limit ("1 of 2", "Full" at the limit, "No plan is saved, so no number limit is
-  enforced", "Not known" when the read fails, never 0) and open number requests, and "Request a number" (`telephony.manage`:
+  enforced", "Not known" when the read fails, never 0) and open number requests, and "Ask to buy a number" (`telephony.manage`:
   the one "Ask to buy a number" dialog with the business filled in; nothing is bought until an owner approves) (#169
   rebuild R5, built, not applied: `sql/zella_admin_business_limits.sql`), the fallback number as the card's last row ("Fallback number: Not set" when empty), and honest
   wording for the connection records (UI-08). Its **Connections** card reads the one definition (§9.1 Connected,

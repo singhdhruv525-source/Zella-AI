@@ -609,8 +609,8 @@ Requests recorded while ordering was off stay as orders waiting for an owner; no
    rollback has run. Approval needed (`NN-4`).
 2. Deploy `owner-provision-business` (`detail.ts`: business_detail reads the limits). Deployed before step 1, the page
    says "Not known" for the limits.
-3. The web build (Phone tab: numbers on the plan, open requests, "Request a number"; People tab: seats on the plan).
-   "Request a number" needs R1's steps (Number requests while ordering is off) for its words.
+3. The web build (Phone tab: numbers on the plan, open requests, "Ask to buy a number"; People tab: seats on the plan).
+   "Ask to buy a number" needs R1's steps (Number requests while ordering is off) for its words.
 
 Rollback: the previous web build, the previous edge function, then `sql/rollback/zella_admin_business_limits_rollback.sql`.
 
