@@ -248,20 +248,11 @@ export async function handle(req: Request): Promise<Response> {
       // the same key and selection, a second tab or a reload gets the same open checkout (one per business, the database
       // decides); the owner's Auto pay choice is kept with it (review M2)
       const startArgs = { p_business_id: business, p_idempotency_key: key, p_packs: packs, p_autopay: autopay, p_consent_hash: consentHashSent };
-      let start: Record<string, unknown>;
-      try {
-        start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
-      } catch (e) {
-        // the start refuses the agreement for a checkout an earlier request reserved: that checkout is released too, so it
-        // never holds the plan (CodeAnt on #604). The database releases only a preparing one with nothing at Stripe.
-        if (e instanceof DbRefusal && e.code === "CONSENT_MISMATCH") {
-          const held = await rpc("zella_billing_checkout_session", { p_business_id: business, p_checkout_id: null }).catch(() => null) as Record<string, unknown> | null;
-          if (held?.status === "preparing" && UUID.test(String(held.checkout_id ?? ""))) {
-            await rpc("zella_billing_checkout_release", { p_checkout_id: held.checkout_id, p_reason: "consent_mismatch" }).catch(() => null);
-          }
-        }
-        throw e;
-      }
+      // When the start itself refuses the agreement (CONSENT_MISMATCH), this request reserved nothing: its start rolled
+      // back. A preparing checkout it found belongs to another request that agreed and may be continuing it, so it is
+      // never released here (CodeAnt on #604). A retry with the current figures reuses or replaces it, and
+      // zella_billing_checkout_sweep_preparing frees one left behind after an hour.
+      let start = await asOwner(url, anon, jwt, "zella_owner_billing_checkout_start", startArgs) as Record<string, unknown>;
       // a different selection while a session is open: the database marked that session for expiry; it is expired at
       // Stripe now (its stored command), and only then does the new selection get its own checkout (one open at a time)
       if (start?.status === "expiring" && UUID.test(String(start.checkout_id ?? ""))) {

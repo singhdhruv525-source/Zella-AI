@@ -758,13 +758,14 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
   assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
-  // CodeAnt on #604: the start itself refuses the agreement for a checkout an earlier request reserved (preparing): it is
-  // released too, by the server, with the reason; an open one is left as it is
+  // CodeAnt on #604 (12:01): when the start itself refuses the agreement, this request reserved nothing (its start rolled
+  // back); the preparing checkout it found belongs to another request that agreed and may be continuing it, so it is
+  // never released here. A retry with the current figures reuses or replaces it, and the sweep frees one left behind.
   db = { checkout: { ...openRow(sess.id), status: "preparing", stripe_session_id: null }, payment: {}, start: new Error("CONSENT_MISMATCH") };
   calls.length = 0;
   const refusedStart = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-005" }));
   assertEquals(refusedStart.body.code, "CONSENT_MISMATCH");   // the start's own refusal, as before (its status unchanged)
-  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch" }, "server"]]);
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "another request's preparing checkout is never released");
   db = { checkout: openRow(sess.id), payment: {}, start: new Error("CONSENT_MISMATCH") };
   calls.length = 0;
   await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-006" }));

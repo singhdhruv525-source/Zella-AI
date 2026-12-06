@@ -1506,7 +1506,8 @@ Waiting on the owner:
 billing-api refused before Stripe (a consent mismatch, a stopped request) held the business's plan
 (`CHECKOUT_IN_PROGRESS` in the plan step) until the owner started a checkout again. Fixed in its own billing pull
 request: `sql/zella_checkout_never_sent.sql` (release and an hourly-age sweep, server only), billing-api releases on
-those refusals, the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
+those refusals (only the checkout its own request reserved; when the start itself refuses, another request's
+preparing checkout is left to the sweep, CodeAnt on #604), the billing worker sweeps each run. Anything that may have reached Stripe keeps the hold. Built, not
 applied or deployed.
 
 ## 6. Lessons learnt (don't repeat these)
