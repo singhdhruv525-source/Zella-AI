@@ -478,7 +478,7 @@ Deno.test("platform first send: the stop is recorded once, before the limits, an
   const { deps } = fake({ paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "read" : "note"); return false; },
     rateLimit: async () => { seen.push("limit"); return true; } }, { role: "staff" });
   assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
-  assertEquals(seen, ["note", "read", "limit", "limit", "limit"]);
+  assertEquals(seen, ["note", "read", "limit", "limit", "limit", "read"]);
 });
 
 // CodeAnt on #705: the step can wait on locks, so the payment stop is read once more after it, right before Auth
@@ -546,4 +546,38 @@ Deno.test("platform first send: a payment stop that begins during the lookups co
     rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.body.code, counted], ["PAUSED_FOR_PAYMENT", []]);
+});
+
+// CodeAnt on #705: on an admin first send the payment stop, the owner or Admin check and the switch are the last
+// reads before Auth, after the email limits; a stop or a role that changes while the limits are counted sends nothing
+Deno.test("platform first send: a payment stop that begins while the limits are counted sends no email", async () => {
+  let on = false;
+  const { deps, calls } = fake({ rateLimit: async () => { on = true; return true; }, paymentStopEnforced: async () => on }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], ["PAUSED_FOR_PAYMENT", []]);
+});
+
+Deno.test("platform first send: someone who becomes an owner or Admin while the limits are counted gets no email", async () => {
+  let on = false;
+  const { deps, calls } = fake({
+    findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    rateLimit: async () => { on = true; return true; }, protectedMember: async () => on,
+  }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize):/.test(c))], ["MEMBER_ROLE_PROTECTED", []]);
+});
+
+Deno.test("platform first send: limits, then the payment stop, the owner or Admin check and the switch, then the email", async () => {
+  const seen: string[] = [];
+  const { deps } = fake({
+    findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    rateLimit: async () => { seen.push("limit"); return true; },
+    paymentStopEnforced: async (_b, record) => { seen.push(record === false ? "stop" : "note"); return false; },
+    protectedMember: async () => { seen.push("protected"); return false; },
+    emailGate: async () => { seen.push("gate"); return { live: true }; },
+    sendSignInLink: async () => { seen.push("email"); },
+  }, { role: "staff" });
+  assertEquals((await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true })).status, 200);
+  const tail = seen.slice(seen.lastIndexOf("limit"));
+  assertEquals(tail, ["limit", "stop", "protected", "gate", "email"]);
 });

@@ -249,9 +249,15 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(status, message, code);
     }
   }
-  // the admin Send again's step can wait on locks, so the payment stop is read once more after it, right before Auth
-  // (CodeAnt on #705): a stop that began meanwhile sends nothing; the invitation stays saved, not emailed
-  if (platform && resend) {
+  // the admin first send counts its email limits here, after every check that can refuse before it (CodeAnt on #705)
+  if (platform && !resend) {
+    const limited = await countLimits();
+    if (limited) return limited;
+  }
+  // on the admin path the payment stop, the owner or Admin check and the switch are the last reads before Auth, after
+  // Send again's step (which can wait on locks) and after the first send's limits (CodeAnt on #705): a stop that began
+  // meanwhile sends nothing; the invitation stays saved, not emailed
+  if (platform) {
     const stop = await stopCheck(false);
     if (stop) return stop;
   }
@@ -263,10 +269,6 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     try { still = await deps.protectedMember(invitation.business_id, target.id); } catch { still = null; }
     if (still === null) return err(503, "Zella Voice couldn't check this person's role in the business, so nothing was sent. Try again in a few minutes.", "MEMBER_CHECK_UNKNOWN");
     if (still) return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
-  }
-  if (platform && !resend) {
-    const limited = await countLimits();
-    if (limited) return limited;
   }
   // CodeAnt on #704 and #705: the switch once more, the last check before the email is handed to Auth (the dispatch
   // boundary). A switch turned off since the first check is honored: nothing is emailed and the invitation stays as
