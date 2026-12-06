@@ -234,7 +234,8 @@ begin
 end $f$;
 revoke all on function public.zella_callback_key_lock(uuid, text, text, uuid) from public, anon, authenticated, service_role;
 -- the server role may update callbacks directly, and the combine trigger runs as the caller: it may take the lock
--- (only a lock; members still have no access)
+-- (only a lock; members still have no access). A screen that lets staff link a callback to a customer must do it through
+-- a security definer function, never a direct update (a member's direct update is refused here)
 grant execute on function public.zella_callback_key_lock(uuid, text, text, uuid) to service_role;
 
 -- 3 to 5. exact text edits of the functions, originals archived first; grants and owners are kept
