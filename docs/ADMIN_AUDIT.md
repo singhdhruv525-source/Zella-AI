@@ -56,7 +56,7 @@ action's permission. Admin call lists never include recordings or transcripts.
 
 Payment invoices, refunds and tax (payment provider); sign-up policy, password and session rules, failed sign-in
 monitoring (Supabase Auth); buying numbers (Telnyx); n8n's own execution logs (n8n API key); OAuth client secrets
-(Google Cloud). Each page says so and shows what Zella itself already tracks.
+(Google Cloud). Each page says so and shows what Zella Voice itself already tracks.
 
 ## Not built (documented, not faked)
 
