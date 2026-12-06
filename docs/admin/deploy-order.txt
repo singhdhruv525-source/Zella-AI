@@ -8,7 +8,8 @@
 # One line per file, without ".sql", in apply order (rollback is the reverse). "#" starts a comment. A line may add:
 #   <file>  skip: <reason>                     the rehearsal does not apply it, and prints the reason (SKIP). Only for
 #                                              a file that needs data or an external precondition an isolated copy
-#                                              can't have; never to get green (QA-2).
+#                                              can't have, or one docs/SCHEMA_STATUS.md marks "never apply"
+#                                              (superseded); never to get green (QA-2).
 #   <file>  keeps: <table>[.<column>], ...; <reason>
 #                                              its rollback keeps these on purpose (DB-4: a rollback never deletes
 #                                              data), as its header says. The rehearsal leaves only these out of the
@@ -54,10 +55,13 @@ zella_offers_owner_only
 zella_offer_payment_confirm
 zella_plan_discount_rule
 zella_plan_catalog_lock
-zella_stripe_plan_guard
+zella_stripe_plan_guard                  skip: superseded by zella_plan_step_guard (4 Dec 2026), never applied (docs/SCHEMA_STATUS.md)
 zella_plans_offers_reads
 zella_discount_controls
 zella_pricing_versions
+# merged to main 5 Dec 2026 (#227, plan step): step 9a of Plans and offers, needs zella_pricing_versions; supersedes
+# zella_stripe_plan_guard (never applied, DEPLOY_ORDER.md)
+zella_plan_step_guard
 zella_texting_registration
 zella_admin_access_safety                keeps: platform_access_requests; the rollback keeps every request, never deletes data (DB-4)
 zella_live_switches                      keeps: live_switch_requests; the rollback keeps every request, never deletes data (DB-4)
@@ -91,10 +95,14 @@ zella_location_numbers
 zella_contact_window
 zella_texting_sender
 zella_texting_range_guard
+zella_shared_number_stop
 zella_texting_inbound
 zella_business_clock
 zella_tool_policy_shared
+zella_caller_lead_match_guard
+zella_callback_call_tenant_fk
 zella_emergency_alert_email
+zella_check_renewals_stripe
 zella_location_emails
 zella_location_number_billing
 zella_email_intents_one_queue
@@ -111,12 +119,14 @@ zella_overnight_hours
 zella_email_emergency_ack
 zella_email_industry_updates
 zella_email_number_moves
+zella_business_number_moves
 zella_email_read_only
 zella_email_safety_lines
 zella_email_texting_registration
 zella_owner_dates
 zella_date_cosmetics
 zella_invitation_resend_authorization
+zella_invite_email_gate
 zella_display_timezone
 zella_ownership_transfer
 zella_support_access
@@ -147,4 +157,13 @@ zella_partner_equal_owner
 zella_partner_equal_owner_pending
 # merged to main 5 Dec 2026 (#256): it needs only production's receiver
 zella_inbound_email_sender
+# merged to main 5 Dec 2026 (#232): it needs only production's retention and legal hold functions
+zella_legal_hold_deletions
+zella_admin_member_role
+zella_tenant_mismatch_log
+zella_record_suggestion_tenant
+zella_voice_model_list                   skip: needs the owner's platform setting voice_llm_vapi_models (the model ids are configuration, never in the repository)
+zella_call_attempts_cap
+zella_envelope_reminders
+zella_dispatch_destination
 zella_money_dates

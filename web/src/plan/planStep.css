@@ -1,0 +1,243 @@
+/* Plan and pricing step (owner-approved design v2, 4 Dec 2026). Built on the shared pieces (docs/DESIGN_SYSTEM.md):
+   .owner-primary-button and .owner-secondary-button, .owner-table, the shared banners, Badge and Toggle
+   (wizard/fields), and .bp-seg (billing.css). Only the step's own layout lives here, in theme tokens (UX-13).
+   Container queries, not the viewport: the step sits inside the wizard beside its preview column.
+   Wide: choices left, one sticky summary right. Under 900px: the summary's action moves to a bar pinned to the bottom.
+   Narrow (under 640px): one column and a scroll snap card track. Literals kept on purpose: 1px and 2px borders, layout widths and
+   breakpoints, 44px tap targets (UX-19) and 200ms transitions (no motion token exists yet). */
+
+.ps { container: ps / inline-size; color: var(--zella-text); font-size: var(--zella-text-base); }
+/* the host page's side gutter, so the phone bar runs edge to edge without a sideways scroll: none by default; inside
+   the admin's content area it is that area's phone padding (OwnerDashboard.css .owner-content, 15px under 600px) */
+.ps { --ps-bleed: 0px; }
+/* the pinned bar: its height (a 44px button and 12px above and below, plus the 1px border), and how far above the
+   bottom it rests: nothing alone; inside the wizard, on top of the wizard's pinned footer, whose height the wizard
+   measures (--wiz-footer-h, CreateBusinessWizard.jsx), and its offset above the phone's app bar */
+.ps { --ps-bar-h: 69px; --ps-bar-bottom: 0px; }
+.wiz .ps { --ps-bar-bottom: var(--wiz-footer-h, 0px); }
+html.pn-phone:not(.pn-kb) .wiz .ps { --ps-bar-bottom: calc(var(--wiz-footer-h, 0px) + var(--pn-bar-h) + var(--pn-safe) + var(--pn-strip-h)); }
+@media (max-width: 600px) { .owner-content .ps { --ps-bleed: 15px; } }
+.ps *, .ps *::before, .ps *::after { box-sizing: border-box; }
+/* a solid primary outline keyboard users can see on any surface (3:1 or more, WCAG 2.4.13), with the theme's ring
+   around it (CodeAnt on #227) */
+.ps :focus-visible { outline: 2px solid var(--zella-primary); outline-offset: 2px; box-shadow: var(--zella-focus); }
+/* forced colors drop shadows: a system-colored outline keeps focus visible and apart from selection (UX-17) */
+@media (forced-colors: active) { .ps :focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; } }
+.ps-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ps .ba-icon { font-size: var(--zella-text-xl); line-height: 1; flex: none; }
+
+.ps-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--zella-space-4); align-items: start; }
+.ps-col { display: grid; gap: var(--zella-space-4); min-width: 0; }
+.ps-col > * { min-width: 0; }
+@container ps (min-width: 900px) {
+  .ps-layout { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--zella-space-6); }
+  .ps-summary { position: sticky; top: var(--zella-space-4); }
+}
+
+.ps-card { background: var(--zella-card); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-lg); padding: var(--zella-space-5); box-shadow: var(--zella-shadow-sm); }
+.ps-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--zella-space-3); flex-wrap: wrap; }
+.ps h2 { font: 600 var(--zella-text-xl)/var(--zella-leading-tight) var(--zella-font); margin: 0; }
+.ps h3 { font: 600 var(--zella-text-lg)/var(--zella-leading-tight) var(--zella-font); margin: 0; }
+.ps-lede { color: var(--zella-text-secondary); margin: var(--zella-space-1) 0 0; }
+.ps-admin-note { font-size: var(--zella-text-xs); color: var(--zella-text-faint); padding-top: var(--zella-space-1); }
+.ps-incl { display: flex; align-items: center; gap: var(--zella-space-2); margin: var(--zella-space-3) 0 0; font-size: var(--zella-text-sm); color: var(--zella-text-2); }
+.ps-incl .ba-icon { color: var(--zella-success); }
+
+/* buttons are the shared ones; 44px tap targets inside the step (UX-19) */
+.ps :is(.owner-primary-button, .owner-secondary-button) { min-height: 44px; }
+.ps .owner-secondary-button.sm { height: auto; min-height: 44px; }
+.ps .is-wide { width: 100%; }
+.ps :is(.owner-primary-button, .owner-secondary-button)[aria-disabled="true"],
+.ps :is(.owner-primary-button, .owner-secondary-button):disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* the shared segmented choice (.bp-seg), with radio and checkbox roles: the chosen one gets the pressed look */
+.ps .bp-seg { align-items: center; }
+.ps .bp-seg button { min-height: 44px; display: inline-flex; align-items: center; gap: var(--zella-space-2); }
+.ps .bp-seg button[aria-checked="true"] { background: var(--zella-primary-soft); color: var(--zella-text); box-shadow: inset 0 0 0 1px var(--zella-primary-border); }
+/* a chosen button keeps the keyboard focus ring with its pressed edge (UX-17) */
+.ps .bp-seg button[aria-checked="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--zella-primary-border), var(--zella-focus); }
+.ps .bp-seg button[aria-disabled="true"] { cursor: default; }
+.ps-label { font-size: var(--zella-text-sm); font-weight: 600; color: var(--zella-text); margin: var(--zella-space-4) 0 var(--zella-space-2); display: block; }
+.ps-hint { font-size: var(--zella-text-sm); color: var(--zella-text-secondary); margin: var(--zella-space-2) 0 0; }
+
+/* plan cards: a radio group */
+.ps-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--zella-space-3); margin-top: var(--zella-space-4); }
+@container ps (min-width: 760px) { .ps-plans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ps-plan { position: relative; text-align: left; border: 1px solid var(--zella-border); border-radius: var(--zella-radius-card); background: var(--zella-card);
+  padding: var(--zella-space-4) var(--zella-space-4) var(--zella-space-3); cursor: pointer; display: flex; flex-direction: column; gap: var(--zella-space-1);
+  min-height: 100%; color: var(--zella-text); font: inherit; }
+.ps-plan:hover:not([aria-disabled="true"]):not([aria-checked="true"]) { border-color: var(--zella-border-strong); }
+/* selected: coral marks only what is selected; the border stays 1px, so nothing moves */
+.ps-plan[aria-checked="true"] { border-color: var(--zella-live); box-shadow: inset 0 0 0 1px var(--zella-live), 0 0 0 var(--zella-space-1) var(--zella-primary-ring); }
+.ps-plan[aria-checked="true"]:focus-visible { box-shadow: inset 0 0 0 1px var(--zella-live), 0 0 0 var(--zella-space-1) var(--zella-primary-ring), var(--zella-focus); }
+.ps-plan[aria-disabled="true"] { cursor: default; }
+.ps-plan[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.5; }
+.ps-plan-nm { display: flex; align-items: center; gap: var(--zella-space-2); font-weight: 600; font-size: var(--zella-text-lg); min-height: var(--zella-text-page); }
+.ps-plan-nm .wiz-badge { margin-left: auto; }
+.ps-radio { width: var(--zella-space-5); height: var(--zella-space-5); border-radius: var(--zella-radius-full); border: 2px solid var(--zella-border-strong); flex: none; display: grid; place-items: center; background: var(--zella-card); }
+.ps-plan[aria-checked="true"] .ps-radio { border-color: var(--zella-primary); }
+.ps-plan[aria-checked="true"] .ps-radio::after { content: ""; width: var(--zella-space-2); height: var(--zella-space-2); border-radius: var(--zella-radius-full); background: var(--zella-primary); }
+.ps-price { font: 500 var(--zella-text-kpi)/var(--zella-leading-tight) var(--zella-font); margin-top: var(--zella-space-3); font-variant-numeric: tabular-nums; }
+.ps-unit { font: 500 var(--zella-text-base)/1 var(--zella-font); color: var(--zella-text-secondary); margin-left: var(--zella-space-1); }
+.ps-setup { font-size: var(--zella-text-sm); color: var(--zella-text-2); margin: var(--zella-space-2) 0 var(--zella-space-3); }
+.ps-limits { list-style: none; margin: auto 0 0; padding: 0; font-size: var(--zella-text-sm); color: var(--zella-text-2); font-variant-numeric: tabular-nums; }
+.ps-limits li { padding: var(--zella-space-1) 0; border-top: 1px solid var(--zella-border); }
+.ps-limits b { font-weight: 600; color: var(--zella-text); }
+.ps-blurb { font: 600 var(--zella-text-lg)/var(--zella-leading-tight) var(--zella-font); margin-top: var(--zella-space-3); }
+.ps-blurb span { display: block; font-weight: 500; color: var(--zella-text-secondary); font-size: var(--zella-text-base); margin-top: var(--zella-space-1); }
+.ps-min { font-size: var(--zella-text-sm); color: var(--zella-text-2); margin-top: auto; padding-top: var(--zella-space-3); border-top: 1px solid var(--zella-border); }
+.ps-track-nav { display: none; }
+.ps-sk { background: var(--zella-subtle); border-radius: var(--zella-radius-note); height: var(--zella-space-3); }
+.ps-sk.w-half { width: 50%; }
+.ps-sk.w-60 { width: 60%; }
+.ps-sk.w-70 { width: 70%; }
+.ps-sk.w-40 { width: 40%; }
+.ps-sk.h-lg { height: var(--zella-space-4); }
+.ps-sk.h-xl { height: var(--zella-space-8); margin-top: var(--zella-space-2); }
+.ps-sk + .ps-sk { margin-top: var(--zella-space-2); }
+.ps-plan.is-skel { cursor: default; gap: var(--zella-space-2); }
+
+/* compare plans: the shared table */
+.ps-disclose { margin-top: var(--zella-space-4); }
+.ps-disclose .ba-icon { transition: transform 200ms; }   /* 200ms: the house transition */
+.ps-disclose [aria-expanded="true"] .ba-icon { transform: rotate(180deg); }
+/* position: relative keeps the cells' screen reader words (.ps-sr, absolute) inside the table's own scroll, so a wide
+   table never widens the page (UX-21) */
+.ps .owner-table-wrap { position: relative; margin-top: var(--zella-space-2); border: 1px solid var(--zella-border); border-radius: var(--zella-radius-card); }
+.ps .owner-table { font-variant-numeric: tabular-nums; }
+/* row headers (th scope="row", for screen readers) read as body text, not as the shared table's column heads */
+.ps .owner-table tbody th { text-transform: none; letter-spacing: 0; font-size: var(--zella-text-sm); font-weight: 500; color: var(--zella-text-2); background: none; white-space: normal; }
+
+/* banners: the shared ones; a band sits a step below what it follows */
+.ps :is(.banner-info, .banner-warning, .zs-banner) { display: flex; gap: var(--zella-space-3); align-items: flex-start; flex-wrap: wrap; padding: var(--zella-space-3) var(--zella-space-4); }
+.ps :is(.banner-info, .banner-warning, .zs-banner) > div { flex: 1 1 260px; min-width: 0; color: var(--zella-text-2); }
+.ps :is(.banner-info, .banner-warning, .zs-banner) > div > strong { display: block; }
+.ps :is(.banner-info, .banner-warning, .zs-banner) p { margin: var(--zella-space-1) 0 0; color: var(--zella-text-2); }
+.ps :is(.banner-info, .banner-warning, .zs-banner) > button, .ps :is(.banner-info, .banner-warning, .zs-banner) > a { align-self: center; }
+.ps .zs-banner.error > div > strong { color: var(--zella-danger); }
+.ps .zs-banner.success > div > strong { color: var(--zella-success); }
+.ps .is-band { margin-top: var(--zella-space-4); }
+.ps-acts { display: flex; gap: var(--zella-space-2); flex-wrap: wrap; margin-top: var(--zella-space-3); }
+
+/* the Custom form */
+.ps-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--zella-space-4); }
+.ps fieldset { border: 0; margin: var(--zella-space-5) 0 0; padding: 0; min-width: 0; }
+.ps legend { font-weight: 600; font-size: var(--zella-text-base); margin-bottom: var(--zella-space-3); padding: 0; }
+.ps-f label, .ps-f .ps-lbl { display: block; font-size: var(--zella-text-sm); font-weight: 600; margin-bottom: var(--zella-space-2); }
+.ps-f small { display: block; font-size: var(--zella-text-xs); color: var(--zella-text-secondary); margin-top: var(--zella-space-2); }
+.ps-f small.is-bad { color: var(--zella-danger); }
+.ps-f.is-spaced { margin-top: var(--zella-space-3); }
+.ps .is-optional { font-weight: 400; color: var(--zella-text-secondary); }
+.ps-affix { display: flex; align-items: center; border: 1px solid var(--zella-border-strong); border-radius: var(--zella-radius-sm); background: var(--zella-card);
+  min-height: 44px; padding: 0 var(--zella-space-3); gap: var(--zella-space-2); }
+.ps-affix input { border: 0; outline: 0; background: none; width: 100%; min-width: 0; padding: var(--zella-space-3) 0; font: inherit; color: inherit; font-variant-numeric: tabular-nums; box-shadow: none; }
+.ps-affix em { font-style: normal; color: var(--zella-text-secondary); font-size: var(--zella-text-sm); white-space: nowrap; }
+.ps-affix:focus-within { box-shadow: var(--zella-focus); border-color: var(--zella-primary); }
+.ps-affix[data-ro="true"] { background: var(--zella-alt); border-color: var(--zella-border); }
+.ps-affix[data-invalid="true"] { border-color: var(--zella-danger); }
+.ps textarea { width: 100%; border: 1px solid var(--zella-border-strong); border-radius: var(--zella-radius-sm); padding: var(--zella-space-3); min-height: calc(var(--zella-space-8) * 2 + var(--zella-space-2)); resize: vertical;
+  background: var(--zella-card); font: inherit; color: inherit; }
+.ps textarea[readonly] { background: var(--zella-alt); border-color: var(--zella-border); }
+.ps textarea[aria-invalid="true"] { border-color: var(--zella-danger); }
+.ps-count { float: right; font-variant-numeric: tabular-nums; }
+.ps-check { display: flex; align-items: center; gap: var(--zella-space-3); min-height: 44px; font-size: var(--zella-text-sm); font-weight: 500; cursor: pointer; margin: var(--zella-space-1) 0 0; }
+.ps-check input { width: var(--zella-space-5); height: var(--zella-space-5); accent-color: var(--zella-primary); margin: 0; }
+.ps-minline { margin-top: var(--zella-space-4); }
+.ps-history { margin: var(--zella-space-4) 0 0; padding: var(--zella-space-3) 0 0; border-top: 1px solid var(--zella-border); font-size: var(--zella-text-sm); color: var(--zella-text-secondary); list-style: none; }
+
+/* options */
+.ps-opt { display: flex; gap: var(--zella-space-4); align-items: flex-start; padding: var(--zella-space-4) 0; border-top: 1px solid var(--zella-border); }
+.ps-opt.is-first { border-top: 0; padding-top: var(--zella-space-2); }
+.ps-opt-txt { flex: 1; min-width: 0; }
+.ps-opt-txt > b { display: block; font-weight: 600; }
+.ps-opt-txt > p { margin: var(--zella-space-1) 0 0; color: var(--zella-text-secondary); font-size: var(--zella-text-sm); }
+.ps-opt-txt > p.ps-locked { color: var(--zella-text-2); display: flex; gap: var(--zella-space-2); align-items: flex-start; margin-top: var(--zella-space-2); }
+/* the shared Toggle, with a 44px tap target (UX-19): an 11px transparent border takes its 22px height to 44 */
+.ps .wiz-toggle { box-sizing: content-box; border: 11px solid transparent; background-clip: padding-box; margin: -11px; }
+.ps .wiz-toggle:disabled { opacity: 0.5; }
+.ps-langs { margin-top: var(--zella-space-3); }
+.ps-disc { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--zella-space-4); align-items: start; margin-top: var(--zella-space-3); }
+.ps-disc .owner-secondary-button { margin-top: var(--zella-space-3); }
+.ps-msg { display: block; font-size: var(--zella-text-sm); margin-top: var(--zella-space-2); color: var(--zella-text-2); }
+.ps-msg.is-bad { color: var(--zella-danger); }
+
+/* the summary */
+.ps-summary { display: grid; padding: 0; overflow: hidden; }
+.ps-sec { padding: var(--zella-space-5); border-top: 1px solid var(--zella-border); }
+.ps-sec:first-child { border-top: 0; }
+.ps-sum-plan { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); margin-top: var(--zella-space-1); color: var(--zella-text-secondary); font-size: var(--zella-text-sm); }
+.ps-rows { margin: var(--zella-space-3) 0 0; font-variant-numeric: tabular-nums; }
+.ps-rows.is-flush { margin: 0; }
+.ps-r { display: flex; justify-content: space-between; gap: var(--zella-space-3); padding: var(--zella-space-1) 0; }
+.ps-r dt { color: var(--zella-text-2); }
+.ps-r dd { margin: 0; text-align: right; }
+.ps-r.minus dd { color: var(--zella-success); }
+.ps-r.sub { padding-top: 0; font-size: var(--zella-text-xs); color: var(--zella-text-secondary); }
+.ps-r.sub dt { color: var(--zella-text-secondary); }
+.ps-total { margin-top: var(--zella-space-3); padding-top: var(--zella-space-3); border-top: 1px solid var(--zella-border); }
+.ps-big { display: flex; justify-content: space-between; align-items: baseline; gap: var(--zella-space-2); }
+.ps-big span { font-weight: 600; }
+.ps-big strong { font: 500 var(--zella-text-page)/var(--zella-leading-tight) var(--zella-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ps-total p { margin: var(--zella-space-1) 0 0; font-size: var(--zella-text-sm); color: var(--zella-text-secondary); }
+.ps-total p.ps-tax { font-size: var(--zella-text-xs); color: var(--zella-text-faint); }
+.ps-nothing { margin-top: var(--zella-space-3); padding: var(--zella-space-4); border-radius: var(--zella-radius-sm); background: var(--zella-alt); border: 1px dashed var(--zella-border-strong); }
+.ps-nothing b { display: block; }
+.ps-nothing p { margin: var(--zella-space-1) 0 0; font-size: var(--zella-text-sm); color: var(--zella-text-secondary); }
+.ps-skel { margin-top: var(--zella-space-3); }
+.ps-profit-head { display: flex; justify-content: space-between; align-items: center; gap: var(--zella-space-2); }
+.ps-profit { margin-top: var(--zella-space-3); display: flex; align-items: center; gap: var(--zella-space-3); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.ps-profit strong { font-size: var(--zella-text-xl); }
+.ps-small { font-size: var(--zella-text-xs); color: var(--zella-text-faint); margin: var(--zella-space-2) 0 0; }
+.ps-small.is-tight { margin-top: var(--zella-space-1); }
+.ps-small.is-flush { margin: 0; }
+.ps-state { display: flex; gap: var(--zella-space-3); align-items: flex-start; font-size: var(--zella-text-sm); }
+.ps-state p { margin: 0; }
+.ps-state .is-warn { color: var(--zella-warning); }
+.ps-versions summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.ps-versions ul { list-style: none; margin: 0; padding: 0; font-size: var(--zella-text-xs); color: var(--zella-text-secondary); }
+.ps-versions li { padding: var(--zella-space-1) 0; }
+.ps-act { padding: var(--zella-space-4) var(--zella-space-5) var(--zella-space-5); border-top: 1px solid var(--zella-border); background: var(--zella-alt); }
+.ps-why { display: flex; gap: var(--zella-space-2); align-items: flex-start; font-size: var(--zella-text-sm); color: var(--zella-text-secondary); margin: var(--zella-space-3) 0 0; }
+.ps-said { margin-top: var(--zella-space-3); font-size: var(--zella-text-sm); }
+.ps-said.is-bad { color: var(--zella-danger); }
+.ps-said p { margin: 0; }
+.ps-said button { margin-top: var(--zella-space-2); }
+.ps-bar, .ps-phone-note { display: none; }
+input.ps-code { letter-spacing: 0.3em; font-size: var(--zella-text-xl); }
+
+/* narrow: one column and the scroll snap track */
+@container ps (max-width: 640px) {
+  .ps-card { padding: var(--zella-space-4); }
+  .ps .bp-seg { display: flex; }
+  .ps .bp-seg button { flex: 1 1 auto; justify-content: center; }
+  .ps-plans { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: var(--zella-space-3); margin: var(--zella-space-4) calc(-1 * var(--zella-space-4)) 0;
+    padding: var(--zella-space-2) var(--zella-space-4) var(--zella-space-3); scroll-padding: 0 var(--zella-space-4); scrollbar-width: none; }
+  .ps-plans::-webkit-scrollbar { display: none; }
+  .ps-plan { flex: 0 0 70cqw; scroll-snap-align: center; }
+  .ps-track-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--zella-space-2); margin-top: var(--zella-space-1); }
+  /* the voice carousel's dots (settings.css .zs-vc-dot), shown, not pressed: the arrows move the selection */
+  .ps-dots { --zs-muted: var(--zella-text-secondary); --zs-accent: var(--zella-live); display: flex; align-items: center; gap: var(--zella-space-2); font-size: var(--zella-text-sm); color: var(--zella-text-secondary); }
+  .ps-dots .zs-vc-dot { cursor: default; }
+  .ps-arrow { width: 44px; padding: 0; border-radius: var(--zella-radius-full); }
+  .ps-grid, .ps-disc { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* under 900px (any width below it, 899.5px included) the summary drops below the choices (in the wizard at 1280 the step is about 760px wide), so its total
+   and action ride in a bar pinned to the bottom while choosing */
+@container ps (width < 900px) {
+  .ps-summary .ps-act { display: none; }
+  /* the action's reason and the save's answer, which lived in the hidden action, show above the bar */
+  .ps-phone-note { display: block; }
+  /* edge to edge: out by the host page's gutter (--ps-bleed), then the step's own gutter inside; inside the wizard it
+     rests on top of the wizard's own pinned footer (--ps-bar-bottom), never over it */
+  .ps-bar { display: flex; position: sticky; bottom: var(--ps-bar-bottom); z-index: 5; align-items: center; gap: var(--zella-space-3); min-height: var(--ps-bar-h);
+    margin: var(--zella-space-4) calc(-1 * var(--ps-bleed)) 0;
+    padding: var(--zella-space-3) var(--zella-space-4) calc(var(--zella-space-3) + env(safe-area-inset-bottom)); background: var(--zella-card); border-top: 1px solid var(--zella-border); box-shadow: var(--zella-shadow-md); }
+  .ps-bar-what { flex: 1; min-width: 0; }
+  .ps-bar-what span { display: block; font-size: var(--zella-text-xs); color: var(--zella-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ps-bar-what strong { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* room for the bar: the bar is in the flow, so at the end nothing sits under it; content brought into view (focus,
+     a link, an error) stops a bar's height (and the wizard footer's) above the bottom */
+  .ps-layout * { scroll-margin-bottom: calc(var(--ps-bar-h) + var(--ps-bar-bottom) + var(--zella-space-2) + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .ps * { transition: none !important; scroll-behavior: auto !important; } }

@@ -3,6 +3,8 @@
 const SMS_CALL = [["sms", "Text"], ["call", "AI call"]];
 const SMS_EMAIL = [["sms", "Text"], ["email", "Email"]];
 const TRIES = [[1, "1 try"], [2, "2 tries"], [3, "3 tries"]];
+// calls: at most 2 attempts per sequence (COM-4, owner decision PL2, D-103); the database saves anything above as 2
+const CALL_TRIES = [[1, "1 try"], [2, "2 tries"]];
 
 export const AUTOMATION_OPTIONS = {
   appointment_reminder: [
@@ -19,12 +21,12 @@ export const AUTOMATION_OPTIONS = {
   ],
   missed_call_follow_up: [
     { key: "minutes_after", label: "Call back", options: [[0, "Immediately"], [5, "After 5 minutes"], [15, "After 15 minutes"], [30, "After 30 minutes"]] },
-    { key: "max_attempts", label: "Try up to", options: TRIES },
+    { key: "max_attempts", label: "Try up to", options: CALL_TRIES },
     { key: "fallback_sms", label: "If they don't answer", kind: "check", text: "Send a text message" },
   ],
   new_lead_callback: [
     { key: "minutes_after", label: "Call new leads", options: [[0, "Immediately"], [5, "After 5 minutes"], [15, "After 15 minutes"], [60, "After 1 hour"]] },
-    { key: "max_attempts", label: "Try up to", options: TRIES },
+    { key: "max_attempts", label: "Try up to", options: CALL_TRIES },
     { key: "retry_after_hours", label: "Try again after", options: [[1, "1 hour"], [4, "4 hours"], [24, "1 day"]] },
     { key: "contact_within_minutes", label: "Aim to reach them within", options: [[5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]] },
     { key: "escalate_after_minutes", label: "Tell the team after", options: [[30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]] },

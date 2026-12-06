@@ -1,6 +1,6 @@
 # Zella Voice go-live list
 
-Nothing below is published or running until you do it. Everything is built; these are the steps that need your accounts or a decision.
+Nothing below is published or running until you do it. Everything is built unless an item says otherwise (for example `export_file_purge_live`, which waits for #700); these are the steps that need your accounts or a decision.
 
 ## 1. Supabase (project pffqxlumqhjdbzvvoszm)
 1. Turn on backups / point-in-time recovery and set up an outside health ping.
@@ -8,7 +8,7 @@ Nothing below is published or running until you do it. Everything is built; thes
 3. Re-run `sql/zella_dispatcher.sql` last (starts the schedule).
 4. Vault secrets: `zella_n8n_secret`, `zella_resend_webhook_key`, `app_base_url`, `zella_meta_app_secret`, `zella_meta_verify_token`.
 5. Platform settings: `inbound_email_domain`, `sms_from_number`; edge function secret `STRIPE_WEBHOOK_SECRET` (or your payment provider's).
-6. Live switches (all off until you flip them): `sms_live`, `email_live`, `calls_live`, `knowledge_ai_live`, `calendar_sync_live`, `provider_checks_live`, `website_crawl_live`.
+6. Live switches (all off until you flip them): `sms_live`, `email_live`, `calls_live`, `knowledge_ai_live`, `calendar_sync_live`, `provider_checks_live`, `website_crawl_live`, `export_file_purge_live` (deletes ended exports' stored files; turned on at go-live, D-193; it exists only once #700 is merged and its SQL applied, so it is not built yet).
 7. After the front end reads calls through `calls_view`, run `zella_lock_call_columns()`.
 
 ## 2. n8n (dhruvsingh.app.n8n.cloud)
@@ -144,9 +144,11 @@ Builds on the steps above (same SQL list; `zella_settings_system.sql` goes last)
 
 ## Admin dashboard review (2026-11-30, PRs #155 to #159)
 
-1. **Apply `sql/zella_stripe_plan_guard.sql` before deploying the web app** that comes with these PRs (the Plan &
-   pricing step reads its `stripe_managed` answer; without it the step is read only for every business). Rollback:
-   roll the web app back first, then `sql/rollback/zella_stripe_plan_guard_rollback.sql`.
+1. ~~Apply `sql/zella_stripe_plan_guard.sql`~~ **Superseded (4 Dec 2026): never apply it.** It and
+   `sql/zella_plan_catalog_lock.sql` refuse each other in either order. Its Stripe check and the `stripe_managed` answer
+   are in `sql/zella_plan_step_guard.sql` (step 9a of the Plans and offers order, `docs/admin/DEPLOY_ORDER.md`), which
+   is applied before the web app that reads `stripe_managed`. Rollback: the web app first, then
+   `sql/rollback/zella_plan_step_guard_rollback.sql`.
 2. **Apply `sql/zella_business_staff_notes.sql`** (private staff notes on a business's page). Its rollback runs before
    any re-run of `sql/zella_business_export.sql` or that file's rollback.
 3. **Switch on the daily scheduled jobs** once you approve them.

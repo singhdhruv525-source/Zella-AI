@@ -17,7 +17,8 @@
 #             rows (DB-2)
 #   security  tests/security/run.sh on copies (ZSEC_FROM) of the base and of the result. The suite is written for
 #             sql/baseline plus its own MIGRATIONS list, so some tests fail on production itself: those are listed
-#             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files
+#             (NOTE); a test fails the rehearsal when it passes on the base and fails after the pending files; a run that
+#             exits without a PASS line ran no test and is no result, a failure of its own
 #   sample data  owner decision D-134: two fake businesses (tests/release_rehearsal/sample_data.sql) in this run's own
 #             copy only; after each apply and each rollback every row of theirs must still exist with every value it
 #             had; removed with the copy at the end, and the run fails if anything of it is left
@@ -30,9 +31,9 @@
 #             except only the tables or columns the order file says the rollback keeps on purpose (keeps:, shown as
 #             KEPT with the reason), and of those only what the rollback leaves behind: a kept table whose row
 #             security, grants or columns changed is still reported; a second run of the rollback must succeed and
-#             change nothing. Data: besides the sample data (D-134), the rehearsal compares schema (functions with
-#             their owner) and, for the second run, row counts; each file's own suite also tests that its rollback
-#             keeps customer rows (DB-4)
+#             change nothing, in the schema or in any table's number of rows. Data: besides the sample data
+#             (D-134), the rehearsal compares schema (functions and relations with their owner) and, for each
+#             second run, row counts; each file's own suite also tests that its rollback keeps customer rows (DB-4)
 #   whole run the schema after every rollback equals the one before the first apply
 #   second apply  every file applied again after the rollback; the result must equal the first apply's (DB-2)
 # By default the first failing apply stops the applies (later files build on it, as in a real deploy); the files applied
@@ -260,8 +261,19 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   ZSEC_FROM="$WORK" ZSEC_PREFIX="${RID}_s_" "$SUITE" > "$1" 2>&1; rc=$?
   grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
-  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ]; then
+  # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
+  # the failed list (failing on the base too, it would read as "already fails on production" and be ignored)
+  local nr
+  nr=$(grep -E '^FAIL (copy [^ ]+ for |restore for )' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )([a-z0-9_]+).*/\2/' | sort -u)
+  for t in $nr; do fail "security suite on $2: $t did not run (its database copy failed)"; done
+  if [ -n "$nr" ]; then grep -vxF -f <(printf '%s\n' $nr) "$1.failed" > "$1.failed.tmp"; mv "$1.failed.tmp" "$1.failed"; fi
+  if [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
+    fail "security suite on $2: $(cat "$1.noresult")"
+  fi
+  # exit 0 is a result only when at least one test ran and passed (CodeAnt on #284): a suite that ran nothing proves nothing
+  if [ $rc -eq 0 ] && ! grep -q '^PASS ' "$1"; then
+    echo "no result (exit 0): the suite ran no test" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi
 }
@@ -367,7 +379,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
     [ $KEEP_GOING = 1 ] && continue
     echo "NOT RUN the rollbacks of the files before $n (a rollback failed; --keep-going tries them)"; break
   fi
-  snap "$TMP/rolled.$n"
+  snap "$TMP/rolled.$n"; rows "$TMP/rolledrows.$n"
   [ -n "${KEEPS[$n]:-}" ] && add_keeps "$n"
   diff "$TMP/before.$n" "$TMP/rolled.$n" | grep -E '^[<>] ' | unkept | sort > "$TMP/now"
   comm -23 "$TMP/now" "$TMP/known" | sed -e 's/^< /    - /' -e 's/^> /    + /' | cut -c1-240 > "$TMP/d"
@@ -379,8 +391,9 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   data_check "$n: rollback"
   if ! rollback_file "$rb" "$TMP/rb2.$n"; then fail "$n: second run of the rollback: $(err "$TMP/rb2.$n")"
   else
-    snap "$TMP/rolled2.$n"
+    snap "$TMP/rolled2.$n"; rows "$TMP/rolledrows2.$n"
     if differs "$TMP/rolled.$n" "$TMP/rolled2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the schema:"; cat "$TMP/dd"
+    elif differs "$TMP/rolledrows.$n" "$TMP/rolledrows2.$n" > "$TMP/dd"; then fail "$n: second run of the rollback changed the rows:"; cat "$TMP/dd"
     else pass "$n: second run of the rollback"; fi
   fi
 done
