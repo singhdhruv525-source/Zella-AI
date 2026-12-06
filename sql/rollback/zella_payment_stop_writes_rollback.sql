@@ -39,19 +39,19 @@ begin
   end if;
   -- the invitation email gate: this file's version (put back from the archive below) or already the earlier one
   if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
-     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) not in ('7bb7a7f7e9a2262a75e0f43209b30f37', 'c39bee09345cefbc0b32271ac6d6720a') then
     raise exception 'ROLLBACK_DRIFT: public.zella_invite_email_gate(uuid,uuid) is not the version sql/zella_payment_stop_writes.sql made';
   end if;
   if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
-     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) = 'c39bee09345cefbc0b32271ac6d6720a'
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) = 'c39bee09345cefbc0b32271ac6d6720a'
      and not exists (select 1 from public.zella_function_archive where migration = 'zella_payment_stop_writes'
                       and signature = 'public.zella_invite_email_gate(uuid,uuid)' and definition_md5 = '7bb7a7f7e9a2262a75e0f43209b30f37') then
     raise exception 'ROLLBACK_DRIFT: the archived zella_invite_email_gate is missing';
   end if;
   if to_regprocedure('public.zella_invite_email_gate(uuid,uuid)') is not null
-     and md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) = 'c39bee09345cefbc0b32271ac6d6720a' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) = 'c39bee09345cefbc0b32271ac6d6720a' then
     execute (select definition from public.zella_function_archive where migration = 'zella_payment_stop_writes' and signature = 'public.zella_invite_email_gate(uuid,uuid)');
-    if md5(pg_get_functiondef('public.zella_invite_email_gate(uuid,uuid)'::regprocedure)) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then
+    if md5(pg_get_functiondef(to_regprocedure('public.zella_invite_email_gate(uuid,uuid)'))) <> '7bb7a7f7e9a2262a75e0f43209b30f37' then
       raise exception 'ROLLBACK_DRIFT: the archived zella_invite_email_gate did not come back exactly';
     end if;
   end if;
