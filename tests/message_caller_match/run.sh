@@ -36,7 +36,7 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
-[ "$after" = "81dee345217bc7bac33b58a3d676420f true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
+[ "$after" = "fa8c14221eccf54a589ad2b1e43dce8f true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner of zella_ai_voice unchanged ($before_acl)" || bad "grants changed: $(acl)"
 
@@ -86,4 +86,17 @@ wait $holder
 got=$(q "select count(*) || ':' || bool_and(summary = 'Eve: verified callback' and customer_id = '0a200000-0000-0000-0000-0000000000c1' and call_id is null)
   from public.callbacks where business_id = '0a200000-0000-0000-0000-0000000000a1'")
 [ "$got" = "2:true" ] && ok "a message racing a verified callback's writer never rewrites it" || bad "race: $got"
+# two unknown callers for one number nobody has, the later transaction writing its callback first (senior review on
+# #678): the earlier one's message waits for that callback and never rewrites it
+{ echo "begin; select now(); select pg_sleep(1);"
+  echo "select public.zella_ai_voice('race-call-1', '0a200000-0000-0000-0000-0000000000a1', 'message', '{\"message\": \"Second unknown\", \"name\": \"Some One\", \"phone\": \"+15555550482\"}');"
+  echo "commit;"; } | "${P[@]}" -d "$DB" -f - > /dev/null 2>&1 &
+early=$!
+sleep 0.3
+{ echo "begin;"; for rs in requested after_hours; do echo "select public.zella_create_callback('0a200000-0000-0000-0000-0000000000a1', '+15555550482', '$rs', 'normal', 'First unknown caller', null, null, null, null, 'ai', null);"; done
+  echo "select pg_sleep(2); commit;"; } | "${P[@]}" -d "$DB" -f - > /dev/null 2>&1
+wait $early
+got=$(q "select count(*) || ':' || bool_and(summary = 'First unknown caller' and customer_id is null and call_id is null)
+  from public.callbacks where business_id = '0a200000-0000-0000-0000-0000000000a1' and contact_number = '+15555550482'")
+[ "$got" = "2:true" ] && ok "an earlier-started unknown caller never rewrites a later unknown caller's callback" || bad "unknown race: $got"
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }

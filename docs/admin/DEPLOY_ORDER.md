@@ -890,8 +890,8 @@ own, with a backup before and proof after (`NN-4`, `DEC-1`):
    and `select md5(pg_get_functiondef('public.zella_resolve_duplicate(uuid,text)'::regprocedure));` must be
    `4fb68a46448421454f1c1b4482f3b4e1` (production).
    Any other value: stop and report (the file refuses anyway). If those two files are to be applied, apply them first.
-2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `81dee345217bc7bac33b58a3d676420f`,
-   `e16b7a7714a95763c82d28ccb1572ef2` or `55162c49f2f61b6c465de1adcbdb9054` respectively, and
+2. Apply `sql/zella_message_caller_match.sql`. Verify: the same query returns `fa8c14221eccf54a589ad2b1e43dce8f`,
+   `6a0e0618bb735d5b4645b212e7261f1f` or `b91f68de5f1669bb2678902c9db448a3` respectively, and
    `select md5(pg_get_functiondef('public.zella_message_customer(uuid,text,text,text)'::regprocedure));` returns
    `a5303149351791ef979a5895888dbe67`, and `zella_resolve_duplicate`'s returns `da85e9e8c0192121b255377403b98609`.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_message_caller_match_rollback.sql ...` (refuses if any
