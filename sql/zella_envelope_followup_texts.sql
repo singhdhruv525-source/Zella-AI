@@ -30,11 +30,16 @@
 --      it, so a real send is never lost (BIZ-5, NN-11).
 --   4. Trigger zella_followup_envelope_guard (BEFORE UPDATE OF status, only for a row that holds a claim hash):
 --        - a move to 'cancelled' is always allowed (an opt-out, an erasure or a booking change wins at once, NN-8, COM-6);
---        - a move after claim_expires_at is allowed (the 30 minute reapers zella_check_engine_health and
---          zella_recover_orphaned_work take an expired claim over);
+--        - a reaper's takeover is allowed, and nothing else: the claim is older than the reapers' own threshold
+--          (claimed_at more than 30 minutes ago, the test both zella_check_engine_health and zella_recover_orphaned_work
+--          use), attempts, call_id and provider_call_id are unchanged, and the move is either back to 'pending' with
+--          outcome and outcome_notes unchanged, or to 'failed' with outcome 'stuck' or 'failed' once the attempts are
+--          used up. claim_expires_at (15 minutes) alone never opens the row: between 15 and 30 minutes only the token
+--          or a cancellation moves it. A token-less write after 30 minutes can do only what the reaper itself would do;
 --        - both clear the hash, so the worker's later finish answers CLAIM_LOST;
---        - any other status change without the envelope raises CLAIM_TOKEN_REQUIRED (the old completions, a call path
---          used on a text task).
+--        - any other status change without the envelope raises CLAIM_TOKEN_REQUIRED (the old completions and skip, by
+--          ID alone, at any age of the claim; a call path such as zella_release_call used on a text task).
+--      A later change to either reaper must keep these moves, or the guard refuses that reaper's update.
 --      Tasks claimed without an envelope (follow-up emails and calls) hold no hash and are not affected. Deleting a row
 --      is not affected either (erasure, business purge).
 -- KNOWN GAPS (named, not fixed here):
@@ -42,6 +47,9 @@
 --     group REC, not merged). A follow-up adds the record call.
 --   - the reapers put an expired text task back to pending without asking the provider first (ARC-4 says reconcile
 --     before any retry); the message log's dedupe key 'task:' || id stops a second text for the same task.
+--   - a text task that holds no claim (still pending, or after a reaper's takeover) can still be finished by the old
+--     completions by ID alone: they stay granted for follow-up emails and calls until those queues move, and the
+--     contract step revokes them.
 -- DEPENDS ON: zella_claim_followup_texts(integer,text[]) returning a jsonb array of rows with "task_id";
 --   zella_complete_followup_task(uuid,text,text,text,uuid,integer) and zella_skip_followup_task(uuid,text) (the live
 --   versions, or sql/zella_contact_window.sql's); extension pgcrypto in schema extensions.
@@ -82,7 +90,7 @@ begin
       ('public.zella_claim_followup_texts_enveloped(integer,text[])', '3227385def10607255ccc8a2a83595fd'),
       ('public.zella_complete_followup_task(uuid,uuid,text,text,text,integer)', '2ca4ed3a95f8c300a05778e5a9fadfdd'),
       ('public.zella_skip_followup_task(uuid,uuid,text,text)', '61bca7c575f0d209e932fabb94d6f034'),
-      ('public.zella_followup_envelope_guard()', '0c2b5edf62d505a9c5db174cea4761d6')) v(sig, mine) loop
+      ('public.zella_followup_envelope_guard()', 'af71c3dacb436f9ee83a6de00b011678')) v(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % is not the version this file was written against', f.sig;
     end if;
@@ -161,8 +169,17 @@ end $function$;
 create or replace function public.zella_followup_envelope_guard()
 returns trigger language plpgsql set search_path = '' as $function$
 begin
-  if new.status = 'cancelled' or old.claim_expires_at is null or old.claim_expires_at <= now() then
-    new.claim_token_hash := null;   -- cancelled, or an expired claim taken over: the worker's later finish is CLAIM_LOST
+  if new.status = 'cancelled'
+     -- a reaper's takeover: only once the claim is past the reapers' own 30 minute threshold, and only their own moves,
+     -- so a write without the token can never do more than the reaper would do at that moment
+     or (old.claimed_at < now() - interval '30 minutes'
+         and new.attempts is not distinct from old.attempts
+         and new.call_id is not distinct from old.call_id
+         and new.provider_call_id is not distinct from old.provider_call_id
+         and ((new.status = 'pending' and new.outcome is not distinct from old.outcome
+               and new.outcome_notes is not distinct from old.outcome_notes)
+              or (new.status = 'failed' and new.outcome in ('stuck', 'failed') and old.attempts >= old.max_attempts))) then
+    new.claim_token_hash := null;   -- cancelled, or taken over by a reaper: the worker's later finish is CLAIM_LOST
     new.claim_expires_at := null;
     return new;
   end if;

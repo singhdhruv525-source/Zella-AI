@@ -113,8 +113,33 @@ reset role;
 do $$ begin
   assert pg_temp.zt4_refused('update public.followup_tasks set status = ''pending'' where id = ''7e000000-0000-4000-8000-0000000006ca''', 'CLAIM_TOKEN_REQUIRED%'), 'unexpired claim';
 end $$;
+-- an expired claim that no reaper has taken over yet (15 to 30 minutes after the claim): still finished only with the
+-- envelope. Only the reapers' own moves (back to pending with the result untouched, or failed as 'stuck') take it over.
+update public.followup_tasks set claimed_at = now() - interval '20 minutes', claim_expires_at = now() - interval '5 minutes' where id = '7e000000-0000-4000-8000-0000000006ca';
+set local role service_role;
+do $$ declare a uuid := '7e000000-0000-4000-8000-0000000006ca'; begin
+  assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L, %L)', a, 'sms_sent'), 'CLAIM_TOKEN_REQUIRED%'), 'old complete on an expired claim';
+  assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L, %L)', a, 'failed'), 'CLAIM_TOKEN_REQUIRED%'), 'old complete, failed, on an expired claim';
+  assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L::uuid, %L::text, %L::text, null::text, null::uuid, 5)', a, 'no_answer', 'id only'), 'CLAIM_TOKEN_REQUIRED%'), 'old retry on an expired claim';
+  assert pg_temp.zt4_refused(format('select public.zella_skip_followup_task(%L, %L)', a, 'x'), 'CLAIM_TOKEN_REQUIRED%'), 'old skip on an expired claim';
+  assert pg_temp.zt4_refused(format('select public.zella_release_call(%L, %L)', 'task', a), 'CLAIM_TOKEN_REQUIRED%'), 'call release on an expired text claim';
+  assert pg_temp.zt4_task(a) = 'in_progress/hash', 'expired claim untouched: ' || pg_temp.zt4_task(a);
+end $$;
+reset role;
+do $$ begin
+  assert pg_temp.zt4_refused('update public.followup_tasks set status = ''done'', outcome = ''sms_sent'' where id = ''7e000000-0000-4000-8000-0000000006ca''', 'CLAIM_TOKEN_REQUIRED%'), 'direct finish of an expired claim';
+  assert pg_temp.zt4_refused('update public.followup_tasks set status = ''failed'', outcome = ''failed'' where id = ''7e000000-0000-4000-8000-0000000006ca''', 'CLAIM_TOKEN_REQUIRED%'), 'direct fail of an expired claim';
+end $$;
 -- the reaper takes an expired claim over and the late worker's finish is CLAIM_LOST
 update public.followup_tasks set claimed_at = now() - interval '31 minutes', claim_expires_at = now() - interval '16 minutes' where id = '7e000000-0000-4000-8000-0000000006ca';
+-- past the reapers' threshold, a finish by ID alone is still refused: only a reaper's own move is allowed
+set local role service_role;
+do $$ declare a uuid := '7e000000-0000-4000-8000-0000000006ca'; begin
+  assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L, %L)', a, 'sms_sent'), 'CLAIM_TOKEN_REQUIRED%'), 'old complete after 30 minutes';
+  assert pg_temp.zt4_refused(format('select public.zella_skip_followup_task(%L, %L)', a, 'x'), 'CLAIM_TOKEN_REQUIRED%'), 'old skip after 30 minutes';
+  assert pg_temp.zt4_task(a) = 'in_progress/hash', 'still claimed: ' || pg_temp.zt4_task(a);
+end $$;
+reset role;
 select public.zella_recover_orphaned_work();
 do $$ declare a zt4_env; begin
   select * into a from zt4_env where biz = 'a';
@@ -170,6 +195,14 @@ values ('7e000000-0000-4000-8000-0000000006dc', '7e000000-0000-4000-8000-0000000
 select public.zella_check_engine_health();
 do $$ begin
   assert pg_temp.zt4_task('7e000000-0000-4000-8000-0000000006dc') = 'pending/nohash', 'engine health took the expired claim over: ' || pg_temp.zt4_task('7e000000-0000-4000-8000-0000000006dc');
+end $$;
+-- and its "attempts used up" move: failed, never a token-less done
+insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, max_attempts, status, attempts, claimed_at, claim_token_hash, claim_expires_at)
+values ('7e000000-0000-4000-8000-0000000006dd', '7e000000-0000-4000-8000-00000000000c', '7e000000-0000-4000-8000-0000000000cc', 'reply_help', 'sms', now(), 2,
+        'in_progress', 2, now() - interval '31 minutes', repeat('e', 64), now() - interval '16 minutes');
+select public.zella_check_engine_health();
+do $$ begin
+  assert pg_temp.zt4_task('7e000000-0000-4000-8000-0000000006dd') = 'failed/nohash', 'engine health ended the used-up claim: ' || pg_temp.zt4_task('7e000000-0000-4000-8000-0000000006dd');
 end $$;
 -- the other workers on the same table are not affected: an email task and a call task claimed the old way
 insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, max_attempts, status, attempts, claimed_at) values

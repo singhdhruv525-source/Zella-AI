@@ -19,7 +19,7 @@ begin
       ('public.zella_claim_followup_texts_enveloped(integer,text[])', '3227385def10607255ccc8a2a83595fd'),
       ('public.zella_complete_followup_task(uuid,uuid,text,text,text,integer)', '2ca4ed3a95f8c300a05778e5a9fadfdd'),
       ('public.zella_skip_followup_task(uuid,uuid,text,text)', '61bca7c575f0d209e932fabb94d6f034'),
-      ('public.zella_followup_envelope_guard()', '0c2b5edf62d505a9c5db174cea4761d6')) v(sig, mine) loop
+      ('public.zella_followup_envelope_guard()', 'af71c3dacb436f9ee83a6de00b011678')) v(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'ROLLBACK_DRIFT: % is not the version zella_envelope_followup_texts.sql made', f.sig;
     end if;

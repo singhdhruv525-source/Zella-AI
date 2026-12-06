@@ -583,13 +583,18 @@ dropped once every queue has moved. Queue status:
 A shared table moves one worker at a time: `followup_tasks` also feeds the follow-up emails and calls, so the old
 completions stay granted, and the trigger `zella_followup_envelope_guard` refuses a status change without the envelope
 only on a task that holds a claim hash. A move to `cancelled` is always allowed (an opt-out, an erasure or a booking
-change wins at once), and so is a move after `claim_expires_at` (the 30 minute reapers `zella_check_engine_health` and
-`zella_recover_orphaned_work` take an expired claim over); both clear the hash, so the late worker gets `CLAIM_LOST`.
+change wins at once). So is a reaper's takeover, and nothing else: only once the claim is past the reapers' own
+threshold (`claimed_at` more than 30 minutes ago, the test `zella_check_engine_health` and `zella_recover_orphaned_work`
+use), only their own moves (back to `pending` with the result fields unchanged, or `failed` once the attempts are used
+up). An expired `claim_expires_at` alone never lets a finish by ID through. Both clear the hash, so the late worker gets
+`CLAIM_LOST`.
 Deleting a row is never blocked.
 
 Known gaps: a `TENANT_MISMATCH` is raised but not yet written to the shared refusal log (group REC, not merged); a
 reminder left in `sending` by a worker that stopped is never returned to the queue or marked unknown (`ARC-4`, its own
-item).
+item); a follow-up text that holds no claim (still pending, or after a reaper's takeover) can still be finished by the old
+completions by ID alone, which stay granted for the follow-up emails and calls until those queues move (the contract
+step revokes them).
 
 These must never happen:
 - Business A's reminder using Business B's customer phone number;
