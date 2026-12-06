@@ -840,8 +840,9 @@ approvers change is applied (D-79). Approving never shows costs. Trials: any pla
 unless cancelled. Refunds: within 24 hours of payment for the plan fee, the setup fee and unused packs too if no work has
 started; usage is never refunded. Cost and profit are shown only to the two owners. **A failed plan payment**
 (owner, 4 Dec 2026, D-63 closed, `BIL-6` changed): everything stops immediately, the AI answering calls included, and
-resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside the export window. Still open for
-the build: what callers hear while stopped (D-76). **Decided later on 4 Dec
+resumed when the current period's invoice was paid (replaced 5 to 6 Dec 2026: it resumes by turning automatic payment back
+on, D-153, or through the Pay to resume checkout, D-217); data is never deleted for non-payment inside the export window.
+Callers reach the fallback number while stopped (D-76, decided 5 Dec 2026). **Decided later on 4 Dec
 2026:** plan prices keep the 12-month hold, then 30 days' notice; add-on prices change after 30 days' notice at any
 time, no hold; costs and profit are shown only to the two owners, never to delegated approvers; fair use over 3 times the
 plan minutes two months in a row means the owner reviews and talks to the business, nothing is cut off; the lowest
