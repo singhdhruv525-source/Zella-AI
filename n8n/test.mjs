@@ -236,7 +236,7 @@ test('task Telnyx 200 without an id is not trusted', () => assert.equal(tAfterSe
 const fuFile = JSON.parse(readFileSync(new URL('./workflows/zella-followup-texts.json', import.meta.url), 'utf8'));
 test('follow-up workflow claims text tasks only, for the listed kinds', () => {
   const n = fuFile.nodes.find((x) => x.name === 'Claim follow-ups');
-  assert.ok(n.parameters.url.endsWith('/rpc/zella_claim_followup_texts'));
+  assert.ok(n.parameters.url.endsWith('/rpc/zella_claim_followup_texts_enveloped'));
   for (const k of ['no_show_follow_up', 'post_appointment_follow_up', 'quote_follow_up', 'lead_reactivation', 'callback_sms', 'reply_confirmed', 'reply_reschedule', 'reply_help', 'reply_after_hours', 'waitlist_offer']) assert.ok(n.parameters.jsonBody.includes(k), k);
 });
 test('follow-up Telnyx box is reachable only after the live check and ships with no credential', () => {
@@ -2519,8 +2519,8 @@ for (const [file, claimName] of [['zella-sms-sender.json', 'Claim reminders'], [
     const c = w.nodes.find((x) => x.name === 'Check finish'); assert.equal(c.parameters.mode, 'runOnceForAllItems');
   });
 }
-test('follow-up texts keep their own finish (they move in their own step)', () => {
-  const f = wfJson('zella-followup-texts.json').nodes.find((x) => /^Finish/.test(x.name));
+test('follow-up emails keep their own finish (they move in their own step)', () => {
+  const f = wfJson('zella-followup-emails.json').nodes.find((x) => /^Finish/.test(x.name));
   assert.equal(f.parameters.jsonBody, '={{ JSON.stringify($json.finish.body) }}');
 });
 // The Check finish code is run as it is embedded in each generated workflow (not the source file), so a stale
@@ -2532,8 +2532,8 @@ const fcheck = (answers) => fcheckIn('zella-sms-sender.json', answers);
 const REFUSED_ALERT = (wf, codes, n, total) => ({ p_kind: 'workflow_failed', p_title: 'Automation finish refused: ' + wf, p_severity: 'urgent',
   p_detail: 'The database refused ' + n + ' of ' + total + ' finishes (' + codes + '). Nothing changed for those items. Check the work envelope.',
   p_dedupe_key: wf + '|finish refused', p_meta: { workflow: wf, refused: codes.split(', ') } });
-for (const [file, wf] of [['zella-sms-sender.json', 'Zella Voice - SMS Sender'], ['zella-email-sender.json', 'Zella Voice - Email Sender']]) {
-  test(file + ': the generated Check finish is the current source', () => assert.equal(checkNode(file).parameters.jsCode, loadCode('reminder-finish-check.js', { WORKFLOW: wf })));
+for (const [file, wf] of [['zella-sms-sender.json', 'Zella Voice - SMS Sender'], ['zella-email-sender.json', 'Zella Voice - Email Sender'], ['zella-followup-texts.json', 'Zella Voice - Follow-up Texts']]) {
+  test(file + ': the generated Check finish is the current source', () => assert.equal(checkNode(file).parameters.jsCode, loadCode('work-finish-check.js', { WORKFLOW: wf })));
   test(file + ': finish check counts each outcome, CLAIM_LOST included, in one run outcome', () => {
     const out = fcheckIn(file, [[200, 'sent'], [200, 'CLAIM_LOST'], [200, 'retry'], [200, 'skipped'], [200, 'failed'], [200, 'CLAIM_LOST']]);
     assert.equal(out.length, 1);
@@ -2566,6 +2566,35 @@ for (const [file, wf] of [['zella-sms-sender.json', 'Zella Voice - SMS Sender'],
   });
 }
 
+// ---------------- work envelope, follow-up texts (F-06 queue 2, sql/zella_envelope_followup_texts.sql)
+const TENV = { business_id: BIZ, work_item_id: T.task_id, kind: 'followup_text', subject_id: 'cust-1', idempotency_key: 'task:' + T.task_id,
+  claim_token: 'cd'.repeat(32), claim_expires_at: '2026-11-03T15:15:00Z' };
+const TFE = { ...T, envelope: TENV };
+const twant = { p_business_id: BIZ, p_claim_token: 'cd'.repeat(32) };
+test('follow-up text plans carry the envelope for the finish, on every path', () => {
+  assert.deepEqual(tplan(TFE).envelope, twant);
+  assert.deepEqual(tplan({ ...TFE, kind: 'weird_kind' }).envelope, twant);
+  assert.deepEqual(tplan({ ...TFE, channel: 'call' }).envelope, twant);
+  assert.deepEqual(tplan({ ...TFE, kind: 'callback_sms', callback_reason: 'requested' }).envelope, twant);
+});
+test('the follow-up claim token never goes into the prepare request', () => assert.equal(JSON.stringify(tplan(TFE).prepare).includes(TENV.claim_token), false));
+test('a follow-up row without an envelope gets an empty one, so the database refuses its finish', () => assert.deepEqual(tplan(T).envelope, {}));
+{
+  const w = wfJson('zella-followup-texts.json');
+  test('follow-up texts: claims with the enveloped claim', () => assert.ok(w.nodes.find((x) => x.name === 'Claim follow-ups').parameters.url.endsWith('/rpc/zella_claim_followup_texts_enveloped')));
+  test('follow-up texts: every finish adds the Plan envelope to its body', () => {
+    assert.equal(w.nodes.find((x) => x.name === 'Finish follow-up').parameters.jsonBody, "={{ JSON.stringify(Object.assign({}, $json.finish.body, [\"zella_complete_followup_task\",\"zella_skip_followup_task\"].includes($json.finish.rpc) ? $('Plan').item.json.envelope : {})) }}");
+    assert.equal(w.settings.saveDataErrorExecution, 'none'); assert.equal(w.settings.saveManualExecutions, false);
+  });
+  test('follow-up texts: the finish answers are checked last', () => {
+    assert.deepEqual(w.connections['Finish follow-up'].main, [[{ node: 'Check finish', type: 'main', index: 0 }]]);
+    assert.equal(w.nodes.find((x) => x.name === 'Check finish').parameters.mode, 'runOnceForAllItems');
+  });
+}
+test('finish check, follow-up texts: counts their own answers and alerts under their own workflow', () => {
+  assert.deepEqual(fcheckIn('zella-followup-texts.json', [[200, 'retry_scheduled'], [200, 'done'], [200, 'CLAIM_LOST']])[0].json.counts, { retry_scheduled: 1, done: 1, claim_lost: 1 });
+  assert.equal(fcheckIn('zella-followup-texts.json', [[400, { message: 'TENANT_MISMATCH: x' }]])[0].json.alert.p_title, 'Automation finish refused: Zella Voice - Follow-up Texts');
+});
 // ---------------- work envelope review fixes (#713, CodeAnt on 2748273e)
 // Runs the Finish reminder body expression the way n8n does, with the finish item and the Plan item it pairs with.
 const finishBody = (w, finish, envelope) => {
