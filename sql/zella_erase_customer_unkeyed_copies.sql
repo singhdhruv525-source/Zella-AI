@@ -23,8 +23,8 @@
 --   keeping only ids whose value is a UUID and times whose value is an ISO date and time; every other value (text,
 --   number, true/false, statuses and kinds included: a JSON payload doesn't guarantee what they hold) becomes
 --   '[removed]', including a sender's or recipient's id.
--- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version aaf1742af60473a1890c423ce71e1cb8
--- (-> 8e40f6ad219c38b95b8e9fe1f0adb072) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
+-- VERSION GUARD (DB-3): zella_erase_customer_records must be follow up 2's version 3e222e558324d337909cfc60a65c0e00
+-- (-> 2d94a55cb36964344741e526a57e4ef5) or this file's; zella_erase_redact_json absent or this file's (4f3a2a6a6824a274e05facbd9ca11ed0).
 -- Otherwise VERSION_MISMATCH and nothing changes.
 -- ORDER: right after sql/zella_erase_customer_export_copies.sql. Runs at read committed only, after the schema change
 -- lock. SAFE TO RUN TWICE (DB-2).
@@ -83,12 +83,12 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072')) k where k.value = v)) then
+  if not (jsonb_build_object('3e222e558324d337909cfc60a65c0e00', '2d94a55cb36964344741e526a57e4ef5') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('3e222e558324d337909cfc60a65c0e00', '2d94a55cb36964344741e526a57e4ef5')) k where k.value = v)) then
     raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v then
+  if jsonb_build_object('3e222e558324d337909cfc60a65c0e00', '2d94a55cb36964344741e526a57e4ef5') ? v then
     if (length(d) - length(replace(d, $o$  -- the customer's own rows
 $o$, ''))) / length($o$  -- the customer's own rows
 $o$) <> 1 then raise exception 'VERSION_MISMATCH: public.zella_erase_customer_records(uuid,uuid) block not found once'; end if;
@@ -158,9 +158,9 @@ $o$, $n$  -- copies in tables with no customer key (D-139 follow up 3), done fir
 
   -- the customer's own rows
 $n$);
-    if md5(d) <> jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('3e222e558324d337909cfc60a65c0e00', '2d94a55cb36964344741e526a57e4ef5') ->> v then raise exception 'VERSION_MISMATCH: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('aaf1742af60473a1890c423ce71e1cb8', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('3e222e558324d337909cfc60a65c0e00', '2d94a55cb36964344741e526a57e4ef5') ->> v then raise exception 'VERSION_MISMATCH: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 commit;
