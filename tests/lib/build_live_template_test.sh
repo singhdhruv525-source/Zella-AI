@@ -136,6 +136,12 @@ out3=$(zella_template_owner_record "${H[@]}" $THEIRS unowned 2>&1); rc3=$?
   && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$THEIRS'")" = "true$inputs" ] \
   && echo "PASS zella_drop_own_template: a template with no owner is never dropped, and 'unowned' is never a run id (to drop or to record)" \
   || { echo "FAIL an unowned template was dropped, or 'unowned' accepted (exit $rc/$rc2/$rc3: $out $out2 $out3)"; fails=$((fails + 1)); }
+# a run id is compared as text: a "." in it matches only a "." (as a pattern it would match the "x" of another run's id)
+zella_template_owner_record "${H[@]}" $THEIRS "zbltestx$RUN"
+out=$(ZPG_TEMPLATE=$THEIRS ZPG_RUN_ID="zbltest.$RUN" zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$THEIRS'")" = t ] \
+  && echo "PASS zella_drop_own_template: a run id is compared as text (zbltest.<id> is not zbltestx<id>)" \
+  || { echo "FAIL a run id matched as a pattern (exit $rc: $out)"; fails=$((fails + 1)); }
 zella_template_owner_record "${H[@]}" $THEIRS "zbltest-other-$RUN"
 # ownership lives in the template's own comment; nothing is kept in a shared table (senior review on #288)
 [ "$("${P[@]}" -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$THEIRS'")" = "$inputs owner=zbltest-other-$RUN oid=$("${P[@]}" -c "select oid from pg_database where datname = '$THEIRS'")" ] \

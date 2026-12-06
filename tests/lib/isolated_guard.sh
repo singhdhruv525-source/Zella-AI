@@ -81,7 +81,8 @@ zella_drop_own_template() { # host port name
   zella_run_id_ok "${ZPG_RUN_ID:-}" || { echo "REFUSED: '$db' is not recorded as this run's template (ZPG_RUN_ID=${ZPG_RUN_ID:-unset} is not a run id)" >&2; return 1; }
   row=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid || '|' || coalesce(shobj_description(oid, 'pg_database'), '') from pg_database where datname = '$db'") || row=""
   cur=${row%%|*}; com=${row#*|}
-  if ! [[ "$cur" =~ ^[0-9]+$ ]] || ! [[ "$com" =~ ^[0-9a-f]{12}\ owner=${ZPG_RUN_ID}\ oid=${cur}$ ]]; then
+  # compared as text, never as a pattern: a run id's "." matches only "." (senior review on #288)
+  if ! [[ "$cur" =~ ^[0-9]+$ ]] || ! [[ "${com%% *}" =~ ^[0-9a-f]{12}$ ]] || [ "${com#* }" != "owner=${ZPG_RUN_ID} oid=${cur}" ]; then
     echo "REFUSED: '$db' is not recorded as this run's template (built by this run, ZPG_RUN_ID=${ZPG_RUN_ID:-unset}, the same database); a run drops only its own" >&2; return 1
   fi
   mkdir -p "$locks" || return 1
