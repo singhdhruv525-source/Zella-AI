@@ -112,6 +112,19 @@ sleep 0.7
 [ "$(setfb "$GA" '"+15125550886"')" = FALLBACK_NUMBER_REQUIRED ] && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a fallback set to a number being registered meanwhile waits for it and is refused" || bad "race number: $(fb "$GA")"
 wait $bgp
 
+# going live while another session registers the business's fallback number as a Zella Voice number: the go live waits
+# on that number's lock and is refused (CodeAnt P1 on #681, 6 Dec 2026)
+N3=$(q "insert into public.businesses (name, onboarding_status) values ('Setup Race Two', 'started') returning id" | head -1)
+agent "$N3" true '{"fallback_number": "+15125550985"}' > /dev/null
+"${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$B', '+15125550985', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 & bgp=$!
+sleep 0.7
+[ "$(live "$N3")" = FALLBACK_NUMBER_REQUIRED ] && ok "going live while its fallback number is being registered as a Zella Voice number waits and is refused" || bad "race live number: $(q "select onboarding_status from public.businesses where id = '$N3'")"
+wait $bgp
+# the default receptionist's settings can't be moved to another receptionist (CodeAnt P1 on #681, 6 Dec 2026)
+GY=$(q "insert into public.ai_agents (business_id, name, is_default, agent_type) values ('$A', 'Spare', false, 'receptionist') returning id" | head -1)
+[ "$(q "update public.ai_agent_configs set agent_id = '$GY' where agent_id = '$GA'" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1)" = FALLBACK_NUMBER_REQUIRED ] \
+  && [ "$(fb "$GA")" = "+1 512 555 0888" ] && ok "a live default receptionist's settings can't be moved to another receptionist" || bad "config moved: $(fb "$GA")"
+q "delete from public.ai_agents where id = '$GY'" > /dev/null
 [ "$(setfb "$GX" null)" = "" ] && ok "a non-default receptionist isn't checked" || bad "non default"
 # which receptionist is the default (review of #681): the end of the change must still have a valid number
 qe() { q "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | grep -v '^DETAIL' | head -1; }
