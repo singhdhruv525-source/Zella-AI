@@ -535,7 +535,7 @@ field never chooses the business. At most it is a lookup key, checked against th
 ```mermaid
 flowchart TD
   WH["Inbound webhook<br/>SMS, email, leads, payments, call events"] --> SIG{"Signature over raw bytes,<br/>timestamp and replay check pass?"}
-  SIG -- no --> REF
+  SIG -- no --> SREF["Refuse the request, no business known<br/>count it in the security log, keep no payload"]
   SIG -- yes --> MAP{"Verified provider mapping<br/>number, assistant, address, account<br/>names exactly one business?"}
   MAP -- "none or several" --> QUA["Quarantine the event<br/>quarantined_events + alert"]
   MAP -- yes --> BIND
@@ -550,17 +550,21 @@ flowchart TD
   CALL -- yes --> BIND
   BIND["Trusted business binding<br/>stored record, never the payload"] --> REC{"Every record read or changed<br/>belongs to the bound business?"}
   REC -- no --> REF
-  REC -- yes --> DSP{"Dispatch boundary: business active,<br/>destination, sender and consent<br/>re-checked in one transaction?"}
+  REC -- yes --> DSP{"Dispatch boundary: business active,<br/>and the checks for this action type,<br/>re-checked in one transaction?"}
   DSP -- no --> REF
   DSP -- yes --> LIVE{"Live switch on?"}
   LIVE -- no --> DRY["Record a dry run"]
   LIVE -- yes --> ACT["External action<br/>call, text, email, provider call"]
   REF["Refuse with a stable reason code"] --> LOG["Record the reason<br/>on the work item, event or audit row"]
   LOG --> ALR["Platform alert<br/>grouped, no personal data"]
-  ALR --> DL["Dead letter the work item<br/>never retried for another business"]
+  ALR --> OUT{"What was refused?"}
+  OUT -- "queued work item" --> DL["Dead letter the work item<br/>never retried for another business"]
+  OUT -- "inbound event" --> QUA
+  OUT -- "voice tool call" --> TSF["Tool answers with a safe failure<br/>the AI offers a message or callback"]
 ```
 
-Every background run carries a **work envelope** that the database issued and re-verifies:
+Every **queued worker run** (a work item a worker claimed) carries a **work envelope** that the database issued and
+re-verifies:
 
 | Field | Purpose |
 |---|---|
@@ -572,6 +576,14 @@ Every background run carries a **work envelope** that the database issued and re
 | `idempotency_key` | duplicate protection |
 | `business_timezone` | timing |
 | `claim_token` | proves the worker holds this claim |
+
+Paths that are not claimed from a queue carry no envelope. Their verified context is:
+
+| Path | Verified context | Where the run is recorded |
+|---|---|---|
+| Inbound webhook | the provider signature, then the verified provider mapping that names one business (REQ-AUT-ISO-06) | the stored provider event, with its `business_id` and provider event ID, deduplicated (`VEN-3`); an unmapped or ambiguous event in `quarantined_events` |
+| Voice tool call | the call's business, bound from the verified assistant or called number (REQ-VOX-ISO-01) | one `call_tool_calls` row per tool call, with `business_id`, call and idempotency key (`AI-13`) |
+| Database trigger or scheduler job | the stored row that changed or is due (REQ-AUT-ISO-05) | the work item it makes, which then carries an envelope when a worker claims it |
 
 One worker run, from claim to report:
 
@@ -638,15 +650,23 @@ sequenceDiagram
   record's `business_id` is the bound business: every lookup filters by it, and no server function acts on "any ID".
   Composite foreign keys with `business_id` are the backstop (REQ-DB-ISO-03, REQ-DB-ISO-10). This covers n8n steps,
   scheduled jobs, triggers, webhook handlers and voice tool calls (REQ-VOX-ISO-01, REQ-VOX-ISO-03).
-- **REQ-AUT-ISO-08** **Dispatch boundary.** Every external action (call, text, email, and any provider call such as a
-  calendar write, an assistant update or a payment request) is checked again immediately before it is handed to the
-  provider, in the same transaction that marks it `sending`: the business is active, and the destination, sender and
-  consent all belong to the bound business (rulebook Part 12, REQ-COM-ISO-02, REQ-COM-ISO-06). The worker sends
-  only what the database returned (REQ-AUT-ISO-02).
-- **REQ-AUT-ISO-09** **Reject, record, alert, dead-letter.** A mismatched or unverifiable business is refused with a
+- **REQ-AUT-ISO-08** **Dispatch boundary.** Every external action is checked again immediately before it is handed to
+  the provider, in the same transaction that marks it `sending`. Common to every action: the business is active and
+  everything the action touches belongs to the bound business. Then the checks for its type:
+  - a call, text or email: the destination, sender and consent belong to the bound business, and opt-out and
+    cancellation are re-checked (rulebook Part 12, REQ-COM-ISO-02, REQ-COM-ISO-06);
+  - a calendar write: the calendar connection and the booking belong to the bound business;
+  - an assistant update: the assistant is the bound business's own (REQ-VOX-ISO-02);
+  - a payment request: the customer record and the payment account belong to the bound business.
+
+  The worker sends only what the database returned (REQ-AUT-ISO-02).
+- **REQ-AUT-ISO-09** **Reject, record, alert, end safely.** A mismatched or unverifiable business is refused with a
   stable reason code (for example `business_mismatch` or `unknown_business`, `DB-12`), the reason is recorded on the
   work item, event or audit row, a grouped platform alert is raised without personal data (`OBS-2`, `PRV-7`), and the
-  work item goes to dead letter (an inbound event to quarantine). It is never retried against another business, never
+  outcome depends on what was refused: a queued work item goes to dead letter, an inbound event to quarantine, and a
+  voice tool call gets a safe failure answer (the AI offers a message or callback, `REL-3`) with its refusal on the
+  `call_tool_calls` row. A webhook whose signature fails names no business, so it is refused and counted in the
+  security log without keeping its payload. It is never retried against another business, never
   given a default business, and never guessed (`AUT-4`, `AUT-5`).
 - **REQ-AUT-ISO-10** **Every background path, now and later.** These rules apply to n8n workflows, database scheduler
   jobs, database triggers, edge functions that take webhooks, voice tool calls, and any background task added later.
@@ -700,7 +720,8 @@ These must never happen:
 
 **How this is tested.** The §6.12 three-business suite (`TEN-15`) covers every background path, in CI and staging,
 with stubbed providers only (`QA-1`): A's event, envelope or work item that names B's customer, record, destination or
-sender is refused with its reason recorded, alerted and dead-lettered, and nothing is sent; a webhook for an unmapped
+sender is refused with its reason recorded and alerted, the work item is dead-lettered (a voice tool call answers
+with a safe failure), and nothing is sent; a webhook for an unmapped
 number, or a number two businesses claim, is quarantined; a forged business ID in a payload or job argument changes
 nothing.
 
@@ -767,7 +788,7 @@ Three isolated test businesses (A, B, C), each with an owner, admin, manager, st
 | A and B edit their own templates | both allowed, independent |
 | A and B run separate reminders at the same time | both allowed, correct destinations |
 | Duplicate webhooks | one effect |
-| A's scheduled job, webhook, trigger or worker run reads, changes or sends to B's record (§6.9) | rejected, reason recorded, alerted, dead-lettered or quarantined; nothing sent |
+| A's scheduled job, webhook, trigger or worker run reads, changes or sends to B's record (§6.9) | rejected, reason recorded, alerted; a work item dead-lettered, an inbound event quarantined, a voice tool call answered with a safe failure; nothing sent |
 | Forged tenant ID in a webhook or request body | rejected |
 | Removed staff member's next request | rejected |
 | Suspended business: queued work | skipped with reason |
@@ -805,7 +826,7 @@ every finding (1 Sev1, 8 Sev2, 14 Sev3), a diagram of each scenario as built, th
 | Business bound from verified provider mapping; tools authorized against it; "switch business" has no effect | voice runtime tests |
 | Unmapped or ambiguous provider events quarantined | webhook tests |
 | Opt-outs and consent per business | messaging tests |
-| Every background path (n8n, scheduler jobs, triggers, webhooks, voice tools) binds its business from a stored record or verified mapping, checks every record and the dispatch boundary against it, and refuses, records, alerts and dead-letters a mismatch (§6.9; audit in progress) | worker, scheduler and webhook tests |
+| Every background path (n8n, scheduler jobs, triggers, webhooks, voice tools) binds its business from a stored record or verified mapping, checks every record and the dispatch boundary against it, and refuses, records and alerts a mismatch, then dead-letters the work item, quarantines the event or gives the tool call a safe failure (§6.9; audit in progress) | worker, scheduler and webhook tests |
 | Privileged operations audited | audit tests |
 | §6.12 three-business suite passes in CI and staging | CI + staging |
 
@@ -3762,7 +3783,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
-| Background isolation (5 Dec, D-109) | Every automation, workflow, scheduled job, webhook and background task binds its business from the trusted stored record or verified provider mapping, never the payload; every record it reads or changes, and every call, text, email or provider call, belongs to that business; a mismatch or an unverifiable business is refused, recorded with a reason, alerted and dead-lettered or quarantined, never guessed. Existing paths are being audited (isolation audit); gaps are listed there | §6.9 (REQ-AUT-ISO-05 to 10), `TEN-3`, `TEN-4`, `TEN-11` to `TEN-13` |
+| Background isolation (5 Dec, D-109) | Every automation, workflow, scheduled job, webhook and background task binds its business from the trusted stored record or verified provider mapping, never the payload; every record it reads or changes, and every call, text, email or provider call, belongs to that business; a mismatch or an unverifiable business is refused, recorded with a reason, alerted, then dead-lettered (a work item), quarantined (an inbound event) or answered with a safe failure (a voice tool call), never guessed. Existing paths are being audited (isolation audit); gaps are listed there | §6.9 (REQ-AUT-ISO-05 to 10), `TEN-3`, `TEN-4`, `TEN-11` to `TEN-13` |
 | Invitation emails until launch (D-145, D-146, 5 Dec 2026) | While `auth_invite_emails_live` is off, business invitations (owner and staff) are saved, never marked sent, with a dry run recorded and "Saved, not emailed" on screen; Finish setup still finishes and switches the business on; the owner turns the switch on once at launch. Zella Voice's own admin invitations always send | `NN-3`, `ARC-8`, `UX-2`, R6 |
 | Legal hold and Vapi deletions (D-111, 5 Dec 2026) | The owner accepts the small window between the worker's go and its request to Vapi: a deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release | REQ-PRV-01, `sql/zella_legal_hold_deletions.sql` |
 | Stuck call deletions (D-118, 5 Dec 2026) | Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18) | REQ-PRV-01 |
