@@ -203,6 +203,14 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 14: ERROR:  division by 
   ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
 else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
 cleaned "partial commit"
+# what a failed file left is found in every column (CodeAnt P2 on #284): the idempotency comparisons leave out columns
+# whose default is a clock, but the residue check doesn't, so a failed file whose only change is an updated_at is caught
+rehearse stamp_residue
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_touch: the failed apply left changes behind" && has "public.zrrfx_stamp" \
+   && has "PASS zrrfx_stamp: rollback exact"; then
+  ok "residue in a clock column: a failed file that changed only updated_at is reported as leaving changes behind"
+else bad "residue in a clock column: not reported (exit $CODE)"; show stamp_residue; fi
+cleaned "residue in a clock column"
 
 # 20. CodeAnt P1 on #284: a security suite refused part way (here after one PASS and one FAIL) gave an incomplete result:
 # a failure of the rehearsal, never a list of failures that would read as already failing on production
