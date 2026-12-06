@@ -163,6 +163,27 @@ wait "$HOLDER"
 [[ "$RACE" == *TEAM_LIMIT_REACHED* ]] && [ "$(st "$SEXP")/$(q "select count(*) from public.business_invitations where business_id = '$S' and email = 'race.app@staffmanage.test'")" = "pending/0" ] \
   && ok "a business app invitation racing Send again for the last seat waits and is refused: the plan's seats hold" || bad "seat race: $RACE / $(st "$SEXP")"
 
+# the payment stop switch turned on, and the business stopped, by a transaction holding the switch's own lock (as the
+# switch change takes it): a check made meanwhile must wait for it and see the stop (CodeAnt P1 on #705)
+stop_race() {   # business, then the call to make while it is held
+  local prior; prior=$(q "select status from public.subscriptions where business_id = '$1'")
+  # the business is behind on payment already (a dry run while the switch is off); only the switch changes under its lock
+  q "do \$\$ begin if exists (select 1 from public.subscriptions where business_id = '$1') then update public.subscriptions set status = 'past_due' where business_id = '$1';
+       else insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$1', 'past_due', now() - interval '1 day', now() + interval '29 days'); end if; end \$\$" > /dev/null
+  "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0))" \
+    -c "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" \
+    -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+  local holder=$!; sleep 1
+  RACE=$(eval "$2")
+  wait "$holder"
+  q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'" > /dev/null
+  if [ -z "$prior" ]; then q "delete from public.subscriptions where business_id = '$1'" > /dev/null
+  else q "update public.subscriptions set status = '$prior' where business_id = '$1'" > /dev/null; fi
+}
+SRI=$(mk "$A" race.stop@staffmanage.test expired staff)
+stop_race "$A" "srv \"select public.zella_admin_staff_invite_resend('${U}3', '$A', '$SRI', '$REASON')\""
+[ "$RACE/$(st "$SRI")" = "PAUSED_FOR_PAYMENT/expired" ] && ok "Send again with the payment stop switched on meanwhile waits and reopens nothing" || bad "resend stop race: $RACE / $(st "$SRI")"
+
 LOI=$(mk "$A" lockorder@staffmanage.test failed staff)
 BIZ=$A; WHAT="Send again"; CALL="select public.zella_admin_staff_invite_resend('${U}3', '$A', '$LOI', '$REASON')"
 # lock order (CodeAnt on #705): the business app counts the shared invitation counters first and then the seat check

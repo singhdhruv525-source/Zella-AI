@@ -59,10 +59,10 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "a27b8320895b586b4f9cfbfa8d921869",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "aee368d1cb2490e4c0f07df5448f4cf7",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
-    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "c8da85dd4dad2d3e89c0dbfca3dbfc60"
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "4a6323448474240c579847dab8950e14"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -263,6 +263,10 @@ begin
   end if;
   -- D-150 once more under the lock: a stop that began while this waited is honored, and nothing is saved or counted
   -- (the whole call is undone). Read only here; the first check recorded it (CodeAnt on #705)
+  -- the payment stop switch's own lock, shared, as #676's write guard and the invitation email gate take it, held to
+  -- commit: a switch change waits for this check, and this read sees one that committed first (CodeAnt P1 on #705).
+  -- Last in the lock order: the invitation, the emails switch, the counters, the business row, then this
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
   v_stop := public.zella_payment_stop(p_business);
   if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
   if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
@@ -363,6 +367,10 @@ begin
     for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
       if not public.zella_rate_limit(l ->> 0, (l ->> 1)::integer, (l ->> 2)::integer) then raise exception 'TOO_MANY_EMAILS'; end if;
     end loop;
+    -- the payment stop switch's own lock, shared, as #676's write guard and the invitation email gate take it, held to
+    -- commit: a switch change waits for this check, and this read sees one that committed first (CodeAnt P1 on #705).
+    -- Last in the lock order: the invitation, the emails switch, the counters (this step holds no business row), then this
+    perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
     v_stop := public.zella_payment_stop(i.business_id);
     if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
     if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
@@ -405,11 +413,11 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'a27b8320895b586b4f9cfbfa8d921869'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'aee368d1cb2490e4c0f07df5448f4cf7'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> 'c8da85dd4dad2d3e89c0dbfca3dbfc60' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> '4a6323448474240c579847dab8950e14' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

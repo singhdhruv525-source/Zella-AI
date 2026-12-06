@@ -14,7 +14,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "21ebb1c0d7c07d66e5841eeadc732096",
+    "public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)": "ac37b459ee6e86f59c33874e36c3c6c4",
     "public.zella_admin_staff_invite_cancel(uuid,uuid,uuid,text)": "74c1f73941762aeaa85ab2c3d7906e4e"
   }';
 begin

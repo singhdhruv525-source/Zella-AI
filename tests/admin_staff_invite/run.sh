@@ -270,6 +270,27 @@ EXP=$(q "insert into public.business_invitations (business_id, email, owner_name
 q "insert into public.business_members (business_id, user_id, role, status) values ('$A','$NEWU','staff','active'); update public.business_invitations set expires_at = now() + interval '1 day' where id = '$EXP'" > /dev/null
 [ "$(fin "${U}3" "$EXP" "$NEWU")" = ALREADY_MEMBER ] && ok "finalizer: someone already a member is ALREADY_MEMBER" || bad "fin member already"
 
+# the payment stop switch turned on, and the business stopped, by a transaction holding the switch's own lock (as the
+# switch change takes it): a check made meanwhile must wait for it and see the stop (CodeAnt P1 on #705)
+stop_race() {   # business, then the call to make while it is held
+  local prior; prior=$(q "select status from public.subscriptions where business_id = '$1'")
+  # the business is behind on payment already (a dry run while the switch is off); only the switch changes under its lock
+  q "do \$\$ begin if exists (select 1 from public.subscriptions where business_id = '$1') then update public.subscriptions set status = 'past_due' where business_id = '$1';
+       else insert into public.subscriptions (business_id, status, current_period_start, current_period_end) values ('$1', 'past_due', now() - interval '1 day', now() + interval '29 days'); end if; end \$\$" > /dev/null
+  "${P[@]}" -c "begin" -c "select pg_advisory_xact_lock(hashtextextended('zella_live_switch:payment_stop_live:', 0))" \
+    -c "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" \
+    -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+  local holder=$!; sleep 1
+  RACE=$(eval "$2")
+  wait "$holder"
+  q "update public.platform_settings set value = 'false'::jsonb where key = 'payment_stop_live'" > /dev/null
+  if [ -z "$prior" ]; then q "delete from public.subscriptions where business_id = '$1'" > /dev/null
+  else q "update public.subscriptions set status = '$prior' where business_id = '$1'" > /dev/null; fi
+}
+stop_race "$A" 'invite "${U}3" "$A" race.stop@staffinvite.test staff'
+[ "$RACE/$(q "select count(*) from public.business_invitations where lower(email) = 'race.stop@staffinvite.test'")" = "PAUSED_FOR_PAYMENT/0" ] \
+  && ok "the payment stop switched on while an admin invitation is checked: it waits, then nothing is saved" || bad "invite stop race: $RACE"
+
 # the admin first send's server step (CodeAnt on #705): its email limits counted all or nothing, with the switch and the
 # payment stop read again inside it, under the business app's lock order (the invitation, the switch, the counters)
 q "insert into public.platform_settings (key, value) values ('auth_invite_emails_live', 'true'::jsonb) on conflict (key) do update set value = 'true'::jsonb" > /dev/null
@@ -277,6 +298,8 @@ STI=$(invite "${U}3" "$A" step.one@staffinvite.test staff "$REASON" id)
 sstep() { srv "select public.zella_admin_staff_invite_send_step('$1', '$2', '$3'::jsonb)"; }
 hits() { q "select coalesce(sum(hits), 0) from public.rate_limits where key = '$1'"; }
 [ "$(sstep "${U}3" "$STI" '[["zt:a:60", 5, 60], ["zt:b:60", 5, 60]]')/$(hits zt:a:60)/$(hits zt:b:60)" = "ok/1/1" ] && ok "send step: ok, every email limit counted" || bad "send step ok: $(sstep "${U}3" "$STI" '[]')"
+stop_race "$A" 'sstep "${U}3" "$STI" "[[\"zt:r:60\", 5, 60]]"'
+[ "$RACE/$(hits zt:r:60)" = "PAUSED_FOR_PAYMENT/0" ] && ok "send step: the payment stop switched on meanwhile waits and is refused, nothing counted" || bad "send step stop race: $RACE"
 q "select public.zella_rate_limit('zt:d:60', 1, 60)" > /dev/null
 [ "$(sstep "${U}3" "$STI" '[["zt:c:60", 5, 60], ["zt:d:60", 1, 60]]')/$(hits zt:c:60)" = "TOO_MANY_EMAILS/0" ] \
   && ok "send step: a later limit reached refuses and the earlier one isn't counted either (all or nothing)" || bad "send step atomic: $(hits zt:c:60)"
