@@ -12,7 +12,10 @@
 -- priority becomes the higher of the two (so urgent once the transfer failed, AI-20), its summary, reason, number and
 -- call stay (an "EMERGENCY - " callback keeps its words and urgency, #235), the new reason's words are added to its note
 -- once ("Also: ..."; a different number the caller gave is added too), and staff are notified as for any callback.
--- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. The lock makes
+-- Otherwise nothing changes. A different call, even from the same caller, is never merged this way. Production's own
+-- rule is unchanged: one open callback per number and reason (the partial unique index on business, the number's
+-- digits and reason; docs/VOICE_RELIABILITY.md), so a second call from the same number with the same reason still
+-- joins that number's open callback, and the number is called back once (COM-4). The lock makes
 -- the two writers of one call wait for each other, in either order, so the second always sees the first (DB-8: a lock,
 -- never a bare check then insert). No row is deleted or rewritten in bulk; existing duplicate rows stay as they are.
 -- VERSION GUARD (DB-3): zella_create_callback must be #235's version (sql/zella_tool_policy_shared.sql: on production's
