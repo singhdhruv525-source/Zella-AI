@@ -78,6 +78,18 @@ out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(
   && ok "without an owner's approval the rollback refuses (ROLLBACK_NOT_APPROVED) and changes nothing" || bad "rollback without approval: $(state) $(echo "$out" | grep -m1 ERROR)"
 [ "$(srv "select public.zella_rollback_approve('${U}3', 'zella_platform_approvers', 'Test rollback')")" = OWNER_REQUIRED ] \
   && ok "an admin who isn't an owner can't approve this rollback (OWNER_REQUIRED)" || bad "non-owner approval"
+# any work left to undo needs the approval, not just one function: with zella_platform_approver_kind gone, the six
+# replaced functions and the rest are still there, so the rollback still refuses without an approval (CodeAnt, PR #491)
+q "drop function public.zella_platform_approver_kind(uuid)" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(state)" = "7/true/6" ] \
+  && ok "a partial install (one function gone) still needs an owner's approval (ROLLBACK_NOT_APPROVED), nothing changes" || bad "partial install without approval: $(state) $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -f "$F" > /dev/null 2>&1; [ "$(state)" = "8/true/6" ] || bad "re-apply after the partial install case: $(state)"
+# a replaced approval check (same name, does nothing) never lets the rollback run
+saved=$(q "select pg_get_functiondef('public.zella_rollback_approval_use(text)'::regprocedure)")
+q "create or replace function public.zella_rollback_approval_use(p_migration text) returns uuid language sql as \$\$ select null::uuid \$\$" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "8/true/6" ] \
+  && ok "a replaced approval check stops the rollback (ROLLBACK_DRIFT), nothing changes" || bad "replaced approval check: $(state) $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -c "$saved" > /dev/null
 approve
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the six functions exactly and keeps the tables" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
