@@ -3,8 +3,10 @@
 -- zella_form_lead_review and zella_form_consent_confirm_trg are dropped. Leads, duplicate reviews, tasks and consents
 -- made meanwhile stay: they are the business's records (a lead's pending form consent stays as evidence on it).
 -- After it, a form with a phone or email on file writes onto that customer again (the gap that file closed).
--- Refuses (ROLLBACK_DRIFT) if a function or the trigger is neither that file's version nor one it found, or an archived
--- copy isn't what that file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
+-- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
+-- (applied) or exactly what it found (already rolled back): the two capture functions and their archived originals,
+-- the two new functions (definition, and no grant beyond their owner) and the trigger (definition, enabled). A missing,
+-- drifted or mixed state is drift. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
 -- run twice. Run with sql/rollback/run.sh, with the owner's approval.
 begin;
 do $$ begin
@@ -15,41 +17,61 @@ end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
 do $$
-declare r record; cur text; a record;
+declare
+  trg constant text := 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()';
+  fns constant jsonb := jsonb_build_array(
+    jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '753d43344da217e0002518fc2746604d'),
+    jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'e617c7fe063e8129de214d7d3f7a5943'));
+  news constant jsonb := jsonb_build_array(
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '223b12908a8da39dcd26ba0305e98cd1'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'd221c99ab6ddd6fa4c667e7261f2eb37'));
+  f jsonb; cur text; a record; st text[] := '{}';
 begin
-  for r in select * from (values
-      ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
-       array['9135680d4ed9bf46b4651320caf7b106'], array['753d43344da217e0002518fc2746604d']),
-      ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-       array['aaa1ee963b439f35899042b924081109'], array['e617c7fe063e8129de214d7d3f7a5943'])
-  ) x(sig, froms, tos)
-  loop
-    cur := md5(pg_get_functiondef(r.sig::regprocedure));
-    if cur = any (r.froms) then continue; end if;
-    if not cur = any (r.tos) then raise exception 'ROLLBACK_DRIFT: % is not the version zella_form_lead_match.sql made', r.sig; end if;
-    select * into a from public.zella_function_archive where migration = 'zella_form_lead_match' and signature = r.sig;
-    if a.definition is null or md5(a.definition) <> a.definition_md5 or a.definition_md5 <> r.froms[array_position(r.tos, cur)] then
-      raise exception 'ROLLBACK_DRIFT: the archived % is not the definition zella_form_lead_match.sql found', r.sig;
-    end if;
+  -- every object this rollback restores or drops must be either that file's version ('applied') or what it found
+  -- ('original'); all applied: roll back; all original: already rolled back, nothing to do; drifted, missing or a mix:
+  -- ROLLBACK_DRIFT and nothing changes (the class CodeAnt found on #725)
+  for f in select * from jsonb_array_elements(fns) loop
+    if to_regprocedure(f ->> 0) is null then raise exception 'ROLLBACK_DRIFT: % is missing. Nothing was changed.', f ->> 0; end if;
+    cur := md5(pg_get_functiondef((f ->> 0)::regprocedure));
+    select * into a from public.zella_function_archive where migration = 'zella_form_lead_match' and signature = f ->> 0;
+    st := st || case when cur = f ->> 2 and a.definition is not null and md5(a.definition) = a.definition_md5 and a.definition_md5 = f ->> 1 then 'applied:' || (f ->> 0)
+                     when cur = f ->> 1 and a.definition is null then 'original:' || (f ->> 0)
+                     else 'drift:' || (f ->> 0) end;
   end loop;
-  if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '223b12908a8da39dcd26ba0305e98cd1')
-     or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd221c99ab6ddd6fa4c667e7261f2eb37')
-     or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
-                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
-    raise exception 'ROLLBACK_DRIFT: zella_form_lead_review or zella_form_consent_confirm is not the version zella_form_lead_match.sql made';
+  -- the new functions: this file's definition, and no grant to anyone but their owner
+  for f in select * from jsonb_array_elements(news) loop
+    st := st || case when to_regprocedure(f ->> 0) is null then 'original:' || (f ->> 0)
+                     when md5(pg_get_functiondef(to_regprocedure(f ->> 0))) = f ->> 1
+                      and (select coalesce(string_agg(pg_get_userbyid(x.grantee) || ':' || x.privilege_type, ','), '')
+                             from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                            where p.oid = to_regprocedure(f ->> 0) and x.grantee <> p.proowner) = '' then 'applied:' || (f ->> 0)
+                     else 'drift:' || (f ->> 0) end;
+  end loop;
+  st := st || case when not exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then 'original:trigger'
+                   when (select pg_get_triggerdef(oid) = trg and tgenabled = 'O' from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then 'applied:trigger'
+                   else 'drift:trigger' end;
+  if exists (select 1 from unnest(st) x where x like 'drift:%')
+     or (exists (select 1 from unnest(st) x where x like 'applied:%') and exists (select 1 from unnest(st) x where x like 'original:%')) then
+    raise exception 'ROLLBACK_DRIFT: the schema is neither what zella_form_lead_match.sql made nor what it found (%). Nothing was changed.', array_to_string(st, ', ');
   end if;
-  for r in select * from (values
-      ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'),
-      ('public.zella_meta_capture_lead(uuid,jsonb,text)')) x(sig)
-  loop
-    select * into a from public.zella_function_archive where migration = 'zella_form_lead_match' and signature = r.sig;
-    if a.definition is not null and md5(pg_get_functiondef(r.sig::regprocedure)) <> a.definition_md5 then execute a.definition; end if;
+  if not exists (select 1 from unnest(st) x where x like 'applied:%') then return; end if;   -- already rolled back
+  for f in select * from jsonb_array_elements(fns) loop
+    select * into a from public.zella_function_archive where migration = 'zella_form_lead_match' and signature = f ->> 0;
+    execute a.definition;
   end loop;
   delete from public.zella_function_archive where migration = 'zella_form_lead_match';
+  execute 'drop trigger zella_form_consent_confirm on public.duplicate_reviews';
+  execute 'drop function public.zella_form_consent_confirm_trg()';
+  execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb)';
+  -- the result must be exactly what the file found; anything else undoes this whole rollback
+  for f in select * from jsonb_array_elements(fns) loop
+    if md5(pg_get_functiondef((f ->> 0)::regprocedure)) <> f ->> 1 then
+      raise exception 'ROLLBACK_DRIFT: % was not restored to the version the file found', f ->> 0;
+    end if;
+  end loop;
+  if exists (select 1 from jsonb_array_elements(news) n where to_regprocedure(n ->> 0) is not null)
+     or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm') then
+    raise exception 'ROLLBACK_DRIFT: the result is not the structure the file found';
+  end if;
 end $$;
-drop trigger if exists zella_form_consent_confirm on public.duplicate_reviews;
-drop function if exists public.zella_form_consent_confirm_trg();
-drop function if exists public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb);
 commit;

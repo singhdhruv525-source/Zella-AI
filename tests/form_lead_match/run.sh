@@ -72,6 +72,22 @@ drift=$(fp "$DB")
 printf '%s;\n' "$def" | "${P[@]}" -d "$DB" -f - > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift check"
 
+# the rollback checks every object it restores or drops: a drifted, missing or mixed state refuses (ROLLBACK_DRIFT) and
+# changes nothing; each case is undone after
+rb_drift() {   # $1 change, $2 undo, $3 case
+  q "$DB" "$1" > /dev/null; local d; d=$(fp "$DB")
+  [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses $3 (ROLLBACK_DRIFT), changing nothing" || bad "rollback with $3: $(err "$DB" "$R")"
+  q "$DB" "$2" > /dev/null; [ "$(fp "$DB")" = "$after" ] || bad "could not undo $3"
+}
+rb_drift "drop trigger zella_form_consent_confirm on public.duplicate_reviews" \
+         "create trigger zella_form_consent_confirm after update of status on public.duplicate_reviews for each row execute function public.zella_form_consent_confirm_trg()" "a missing trigger"
+rb_drift "alter table public.duplicate_reviews disable trigger zella_form_consent_confirm" "alter table public.duplicate_reviews enable trigger zella_form_consent_confirm" "a disabled trigger"
+rb_drift "grant execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb) to authenticated" \
+         "revoke execute on function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb) from authenticated" "a review helper granted to members"
+rb_drift "create table public.zz_flm_archive as select * from public.zella_function_archive where migration = 'zella_form_lead_match';
+          delete from public.zella_function_archive where migration = 'zella_form_lead_match' and signature like 'public.zella_meta%'" \
+         "insert into public.zella_function_archive select * from public.zz_flm_archive where signature like 'public.zella_meta%'; drop table public.zz_flm_archive" "a missing archived original"
+
 # the rollback: exact, twice; the finding is back; the file applies again
 [ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
   && ok "the rollback, run twice, restores production's structure exactly (grants and owners too)" || bad "rollback not exact"
