@@ -81,7 +81,7 @@ begin
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '25b7494b08ff85b07107815ef8912e1d' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '8597a9cce5d56a9a95be674c150d7fd6' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
@@ -189,9 +189,15 @@ begin
                   else ((case when v_local::time >= time '21:00' then v_local::date + 1 else v_local::date end) + time '07:00') at time zone v_tz end;
     v_template := case when r.kind = 'confirmation' then 'appointment_confirmation' else 'appointment_reminder' end;
     if a.start_time - v_due >= interval '1 hour'
-       and exists (select 1 from public.message_templates t where t.key = v_template and t.channel = r.channel and t.status = 'active')
+       -- only the templates this business could be sent with: its own, its industry's, the platform's, exactly the rows
+       -- zella_resolve_template chooses from (TEN-8: another business's rows never decide this one's catch-up)
+       and exists (select 1 from public.message_templates t join public.businesses b on b.id = a.business_id
+                    where t.key = v_template and t.channel = r.channel and t.status = 'active'
+                      and (t.business_id = a.business_id or (t.business_id is null and (t.industry_id = b.industry_id or t.industry_id is null))))
        and not exists (
-         select 1 from (select distinct t.locale from public.message_templates t where t.key = v_template and t.channel = r.channel and t.status = 'active') l
+         select 1 from (select distinct t.locale from public.message_templates t join public.businesses b on b.id = a.business_id
+                         where t.key = v_template and t.channel = r.channel and t.status = 'active'
+                           and (t.business_id = a.business_id or (t.business_id is null and (t.industry_id = b.industry_id or t.industry_id is null)))) l
           cross join lateral (select (public.zella_resolve_template(a.business_id, v_template, r.channel, l.locale)).body) w
           where w.body is not null
             and (w.body not like '%{{date}}%' or w.body not like '%{{time}}%'
@@ -230,7 +236,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '25b7494b08ff85b07107815ef8912e1d' then
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '8597a9cce5d56a9a95be674c150d7fd6' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then

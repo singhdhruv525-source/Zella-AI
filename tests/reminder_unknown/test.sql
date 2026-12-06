@@ -306,6 +306,28 @@ begin
   end if;
   raise notice 'PASS the reconcile plans the booking''s reminders for its current time: moved then sent or not sent, not moved, cancelled, nothing later (now, or the next 07:00 at night, never under an hour before the visit, never with relative words); not sent is cancelled, never offered for Send again';
 end $$;
+-- D6 (TEN-8): the catch-up's wording check reads only the templates this business could be sent with. Here the
+-- platform text is gone and only another business (C) has one of its own: I has nothing it could send, so no catch-up,
+-- whatever C's rows say
+delete from public.message_templates where business_id is null and key = 'appointment_reminder' and channel = 'sms';
+insert into public.message_templates (business_id, key, channel, locale, body)
+  values ('d6770000-0000-0000-0000-000000000003', 'appointment_reminder', 'sms', 'en-US', 'Hi {{first_name}}, a reminder of your visit on {{date}} at {{time}}. Reply STOP to opt out.');
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000009', 'Test Unknown I');
+insert into public.appointments (id, business_id, title, status, start_time, end_time, timezone)
+  values ('d6770000-0000-0000-0000-0000000000d6', 'd6770000-0000-0000-0000-000000000009', 'D6', 'confirmed', now() + interval '23 hours', now() + interval '24 hours', (select day_tz from zt_tz));
+delete from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000d6';
+insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status)
+  values ('d6770000-0000-0000-0000-0000000001d6', 'd6770000-0000-0000-0000-000000000009', 'd6770000-0000-0000-0000-0000000000d6', 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d6', false, null);
+reset role;
+do $$ begin
+  if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d6') <> 'cancelled' then
+    raise exception 'FAIL D6 another business''s template decided this business''s catch-up';
+  end if;
+  raise notice 'PASS the catch-up reads only the templates this business could be sent with (TEN-8)';
+end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
