@@ -212,7 +212,7 @@ checked against the row it touches, never trusted (TEN-3, TEN-4).
 | Job | Change | Effect |
 |---|---|---|
 | Phone calls (inbound) | `zella_assistant_config` asks `zella_ai_model_for` for the voice pair, then runs its existing provider check on the result. If the business value fails that check, it uses the platform value and records why (never "not ready" because of a business choice). `zella_assistant_for_call` writes the model and source on `assistant_deliveries`. | the next inbound call after a change |
-| Phone calls (outbound) | not covered by this plan: the outbound assistant is stored at the provider. Covering it needs outbound calls to be built per call; a separate plan, owner to decide (§11) | none |
+| Phone calls (outbound) | not covered by this plan: the outbound assistant is stored at the provider. Covering it needs outbound calls to be built per call; a separate plan, owner to decide (§14, D12) | none |
 | Call summaries, knowledge drafts, review drafts, spam opinion | each claim function asks the resolver **per item** instead of reading the setting once | the next claimed item; an item already claimed keeps the model it was claimed with |
 | n8n workers | no logic change. The model-name fallbacks are already gone on `main` (#717): `knowledge-draft-plan.js`, `review-draft-plan.js` and the call summary workflow take the model only from the item and send nothing when it is missing (AI-19). The item's model now comes from the resolver through the claim functions | none while the item carries a model |
 | Rollouts | `zella_ai_rollout_pilot` refuses a business with its own choice for that setting (`BUSINESS_HAS_OWN_MODEL`); the 5% group skips such businesses | pinned businesses stay as chosen |
@@ -234,7 +234,7 @@ the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.s
 - **Back to Nova or above later:** the choice stays paused until an owner resumes it (decision D3, recommended A).
 - **Where the downgrade is chosen:** the admin plan change shows the same line as a warning before saving. The
   business owner's own plan change in the CRM shows nothing about models (§8).
-- **Failed payment, suspension, cancellation:** everything stops (§17.8). One job doesn't stop today:
+- **Failed payment, suspension, cancellation:** everything stops (`docs/ARCHITECTURE.md` §17.8). One job doesn't stop today:
   `zella_review_claim_ai` (`sql/zella_reviews.sql`) claims review reply drafts without checking the business. The
   new version of that claim (md5 guarded, it is replaced anyway to ask the resolver per item) also skips a business that
   is suspended, cancelled or inactive (`b.suspended_at is null and b.cancelled_at is null and coalesce(b.is_active,
@@ -257,7 +257,7 @@ the rollback restores it exactly (DB-4), the pattern `sql/zella_model_defaults.s
   `business_ai_model_history` (4.2) carries `business_id` for TEN-1 and is server only. This reads TEN-1 ("including
   logs") narrowly, so the owner decides.
 - The AI receptionist never says which model it runs on. Its prompt never contains the model name (SEC-23).
-- Tests check all of this (§10).
+- Tests check all of this (§11).
 
 ---
 
@@ -280,7 +280,7 @@ All, Own model, Paused, Differs from recommended.
 | Phone calls model (dropdown) | Business | Industry | Plan | Other AI jobs | Estimated AI cost, this month | State |
 |---|---|---|---|---|---|---|
 
-- The phone calls dropdown sits **in front of the business name**, as asked. The other five jobs open from "Other AI
+- The phone calls dropdown sits **in front of the business name**, as asked. The other four (call summaries, knowledge drafts, review reply drafts, spam opinion) open from "Other AI
   jobs (2 chosen)" into a row panel with one dropdown each (decision D9).
 - Each dropdown lists: "Platform default (value)", then every allowed value, each with its evaluation state for this
   industry ("Passed for Dental on Dec 3", "Failed", "Not tested for Dental"), a **Recommended** tag where an owner set
@@ -345,7 +345,7 @@ Checks before merge (QA-4): unit tests for the pure rules in `web/src/admin/aiPh
 
 ## 11. Tests
 
-Run on the isolated Postgres only (`sql/baseline/restore.sh`, QA-1), with the three-business suite (§6.12) extended.
+Run on the isolated Postgres only (`sql/baseline/restore.sh`, QA-1), with the three-business suite (`docs/ARCHITECTURE.md` §6.12) extended.
 Every case is written first and seen failing (QA-3).
 
 | Area | Cases |
@@ -396,9 +396,10 @@ Each one: one purpose, its own tests, its own rollback, docs kept true in the sa
 `sql/zella_partner_equal_owner.sql` (the two-owners step of `docs/admin/DEPLOY_ORDER.md`), `sql/zella_ai_model_gate.sql`,
 then `sql/zella_partner_equal_owner_pending.sql` again, so `zella_ai_model_choice_add` and `zella_ai_model_decide`
 accept the partner too (D-80; until it runs, only the owner role can add a value to the allowed list), then
-`sql/zella_pricing_v11.sql` and `sql/zella_ai_rollouts.sql`; then PR 1, PR 3, PR 2, PR 4, PR 5;
+`sql/zella_pricing_v11.sql` and `sql/zella_ai_rollouts.sql`; then PR 1, PR 2, PR 3, PR 4, PR 5 (PR 3's call usage reads the model columns PR 2 adds to
+`assistant_deliveries`, so PR 2 comes first; PR 2 changes nothing while the kill switch is off);
 then the owners enter rates, the evaluation runner records results, owners set recommendations, and both owners turn
-on the switch for **one business first** (Part 3).
+on the switch for **one business first** (rulebook Part 3).
 
 **Blocker to say plainly:** no evaluation runner exists and no per-industry evaluation set exists
 (`ai_eval_cases` holds per-business knowledge questions only). Until both exist, the screen can be built and tested,
@@ -420,7 +421,7 @@ Plain words, options, and my recommendation. Nothing in this list is decided unt
 | D6 | Old tiers (`base`, `pro`), businesses with no plan, a free trial. | A. Not eligible; a trial counts as the plan it is on. B. Treat `pro` like Nova. | **A.** Fails closed (SEC-9); old tiers are test data. |
 | D7 | Audit record without leaking the model name to the business. | A. Audit row without the business id column (id inside its data), plus a private history table with the business id. B. Add a "platform only" flag to `audit_logs` and narrow the business policy. | **A.** Smaller change. It reads TEN-1 narrowly, which is why you decide. |
 | D8 | A kill switch for business models. | A. Yes: a live switch, off at first, both owners to turn it on, either owner to turn it off. B. No switch. | **A** (ARC-8, INC-1). |
-| D9 | Screen shape for six jobs. | A. Phone calls dropdown in front of the name; the other five open per row. B. Six dropdown columns. C. One page per business. | **A.** Matches your ask and fits a phone. |
+| D9 | Screen shape for the six settings, which are five controls (phone calls is one provider and model pair). | A. Phone calls dropdown in front of the name; the other four open per row. B. Five dropdown columns. C. One page per business. | **A.** Matches your ask and fits a phone. |
 | D10 | Does the business learn anything? | A. Nothing. B. A neutral line, "Your receptionist uses a setup chosen by Zella Voice," with no name. | **A.** Your privacy rule; nothing to explain. |
 | D11 | When the platform default changes, what happens to businesses with their own model? | A. They keep their choice (pinned). B. They follow the platform. | **A**, and the list flags "differs from platform default" so you can review. |
 | D12 | Outbound calls use a model stored at the provider, so a choice won't reach them. | A. Inbound only for now; plan outbound later. B. Hold the feature until outbound is built per call. | **A.** AI talk-back is off until counsel approves anyway (L1). |
@@ -436,7 +437,7 @@ still needs the other owner's approval. The plan follows that and sends the othe
    No model can be picked until these exist.
 2. `zella_ai_model_decide` and `zella_ai_model_choice_add` check only the `zella_owner` role, not
    `zella_platform_is_approver`, so the partner can't approve platform model changes, unlike the other approvals
-   in §18.5a. Main now has the fix, `sql/zella_partner_equal_owner_pending.sql`, which the
+   in `docs/ARCHITECTURE.md` §18.5a. Main now has the fix, `sql/zella_partner_equal_owner_pending.sql`, which the
    deploy order in §13 runs after `zella_ai_model_gate.sql`.
 3. `n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js` and `n8n/workflows/zella-call-intelligence.json`
    fell back to a written model name when the item had none (AI-19). Fixed on `main` by #717: each now sends nothing
