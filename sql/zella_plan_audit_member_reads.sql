@@ -15,7 +15,9 @@
 -- platform Audit logs and business Activity pages are unchanged. The member automation history (entity_type
 -- automation) still reads as before. zella_security_log (the team screen's security log, security definer, owners and
 -- admins only) leaves out plan save rows too, so no member sees them by any path; production's definition is archived
--- in zella_function_archive and edited exactly (md5 7a694e75d6baed82cb8760f094db0419 to ac7e2be9c71daec569586269d39a92d3).
+-- in zella_function_archive and edited exactly (md5 7a694e75d6baed82cb8760f094db0419 to ac7e2be9c71daec569586269d39a92d3);
+-- the guard also refuses an archived copy that isn't production's definition, and an edited security log with no
+-- archived original, so the rollback can always put production's back.
 -- GUARD (DB-3): audit_logs must have row security on and the member policy must be production's exact one; each new
 -- policy must be absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
@@ -53,6 +55,18 @@ begin
      or md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure))
         not in ('7a694e75d6baed82cb8760f094db0419', 'ac7e2be9c71daec569586269d39a92d3') then
     raise exception 'VERSION_MISMATCH: zella_security_log is not the version this file was written for';
+  end if;
+  -- the archive the rollback restores from: absent, or production's definition exactly; and once the security log is
+  -- this file's version, it must be there (otherwise the rollback couldn't put production's back)
+  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_plan_audit_member_reads'
+               and a.signature = 'public.zella_security_log(uuid,integer,timestamp with time zone)'
+               and (a.definition_md5 <> '7a694e75d6baed82cb8760f094db0419' or md5(a.definition) <> '7a694e75d6baed82cb8760f094db0419')) then
+    raise exception 'VERSION_MISMATCH: the archived zella_security_log is not production''s definition';
+  end if;
+  if md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure)) = 'ac7e2be9c71daec569586269d39a92d3'
+     and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_plan_audit_member_reads'
+                       and a.signature = 'public.zella_security_log(uuid,integer,timestamp with time zone)') then
+    raise exception 'VERSION_MISMATCH: zella_security_log is this file''s version but production''s original is not archived';
   end if;
   if not exists (select 1 from pg_policy where polrelid = t and polname = 'business members can view audit logs'
                    and polcmd = 'r' and polpermissive and polroles = array['authenticated'::regrole]::oid[]

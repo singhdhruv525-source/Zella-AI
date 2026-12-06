@@ -63,7 +63,25 @@ if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a changed s
 [ "$(state)" = "$before" ] || fail "could not restore the security log"
 ok "the file refuses a changed member policy, a different policy under either of its names, or a changed security log, changing nothing (VERSION_MISMATCH)"
 
+# the archive the rollback needs: a stale archive row before the file stops it, changing nothing (CodeAnt, PR #257)
+"${P[@]}" -c "insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_plan_audit_member_reads', '$SL', 'stale', md5('stale'))" > /dev/null
+drift=$(state)
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a stale archive row"; fi
+[[ "$out" == *VERSION_MISMATCH* && "$(state)" == "$drift" ]] || fail "stale archive: $out"
+"${P[@]}" -c "delete from public.zella_function_archive where migration = 'zella_plan_audit_member_reads'" > /dev/null
+[ "$(state)" = "$before" ] || fail "could not clean up the stale archive row"
+ok "the file refuses a stale archive row for the security log, changing nothing (VERSION_MISMATCH)"
+
 "${P[@]}" -f "$MIG" > /dev/null; after=$(state)
+# already applied but the archive row is gone: the rollback couldn't restore production's security log, so the file
+# refuses instead of reporting success (CodeAnt, PR #257)
+"${P[@]}" -c "create table public.ztest_saved_archive as select * from public.zella_function_archive where migration = 'zella_plan_audit_member_reads';
+  delete from public.zella_function_archive where migration = 'zella_plan_audit_member_reads'" > /dev/null
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file accepted the patched security log without its archived original"; fi
+[[ "$out" == *VERSION_MISMATCH* ]] || fail "missing archive: $out"
+"${P[@]}" -c "insert into public.zella_function_archive select * from public.ztest_saved_archive; drop table public.ztest_saved_archive" > /dev/null
+[ "$(state)" = "$after" ] || fail "could not restore the archive row"
+ok "the file refuses an applied security log whose archived original is missing (VERSION_MISMATCH)"
 "${P[@]}" -f "$MIG" > /dev/null
 [ "$(state)" = "$after" ] && [ "$after" != "$before" ] || fail "the second run changed something"
 ok "the file applies twice with the same result"
