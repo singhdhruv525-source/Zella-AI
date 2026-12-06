@@ -1,5 +1,5 @@
 // D-92 (owner, 4 Dec 2026) in a browser, against the local stand-in and an ISOLATED test database (never production):
-// the export email's link opens /export?j=&t= with no sign in; opening it asks the server for nothing (a mail scanner
+// the export email's link opens /export#j=&t= with no sign in; opening it asks the server for nothing (a mail scanner
 // gets nothing); the button hands out the files and the download is audited without the code; an expired, a wrong
 // and a malformed link fail in words. Screenshots at 360 and 1280 px, scale 2. Nothing is sent.
 //   ZDB=<isolated test db> APP=http://localhost:5199 BACKEND=http://localhost:54321 node tests/browser/export-link.cjs <outDir>
@@ -46,7 +46,7 @@ const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <=
   for (const w of [360, 1280]) {
     const before = Number(sql(`select count(*) from audit_logs where entity_id = '${JOB}' and action = 'export.downloaded'`));
     let { ctx, p, calls } = await page(b, w);
-    await p.goto(`${APP}/export?j=${JOB}&t=${GOOD}`); await p.waitForTimeout(2500);
+    await p.goto(`${APP}/export#j=${JOB}&t=${GOOD}`); await p.waitForTimeout(2500);
     check(`${w} the link opens with no sign in, on one button`, (await p.getByRole("button", { name: "Download your export" }).count()) === 1
       && !(await p.locator("body").innerText()).includes("Password"));
     check(`${w} opening the page asks the server for nothing (a mail scanner gets nothing)`, calls.length === 0, calls.join(","));
@@ -67,7 +67,7 @@ const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <=
 
     for (const [name, code, words] of [["expired", EXPIRED, "This link has expired"], ["wrong", WRONG, "This link doesn't open an export"]]) {
       ({ ctx, p, calls } = await page(b, w));
-      await p.goto(`${APP}/export?j=${JOB}&t=${code}`); await p.waitForTimeout(2000);
+      await p.goto(`${APP}/export#j=${JOB}&t=${code}`); await p.waitForTimeout(2000);
       await p.getByRole("button", { name: "Download your export" }).click(); await p.waitForTimeout(2000);
       const t = await p.locator("body").innerText();
       check(`${w} a ${name} link fails in words, with no files`, t.includes(words) && !t.includes("manifest.json"), t.replace(/\s+/g, " ").slice(0, 160));
@@ -75,7 +75,7 @@ const noScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <=
       await ctx.close();
     }
     ({ ctx, p, calls } = await page(b, w));
-    await p.goto(`${APP}/export?j=${JOB}&t=nothex`); await p.waitForTimeout(2000);
+    await p.goto(`${APP}/export#j=${JOB}&t=nothex`); await p.waitForTimeout(2000);
     check(`${w} a malformed link says so and offers no button`, (await p.locator("body").innerText()).includes("This link doesn't open an export")
       && (await p.getByRole("button", { name: "Download your export" }).count()) === 0 && calls.length === 0);
     await ctx.close();

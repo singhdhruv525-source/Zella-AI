@@ -204,7 +204,8 @@ begin
   update public.business_members set role = 'owner' where user_id = 'd1000000-0000-4000-8000-000000000001';
   update public.business_export_jobs set status = 'ready', expires_at = now() + interval '2 days' where id = j;
   -- the stored email copy never holds a usable code: only the placeholder, no 64 character code, no export page link
-  assert (select html not like '%/export?%' and text_body not like '%/export?%' and html !~ '[0-9a-f]{64}' and text_body !~ '[0-9a-f]{64}'
+  assert (select html not like '%/export?%' and text_body not like '%/export?%' and html not like '%/export#%' and text_body not like '%/export#%'
+                and html !~ '[0-9a-f]{64}' and text_body !~ '[0-9a-f]{64}'
                 and html like '%export-link.zella-voice.invalid%' and text_body like '%export-link.zella-voice.invalid%'
             from public.platform_emails where id = e), 'the stored email copy holds a link';
   -- signed-in people (staff, owners, Zella Voice) can't mint or open: server only

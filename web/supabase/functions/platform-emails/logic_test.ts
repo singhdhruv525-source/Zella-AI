@@ -305,8 +305,10 @@ Deno.test("V6: the one-time link is made at send time; the database gets only it
   assertEquals(mint[0].args.p_email, "em1");
   assertMatch(String(mint[0].args.p_hash), /^[0-9a-f]{64}$/);
   const html = String(w.sends[0].body.html), text = String(w.sends[0].body.text);
-  const link = /https:\/\/app\.example\.com\/export\?j=e5000000-0000-4000-8000-000000000001&(amp;)?t=([0-9a-f]{64})/.exec(html);
+  // the code rides in the fragment (#...), which a browser never sends to the server: no access log or referrer holds it
+  const link = /https:\/\/app\.example\.com\/export#j=e5000000-0000-4000-8000-000000000001&(amp;)?t=([0-9a-f]{64})/.exec(html);
   assert(link, html);
+  assert(!html.includes("/export?") && !text.includes("/export?"), "the code is in the query string");
   assertEquals(await hex(link![2]), mint[0].args.p_hash, "the link's code is not the one whose hash was stored");
   assert(text.includes(`t=${link![2]}`) && !html.includes(PLACEHOLDER) && !text.includes(PLACEHOLDER));
   // nothing written back holds the code: no call other than the send carries it

@@ -105,7 +105,7 @@ Deno.test("the worker answers only the server key", async () => {
     }
     assertEquals(called, 0);
     const ok = await handle(new Request("http://fn/business-export", { method: "POST", headers: { authorization: "Bearer server-key" } }));
-    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do" });
+    assertEquals(await ok.json(), { ok: true, job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 0 } });
     assertEquals((await handle(new Request("http://fn/business-export", { method: "GET" }))).status, 405);
   } finally { globalThis.fetch = real; }
 });
@@ -161,4 +161,27 @@ Deno.test("runExport mails ready owner exports first, even when there is nothing
   w.d.appUrl = "https://app.example.com";
   assertEquals((await runExport(w.d)).status, "nothing_to_do");
   assertEquals(seen[0], "zella_export_unmailed");
+});
+
+// CodeAnt P2 (#269): the mail step's outcome is part of the worker's answer, so a missing app address or failing
+// queueing shows in the run's result instead of disappearing behind "nothing_to_do"
+Deno.test("runExport reports the mail step's outcome: skipped without an app address, failures counted", async () => {
+  const none = world({ claim: null });
+  none.d.appUrl = "";
+  const rpc0 = none.d.rpc;
+  none.d.rpc = async (fn, args) => fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null } : rpc0(fn, args);
+  assertEquals(await runExport(none.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 0, skipped: "no_app_url" } });
+
+  const bad = world({ claim: null });
+  bad.d.appUrl = "https://app.example.com";
+  const rpc1 = bad.d.rpc;
+  bad.d.rpc = async (fn, args) => fn === "zella_export_unmailed" ? { data: [{ id: "job1", business: "Glow Dental" }], error: null }
+    : fn === "zella_export_mail_owner" ? { data: null, error: { message: "queue down" } } : rpc1(fn, args);
+  assertEquals(await runExport(bad.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 1 } });
+
+  const thrown = world({ claim: null });
+  thrown.d.appUrl = "https://app.example.com";
+  const rpc2 = thrown.d.rpc;
+  thrown.d.rpc = async (fn, args) => { if (fn === "zella_export_unmailed") throw new Error("network"); return rpc2(fn, args); };
+  assertEquals(await runExport(thrown.d), { job: null, status: "nothing_to_do", mail: { mailed: 0, failed: 1, skipped: "error" } });
 });

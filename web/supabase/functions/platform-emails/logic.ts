@@ -89,7 +89,8 @@ function fixedCode(e: unknown): string {
 // D-92 (owner, 4 Dec 2026), D-84: the export email (V6) is stored with a dead placeholder where its link goes. As it is
 // sent, a 64 character random code is made here, only its SHA-256 goes to the database (zella_export_link_mint), and
 // the link is put into this one send, in memory. The code is never written back, logged or returned, so no stored
-// email, log or admin view holds a working link. The link opens the app's /export page, which has a button.
+// email, log or admin view holds a working link. The link opens the app's /export page, which has a button; the job and
+// code ride in the fragment (#j=&t=), which never reaches the server's logs.
 async function sha256Hex(s: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -102,7 +103,8 @@ async function withExportLink(e: Json, body: Json, d: Deps): Promise<boolean> {
   const minted = await d.rpc("zella_export_link_mint", { p_email: e.id, p_hash: await sha256Hex(code) });
   const job = (minted.data as Json | null)?.job;
   if (minted.error || typeof job !== "string" || !/^[0-9a-f-]{36}$/.test(job)) return false;
-  const link = `${String(d.appUrl).replace(/\/+$/, "")}/export?j=${job}&t=${code}`;
+  // in the fragment: a browser never sends it to the server, so no access log, proxy or referrer holds the code
+  const link = `${String(d.appUrl).replace(/\/+$/, "")}/export#j=${job}&t=${code}`;
   body.html = html.split(EXPORT_LINK_PLACEHOLDER).join(link.replace("&", "&amp;"));
   body.text = text.split(EXPORT_LINK_PLACEHOLDER).join(link);
   return true;

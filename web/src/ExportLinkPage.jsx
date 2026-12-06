@@ -3,7 +3,8 @@ import "./OwnerDashboard.css";
 import "./OwnerPages.css";
 import { supabase } from "./supabase";
 
-// The page the export email's link opens (D-92, owner, 4 Dec 2026): /export?j=<export>&t=<code>. Nobody signs in: the
+// The page the export email's link opens (D-92, owner, 4 Dec 2026): /export#j=<export>&t=<code>. The code is in the
+// fragment, which a browser never sends, so the request for this page and its assets carry no code. Nobody signs in: the
 // long code opens this one export of one business for 7 days, checked on the server (export-link, SEC-16). Opening the
 // page asks the server for nothing, so a mail scanner or a link preview that opens the link gets nothing (SEC-20); the
 // files are handed out only when the button is pressed, as links that last 5 minutes. Each download is recorded.
@@ -14,14 +15,14 @@ const PROBLEMS = {
   unavailable: ["Your export can't open right now", "Nothing has changed. Please try again in a minute."],
 };
 
-function readExportLink(search) {
-  const q = new URLSearchParams(search);
+function readExportLink(hash) {
+  const q = new URLSearchParams(String(hash ?? "").replace(/^#/, ""));
   const job = (q.get("j") ?? "").trim().toLowerCase(), token = (q.get("t") ?? "").trim().toLowerCase();
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(job) && /^[0-9a-f]{64}$/.test(token) ? { job, token } : null;
 }
 
 export default function ExportLinkPage() {
-  const link = useMemo(() => readExportLink(window.location.search), []);
+  const link = useMemo(() => readExportLink(window.location.hash), []);
   const [state, setState] = useState(link ? {} : { problem: "invalid" });
   const [busy, setBusy] = useState(false);
   // the code stays out of the address bar's history and out of referrers once it has been read

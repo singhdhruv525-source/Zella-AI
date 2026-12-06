@@ -1,5 +1,5 @@
 // export-link (D-92, owner, 4 Dec 2026): the link in the "Your data export is ready" email (V6) opens the app's page
-// /export?j=<export>&t=<64 character code>, which has one "Download your export" button. Only that button's POST comes
+// /export#j=<export>&t=<64 character code> (the fragment: never in a request URL), which has one "Download your export" button. Only that button's POST comes
 // here, so a mail scanner or a link preview that opens the link gets nothing (SEC-20). Public (no sign in): the code is
 // the only key. It is hashed here, and only the SHA-256 goes to the database (zella_export_link_open,
 // sql/zella_export_owner_delivery.sql), which keeps only hashes and checks one export of one business, not expired,

@@ -6,7 +6,7 @@
 //   "reschedule", "unsubscribe", "waitlist"   complete customer links
 //   "status", "privacy", "terms"               public pages
 //   "documents"   /documents?d=&t=, a signed document link from an email (DocumentPage.jsx)
-//   "export"      /export?j=&t=, the business owner's export link from the V6 email (ExportLinkPage.jsx, D-92)
+//   "export"      /export#j=&t=, the business owner's export link from the V6 email (ExportLinkPage.jsx, D-92)
 //   "business"    /app and /welcome, the business CRM and its email links
 //   "admin"       / on any other host, and the admin dashboard's own pages (it shows its own "Page not found" inside)
 //   "unknown"     anything else: "Page not found" for someone signed out (a signed in person keeps the dashboard)

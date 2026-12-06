@@ -67,7 +67,7 @@ export const GROUPS = [
 const CT = ", Chicago time";
 export const SAMPLE = {
   appUrl: "https://app.example.com", supportEmail: "support@example.com",
-  exportLink: "https://app.example.com/export?j=00000000-0000-4000-8000-000000000000&t=sample",
+  exportLink: "https://app.example.com/export#j=00000000-0000-4000-8000-000000000000&t=sample",
   business: "Harbor Hair Studio", owner: "Morgan", person: "Jordan Lee", role: "owner", recipientName: "Morgan Hale",
   plan: "Apex", period: "Jan 1 to Jan 31, 2027", amount: "$1,079.00", total: "$1,134.40", setupFee: "$599.00", card: "4242",
   date: "Jan 1, 2027", dueDate: "Jan 4, 2027", renewDate: "Feb 1, 2027", trialEnd: "Dec 7, 2026", pauseDate: "Jan 5, 2027",

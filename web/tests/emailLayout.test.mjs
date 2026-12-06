@@ -186,6 +186,6 @@ test("M18 says what is deleted and that it is final, and keeps nothing but the a
 // management
 test("V6's sample links to the export download page", () => {
   const r = renderEmail("V6");
-  assert.match(r.text, /Download your export: https:\/\/app\.example\.com\/export\?j=[0-9a-f-]{36}&t=sample/);
+  assert.match(r.text, /Download your export: https:\/\/app\.example\.com\/export#j=[0-9a-f-]{36}&t=sample/);
   assert.doesNotMatch(r.text, /settings\/security\/data/);
 });
