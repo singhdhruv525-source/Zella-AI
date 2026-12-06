@@ -5,6 +5,12 @@
 -- identity mode and generated kind (CodeAnt on #284), column grants); k constraint; i index; p policy; t trigger
 -- (definition and enabled state); v view definition; e enum labels; n schema with its owner and grants; d default privileges;
 -- j scheduled job (cron.job, when the schema has it). Grants are sorted: the same grants in another order are equal.
+-- Settings that change behaviour without changing a definition's text are compared too (CodeAnt P2 on #284): a
+-- sequence's type, start, increment, minimum, maximum, cache and cycle (s); a relation's persistence (unlogged),
+-- options (a view's security_invoker or security_barrier, a table's storage options) and replica identity (r); a
+-- column's collation (c); an index's validity (i). Function volatility, security definer and search_path are in its
+-- definition's md5; constraint text, defaults, identity, generated columns, trigger state, row security and policy text
+-- were compared already.
 with ns as (
   select oid, nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'
 )
@@ -15,6 +21,8 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   union all
   select 'r|' || ns.nspname || '.' || c.relname || '|' || c.relkind::text || '|owner=' || c.relowner::regrole::text
          || '|rls=' || c.relrowsecurity || '|force=' || c.relforcerowsecurity
+         || '|persistence=' || c.relpersistence::text || '|replident=' || c.relreplident::text
+         || '|options=' || coalesce(array_to_string(array(select o from unnest(c.reloptions) o order by o), ','), '')
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(c.relacl) a), '')
          || case when c.relkind = 'S' then '|owned_by=' || coalesce((
               select d.refobjid::regclass::text || '.' || a.attname from pg_depend d
@@ -26,6 +34,7 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   select 'c|' || ns.nspname || '.' || c.relname || '.' || a.attname || '|' || format_type(a.atttypid, a.atttypmod)
          || '|notnull=' || a.attnotnull || '|default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
          || '|identity=' || a.attidentity::text || '|generated=' || a.attgenerated::text
+         || '|collation=' || case when a.attcollation = 0 then '' else a.attcollation::regcollation::text end
          || '|' || coalesce((select string_agg(a::text, ',' order by a::text) from unnest(a.attacl) a), '')
     from pg_attribute a join pg_class c on c.oid = a.attrelid join ns on ns.oid = c.relnamespace
     left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -34,7 +43,18 @@ select replace(replace(x, E'\\', E'\\\\'), E'\n', E'\\n') from (
   select 'k|' || coalesce(nullif(k.conrelid, 0)::regclass::text, k.contypid::regtype::text) || '.' || k.conname || '|' || pg_get_constraintdef(k.oid)
     from pg_constraint k join ns on ns.oid = k.connamespace
   union all
-  select 'i|' || schemaname || '.' || indexname || '|' || indexdef from pg_indexes where schemaname in (select nspname from ns)
+  select 'i|' || x.schemaname || '.' || x.indexname || '|' || x.indexdef || '|valid=' || i.indisvalid
+    from pg_indexes x join pg_class ic on ic.relname = x.indexname join pg_namespace inn on inn.oid = ic.relnamespace and inn.nspname = x.schemaname
+    join pg_index i on i.indexrelid = ic.oid where x.schemaname in (select nspname from ns)
+  union all
+  select 's|' || ns.nspname || '.' || c.relname || '|type=' || format_type(q.seqtypid, null) || '|start=' || q.seqstart
+         || '|increment=' || q.seqincrement || '|min=' || q.seqmin || '|max=' || q.seqmax || '|cache=' || q.seqcache || '|cycle=' || q.seqcycle
+         || '|owned_by=' || coalesce((
+              select d.refobjid::regclass::text || '.' || a.attname from pg_depend d
+                join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid
+               where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.refclassid = 'pg_class'::regclass
+                 and d.deptype in ('a', 'i') limit 1), '')
+    from pg_sequence q join pg_class c on c.oid = q.seqrelid join ns on ns.oid = c.relnamespace
   union all
   select 'p|' || schemaname || '.' || tablename || '.' || policyname || '|' || permissive || '|' || array_to_string(roles, ',') || '|' || cmd
          || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '')
