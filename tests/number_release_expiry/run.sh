@@ -53,6 +53,10 @@ M1=$(md)
 switch true
 [ "$(srv "select public.zella_number_release_expire_due(100)")" = 0 ] && [ "$(st "$R_OLD")" = requested ] && ok "while ordering is on, nothing expires: a person decides (D-114)" || bad "expired while on"
 switch false
+# read committed only, also when it runs (CodeAnt P2 on #603): at repeatable read a switch-on committed after the
+# snapshot (the row was missing) can't be seen, so the run is refused and nothing expires
+RRX=$("${P[@]}" -c "set client_min_messages = warning" -c "begin isolation level repeatable read" -c "set local role service_role" -c "select public.zella_number_release_expire_due(100)" -c "commit" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+).*/\1/p' | head -1)
+[ "$RRX" = ISOLATION_REQUIRED ] && [ "$(st "$R_OLD")" = requested ] && ok "a run at repeatable read is refused (ISOLATION_REQUIRED) and closes nothing" || bad "repeatable read run: ${RRX:-no error} $(st "$R_OLD")"
 [ "$(srv "select public.zella_number_release_expire_due(0)")" = 0 ] && [ "$(srv "select public.zella_number_release_expire_due(null)")" = 0 ] && ok "a limit under 1 does nothing" || bad "zero limit"
 [ "$(srv "select public.zella_number_release_expire_due(1)")" = 1 ] && [ "$(st "$R_OLD_B")" = cancelled ] && [ "$(st "$R_OLD")" = requested ] \
   && ok "while ordering is off, one batch closes at most its limit, oldest first" || bad "batch limit: $(st "$R_OLD_B") $(st "$R_OLD")"

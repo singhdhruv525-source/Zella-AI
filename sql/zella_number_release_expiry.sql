@@ -7,7 +7,8 @@
 --   zella_number_release_expire_due(p_limit): only while number_orders_enabled isn't true (a missing setting counts as
 --     off; D-114: while it is on, a person decides and nothing expires), read with its row held FOR SHARE until the run
 --     commits, so a switch-on being written is waited for and then seen, and a switch-on started during a run waits for
---     it (a missing row is read again under a SHARE lock on platform_settings), closes release requests still 'requested' 7
+--     it (a missing row is read again under a SHARE lock on platform_settings; a run at repeatable read or
+--     serializable is refused, ISOLATION_REQUIRED, since its snapshot couldn't see that), closes release requests still 'requested' 7
 --     days after they were made (the 7 days location_requests and platform_access_requests use for a request that waits
 --     for a second person) as 'cancelled', with no person as decider and the decision reason "Expired: not decided
 --     within 7 days while number ordering was off.", and one telephony.number_order_expired audit row each, on the
@@ -40,7 +41,7 @@ begin
   if to_regclass('public.number_orders') is null or to_regclass('public.audit_logs') is null or to_regclass('public.platform_settings') is null then
     raise exception 'VERSION_MISMATCH: number_orders (sql/zella_number_orders.sql) is missing';
   end if;
-  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> 'fd0ecea098d8a653eeccf1348cfb87b3' then
+  if to_regprocedure(f) is not null and md5(pg_get_functiondef(to_regprocedure(f))) <> '86d7349530b0f99dfb574e39e2bef1cf' then
     raise exception 'VERSION_MISMATCH: a different % already exists', f;
   end if;
 end $$;
@@ -53,6 +54,11 @@ declare
   v_on jsonb;
 begin
   if p_limit is null or p_limit < 1 then return 0; end if;
+  -- read committed only (CodeAnt on #603): the reads after the locks below must see what a switch-on committed while
+  -- they waited, which a repeatable read or serializable snapshot can't
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run zella_number_release_expire_due at read committed, not %', current_setting('transaction_isolation');
+  end if;
   -- while ordering is on, a person decides; nothing expires (D-114). The switch row is held FOR SHARE until this run
   -- commits: a switch-on being written is waited for and then seen, and a switch-on started now waits for this run.
   -- A missing row (counts as off) can't be held, so the table is locked against writes and read again.

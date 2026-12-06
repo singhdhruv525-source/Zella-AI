@@ -168,7 +168,7 @@ test("a card header's action buttons never shrink below their words (UX-21)", ()
 test("a release request that expired says so, with no person as decider", async () => {
   const { decidedBy, EXPIRED_REASON } = await import("../src/admin/numberOrders.js");
   assert.equal(EXPIRED_REASON, "Expired: not decided within 7 days while number ordering was off.");
-  assert.equal(decidedBy({ status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "No one, expired after 7 days");
+  assert.equal(decidedBy({ kind: "release", status: "cancelled", decided_by_email: null, decision_reason: EXPIRED_REASON }), "No one, expired after 7 days");
   assert.equal(decidedBy({ status: "cancelled", decided_by_email: "owner@example.com", decision_reason: "Wrong number" }), "owner@example.com");
   assert.equal(decidedBy({ status: "approved", decided_by_email: null, decision_reason: "x" }), "Unknown");
   const sql = readFileSync(new URL("../../sql/zella_number_release_expiry.sql", import.meta.url), "utf8");
@@ -189,6 +189,11 @@ test("an expired release request is Expired, not Canceled, and says the number i
   assert.equal(expiredNote(canceled), "");
   assert.deepEqual(orderStatus({ status: "requested" }), ["Waiting for an owner", "warning"]);
   assert.deepEqual(orderStatus({ status: "odd" }), ["odd", undefined]);
+  // only a release request expires (the database closes nothing else; CodeAnt P3 on #603): a canceled purchase with the
+  // same words and no email still reads Canceled, with no release note
+  const purchase = { ...expired, kind: "purchase" };
+  assert.deepEqual(orderStatus(purchase), ["Canceled", "neutral"]);
+  assert.equal(expiredNote(purchase), "");
   const page = readFileSync(new URL("../src/admin/ProviderOrders.jsx", import.meta.url), "utf8");
   assert.match(page, /const \[word, tone\] = orderStatus\(r\), note = expiredNote\(r\);/);
   assert.match(page, /<Pill tone=\{tone\}>\{word\}<\/Pill>\{note && <><br \/><span className="op-muted">\{note\}<\/span><\/>\}/);

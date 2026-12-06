@@ -67,7 +67,8 @@ export function cancelledOrder(r, id) {
 
 // The words sql/zella_number_release_expiry.sql records on a release request it closed (no person decided it; D-114).
 export const EXPIRED_REASON = "Expired: not decided within 7 days while number ordering was off.";
-const isExpired = (row) => row?.status === "cancelled" && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
+// only a release request expires (the expiry closes nothing else), and no person decided it
+const isExpired = (row) => row?.kind === "release" && row?.status === "cancelled" && !row.decided_by_email && row.decision_reason === EXPIRED_REASON;
 // Who decided an order, for the Decided column.
 export function decidedBy(row) {
   if (row?.decided_by_email) return row.decided_by_email;
