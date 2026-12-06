@@ -10,8 +10,9 @@
 #   ZPG_TEMPLATE=<name> (default zlive) keeps the template under another test name, so parallel work on different
 #   branches never rebuilds or drops another branch's template.
 #   The template is marked as a database template (datistemplate): the server refuses DROP DATABASE on it from any script,
-#   so no runner that drops its own target first can drop it (CodeAnt on #288). Only build_live.sh clears the mark, to
-#   rebuild its own template; a runner that built a template itself (the release rehearsal) clears it before its drop.
+#   so no runner that drops its own target first can drop it (CodeAnt on #288). A stale template is rebuilt under a name
+#   of this run's own and swapped in by rename, so the live name is never an unmarked template; only the old one, once
+#   it no longer has the live name, is unmarked and dropped; a runner that built a template itself (the release rehearsal) clears it before its drop.
 #   To drop your own template (a ZPG_TEMPLATE of your run, never zlive) use zella_drop_own_template host port name from
 #   tests/lib/isolated_guard.sh, with ZPG_TEMPLATE set to that name: it refuses zlive, another run's name, and a template
 #   being built or copied (its lock held, or connected), then clears the mark and drops it (conduct 39).
@@ -59,7 +60,10 @@ apply_files() { # db, then files in order until $UNTIL
     out=$("${P[@]}" -d "$db" -f "$REPO/sql/$f.sql" 2>&1) || { echo "build_live: $f failed: $(echo "$out" | grep -m1 ERROR)" >&2; return 1; }
   done
 }
-drop() { # its own template (to rebuild it) or a target checked above: the template mark is cleared first
+drop() { # a target checked above (never a template)
+  "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
+  "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
+dropown() { # one of this run's own working names below (they carry its pid): the template mark is cleared, then dropped
   "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()" > /dev/null
   [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$1'")" ] && "${P[@]}" -d postgres -c "alter database \"$1\" is_template false" > /dev/null
   "${P[@]}" -d postgres -c "drop database if exists \"$1\"" > /dev/null 2>&1; }
@@ -76,10 +80,25 @@ for f in "${FILES[@]}"; do INPUT_FILES+=("$REPO/sql/$f.sql"); done
 inputs=$(cat "${INPUT_FILES[@]}" | md5sum | cut -c1-12) || { echo "build_live: cannot hash the inputs" >&2; exit 1; }
 have=$("${P[@]}" -d postgres -c "select shobj_description(oid, 'pg_database') from pg_database where datname = '$TPL'")
 if [ "$have" != "$inputs" ]; then
-  drop $TPL
-  "$REPO/sql/baseline/restore.sh" $TPL > /dev/null 2>&1 || { echo "build_live: restore failed" >&2; exit 1; }
-  apply_files $TPL || { drop $TPL; exit 1; }
-  "${P[@]}" -d postgres -c "comment on database \"$TPL\" is '$inputs'" > /dev/null
+  # rebuilt under a name of this run's own, then swapped in by rename (CodeAnt P2 on #288): the live name is never an
+  # unmarked template, so a runner's direct DROP DATABASE (which never takes this script's lock) can't remove it at any
+  # moment. The old template keeps its mark until it no longer has the live name; only then is it unmarked and dropped.
+  h=$(printf '%s' "$TPL" | md5sum | cut -c1-8); NEWT="zb${h}_n$$"; OLDT="zb${h}_o$$"
+  dropown "$NEWT"; dropown "$OLDT"
+  "$REPO/sql/baseline/restore.sh" "$NEWT" > /dev/null 2>&1 || { dropown "$NEWT"; echo "build_live: restore failed" >&2; exit 1; }
+  apply_files "$NEWT" || { dropown "$NEWT"; exit 1; }
+  "${P[@]}" -d postgres -c "comment on database \"$NEWT\" is '$inputs'" -c "alter database \"$NEWT\" is_template true" > /dev/null \
+    || { dropown "$NEWT"; echo "build_live: could not stamp $NEWT" >&2; exit 1; }
+  if [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$TPL'")" ]; then
+    "${P[@]}" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$TPL' and pid <> pg_backend_pid()" > /dev/null
+    "${P[@]}" -d postgres -c "alter database \"$TPL\" rename to \"$OLDT\"" > /dev/null \
+      || { dropown "$NEWT"; echo "build_live: could not move the old $TPL aside (still in use); it is kept as it was" >&2; exit 1; }
+  fi
+  if ! "${P[@]}" -d postgres -c "alter database \"$NEWT\" rename to \"$TPL\"" > /dev/null; then
+    [ -n "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$OLDT'")" ] && "${P[@]}" -d postgres -c "alter database \"$OLDT\" rename to \"$TPL\"" > /dev/null
+    dropown "$NEWT"; echo "build_live: could not put the new $TPL in place; the old one is back" >&2; exit 1
+  fi
+  dropown "$OLDT"
 fi
 # marked (again) as a database template: no runner's direct DROP DATABASE can remove it
 "${P[@]}" -d postgres -c "alter database \"$TPL\" is_template true" > /dev/null || { echo "build_live: could not mark $TPL as a template" >&2; exit 1; }

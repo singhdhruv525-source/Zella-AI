@@ -10,7 +10,8 @@ P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
 OTHER=zbltest_other_tpl; MINE=zbltest_my_tpl
 for d in $OTHER $MINE; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" $d || exit 1; done
 cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused zbltest_own zbltest_theirs; do   # this test's own databases; a template one is unflagged first
-  "${P[@]}" -c "update pg_database set datistemplate = false where datname = '$d'" -c "drop database if exists $d" > /dev/null 2>&1; done; }
+  [ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$d'")" ] && "${P[@]}" -c "alter database $d is_template false" > /dev/null 2>&1
+  "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done; }
 trap cleanup EXIT; cleanup
 "${P[@]}" -c "create database $OTHER" > /dev/null && "${P[@]}" -c "comment on database $OTHER is '0123456789ab'" > /dev/null || { echo "FAIL setup"; exit 1; }
 fails=0
@@ -93,4 +94,17 @@ LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/zbltest_theirs.lock" & bg=
 out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=zbltest_theirs zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_theirs 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
 [ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_theirs'")" = 1 ] \
   && echo "PASS zella_drop_own_template: a template another run is building or copying (its lock held) is refused" || { echo "FAIL a template in use was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
+# CodeAnt P2 on #288: while build_live.sh rebuilds a stale template, a runner's direct DROP DATABASE of the live name
+# (which never takes build_live's lock) can't remove it at any moment: the new one is built under another name and
+# swapped in by rename, and the old one keeps its mark until it no longer has the live name. Here MINE is stale (a stamp
+# that matches no inputs), so it is rebuilt (a full build), while another session keeps trying to drop it.
+"${P[@]}" -c "create database $MINE" -c "comment on database $MINE is 'stale0000000'" -c "alter database $MINE is_template true" > /dev/null
+LOCKS3=$(mktemp -d)
+( for i in $(seq 1 3000); do "${P[@]}" -c "drop database if exists $MINE" > /dev/null 2>&1; [ -f "$LOCKS3/done" ] && exit 0; sleep 0.2; done ) &
+dropper=$!
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" zbltest_copy 2>&1); rc=$?; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs" ] \
+  && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb[0-9a-f]{8}_[no][0-9]+$'")" ] \
+  && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \
+  || { echo "FAIL build_live: the template was dropped during its rebuild or left unmarked (exit $rc: $(tail -2 <<< "$out"))"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]
