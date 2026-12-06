@@ -553,7 +553,7 @@ most often needed:
   A later migration that adds a column to `agent_config_versions` must grant it to `authenticated` itself when members
   should read it (the file refuses to run over a changed column list). The page shows the apology when the published version's
   sync failed, or when the last call couldn't be served and none has been served since (`zella_assistant_delivery_status`:
-  the flag and when, never the reason; staff can't read it, so for them the versions list decides). Recorded in `docs/ARCHITECTURE.md` (D-107,
+  the flag and when, never the reason; when it doesn't load, the versions list decides). Only owners, admins and managers open the receptionist editor that shows it; staff and viewers don't see the editor or the apology. Recorded in `docs/ARCHITECTURE.md` (D-107,
   §23.1f). Known, not changed here: a call that can't be served (`not_ready`) tells the owners "The Zella Voice team has
   been told what to fix", but that path raises no platform alert; the team sees it on the admin pages only.
 - **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
