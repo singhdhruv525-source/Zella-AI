@@ -203,6 +203,21 @@ select pg_temp.check((select h from arch_snap) = (select md5(c::text) from publi
                      and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000ca')
                      and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000ca'),
                      'the archived customer stays exactly as it was after website and Meta forms with its number: no consent, callback or review on it');
+-- 6d. an archived-only match on phone and email, on the website and Meta (CodeAnt P1 on #726): the "nothing current on
+--     file" path always makes a new customer and never reuses, changes, opts in or calls the archived record
+insert into public.customers (id, business_id, first_name, last_name, phone, email, status) values
+  ('0f100000-0000-0000-0000-0000000000d1', '0f100000-0000-0000-0000-0000000000a1', 'Old', 'Three', '+15555550791', 'oldthree@example.com', 'archived');
+create temp table arch_snap2 as select md5(c::text) h from public.customers c where id = '0f100000-0000-0000-0000-0000000000d1';
+insert into got values ('w11', pg_temp.web('w11', 'New Three', '+15555550791', 'oldthree@example.com', true, 'callback_request'));
+insert into got values ('m5', pg_temp.meta('91000051', 'Meta Three', '+15555550791', 'yes'));
+select pg_temp.check((select h from arch_snap2) = (select md5(c::text) from public.customers c where id = '0f100000-0000-0000-0000-0000000000d1')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000d1')
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000d1')
+                     and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000d1')
+                     and not exists (select 1 from public.lead_submissions where customer_id = '0f100000-0000-0000-0000-0000000000d1')
+                     and exists (select 1 from public.lead_submissions s join public.customers c on c.id = s.customer_id
+                                  where s.id = (select (v ->> 'submission_id')::uuid from got where k = 'w11') and c.status = 'active' and c.phone = '+15555550791'),
+                     'an archived-only match on phone and email, website then Meta: a new customer, the archived record byte-identical with no consent, callback, review or submission on it');
 insert into got values ('w8', pg_temp.web('w8', 'Someone Else', '+15555550742', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w8';
 select pg_temp.check((select c.phone is null and c.email is null and c.notes like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
@@ -467,5 +482,46 @@ select pg_temp.check((select v #>> '{}' from got where k = 'o4r') = 'ok'
 select pg_temp.check(not exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and detail like '%23514%'),
                      'a rule''s refusal raises no platform alert');
 do $$ begin execute (select d from real_cc); end $$;
+-- kept separate, with an opt-out on the typed phone (here a STOP on the number since the form; CodeAnt P2 on #726): the
+-- block check still sees the typed phone, so no opt-in is recorded for that channel, even on the lead alone
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000d2', '0f100000-0000-0000-0000-0000000000a1', 'Kim', 'Typed', '+15555550792');
+insert into got values ('w12', pg_temp.web('w12', 'Kim Other', '+15555550792', null, true));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w12';
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550792'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '1 minute');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w12')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w12') and status = 'opted_in')
+                     and exists (select 1 from public.audit_logs a where a.action = 'consent.form_confirmed' and a.new_data ->> 'lead' = pg_temp.lead_of('w12')::text
+                                   and a.new_data -> 'skipped' @> '[{"channel": "sms", "reason": "blocked_detail"}]'),
+                     'kept separate with an opt-out on the typed phone: no opt-in recorded, skipped as a blocked detail');
+-- an opt-out wins a tie (D-247, NN-8): an opt-in and an opt-out at the same moment read as opted out, whichever was
+-- written first. On the typed number (the block check), and on the customer a lead is merged into (its own rows)
+insert into public.customers (id, business_id, first_name, last_name, phone, email) values
+  ('0f100000-0000-0000-0000-0000000000d3', '0f100000-0000-0000-0000-0000000000a1', 'Tia', 'One', '+15555550793', null),
+  ('0f100000-0000-0000-0000-0000000000d4', '0f100000-0000-0000-0000-0000000000a1', 'Tia', 'Two', '+15555550794', null),
+  ('0f100000-0000-0000-0000-0000000000d5', '0f100000-0000-0000-0000-0000000000a1', 'Tia', 'Three', null, 'tiathree@example.com'),
+  ('0f100000-0000-0000-0000-0000000000d6', '0f100000-0000-0000-0000-0000000000a1', 'Tia', 'Four', null, 'tiafour@example.com');
+insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550793'), 'sms', 'marketing', 'opted_out', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550793'), 'sms', 'marketing', 'opted_in', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550794'), 'sms', 'marketing', 'opted_in', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550794'), 'sms', 'marketing', 'opted_out', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000d5', null, 'sms', 'marketing', 'opted_out', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000d5', null, 'sms', 'marketing', 'opted_in', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000d6', null, 'sms', 'marketing', 'opted_in', 'staff', '2026-12-01 10:00:00+00'),
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000d6', null, 'sms', 'marketing', 'opted_out', 'staff', '2026-12-01 10:00:00+00');
+insert into got values ('w13', pg_temp.web('w13', 'Tia Other', '+15555550793', null, true)), ('w14', pg_temp.web('w14', 'Tia Other', '+15555550794', null, true)),
+                       ('w15', pg_temp.web('w15', 'Tia Three', '+15555550795', 'tiathree@example.com', true)),
+                       ('w16', pg_temp.web('w16', 'Tia Four', '+15555550796', 'tiafour@example.com', true));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('w13', 'w14', 'w15', 'w16');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of(k)::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1')
+  from (values ('w13'), ('w14')) x(k);
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of(k)::text), 'merge', '0f100000-0000-0000-0000-0000000000e1')
+  from (values ('w15'), ('w16')) x(k);
+select pg_temp.check(not exists (select 1 from public.contact_consents where channel = 'sms' and status = 'opted_in' and source = 'web_form'
+                                   and (customer_id in (pg_temp.lead_of('w13'), pg_temp.lead_of('w14'), '0f100000-0000-0000-0000-0000000000d5', '0f100000-0000-0000-0000-0000000000d6')
+                                        or phone_digits in (public.zella_digits('+15555550795'), public.zella_digits('+15555550796')))),
+                     'a tie between an opt-in and an opt-out reads as opted out, whichever was written first: on the typed number, and on the merged customer''s own rows');
 select 'ALL PASSED';
 rollback;

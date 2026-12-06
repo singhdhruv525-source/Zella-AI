@@ -43,6 +43,17 @@ after=$(fp "$DB")
         unnest(array['public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'public.zella_form_consent_confirm_trg()', 'public.zella_form_detail_blocked(uuid,text,text,text,text)']) f")" = f ] \
   && ok "the new functions are callable by nobody but the database owner" || bad "new function grants"
 case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+# CodeAnt P1 on #726: with the file applied, neither capture function asks any customer matcher, and they call
+# zella_create_callback and zella_record_consent with the customer they hold (the new lead or new customer), so neither
+# can fall back to a match that may be an archived record
+cap="select string_agg(pg_get_functiondef(oid), ' ') from pg_proc where oid in ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure, 'public.zella_meta_capture_lead(uuid,jsonb,text)'::regprocedure)"
+capf=$(mktemp); "${P[@]}" -d "$DB" -c "$cap" > "$capf"
+! grep -Eqi 'zella_match_customer|zella_find_customer|zella_[a-z_]*match[a-z_]*\(' "$capf" \
+  && ! grep -Eq 'from public\.customers [a-z]* *where[^;]*(phone|email)' "$capf" \
+  && [ "$(grep -Ec 'zella_(create_callback|record_consent)\(' "$capf")" = "$(grep -Ec 'zella_(create_callback|record_consent)\([^;]*v_cust' "$capf")" ] \
+  && ok "the capture functions ask no customer matcher and pass their own customer to every callback and consent (no archived fallback)" \
+  || bad "a capture function asks a matcher: $(grep -Eoi 'zella_[a-z_]*match[a-z_]*' "$capf" | sort -u | tr '\n' ' ')"
+rm -f "$capf"
 
 # two sessions submitting the same matched details at once: one lead, the second a duplicate
 Z=0f200000-0000-0000-0000-0000000000
