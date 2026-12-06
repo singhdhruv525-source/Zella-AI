@@ -577,13 +577,19 @@ re-verifies:
 | `business_timezone` | timing |
 | `claim_token` | proves the worker holds this claim |
 
-Paths that are not claimed from a queue carry no envelope. Their verified context is:
+Paths that are not claimed from a queue carry no envelope. Their verified context (required design) is:
 
 | Path | Verified context | Where the run is recorded |
 |---|---|---|
 | Inbound webhook | the provider signature, then the verified provider mapping that names one business (REQ-AUT-ISO-06) | the stored provider event, with its `business_id` and provider event ID, deduplicated (`VEN-3`); an unmapped or ambiguous event in `quarantined_events` |
 | Voice tool call | the call's business, bound from the verified assistant or called number (REQ-VOX-ISO-01) | one `call_tool_calls` row per tool call, with `business_id`, call and idempotency key (`AI-13`) |
 | Database trigger or scheduler job | the stored row that changed or is due (REQ-AUT-ISO-05) | the work item it makes, which then carries an envelope when a worker claims it |
+
+Status of this table (6 Dec 2026): it is the required design, not what runs today (`NN-11`). `quarantined_events` and
+`call_tool_calls` do not exist yet in any migration. The n8n event gateway still takes `business_id` from the request
+body (tenant isolation audit F-07, open). A call whose number belongs to one business and whose Vapi phone ID belongs
+to another still resolves to the phone ID's business with no quarantine; the fix is built, not applied
+(`sql/zella_call_routing_conflict.sql`, F-08).
 
 One worker run, from claim to report:
 
@@ -660,13 +666,19 @@ sequenceDiagram
   - a payment request: the customer record and the payment account belong to the bound business.
 
   The worker sends only what the database returned (REQ-AUT-ISO-02).
+
+  Status (6 Dec 2026): only the destination check for texts and emails is built, not applied
+  (`sql/zella_dispatch_destination.sql`, F-05). The common business-active check at the boundary, the consent row
+  lock, and the calendar, assistant and payment checks are new work under REQ-AUT-06.
 - **REQ-AUT-ISO-09** **Reject, record, alert, end safely.** A mismatched or unverifiable business is refused with a
   stable reason code (for example `business_mismatch` or `unknown_business`, `DB-12`), the reason is recorded on the
   work item, event or audit row, a grouped platform alert is raised without personal data (`OBS-2`, `PRV-7`), and the
   outcome depends on what was refused: a queued work item goes to dead letter, an inbound event to quarantine, and a
   voice tool call gets a safe failure answer (the AI offers a message or callback, `REL-3`) with its refusal on the
   `call_tool_calls` row. A webhook whose signature fails names no business, so it is refused and counted in the
-  security log without keeping its payload. It is never retried against another business, never
+  security log without keeping its payload. Status (6 Dec 2026): recording the reason needs the refusal log
+  (`sql/zella_tenant_mismatch_log.sql`, F-13, built, not applied); until it is applied, a refusal rolls back and
+  nothing is kept. It is never retried against another business, never
   given a default business, and never guessed (`AUT-4`, `AUT-5`).
 - **REQ-AUT-ISO-10** **Every background path, now and later.** These rules apply to n8n workflows, database scheduler
   jobs, database triggers, edge functions that take webhooks, voice tool calls, and any background task added later.
@@ -3783,7 +3795,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Core call recordings (confirmed) | ~~Sellable now; billing starts only when recording is switched on~~ **Replaced in round 3, below** | §17.3 |
 | Add-ons, round 3 | Extra numbers picked in setup are added after go live, in Numbers; the first number comes with setup. Call recordings on a plan without them (Core): the CRM shows "Not included in your plan" with an Add button; the owner adds it, pays first, then it switches on and every call's recording and transcript is shown (replaces "charge only once it's on"); recording stays off until the legal review (`PRV-4`, `AI-21`), so this add-on stays hidden until counsel and the owner approve recording. An add-on whose payment fails doesn't start and stays off until a payment succeeds; nothing is charged. Still open: an add-on renewal that fails (D-74) and the price hold (D-47, being re-asked) | §17.3 |
 | Team decisions under the rules | Setup's add-on first month prorated from go live, shown as an estimate, Stripe's preview decides live charges (`NN-11`); one source of truth for extra numbers and locations, the extra lines of AA24 (`ARC-7`); billing history never deleted by a cascade, only by the audited purge (`BIL-2`, `PRV-4`); Core's minute-pack cap enforced on every grant and purchase | §17.3 |
-| Background isolation (5 Dec, D-109) | Every automation, workflow, scheduled job, webhook and background task binds its business from the trusted stored record or verified provider mapping, never the payload; every record it reads or changes, and every call, text, email or provider call, belongs to that business; a mismatch or an unverifiable business is refused, recorded with a reason, alerted, then dead-lettered (a work item), quarantined (an inbound event) or answered with a safe failure (a voice tool call), never guessed. Existing paths are being audited (isolation audit); gaps are listed there | §6.9 (REQ-AUT-ISO-05 to 10), `TEN-3`, `TEN-4`, `TEN-11` to `TEN-13` |
+| Background isolation (5 Dec, D-109) | Every automation, workflow, scheduled job, webhook and background task binds its business from the trusted stored record or verified provider mapping, never the payload; every record it reads or changes, and every call, text, email or provider call, belongs to that business; a mismatch or an unverifiable business is refused, recorded with a reason, alerted, then dead-lettered (a work item), quarantined (an inbound event) or answered with a safe failure (a voice tool call), never guessed (recording the reason needs `sql/zella_tenant_mismatch_log.sql`, F-13, built, not applied). Existing paths are being audited (isolation audit); gaps are listed there | §6.9 (REQ-AUT-ISO-05 to 10), `TEN-3`, `TEN-4`, `TEN-11` to `TEN-13` |
 | Invitation emails until launch (D-145, D-146, 5 Dec 2026) | While `auth_invite_emails_live` is off, business invitations (owner and staff) are saved, never marked sent, with a dry run recorded and "Saved, not emailed" on screen; Finish setup still finishes and switches the business on; the owner turns the switch on once at launch. Zella Voice's own admin invitations always send | `NN-3`, `ARC-8`, `UX-2`, R6 |
 | Legal hold and Vapi deletions (D-111, 5 Dec 2026) | The owner accepts the small window between the worker's go and its request to Vapi: a deletion the worker authorized just before a legal hold can still reach Vapi; the hold alerts at once that it "may have been sent", a person follows up with Vapi, and nothing cancelled by a hold is ever retried after the release | REQ-PRV-01, `sql/zella_legal_hold_deletions.sql` |
 | Stuck call deletions (D-118, 5 Dec 2026) | Only the Zella Voice owners, the owner and the partner (D-80), put a stuck Vapi call deletion back in the queue: one that stopped after 10 attempts (a dead letter, with an alert) or one a legal hold left in flight. It needs a fresh two step code, is refused while the business is on a legal hold, and is audited (`zella_provider_deletion_retry`, `sql/zella_legal_hold_deletions.sql`; ARC-4, AUT-5, SEC-18) | REQ-PRV-01 |
