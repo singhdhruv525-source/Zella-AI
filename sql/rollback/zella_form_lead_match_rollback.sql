@@ -5,7 +5,7 @@
 -- After it, a form with a phone or email on file writes onto that customer again (the gap that file closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
 -- (applied) or exactly what it found (already rolled back): the two capture functions and their archived originals,
--- the two new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads' key index (definition). A missing,
+-- the three new functions (definition, and no grant beyond their owner), the trigger (definition, enabled) and the leads' key index (definition). A missing,
 -- drifted or mixed state is drift. After restoring it checks the result is exactly what the file found. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to
 -- run twice. Run with sql/rollback/run.sh, with the owner's approval.
 begin;
@@ -23,8 +23,9 @@ declare
     jsonb_build_array('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)', '9135680d4ed9bf46b4651320caf7b106', '753d43344da217e0002518fc2746604d'),
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'e617c7fe063e8129de214d7d3f7a5943'));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'f38e021c068ba57268e80fa7274b49f2'),
-    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'd2f6a9ff37a443440cb27f6452ad2e16'));
+    jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '66b01df381612873198e4b5722872f03'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', '35abaf71a633624111238d8f1a7fb66d'),
+    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '0afa8eeac0c38ec8cb7a889934eedded'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
   f jsonb; cur text; a record; st text[] := '{}';
 begin
@@ -67,6 +68,7 @@ begin
   execute 'drop trigger zella_form_consent_confirm on public.duplicate_reviews';
   execute 'drop function public.zella_form_consent_confirm_trg()';
   execute 'drop function public.zella_form_lead_review(uuid, text, text, text, text, text, text, jsonb, jsonb)';
+  execute 'drop function public.zella_form_detail_blocked(uuid, text, text, text, text)';
   execute 'drop index public.customers_form_lead_key_idx';   -- the leads keep their key in metadata; only the index goes
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop

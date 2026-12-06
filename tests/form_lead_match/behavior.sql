@@ -196,6 +196,13 @@ select pg_temp.check(not exists (select 1 from public.duplicate_reviews where cu
                      and exists (select 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and phone = '+15555550741' and status = 'active')
                      and exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550741')),
                      'a number on an archived customer only: no review against it, the form works as for a new person');
+create temp table arch_snap as select id, md5(c::text) h from public.customers c where id = '0f100000-0000-0000-0000-0000000000ca';
+insert into got values ('m4', pg_temp.meta('91000041', 'Meta Person', '+15555550741', 'yes'));
+select pg_temp.check((select h from arch_snap) = (select md5(c::text) from public.customers c where id = '0f100000-0000-0000-0000-0000000000ca')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000ca')
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000ca')
+                     and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000ca'),
+                     'the archived customer stays exactly as it was after website and Meta forms with its number: no consent, callback or review on it');
 insert into got values ('w8', pg_temp.web('w8', 'Someone Else', '+15555550742', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w8';
 select pg_temp.check((select c.phone is null and c.email is null and c.notes like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
@@ -340,6 +347,32 @@ select pg_temp.check(not exists (select 1 from public.callbacks c where c.busine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a2')
                      and (select h from snap where id = '0f100000-0000-0000-0000-0000000000c9') = (select md5(c::text) from public.customers c where id = '0f100000-0000-0000-0000-0000000000c9'),
                      'another business is untouched');
+-- a detail blocked anywhere in the business is never opted in or called, even when the other detail matches a current
+-- customer and the review is merged (CodeAnt P1 on #726): a current customer's email with a phone whose archived
+-- customer said don't call; and the reverse, a current customer's phone with an email whose archived customer opted out
+insert into public.customers (id, business_id, first_name, last_name, phone, email, status, do_not_call, do_not_sms) values
+  ('0f100000-0000-0000-0000-0000000000e5', '0f100000-0000-0000-0000-0000000000a3', 'Cur', 'Rent', null, 'cur@o.example', 'active', false, false),
+  ('0f100000-0000-0000-0000-0000000000e6', '0f100000-0000-0000-0000-0000000000a3', 'Arc', 'Hived', '+15555550771', null, 'archived', true, true),
+  ('0f100000-0000-0000-0000-0000000000e7', '0f100000-0000-0000-0000-0000000000a3', 'Pho', 'Ne', '+15555550772', null, 'active', false, false),
+  ('0f100000-0000-0000-0000-0000000000e8', '0f100000-0000-0000-0000-0000000000a3', 'Arc', 'Mail', null, 'arcmail@o.example', 'archived', false, false);
+insert into public.contact_consents (business_id, customer_id, email_lower, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000000e8', 'arcmail@o.example', 'email', 'marketing', 'opted_out', 'email_link', now() - interval '1 day');
+create function pg_temp.webo2(p_k text, p_name text, p_phone text, p_email text) returns jsonb language sql as $$
+  select public.zella_capture_web_lead('formleadtestkeyO', 'callback_request', p_name, p_phone, p_email, 'Please call', '{}'::jsonb, true, null, 'ip-' || p_k, null, 'website');
+$$;
+insert into got values ('o5', pg_temp.webo2('o5', 'Cur Rent', '+15555550771', 'cur@o.example'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o5';
+select pg_temp.resolve_o(pg_temp.lead_of('o5'), 'merge');
+select pg_temp.check(not exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550771') and status = 'opted_in')
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550771'))
+                     and exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000e5' and email_lower = 'cur@o.example' and status = 'opted_in'),
+                     'a current customer''s email with a phone whose archived customer said don''t call: merged, no opt-in and no callback for that phone (the email''s opt-in is kept)');
+insert into got values ('o6', pg_temp.webo2('o6', 'Pho Ne', '+15555550772', 'arcmail@o.example'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o6';
+select pg_temp.resolve_o(pg_temp.lead_of('o6'), 'merge');
+select pg_temp.check(not exists (select 1 from public.contact_consents where email_lower = 'arcmail@o.example' and status = 'opted_in'),
+                     'a current customer''s phone with an email whose archived customer opted out: merged, no opt-in for that email');
+
 -- a refused callback (here zella_create_callback made to refuse, in this rolled-back transaction only) leaves the review
 -- resolved, no callback, and its error code on the lead and in the audit (OBS-1)
 insert into public.customers (id, business_id, first_name, last_name, phone) values

@@ -151,12 +151,16 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'f38e021c068ba57268e80fa7274b49f2')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '66b01df381612873198e4b5722872f03')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd2f6a9ff37a443440cb27f6452ad2e16')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '35abaf71a633624111238d8f1a7fb66d')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
+  end if;
+  if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '0afa8eeac0c38ec8cb7a889934eedded' then
+    raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
   end if;
   if to_regclass('public.customers_form_lead_key_idx') is not null
      and pg_get_indexdef(to_regclass('public.customers_form_lead_key_idx')) <> 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)' then
@@ -167,6 +171,29 @@ end $$;
 -- the form leads' idempotency key: unique per business among form leads (DB-8); only rows holding a key are in it
 create unique index if not exists customers_form_lead_key_idx on public.customers (business_id, ((metadata -> 'form_lead') ->> 'key'))
   where ((metadata -> 'form_lead') ? 'key');
+
+-- the one test of whether a typed phone or email may be contacted on a channel (NN-8; CodeAnt P1 on #726): blocked when
+-- any customer of this business with it (current or archived) asked not to be contacted on that channel, or the latest
+-- consent for that channel and purpose on the detail itself or on any such customer is an opt-out. Within the business
+create or replace function public.zella_form_detail_blocked(p_business_id uuid, p_channel text, p_purpose text, p_digits text, p_email text)
+returns boolean
+language sql stable security definer set search_path = '' as $f$
+  with holders as (
+    select c.id, c.do_not_contact, c.do_not_sms, c.do_not_call, c.do_not_email from public.customers c
+     where c.business_id = p_business_id
+       and ((p_channel <> 'email' and p_digits is not null and public.zella_digits(c.phone) = p_digits)
+            or (p_channel = 'email' and p_email is not null and lower(c.email) = p_email)))
+  select exists (select 1 from holders h where coalesce(h.do_not_contact, false)
+                   or (p_channel = 'sms' and coalesce(h.do_not_sms, false)) or (p_channel = 'call' and coalesce(h.do_not_call, false))
+                   or (p_channel = 'email' and coalesce(h.do_not_email, false)))
+      or coalesce((select k.status = 'opted_out' from public.contact_consents k
+                    where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
+                      and ((p_channel <> 'email' and p_digits is not null and k.phone_digits = p_digits)
+                           or (p_channel = 'email' and p_email is not null and k.email_lower = p_email)
+                           or k.customer_id in (select h.id from holders h))
+                    order by k.recorded_at desc limit 1), false)
+$f$;
+revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
 
 -- 1. a submission whose typed phone or email is on file: a new lead for staff, never a change to that customer
 create or replace function public.zella_form_lead_review(p_business_id uuid, p_source text, p_name text, p_phone text, p_email text,
@@ -185,16 +212,8 @@ begin
     -- contacted, or the latest consent on file for them (on that archived record, the number or the email) is an
     -- opt-out, the form must not contact past it: a held lead, as below but with no review; otherwise the form works as
     -- before
-    v_held := exists (select 1 from public.customers c where c.business_id = p_business_id and c.status = 'archived'
-                        and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))
-                        and (coalesce(c.do_not_contact, false) or coalesce(c.do_not_sms, false) or coalesce(c.do_not_call, false) or coalesce(c.do_not_email, false)))
-           or exists (select 1 from (
-                        select distinct on (k.channel, k.purpose) k.status from public.contact_consents k
-                         where k.business_id = p_business_id
-                           and ((v_digits is not null and k.phone_digits = v_digits) or (v_email is not null and k.email_lower = v_email)
-                                or k.customer_id in (select c.id from public.customers c where c.business_id = p_business_id and c.status = 'archived'
-                                                       and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))))
-                         order by k.channel, k.purpose, k.recorded_at desc) x where x.status = 'opted_out');
+    v_held := exists (select 1 from (values ('sms'), ('call'), ('email')) ch(c), (values ('transactional'), ('marketing')) pu(p)
+                       where public.zella_form_detail_blocked(p_business_id, ch.c, pu.p, v_digits, v_email));
     if not v_held then return null; end if;
   end if;
   -- the same details again within 10 minutes are a duplicate of the lead the first made, whatever became of its review:
@@ -309,6 +328,9 @@ begin
       if coalesce(t.do_not_contact, false) or (ch ->> 'channel' = 'sms' and coalesce(t.do_not_sms, false))
          or (ch ->> 'channel' = 'call' and coalesce(t.do_not_call, false)) or (ch ->> 'channel' = 'email' and coalesce(t.do_not_email, false)) then
         v_why := 'do_not_contact';
+      -- the typed detail itself, wherever in the business it asked not to be contacted (another or archived customer)
+      elsif public.zella_form_detail_blocked(new.business_id, ch ->> 'channel', ch ->> 'purpose', public.zella_digits(v_phone), v_email) then
+        v_why := 'blocked_detail';
       else
         select k.status into v_latest from public.contact_consents k
          where k.business_id = new.business_id and k.channel = ch ->> 'channel' and k.purpose = ch ->> 'purpose'
@@ -347,6 +369,7 @@ begin
     elsif not exists (select 1 from public.businesses b where b.id = new.business_id and b.is_active and b.suspended_at is null and b.cancelled_at is null) then
       v_cb_why := 'business_inactive';
     elsif not public.zella_can_contact(new.business_id, t.id, 'call', 'transactional')
+       or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'), null)
        or coalesce((select k.status = 'opted_out' from public.contact_consents k where k.business_id = new.business_id and k.channel = 'call'
                       and k.phone_digits = public.zella_digits(v_hold ->> 'phone') order by k.recorded_at desc limit 1), false) then
       v_cb_why := 'do_not_contact';
