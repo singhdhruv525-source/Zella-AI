@@ -1,7 +1,9 @@
 -- Exact rollback of sql/zella_reminder_unknown.sql: drops zella_hold_reminder and zella_reminder_reconcile, restores
 -- production's zella_admin_messaging_overview from zella_function_archive and production's
 -- appointment_reminders_status_check and appointment_reminders_one_live_idx (pending and sending only). Refuses (UNKNOWN_REMINDERS) while any reminder is 'unknown': a person resolves
--- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if a function, the status constraint or the live index is not that file's version (or production's).
+-- those first (nothing recorded is deleted, DB-4). Refuses (ROLLBACK_DRIFT) if a function, the status constraint or the live index is not that file's version (or production's),
+-- and ("missing") if the constraint, the live index, the messaging overview or the function archive is missing: never
+-- recreated over a later change. The two functions the file made may be missing (a second run).
 -- Roll back the SMS Sender workflow first. Read committed only, under the schema change lock. Safe to run twice.
 begin;
 do $$ begin
