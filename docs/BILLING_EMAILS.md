@@ -19,16 +19,22 @@ Voice itself; Stripe's own customer emails are off, so the owner gets one copy o
 | Choice | What happens at each renewal | Where they can pay |
 |---|---|---|
 | **Auto-debit on** (default) | a payment on the saved card is attempted automatically after the plan renews (Stripe can take about an hour, so no charge date or time is promised); the owner only gets emails | nothing to do; if the charge fails: email link **or** in the app |
-| **Auto-debit off** | an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
+| **Auto-debit off** | built today: an invoice is issued on the renewal date with a due date (3 days); the owner pays it themselves. **Changing (D-137, D-138, 5 Dec 2026; not built):** the plan bill is issued 7 days before the renewal date, with reminders, and service stops on the renewal date while it is unpaid (`docs/PAYMENTS_ARCHITECTURE.md` A7) | the **Pay now** link in the email **or** **Settings › Billing › Invoices › Pay now** in the app |
 
-- The switch is in **Settings › Billing › Payment method**; only the owner (or a billing admin) can change it, and the
+- The switch is in **Settings › Billing › Payment method**; only the business owner can change it (`zella_owner_autopay_set`), and the
   change is audited and confirmed by email.
 - Paying in the app and paying by the email link open the same secure Stripe payment page for that invoice, so an
   invoice can never be paid twice; once it is paid, both show "Paid".
 - Every unpaid invoice is shown in the app with a **Pay now** button (red banner on the Today page when one is due or
   overdue), whatever the choice.
-- An invoice not paid by its due date follows the failed-payment path (section D): reminders, final notice, pause on
-  day 5, restored as soon as it is paid.
+- Built today: an invoice not paid by its due date follows the failed-payment path (section D): reminders, final
+  notice, pause on day 5, restored as soon as it is paid. **Replaced (D-63, D-137, D-138; 5 Dec 2026, not built):**
+  service stops at the first failed charge (auto-debit on) or on the renewal date while the plan bill is unpaid
+  (auto-debit off), and is restored as soon as it is paid. The day 5 pause (D5) of section D is
+  retired; the final notice (D4) stays (D-197), sent only with automatic payment on, the day before Stripe's last automatic
+  try, and the day 4/day 5 path in the tests list
+  below changes with it (#699) (`docs/PAYMENTS_ARCHITECTURE.md` A7, A8, G-05,
+  G-07).
 
 ## 3. Every email, by moment
 
@@ -60,13 +66,22 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| C1 | Your invoice | an invoice is issued (`invoice.finalized`) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
+| C1 | Your invoice | an invoice is issued (`invoice.finalized`), **except** a $0 renewal invoice carrying an early bill's credit (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2), whether that early bill is paid or not: no C1 and no C3 for it. The early bill has its own emails: C9 when paid, C10 when still unpaid on the renewal date. A "Paid" email for that $0 invoice would be untrue while the plan bill is unpaid (NN-11) | invoice number, period, every line (plan, setup fee, packs, pay-as-you-go minutes, credits, tax), total; auto-debit on: the card it will be charged to; auto-debit off: due date and **Pay now** (link and "or pay in the app"); links: invoice page, PDF | M |
 | C2 | Receipt (no Stripe invoice) | a yearly pay-as-you-go or pack charge succeeds | same detail from our own `invoices` rows | M |
 | C3 | Paid | every successful payment (`invoice.paid`): auto-debit, first payment, the owner paying by the email link, or paying in the app | "paid", amount, card, date, PDF receipt | M |
 | C4 | Invoice canceled | an invoice we already emailed is voided | "you don't need to pay it", reason if given | M |
-| C5 | Invoice due soon (auto-debit off) | 1 day before the due date, if still unpaid | amount, due date, Pay now (link or in the app) | M |
+| C5 | Invoice due soon (auto-debit off) | 1 day before the due date, if still unpaid; for the early bill (A7.2), 1 day before the renewal date (its due date) | amount, due date, Pay now (link or in the app); early bill: "Pay by {date} to keep your service on" | M |
 | C6 | Replacement invoice | an admin re-bills usage after an invoice was cancelled (§6.9) | which invoice it replaces, what changed | M |
 | C7 | Credit note | an issued invoice is reduced by a credit note | invoice number, amount reduced, new total, PDF | M |
+| C8 | Plan bill due in 3 days (early bill, auto-debit off; **not built, G-31**) | 3 days before the renewal date, if the early bill is still unpaid; one per bill (`email:prepay:{bill}:d3`) | amount, renewal date, "Pay by {date} to keep your service on", Pay now (link or in the app) | M |
+| C9 | Paid in advance (early bill; **not built, G-31**) | the early bill's `invoice.paid`, paid before the renewal date; one per bill (`email:prepay:{bill}:paid`); it replaces C3 for that bill (until G-31 is built, C3 is sent) | "Paid in advance, thank you", amount, the period it covers, card or method, PDF receipt | M |
+| C10 | Service stopped: plan bill unpaid (auto-debit off; **not built, G-31**) | on the renewal date, if the early bill is unpaid; one per bill (`email:prepay:{bill}:stopped`), only when the one check reports the stop enforced (NN-11) | service stopped until the bill is paid, where calls go (or what callers hear), Pay now; paying turns everything back on at once (then D6) | M |
+
+**The early bill (D-138, `docs/PAYMENTS_ARCHITECTURE.md` A7.2) in one place:** issued 7 days before the renewal date →
+C1 (owner-paid words); 3 days before → C8; 1 day before → C5; paid before the renewal date → C9; unpaid on the renewal
+date → C10; paid after that → D6. A bill voided and reissued on a plan change (A7.3) → C4 for the old one and C1 for the
+new one, which says it replaces the earlier bill and keeps the same renewal date. The $0 renewal invoice carrying the
+credit → no C1 and no C3, whether the early bill is paid or not. Auto-debit on → none of these; Stripe charges at renewal.
 
 ### D. Failed payment and pause
 
@@ -74,9 +89,9 @@ can turn it off in Settings › Billing › Emails).
 |---|---|---|---|---|
 | D1 | Payment failed / invoice overdue | first failed charge (auto-debit on) or due date passed unpaid (auto-debit off) | amount, reason in plain words from Stripe's decline reason (for example declined, expired card or insufficient funds), "pay now / update card" link, next retry date | M |
 | D2 | Action needed — confirm payment | the bank asks for confirmation (3-D Secure) | "confirm on Stripe's page" link | M |
-| D3 | Retry failed | each failed retry (days 2, 3, 4) | attempt number, days left before pause, pay link | M |
-| D4 | Final notice | the day before the pause (day 4) | "service pauses tomorrow", pay link | M |
-| D5 | Service paused | day 5 with no payment | what stops (calls go to voicemail / forwarding), how to restore | M |
+| D3 | Retry failed | each failed retry (days 2, 3, 4), with automatic payment on | attempt number, how many automatic tries are left and when the next one is, that service is stopped until the bill is paid only while the stop is enforced (as D1, D-63), pay link; never a countdown to a pause | M |
+| D4 | Final notice (owner decision D-197, 5 Dec 2026) | **not queued by anything yet** (the producer, with its SMS, is G-42 in `docs/PAYMENTS_ARCHITECTURE.md`); when built: the day before Stripe's last automatic retry on the card, **only when automatic payment is on**; never sent with it off or unknown | "we try your card one last time tomorrow", pay link; never "service pauses tomorrow" | M |
+| D5 | Service paused (retired, historical) | never sent: retired 5 Dec 2026 with the 5-day pause (D-63), service stops at the first failed payment and D1 says so; nothing queues it and a D5 already queued is held (#699) | (the row stays in the catalogue only) | none (retired) |
 | D6 | Payment recovered — service restored | the past-due invoice is paid | Paid detail (as C3) + "everything is back on" | M |
 | D7 | Payment partly refunded or reversed by the bank | a payment is reversed outside a dispute | amount, what to do | M |
 | D8 | Account suspended for payment | the business is suspended because a payment is overdue | date (business's zone), where calls go (or what callers hear with no fallback), data kept, Pay now | M |
@@ -98,7 +113,7 @@ can turn it off in Settings › Billing › Emails).
 | E10 | Please confirm a charge | a paid extra location or number is approved and waits for the business owner (AA24) | what it is, Stripe's exact amount today, the monthly price, confirm by (business's zone), nothing charged until confirmed | M |
 | E11 | Added to your plan | the paid invoice adds the extra location or number | what, monthly price, new monthly total, date | M |
 | E12 | Ends on <date> | an extra location is closed or an extra number released | what, the period end date (business's zone), no refund for the days left | M |
-| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (the payment is refunded, owner rule R6 of 3 Dec 2026) | what, the date, nothing owed, the open invoice canceled | M |
+| E13 | Nothing was added | an approved extra waited 7 days without payment, or Stripe says it was paid after that day (owner rule R6 of 3 Dec 2026; since 5 Dec 2026 the late payment is refunded only by a Zella Voice owner from the dashboard after a retention call, never automatically) | what, the date, the open invoice canceled; for a late payment: "we'll contact you about the payment you made", never that a refund was made. A refund is reported only by its own email once Stripe confirms it | M |
 | E14 | Zella Voice changed your plan | Zella Voice saves a new version of a paying business's plan | price and allowances before and after, from when (business's zone) | M |
 | E15 | A discount is on your plan | a discount on the plan fee is entered | percent, from when, plan fee only | M |
 
@@ -133,7 +148,7 @@ can turn it off in Settings › Billing › Emails).
 
 | # | Email | When | Main content | M/O |
 |---|---|---|---|---|
-| H1 | Auto-debit switched off / on | the owner or a billing admin changes it | who changed it, when, what happens at the next renewal | M |
+| H1 | Auto-debit switched off / on | the business owner changes it (owner only, `zella_owner_autopay_set`) | who changed it, when, what happens at the next renewal | M |
 | H2 | Card updated | the saved card is added, replaced or removed | new card's last 4, who changed it | M |
 | H3 | Billing email changed | the billing email or copy list changes | sent to the **old and the new** address, who changed it | M |
 | H4 | Spending limit or auto-reload changed | the monthly limit or auto-reload settings change | old and new values, who changed it | M |
@@ -149,8 +164,9 @@ can turn it off in Settings › Billing › Emails).
 
 ### SMS copies of the urgent ones
 
-D1 (payment failed / overdue), D4 (final notice), D5 (service paused), A5 (trial ended without payment) and
-E8 (data deletion warning) are also sent as a short SMS to the owner's
+D1 (payment failed / overdue), D4 (final notice), A5 (trial ended without payment) and E8 (data deletion warning) are
+also sent as a short SMS (D5 is retired, D-63, and sends none; C10, the auto pay off stop, has no separate SMS: the
+payment stop's urgent alert, R12e, already texts every owner and admin who turned on text alerts, owner decision D-223, 6 Dec 2026) to the owner's
 mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
 `sms:<kind>:<object id>:<occurrence>`, the same object as the email: the invoice when there is one, otherwise
@@ -214,10 +230,22 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 
 ## 9. Tests (before anything goes live)
 
-- SMS copies: D1, D4, D5 send one SMS each to the owner's mobile, none when no mobile is set, none from tests.
-- One test per email: the right event sends exactly one email with the right content; a repeated event sends none.
+- D4 is sent only with automatic payment on (D-197): none with it off or unknown.
+- SMS copies: D1, D4, A5 and E8 send one SMS each to the owner's mobile, none when no mobile is set, none from tests; D5
+  (retired, D-63) sends none.
+- D4 today is tested on a D4 intent inserted by hand (rendering and the hold); the test that a real final notice is
+  queued comes with its producer (G-42).
+- One test per email (every active email; D5 is retired): the right event sends exactly one email with the right
+  content; a repeated event sends none. D5: nothing queues it, and a D5 already queued is held
+  (tests/billing_stop_words/run.sh, #699).
+- A $0 renewal invoice carrying an early bill's credit sends no C1 and no C3, with the early bill paid (then C9 only) or unpaid (then C10 only).
 - Paying the same invoice by the email link and in the app at once charges it once.
-- Auto-debit off: invoice due in 3 days, overdue path on day 4, pause on day 5.
+- Auto-debit off (D-137, D-138): the plan bill is issued 7 days before the renewal date (C1) with its reminders (C8 at 3
+  days, C5 at 1 day); paid by the renewal date, C9 and no stop; unpaid on the renewal date, C10, service stops at once
+  and comes back as soon as it is paid (D6). Each is sent once per bill; a reissued bill (A7.3) sends C4 and a new C1. (Replaces
+  the old test of a 3-day due date, an overdue path on day 4 and a pause on day 5.)
+- Auto-debit on (D-63, D-142): service keeps running during Stripe's charge window and stops at once when the charge
+  fails; D4 warns the day before Stripe's last automatic try; no day 5 pause.
 - Renewal notice: auto-debit text with a working card; auto-debit-off text; payment-needed text with no card or a failed last charge.
 - Mismatch held; bounce recorded and alerted; optional email off → not sent, mandatory → always sent.
 - Stripe sandbox proof that Stripe itself sends no customer email, except its expiring card email if the owner chooses that for B2 (then Zella Voice's B2 stays disabled, and the test checks that it is never sent).
@@ -227,7 +255,7 @@ email attaches a file or says one is attached. Stripe's PDF stays the link for i
 B2 stays held until the owner decides whether to revise its trigger and copy to work without card expiry, rely on Stripe's own expiring card email, or remove the template. If the owner chooses Stripe's own expiring card email, Zella Voice's B2 notice stays disabled.
 
 Decided by the owner (14 Nov 2026): owners can switch auto-debit off and pay by the email link or in the app;
-renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4, D5) also by SMS.
+renewal reminder 3 days before, and also 7 days before for yearly plans; urgent ones (D1, D4, A5, E8) also by SMS (D5 is retired, D-63).
 
 Optional (on by default, owner can turn off): F1, F7, F8, F9, G4, I1, I2. Everything else is always sent.
 The list is complete for every money and billing-settings event in `docs/PAYMENTS_ARCHITECTURE.md`; any new money flow
@@ -237,7 +265,8 @@ adds its email here in the same change.
 which adds `invoiceId` to the invoice emails on this file's trigger (owner decision, 4 Dec 2026;
 `docs/admin/DEPLOY_ORDER.md`). Every billing email gets `hasCard` and, only when
 Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
-never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
+never names one. `hasFallback` likewise (D8 says what callers hear when there is no fallback number; D5 did too, but it is retired and
+never sent, D-63). Every date
 is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
 date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
 plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
@@ -248,8 +277,8 @@ coupons. The read only stage after 3 days unpaid is built on claude/business-man
 **Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
 U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
 and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
-and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
-D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
+and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount)
+and M1 (the read only stage). D5 (once listed here without a fallback number) is retired and never sent (D-63). **M1 (sql/zella_email_read_only.sql, built, not applied;
 needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
 queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
 the pause (5 days, `pause_after_days`; the owner decided on 4 Dec 2026 that everything stops at the first failed plan payment, `BIL-6`, so the read only stage and this email must change) has not, with the unpaid invoice's number and amount due, the read only day and
