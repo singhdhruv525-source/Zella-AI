@@ -2,6 +2,10 @@
 // instructions. The owner still reads and approves every word before anything is posted.
 const r = $json;
 if (!r || !r.review_id) return { json: { review_id: null, request: null } };
+// The model comes only from the review_ai_model platform setting (AI-19). Without it nothing is sent to the AI: the
+// run fails, the Failure Alert raises a platform alert, and the review keeps its standard reply.
+const model = typeof r.model === 'string' ? r.model.trim() : '';
+if (!model) throw new Error('review_ai_model is not set in platform settings; no AI draft was requested');
 const system = [
   'You write a short public reply from a small business to one of its online reviews.',
   'Write 2 to 4 plain sentences, warm and professional, in the same language as the review.',
@@ -16,7 +20,7 @@ return {
   json: {
     review_id: r.review_id,
     request: {
-      model: r.model || 'claude-haiku-5-5',
+      model,
       max_tokens: 400,
       system,
       messages: [{ role: 'user', content: JSON.stringify({ business: r.business, business_phone: r.phone || null, industry: r.industry || null,
