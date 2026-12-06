@@ -156,8 +156,8 @@ select pg_temp.check((select v ->> 'called' from got where k = 'm1') = 'false'
                      and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550701'))
                      and not exists (select 1 from public.contact_consents k where k.status = 'opted_in' and (k.phone_digits = public.zella_digits('+15555550701') or k.customer_id = pg_temp.lead_of('m1'))),
                      'and no call, callback or consent for it');
-select pg_temp.check(exists (select 1 from public.staff_notifications n where n.business_id = '0f100000-0000-0000-0000-0000000000a1' and n.body like '%duplicate review%'),
-                     'staff are told it is waiting in duplicate review');
+select pg_temp.check(exists (select 1 from public.staff_notifications n where n.business_id = '0f100000-0000-0000-0000-0000000000a1' and n.body like '%match an existing customer. Please review before contacting them.'),
+                     'staff are told it needs review');
 -- a Meta lead that matches nobody: as before
 insert into got values ('m2', pg_temp.meta('91000002', 'Jo Hill', '+15555550709', 'yes'));
 select pg_temp.check((select v ->> 'called' from got where k = 'm2') = 'true'
@@ -606,5 +606,43 @@ select pg_temp.check((select c from before_arch) = (select count(*) from public.
                           or exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w21')::text
                                        and new_data ->> 'target_skipped' = 'target_archived')),
                      'the last review of a lead merged into a customer archived since: no consent, callback or task on the archived customer, the reason audited');
+-- the staff notifications use the owner's words exactly (D-248)
+create function pg_temp.note_ok(p_lead uuid, p_body text) returns boolean language sql as $$
+  select count(*) > 0 and bool_and(title = 'New lead needs review' and body = p_body)
+    from public.staff_notifications where kind = 'form_lead_review' and entity_id = p_lead;
+$$;
+select pg_temp.check(pg_temp.note_ok(pg_temp.lead_of('w1'), 'Website form''s details match an existing customer. Please review before contacting them.')
+                     and pg_temp.note_ok(pg_temp.lead_of('m1'), 'Facebook lead form''s details match an existing customer. Please review before contacting them.')
+                     and pg_temp.note_ok(pg_temp.lead_of('w8'), 'Website form previously asked not to be contacted. We have not reached out. Please review.'),
+                     'the review notifications use the owner''s words (D-248): matched on the website and Meta, and held after an opt-out');
+-- the form is named by an explicit match on the lead's source (NN-11): an Instagram lead is a Meta lead; a lead from
+-- any other source can't be named, so its deferred call is refused (FORM_SOURCE_UNKNOWN) and nothing changes
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000df', '0f100000-0000-0000-0000-0000000000a1', 'Insta', 'Gram', '+15555550805'),
+  ('0f100000-0000-0000-0000-0000000000f1', '0f100000-0000-0000-0000-0000000000a1', 'Odd', 'Source', '+15555550806');
+create function pg_temp.meta_ig(p_k text, p_name text, p_phone text) returns jsonb language plpgsql as $$
+declare v uuid;
+begin
+  insert into public.meta_events (event_key, kind, page_id, business_id, payload)
+  values ('lead:' || p_k, 'lead', 'pg-formlead-a', '0f100000-0000-0000-0000-0000000000a1', jsonb_build_object('leadgen_id', p_k, 'form_id', '991', 'platform', 'instagram'))
+  returning id into v;
+  return public.zella_meta_capture_lead(v, jsonb_build_array(jsonb_build_object('name', 'full_name', 'values', jsonb_build_array(p_name)),
+           jsonb_build_object('name', 'phone_number', 'values', jsonb_build_array(p_phone)),
+           jsonb_build_object('name', 'consent_to_contact', 'values', jsonb_build_array('yes'))), 'Spring');
+end $$;
+insert into got values ('m7', pg_temp.meta_ig('91000071', 'Insta Gram', '+15555550805'));
+update got set v = v || jsonb_build_object('lead', (v ->> 'customer_id')::uuid) where k = 'm7';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('m7')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check((select body = 'This customer asked to be called back through your Facebook or Instagram lead form. Please call them at your earliest convenience.'
+                        from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000000df' and kind = 'follow_up')
+                     and pg_temp.note_ok(pg_temp.lead_of('m7'), 'Instagram lead form''s details match an existing customer. Please review before contacting them.'),
+                     'an Instagram lead: the Meta wording in the task, its label in the notification');
+insert into got values ('w22', pg_temp.web('w22', 'Odd Source', '+15555550806', null, false, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w22';
+update public.customers set source = 'google_lead_form' where id = pg_temp.lead_of('w22');
+select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1') = 'FORM_SOURCE_UNKNOWN'
+                     and (select status = 'open' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text)
+                     and pg_temp.calltasks(pg_temp.lead_of('w22')) = 0,
+                     'a lead from a source neither form writes: its deferred call is refused (FORM_SOURCE_UNKNOWN), the review stays open, no task, never a wrong form name');
 select 'ALL PASSED';
 rollback;

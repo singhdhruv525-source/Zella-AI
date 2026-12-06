@@ -54,6 +54,13 @@ capf=$(mktemp); "${P[@]}" -d "$DB" -c "$cap" > "$capf"
   && ok "the capture functions ask no customer matcher and pass their own customer to every callback and consent (no archived fallback)" \
   || bad "a capture function asks a matcher: $(grep -Eoi 'zella_[a-z_]*match[a-z_]*' "$capf" | sort -u | tr '\n' ' ')"
 rm -f "$capf"
+# NN-11: the form a lead came from is named by its source, so only the two capture functions may make form leads (a
+# new source must fail here, not be named wrongly); the website one writes only 'website' or 'website_chat'
+callers=$(q "$DB" "select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace
+  and p.proname <> 'zella_form_lead_review' and pg_get_functiondef(p.oid) like '%zella_form_lead_review(%'")
+[ "$callers" = "zella_capture_web_lead,zella_meta_capture_lead" ] \
+  && [ "$(q "$DB" "select position('v_channel := case when p_channel in (''website'',''website_chat'') then p_channel else ''website'' end' in pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure)) > 0")" = t ] \
+  && ok "only the website and Meta capture functions make form leads, the website one only as 'website' or 'website_chat'" || bad "form lead makers: $callers"
 
 # two sessions submitting the same matched details at once: one lead, the second a duplicate
 Z=0f200000-0000-0000-0000-0000000000
