@@ -8,13 +8,14 @@
 --   1. zella_admin_number_assign(actor, business, e164, vapi id, label, number id, reason): server only (the edge
 --      action number_assign, which checked the admin's session; the database checks the admin again: telephony.manage,
 --      NOT_ALLOWED). A new number is added active to the business (the plan limit and the open-release guard still
---      apply: PHONE_NUMBER_LIMIT_REACHED, NUMBER_RELEASE_OPEN). With a number id, an edit of that number (e164, voice
---      provider id, label) within its own business. A number of another business, by id or by number, is never moved
+--      apply: PHONE_NUMBER_LIMIT_REACHED, NUMBER_RELEASE_OPEN). With a number id, an edit of that number within its
+--      own business: its label, and a first voice provider id; the number and a saved voice id never change in place
+--      (PHONE_ROUTING_ID_IMMUTABLE; sql/zella_phone_routing_identity.sql, #263). A number of another business, by id or by number, is never moved
 --      here: NUMBER_MOVE_REQUIRED. A number the business already has is ALREADY_ASSIGNED. It holds the number (the same
 --      advisory lock as zella_number_assign_guard and the order claim), so two changes to one number run one at a time.
 --      Audit telephony.number_assigned on that business (before and after, the reason) in the same transaction.
 --      Codes: NOT_ALLOWED, INVALID_NUMBER, NOT_FOUND, BUSINESS_CLOSED, REASON_TOO_LONG, ALREADY_ASSIGNED,
---      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
+--      NUMBER_MOVE_REQUIRED, NUMBER_IN_USE, PHONE_ROUTING_ID_IMMUTABLE, and the triggers' codes. Answer { id, business_id, e164, status, before, after }.
 --   2. Trigger zella_number_move_guard (before update of business_id on business_phone_numbers): a number changes
 --      business only as an approved number move whose hold has ended, from the business it is leaving to the one named
 --      (zella_number_move_complete is that path); anything else is NUMBER_MOVE_REQUIRED, also with the server key.
@@ -40,7 +41,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "8e47a04a360e7e42fa9a9d32b6093966",
+    "public.zella_admin_number_assign(uuid,uuid,text,text,text,uuid,text)": "4280db00cf3e9f18baa9007f9a7234bb",
     "public.zella_number_move_guard_trg()": "5032651f2f7c80bbdad8987d59cacc36",
     "public.zella_number_capacity_lock_trg()": "d5267540c849e1f78d448016242c401a"
   }';
@@ -117,7 +118,12 @@ begin
       insert into public.business_phone_numbers (business_id, e164, vapi_phone_number_id, label, status)
       values (p_business, v_e, v_vapi, v_label, 'active') returning * into a;
     else
-      update public.business_phone_numbers set e164 = v_e, vapi_phone_number_id = v_vapi, label = v_label
+      -- the routing identity never changes in place (sql/zella_phone_routing_identity.sql, #263): an edit keeps the
+      -- number and a saved voice provider id, and sets only the label and a first voice link
+      if v_e <> n.e164 or (n.vapi_phone_number_id is not null and v_vapi is distinct from n.vapi_phone_number_id) then
+        raise exception 'PHONE_ROUTING_ID_IMMUTABLE';
+      end if;
+      update public.business_phone_numbers set vapi_phone_number_id = coalesce(n.vapi_phone_number_id, v_vapi), label = v_label
        where id = n.id and business_id = p_business returning * into a;
     end if;
   exception when unique_violation then raise exception 'NUMBER_IN_USE';

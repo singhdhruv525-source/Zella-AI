@@ -59,6 +59,8 @@ export const NUMBER_ASSIGN_ERRORS: Record<string, [string, number]> = {
   PHONE_NUMBER_LIMIT_REACHED: ["That business's plan doesn't include another phone number.", 409],
   NUMBER_RELEASE_OPEN: ["This number has an open release order, so it can't be given to a business.", 409],
   ALREADY_ASSIGNED: ["This business already has this number.", 409],
+  // the same words as #263's number_assign (sql/zella_phone_routing_identity.sql)
+  PHONE_ROUTING_ID_IMMUTABLE: ["A registered number and its saved voice provider ID can't be changed. To use a different number, pause and release this one, then assign the right one.", 409],
   NUMBER_IN_USE: ["This number is already assigned.", 409],
   BUSINESS_CLOSED: ["This business is canceled, so it can't get a number.", 409],
   REASON_TOO_LONG: ["Keep the reason to 300 characters.", 400],

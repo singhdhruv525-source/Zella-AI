@@ -585,9 +585,13 @@ these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the 
 
 ## Assigning a number is a database rule (#169 rebuild R4)
 
-1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`. From then on a direct write that changes a
-   number's business is refused; in the repository only `zella_number_move_complete` changes it (checked when this was
-   built). Approval needed (`NN-4`).
+1. `sql/zella_admin_number_assign.sql`, after `sql/zella_number_moves.sql`, and after `sql/zella_phone_routing_identity.sql`
+   (#263) and `sql/zella_released_number_moves.sql` (#266) once those are approved (owner decision, 6 Dec 2026, one
+   implementation per concern, `ARC-7`). This file refuses a direct write that changes a number's business; #263 also
+   refuses one made by the server key or a signed-in session outside a database function (so an approved move is only
+   finished by `zella_number_move_complete`), and keeps a number and its saved voice id from changing in place, which
+   this file's edit now follows too (`PHONE_ROUTING_ID_IMMUTABLE`); #266 records every release, so a number deleted and
+   inserted again for another business is refused. Approval needed (`NN-4`).
 2. Deploy `owner-provision-business` (`settings.ts` `number_assign` calls the function). Deployed before step 1, Assign a
    number answers that it needs the database update and changes nothing (it never falls back to a direct write).
 

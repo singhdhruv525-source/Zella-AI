@@ -54,6 +54,12 @@ N1=$(assign "${U}3" "$A" "+1 (512) 555-0601" "'vapi-new'" "'Front desk'")
   && [ "$(q "select old_data ->> 'label' from public.audit_logs where action = 'telephony.number_assigned' and entity_id = '$N1' order by created_at desc, id desc limit 1")" = "Front desk" ] \
   && ok "an edit in its own business is saved and audited with the value before" || bad "edit"
 [ "$(assign "${U}3" "$A" +15125550601 null null "'ca000000-0000-0000-0000-0000000001ff'")" = NOT_FOUND ] && ok "an unknown number id is NOT_FOUND" || bad "unknown number"
+# an edit never changes a number's routing identity (owner decision for #263; CodeAnt on #607: changing e164 while a move
+# is prepared or approved made it fail STALE): another number, or a different saved voice id, is refused, nothing changes
+[ "$(assign "${U}3" "$A" +15125550699 "'vapi-new'" "'Main line'" "'$N1'")" = PHONE_ROUTING_ID_IMMUTABLE ] \
+  && [ "$(q "select e164 from public.business_phone_numbers where id = '$N1'")" = "+15125550601" ] && ok "an edit can't change the number itself" || bad "e164 edit"
+[ "$(assign "${U}3" "$A" +15125550601 "'vapi-other'" "'Main line'" "'$N1'")" = PHONE_ROUTING_ID_IMMUTABLE ] \
+  && [ "$(q "select vapi_phone_number_id from public.business_phone_numbers where id = '$N1'")" = "vapi-new" ] && ok "an edit can't change a saved voice provider ID" || bad "vapi edit"
 q "update public.businesses set cancelled_at = now() where id = '$C'" > /dev/null
 [ "$(assign "${U}3" "$C" +15125550602)" = BUSINESS_CLOSED ] && ok "a cancelled business gets no number" || bad "closed"
 q "update public.businesses set cancelled_at = null where id = '$C'" > /dev/null
@@ -74,11 +80,18 @@ q "update public.number_moves set hold_until = now() - interval '1 minute' where
   && ok "an approved number move after its hold still moves the number (paused at the new business)" || bad "move completes"
 [[ "$(q "update public.business_phone_numbers set business_id = '$S' where id = '$NS'" 2>&1)" == *NUMBER_MOVE_REQUIRED* ]] && ok "a completed move doesn't open the door for another direct move" || bad "after move"
 
-# the per-business lock: while one transaction adds a number for A, a second add for A waits
+# the per-business lock: A gets a plan with room for exactly one more active number; while one transaction adds it, a
+# second add for A waits, then sees the first and is refused at the limit (CodeAnt on #607: the check, not only the wait)
+q "with p as (insert into public.plans (name, slug, limits) values ('Test one more line', 'test-one-more-$$',
+       jsonb_build_object('phone_numbers', (select count(*) + 1 from public.business_phone_numbers where business_id = '$A' and status = 'active'))) returning id)
+   insert into public.subscriptions (business_id, plan_id, status, current_period_start, current_period_end)
+   select '$A', id, 'active', now() - interval '1 day', now() + interval '29 days' from p" > /dev/null
 "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550610', 'active')" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 &
 sleep 0.7
-t0=$(date +%s%N); q "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550611', 'active')" > /dev/null 2>&1; t1=$(date +%s%N); wait
-[ $(( (t1 - t0) / 1000000 )) -ge 900 ] && ok "a second active number for the same business waits for the first (no race past the limit)" || bad "lock: $(( (t1 - t0) / 1000000 )) ms"
+t0=$(date +%s%N); SECOND=$(q "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550611', 'active')" 2>&1); t1=$(date +%s%N); wait
+[ $(( (t1 - t0) / 1000000 )) -ge 900 ] && [[ "$SECOND" == *PHONE_NUMBER_LIMIT_REACHED* ]] \
+  && [ "$(q "select count(*) from public.business_phone_numbers where business_id = '$A' and e164 in ('+15125550610', '+15125550611')")" = 1 ] \
+  && ok "a second active number for the same business waits for the first, then is refused at the plan limit (one added)" || bad "lock: $(( (t1 - t0) / 1000000 )) ms, $SECOND"
 t0=$(date +%s%N)
 "${P[@]}" -c "begin" -c "insert into public.business_phone_numbers (business_id, e164, status) values ('$A', '+15125550612', 'active')" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 &
 sleep 0.7; t0=$(date +%s%N); q "insert into public.business_phone_numbers (business_id, e164, status) values ('$C', '+15125550613', 'active')" > /dev/null 2>&1; t1=$(date +%s%N); wait
