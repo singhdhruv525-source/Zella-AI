@@ -51,7 +51,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_function_archive, zella_language_family, zella_plan_limits or zella_business_month (apply sql/zella_usage_month.sql first) is missing';
   end if;
   if to_regprocedure('public.zella_plan_limit_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '66bd323578005c04d362f121ad1f7dca' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '64fb7533e21aed5965d5b2e4c369c8e8' then
     raise exception 'VERSION_MISMATCH: a different zella_plan_limit_state already exists';
   end if;
   for s in select jsonb_object_keys(known) loop
@@ -164,7 +164,7 @@ end $$;
 
 create or replace function public.zella_plan_limit_state(p_business_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric;
+declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric; m record;
 begin
   if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner','admin','manager','staff','viewer'])
                                 or public.zella_admin_can('billing.view')) then raise exception 'NOT_ALLOWED'; end if;
@@ -172,8 +172,10 @@ begin
   s := public.zella_current_subscription(p_business_id);
   l := public.zella_plan_limits(p_business_id);
   i := public.zella_language_plan_info(p_business_id);
-  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
-                                 coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month'));
+  -- the same window zella_entitlement_allows enforces: the subscription's period, else the business's own month
+  -- (zella_business_month), never the server's (CodeAnt on #288)
+  m := public.zella_business_month(p_business_id, now());
+  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, m.month_start), coalesce(s.current_period_end, m.month_end));
   v_status := case when b.id is not null then 'plan' when s.id is not null then 'shared_plan' else 'no_plan' end;
   -- the limit the database enforces, or null when none is (never a number that isn't enforced)
   if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}\s*$' then v_seat := (l ->> 'team_members')::numeric;
@@ -199,7 +201,7 @@ declare s text; known constant jsonb := '{
     "public.zella_language_plan_info(uuid)": "7307826cf5a789171541815e319d73b8",
     "public.zella_language_allowance(uuid)": "6a61958954a932bd61eb0bc506a804bf",
     "public.zella_business_language_plan(uuid)": "4eb32357c9ce4356d05fb8b7174c8921",
-    "public.zella_plan_limit_state(uuid)": "66bd323578005c04d362f121ad1f7dca"
+    "public.zella_plan_limit_state(uuid)": "64fb7533e21aed5965d5b2e4c369c8e8"
   }';
 begin
   for s in select jsonb_object_keys(known) loop

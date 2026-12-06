@@ -28,6 +28,10 @@ ORIG=$(fp)
 # apply, again, roll back (exactly what was there), again, apply again
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" != "$ORIG" ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; echo "$fails failed"; exit 1; }
 NEW=$(fp)
+[ "$(q "select count(*) from pg_proc where oid in ('public.zella_plan_limit_state(uuid)'::regprocedure, 'public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure)
+      and pg_get_functiondef(oid) like '%zella_business_month(p_business_id, now())%' and pg_get_functiondef(oid) not like '%date_trunc(''month'', now())%'")" = 2 ] \
+  && ok "the usage shown (zella_plan_limit_state) counts the same month as the limit enforced: the business's own (zella_business_month; CodeAnt on #288)" \
+  || bad "zella_plan_limit_state and zella_entitlement_allows count different months"
 "${P[@]}" -f "$F" > /dev/null && [ "$(fp)" = "$NEW" ] && ok "applies again (no change)" || bad "second apply"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback restores the five functions and the trigger exactly, and drops the new read" || bad "rollback: $(fp)"
 "${P[@]}" -f "$RB" > /dev/null && [ "$(fp)" = "$ORIG" ] && ok "rollback runs twice" || bad "second rollback"

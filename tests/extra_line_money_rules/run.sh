@@ -25,6 +25,10 @@ for f in "${LOC_FILES[@]}" zella_location_number_billing zella_usage_month zella
 if [ "$BEFORE" = 1 ]; then echo "BEFORE: the two files are not applied"; else
   apply_cycle $R
   apply_cycle $C
+  [ "$(q "select count(*) from pg_proc where oid in ('public.zella_plan_limit_state(uuid)'::regprocedure, 'public.zella_entitlement_allows(uuid,text,numeric)'::regprocedure)
+        and pg_get_functiondef(oid) like '%zella_business_month(p_business_id, now())%' and pg_get_functiondef(oid) not like '%date_trunc(''month'', now())%'")" = 2 ] \
+    && ok "the usage shown (zella_plan_limit_state) counts the same month as the limit enforced: the business's own (zella_business_month; CodeAnt on #288)" \
+    || bad "zella_plan_limit_state and zella_entitlement_allows count different months"
 fi
 
 # ---- a paying Stripe customer (links as Checkout leaves them)

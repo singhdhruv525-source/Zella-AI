@@ -21,7 +21,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_plan_limit_state(uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '66bd323578005c04d362f121ad1f7dca' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_plan_limit_state(uuid)'))) <> '64fb7533e21aed5965d5b2e4c369c8e8' then
     raise exception 'ROLLBACK_DRIFT: zella_plan_limit_state is not the version zella_plan_limits_closed.sql made';
   end if;
   for s in select jsonb_object_keys(known) loop

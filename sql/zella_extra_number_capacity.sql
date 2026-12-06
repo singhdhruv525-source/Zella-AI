@@ -23,7 +23,7 @@ do $$
 declare s text; d text;
   known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": ["a205b26bbf20bd19a315aa75773114dc", "14ce759609e94c688c5bc799a94a0794"],
-    "public.zella_plan_limit_state(uuid)": ["66bd323578005c04d362f121ad1f7dca", "c7049449cbf85097b4f79cf5530d8c99"]
+    "public.zella_plan_limit_state(uuid)": ["64fb7533e21aed5965d5b2e4c369c8e8", "04b29e2e5ba2f02b1c953190c079602e"]
   }';
   owned constant jsonb := '{
     "public.zella_extra_numbers_paid(uuid)": "9a58a11c1970357ca7f85024b42e5a0f"
@@ -86,7 +86,7 @@ end $function$;
 
 create or replace function public.zella_plan_limit_state(p_business_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric;
+declare b public.business_plans; s public.subscriptions; l jsonb; u jsonb; i jsonb; v_status text; v_seat numeric; v_num numeric; m record;
 begin
   if auth.uid() is null or not (public.zella_has_role(p_business_id, array['owner','admin','manager','staff','viewer'])
                                 or public.zella_admin_can('billing.view')) then raise exception 'NOT_ALLOWED'; end if;
@@ -94,8 +94,10 @@ begin
   s := public.zella_current_subscription(p_business_id);
   l := public.zella_plan_limits(p_business_id);
   i := public.zella_language_plan_info(p_business_id);
-  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, date_trunc('month', now())),
-                                 coalesce(s.current_period_end, date_trunc('month', now()) + interval '1 month'));
+  -- the same window zella_entitlement_allows enforces: the subscription's period, else the business's own month
+  -- (zella_business_month), never the server's (CodeAnt on #288)
+  m := public.zella_business_month(p_business_id, now());
+  u := public.zella_usage_counts(p_business_id, coalesce(s.current_period_start, m.month_start), coalesce(s.current_period_end, m.month_end));
   v_status := case when b.id is not null then 'plan' when s.id is not null then 'shared_plan' else 'no_plan' end;
   -- the limit the database enforces, or null when none is (never a number that isn't enforced)
   if v_status <> 'no_plan' and l ->> 'team_members' ~ '^\s*[0-9]{1,9}\s*$' then v_seat := (l ->> 'team_members')::numeric;
@@ -112,12 +114,12 @@ end $$;
 do $$
 declare s text; known constant jsonb := '{
     "public.zella_entitlement_allows(uuid,text,numeric)": "14ce759609e94c688c5bc799a94a0794",
-    "public.zella_plan_limit_state(uuid)": "c7049449cbf85097b4f79cf5530d8c99",
+    "public.zella_plan_limit_state(uuid)": "04b29e2e5ba2f02b1c953190c079602e",
     "public.zella_extra_numbers_paid(uuid)": "9a58a11c1970357ca7f85024b42e5a0f"
   }';
 begin
   for s in select jsonb_object_keys(known) loop
-    if md5(pg_get_functiondef(s::regprocedure)) <> known ->> s then raise exception 'VERSION_MISMATCH: % after the change is not this file''s version', s; end if;
+    if md5(pg_get_functiondef(s::regprocedure)) <> known ->> s then raise exception 'VERSION_MISMATCH: % after the change is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;
   end loop;
 end $$;
 
