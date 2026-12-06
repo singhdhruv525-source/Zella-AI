@@ -844,11 +844,16 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
-- **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
-  existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
-  a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
-  out or says which was wrong. The database checks the match, never the model. Otherwise the message becomes a new,
-  separate contact labeled with what the caller said, for staff to link. Not built yet: its own pull request.
+- **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
+  customer only with that customer's number and at least one more matching detail, checked by the database; the caller
+  says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
+  giving their own number are linked as before; 2a full first and last name, ignoring case, accents and spaces; 3a a
+  booking's time counts only with its date; 4a only bookings not cancelled, upcoming or from the last 90 days; 5a no
+  match: a new lead (source "phone message") flagged in duplicate review, with the number given kept in its notes, the
+  review and the callback, never its phone field; 6a database matching first, name only, no tool change; the booking
+  fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
+  confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
+  `sql/zella_message_caller_match.sql` (built, not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
