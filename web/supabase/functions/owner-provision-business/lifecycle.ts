@@ -262,14 +262,17 @@ export async function trackSetup<T>(admin: SupabaseClient, action: string, field
   };
   if (action === "setup_finish") {
     // the owner invitation email is its own step; the finish is done when the workspace is activated
-    if (r.invitationStatus === "failed") {
+    // D-145: with invitation emails off nothing was sent, so an earlier failed status is not this finish's failure
+    // (CodeAnt on #704); the invitation step stays as it was
+    if (r.invitationStatus === "failed" && r.emailsOff !== true) {
       await track(admin, businessId, "owner_invitation", "failed", typeof r.invitationError === "string" ? r.invitationError : "The invitation email failed");
       await finish("failed", "The owner invitation email failed");
     } else if (r.completed === false) {
       // the invitation was cancelled while it went out: nothing failed, nothing finished
       await finish("restore");
     } else {
-      if (r.invitationStatus) await track(admin, businessId, "owner_invitation", "done");
+      // D-145: with invitation emails off the invitation is saved, not emailed, so its step is not done (CodeAnt on #704)
+      if (r.invitationStatus && r.emailsOff !== true) await track(admin, businessId, "owner_invitation", "done");
       await finish("done");
     }
   } else {
