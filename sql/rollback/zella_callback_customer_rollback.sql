@@ -1,0 +1,60 @@
+-- Rollback of sql/zella_callback_customer.sql: exact. zella_create_callback and zella_ai_voice go back to the definitions
+-- that file found (from zella_function_archive), the old index callbacks_one_live_idx comes back and
+-- callbacks_one_live_customer_idx goes. No callback row changes.
+-- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor the one it found, or its archived copy isn't
+-- what that file found. Refuses (CALLBACKS_SPLIT) while two live callbacks share a business, number and reason (two
+-- customers on one number): the old index can't hold them, and a rollback never changes customer data; a person closes
+-- or merges one first. After it, a second customer's request on a number is merged into the first again, and the
+-- receptionist links callbacks from a number the caller says (the gaps that file closed).
+-- Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
+-- sql/rollback/run.sh, with the owner's approval.
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this rollback at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $$
+declare
+  r record; cur text; a record;
+begin
+  for r in select * from (values
+      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
+       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
+       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374']),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)',
+       array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
+             'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
+       array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68',
+             'dc8cd0e42bc68870e64612e2c2ff3dec', '4c37393e17587d02d44960a786107af1', 'f99ced7501b50c541b8e9673e680a86f'])
+  ) x(sig, froms, tos)
+  loop
+    cur := md5(pg_get_functiondef(r.sig::regprocedure));
+    if cur = any (r.froms) then continue; end if;   -- already the original
+    if not cur = any (r.tos) then raise exception 'ROLLBACK_DRIFT: % is not the version zella_callback_customer.sql made', r.sig; end if;
+    select * into a from public.zella_function_archive where migration = 'zella_callback_customer' and signature = r.sig;
+    if a.definition is null or md5(a.definition) <> a.definition_md5 or a.definition_md5 <> r.froms[array_position(r.tos, cur)] then
+      raise exception 'ROLLBACK_DRIFT: the archived % is not the definition zella_callback_customer.sql found', r.sig;
+    end if;
+  end loop;
+  if to_regclass('public.callbacks_one_live_customer_idx') is not null and exists (
+       select 1 from public.callbacks where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')
+        group by business_id, public.zella_digits(contact_number), reason having count(*) > 1) then
+    raise exception 'CALLBACKS_SPLIT: two live callbacks share a business, number and reason (two customers on one number); close or merge one first. Nothing was changed.';
+  end if;
+  for r in select * from (values
+      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'),
+      ('public.zella_ai_voice(text,uuid,text,jsonb)')) x(sig)
+  loop
+    select * into a from public.zella_function_archive where migration = 'zella_callback_customer' and signature = r.sig;
+    if a.definition is not null and md5(pg_get_functiondef(r.sig::regprocedure)) <> a.definition_md5 then execute a.definition; end if;
+  end loop;
+  delete from public.zella_function_archive where migration = 'zella_callback_customer';
+end $$;
+
+create unique index if not exists callbacks_one_live_idx on public.callbacks (business_id, (public.zella_digits(contact_number)), reason)
+  where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review');
+drop index if exists public.callbacks_one_live_customer_idx;
+commit;

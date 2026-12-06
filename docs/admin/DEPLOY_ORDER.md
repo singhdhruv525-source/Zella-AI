@@ -1067,6 +1067,22 @@ before and proof after (`NN-4`, `DEC-1`):
 
 Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_link_test.sql` (in `tests/security/run.sh`).
 
+## A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128)
+
+`sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
+
+1. Order: after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql`, `sql/zella_emergency_alert_email.sql`
+   and #678's `sql/zella_message_caller_match.sql`, for whichever of them go in (it accepts each of their versions of
+   `zella_create_callback` and `zella_ai_voice`; each of them refuses with `VERSION_MISMATCH` if it comes later).
+2. Apply it (read committed; it takes the schema change lock; the index swap makes callback writes wait a moment).
+   Verify: `select indexrelid::regclass from pg_index where indrelid = 'public.callbacks'::regclass and indisunique;`
+   lists `callbacks_one_live_customer_idx`, not `callbacks_one_live_idx`.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_callback_customer_rollback.sql ...`. It refuses with
+   `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
+   a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
+
+Tests: `tests/callback_customer/run.sh` (isolated Postgres only).
+
 ## Record suggestion stays in its business (tenant isolation finding F-03, Sev1; owner, 5 Dec 2026, D-169)
 
 `sql/zella_record_suggestion_tenant.sql` is built, not applied. It changes `zella_appointment_record_trg`, its trigger,
