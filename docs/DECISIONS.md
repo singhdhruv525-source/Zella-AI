@@ -862,7 +862,7 @@ This number was never given to a decision. _(Not used; none)_
 
 ### D-153
 
-**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the card is charged for the current plan straight away, and service resumes when the charge succeeds. Confirmed on 6 Dec 2026: this and the Pay to resume checkout (D-217) are the two ways back. Superseded wording, before 6 Dec 2026: "the open unpaid bill is charged right away". _(5 Dec 2026; Decided (confirmed 6 Dec 2026); rules: BIL-6, BIL-3; not built; payments PR)_ Owner's words: "Keep both" (6 Dec 2026).
+**Turning automatic payment back on while paused.** If the owner turns automatic payment back on while the business is paused, the card is charged for the current plan straight away, and service resumes when the charge succeeds. Confirmed on 6 Dec 2026: this and the Pay to resume checkout (D-217) are the two ways back. Superseded wording, before 6 Dec 2026: "the open unpaid bill is charged right away". Owner decision pending (G-28, deferred 6 Dec 2026): what happens to the earlier failed charge and Stripe's remaining retries when automatic payment is turned back on. D-219 cancels it only on the Pay to resume path. _(5 Dec 2026; Decided (confirmed 6 Dec 2026); rules: BIL-6, BIL-3; not built; payments PR)_ Owner's words: "Keep both" (6 Dec 2026).
 
 ### D-154
 
@@ -1192,6 +1192,9 @@ These are for the main session to settle. Nothing here was given a number by thi
   service on during Stripe's charge window when automatic payment is on. D-142 refines D-136: with automatic
   payment on, an unpaid renewal invoice stops service only when Stripe's charge fails (about 1 hour after
   renewal at most); with it off, it stops service on the renewal date (D-137, D-138).
+- D-153 and D-219 (owner decision pending, G-28, deferred 6 Dec 2026): D-219 cancels the earlier failed charge when
+  the owner pays through the Pay to resume checkout. Whether turning automatic payment back on (D-153) also cancels
+  that charge and Stripe's remaining retries, or how a second charge is otherwise prevented, is not decided yet.
 - D-76: resolved. Reconfirmed by the owner on 5 Dec 2026; ARCHITECTURE §23.1g and REQ-BIL-33 now record it, and it
   is out of §23.2 and the open lists (#723).
 - D-38: open on main, but D-103 and D-104 decide two of its three values. Unprompted messages per day is still open.
