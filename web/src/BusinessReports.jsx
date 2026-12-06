@@ -70,7 +70,7 @@ function ResponseTimes({ workspace, days, refreshKey }) {
           <dl className="ba-facts">
             <div><dt>Texts received</dt><dd>{data.texts_received}</dd></div>
             <div><dt>Got a reply</dt><dd>{pct(data.replied, data.texts_received)}</dd></div>
-            <div><dt>Typical reply time</dt><dd>{data.median_minutes == null ? "None" : `${data.median_minutes} min`}</dd></div>
+            <div><dt>Typical reply time</dt><dd>{data.median_minutes === null ? "None" : `${data.median_minutes} min`}</dd></div>
             <div><dt>Replied within an hour</dt><dd>{pct(data.replied_within_hour, data.texts_received)}</dd></div>
             <div><dt>Still waiting</dt><dd>{data.waiting ? <Pill tone="warning">{data.waiting}</Pill> : "None"}</dd></div>
           </dl>

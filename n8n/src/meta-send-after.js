@@ -9,6 +9,6 @@ if (status >= 200 && status < 300) {
   return { json: { record: { p_id: plan.id, p_ok: true, p_external_id: ext ? ext.slice(0, 200) : null } } };
 }
 const code = b.error && typeof b.error === 'object' ? Number(b.error.code) : 0;
-const auth = status === 401 || code === 190;
-const retry = !auth && (status >= 500 || status === 429 || [1, 2, 4, 17, 32, 613].includes(code));
+const auth = status == 401 || code === 190;
+const retry = !auth && (status >= 500 || status == 429 || [1, 2, 4, 17, 32, 613].includes(code));
 return { json: { record: { p_id: plan.id, p_ok: false, p_error: ('HTTP ' + (status || 'none') + (code ? ' code ' + code : '')).slice(0, 100), p_auth_failed: auth, p_retry: retry } } };

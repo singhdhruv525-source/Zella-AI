@@ -39,7 +39,7 @@ export default function DataRetention({ me }) {
               {owner && <button type="button" className="zs-btn sm" onClick={() => setDialog({ policy: p, days: String(p.days), legalStatus: p.legal_status })}>Change</button>}
             </span>],
           ]} />
-          {o.retention_days != null && <p className="zs-muted">A canceled business's retention date is still set from retention_days ({periodWords(o.retention_days)}); a purge never runs before it.</p>}
+          {o.retention_days !== null && <p className="zs-muted">A canceled business's retention date is still set from retention_days ({periodWords(o.retention_days)}); a purge never runs before it.</p>}
         </Card>
         {preview && (
           <Card title={`Dry run: ${classLabel(preview.dataClass)}`} sub="What a purge would remove today. Nothing has been deleted."

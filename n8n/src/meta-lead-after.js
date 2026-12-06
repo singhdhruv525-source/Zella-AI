@@ -14,5 +14,5 @@ if (status >= 200 && status < 300 && Array.isArray(b.field_data)) {
 }
 const code = b.error && typeof b.error === 'object' ? Number(b.error.code) : 0;
 // a lead that no longer exists or may not be read will never work; anything else is tried again
-const permanent = status === 404 || (status === 400 && code === 100);
+const permanent = status == 404 || (status == 400 && code === 100);
 return { json: { save: null, fail: { p_event_id: plan.event_id, p_error: ('HTTP ' + (status || 'none') + (code ? ' code ' + code : '')).slice(0, 100), p_permanent: permanent } } };

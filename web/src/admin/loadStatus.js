@@ -3,7 +3,7 @@
 // status: "loading" (nothing yet) | "failed" (nothing loaded; the last attempt failed) | "ok" | "stale" (data from an
 // earlier success; the latest refresh failed)
 export function loadStatus({ data, error, loading }) {
-  if (data != null) return error ? "stale" : "ok";
+  if (data !== null) return error ? "stale" : "ok";
   if (error) return "failed";
   return loading ? "loading" : "failed";
 }

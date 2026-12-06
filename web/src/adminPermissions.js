@@ -21,7 +21,7 @@ export function accessFrom(result, error) {
 // May this admin use something needing `perm`? Only once authorized; `null` means "any authorized admin".
 export function hasPermission(access, perm) {
   if (!access || access.state !== ACCESS.AUTHORIZED || !access.me) return false;
-  return perm == null || access.me.permissions.includes(perm);
+  return perm === null || access.me.permissions.includes(perm);
 }
 
 // Loads me_admin for the signed-in user and reloads it whenever the signed-in user changes, so one person's

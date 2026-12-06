@@ -63,7 +63,7 @@ function DoneLink({ onDone }) {
 function openPackPurchase(base, code, purchaseId) {
   const q = new URLSearchParams(window.location.search);
   const keep = new URLSearchParams({ purchase: purchaseId });
-  if (q.get("scenario") != null) keep.set("scenario", q.get("scenario"));
+  if (q.get("scenario") !== null) keep.set("scenario", q.get("scenario"));
   window.location.assign(`${base}/settings/billing/pack/${encodeURIComponent(code)}?${keep}`);
 }
 function PayInvoice({ api, workspace, id, onTitle, onDone, returned, base = "/app" }) {

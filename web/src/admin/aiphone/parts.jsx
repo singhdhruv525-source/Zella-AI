@@ -11,8 +11,8 @@ export function Tile({ label, value, grey, lines = [], warn = false, need = fals
   const body = (
     <>
       <span>{label}</span>
-      {value != null ? <b>{value}</b> : <b className="grey">{grey ?? "Not available"}</b>}
-      {bar != null && <div className="ap-bullet" aria-hidden="true"><i style={{ width: `${Math.round(bar * 100)}%` }} /><u /></div>}
+      {value !== null ? <b>{value}</b> : <b className="grey">{grey ?? "Not available"}</b>}
+      {bar !== null && <div className="ap-bullet" aria-hidden="true"><i style={{ width: `${Math.round(bar * 100)}%` }} /><u /></div>}
       {lines.map((l, i) => <small key={i} className={warn && i === 1 ? "w" : ""}>{l}</small>)}
     </>
   );
@@ -26,7 +26,7 @@ export function Chips({ label, items, value, onChange, scroll = true }) {
     <div className={`ap-chips${scroll ? " scroll" : ""}`} role="group" aria-label={label}>
       {items.map((c) => (
         <button key={c.key} type="button" className="ap-chip" aria-pressed={value === c.key} onClick={() => onChange(c.key)}>
-          {c.label}{c.count != null && <b>{typeof c.count === "number" ? c.count.toLocaleString("en-US") : c.count}</b>}
+          {c.label}{c.count !== null && <b>{typeof c.count === "number" ? c.count.toLocaleString("en-US") : c.count}</b>}
         </button>
       ))}
     </div>

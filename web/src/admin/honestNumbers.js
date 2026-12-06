@@ -4,7 +4,7 @@
 // an inbound call has completed); otherwise the reason, never 100%.
 const RATE_REASON = { not_enough_calls: "Not enough calls for an answer rate", no_calls: "No calls yet" };
 export function answerRateNote(o, pct = (v) => `${v}%`) {
-  if (o?.answer_rate != null) return `Answer rate ${pct(o.answer_rate)}`;
+  if (o?.answer_rate !== null) return `Answer rate ${pct(o.answer_rate)}`;
   return RATE_REASON[o?.answer_rate_reason] ?? "No answer rate yet";
 }
 
@@ -18,7 +18,7 @@ export function sentCount(channel) {
 // Missing routing with nothing missing: say how many receptionists were checked, so none is never "every".
 export function routingEmptyWords(data) {
   const n = Number(data?.receptionists);
-  if (data?.receptionists == null || !Number.isFinite(n)) return "None missing. Checking how many receptionists exist needs the latest Zella Voice update.";
+  if (data?.receptionists === null || !Number.isFinite(n)) return "None missing. Checking how many receptionists exist needs the latest Zella Voice update.";
   if (n === 0) return "No business has an AI receptionist yet.";
   if (n === 1) return "The 1 AI receptionist has a transfer and a fallback number.";
   return `All ${n} AI receptionists have a transfer and a fallback number.`;

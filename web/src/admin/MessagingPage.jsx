@@ -79,7 +79,7 @@ function Overview({ onTab, onFailed }) {
           <h3 className="ao-h3">Texts</h3>
           <div className="owner-stat-grid ao-stats">
             <Metric label="Sent" value={num(sentCount(o.sms))} note={`${numText(o.sms.inbound)} received`} />
-            <Metric label="Delivered" value={num(o.sms.delivered)} note={o.sms_delivery_rate == null ? "No delivery rate yet" : `Delivery rate ${pct(o.sms_delivery_rate)}`} />
+            <Metric label="Delivered" value={num(o.sms.delivered)} note={o.sms_delivery_rate === null ? "No delivery rate yet" : `Delivery rate ${pct(o.sms_delivery_rate)}`} />
             <Metric label="Failed" value={num(o.sms.failed)} tone={o.sms.failed ? "danger" : null} />
             <Metric label="Waiting" value={num(o.sms.queued)} />
             <Metric label="Blocked (consent or spam)" value={num(o.sms.blocked)} />

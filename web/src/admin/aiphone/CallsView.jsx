@@ -18,7 +18,7 @@ import { viewerZone } from "../../lib/time";
 const PAGE = 25;
 const PERIODS = [[1, "Last 24 hours"], [7, "Last 7 days"], [30, "Last 30 days"]];
 const at = (v) => (v ? new Date(v).toLocaleString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not recorded");
-const secs = (s) => (s == null ? "Not recorded" : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
+const secs = (s) => (s === null ? "Not recorded" : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`);
 
 export default function CallsView({ ctx }) {
   const [days, setDays] = useState(7);
@@ -126,7 +126,7 @@ function CallPanel({ id, ctx, onBack }) {
         {(d) => (
           <>
             <Minis>
-              <Mini tint="nova" label="Length" value={d.call.duration_seconds == null ? "None" : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds == null ? "Not recorded" : "Minutes"} />
+              <Mini tint="nova" label="Length" value={d.call.duration_seconds === null ? "None" : `${Math.floor(d.call.duration_seconds / 60)}:${String(d.call.duration_seconds % 60).padStart(2, "0")}`} note={d.call.duration_seconds === null ? "Not recorded" : "Minutes"} />
               <Mini label="Answered by" value={d.call.ai_handled ? "AI" : "A person"} note={d.call.transfer_status ? failureWords(d.call.transfer_status) : "No transfer"} />
               <Mini tint="cust" label="Tools" value={d.tools?.length ? `${d.tools.filter((t) => t.status !== "failed").length} of ${d.tools.length}` : "None"} note={d.tools?.length ? "Answered" : "No tool calls"} />
             </Minis>

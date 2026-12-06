@@ -12,6 +12,6 @@ const tb = tok && tok.body && typeof tok.body === 'object' ? tok.body : {};
 if (!tb.access_token) return rec(false, null, name + '_token_' + (typeof tb.error === 'string' ? tb.error.replace(/[^a-z_]/gi, '').slice(0, 30) : 'failed'));
 const status = Number($json.statusCode);
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
-if (plan.google.action === 'delete') return (status >= 200 && status < 300) || status === 404 || status === 410 ? rec(true, null) : rec(false, null, name + '_' + (status || 'no_answer'));
+if (plan.google.action === 'delete') return (status >= 200 && status < 300) || status == 404 || status == 410 ? rec(true, null) : rec(false, null, name + '_' + (status || 'no_answer'));
 if (status >= 200 && status < 300 && typeof b.id === 'string') return rec(true, b.id);
 return rec(false, null, name + '_' + (status || 'no_answer'));

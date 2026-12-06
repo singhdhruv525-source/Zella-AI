@@ -11,7 +11,7 @@ if (!tb.access_token) { const err = typeof tb.error === 'string' ? tb.error.repl
 const status = Number($json.statusCode);
 const b = $json.body && typeof $json.body === 'object' ? $json.body : {};
 const list = outlook ? b.value : b.items;
-if (!(status >= 200 && status < 300) || !Array.isArray(list)) return fail(name + '_' + (status || 'no_answer'), status === 404);
+if (!(status >= 200 && status < 300) || !Array.isArray(list)) return fail(name + '_' + (status || 'no_answer'), status == 404);
 let state = { pages: [], seen: [] };
 try { state = $('Pull page').item.json; } catch {}
 const marker = outlook ? b['@odata.nextLink'] : b.nextPageToken;

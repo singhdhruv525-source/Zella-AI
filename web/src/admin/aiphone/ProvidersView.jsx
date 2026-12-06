@@ -57,8 +57,8 @@ export default function ProvidersView({ ctx }) {
       <div className="ap-nums">
         <Tile label="Minutes, last 24 h" {...usageTile({ ...day, asOf: clock(day.okAt) })} />
         <Tile label="Minutes, last 30 days" {...usageTile({ ...month, asOf: clock(month.okAt) })} />
-        <Tile label="Vapi sign in check" value={overview.data?.refusals_24h != null ? String(overview.data.refusals_24h) : null} grey="Not available"
-          lines={overview.data?.refusals_24h != null ? [`Refused in 24 h. ${overview.data.last_refusal_at ? `Last refused ${new Date(overview.data.last_refusal_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}.` : "None refused yet."}`] : ["The sign in check isn't on this server yet."]} />
+        <Tile label="Vapi sign in check" value={overview.data?.refusals_24h !== null ? String(overview.data.refusals_24h) : null} grey="Not available"
+          lines={overview.data?.refusals_24h !== null ? [`Refused in 24 h. ${overview.data.last_refusal_at ? `Last refused ${new Date(overview.data.last_refusal_at).toLocaleDateString("en-US", { timeZone: viewerZone(), month: "short", day: "numeric" })}.` : "None refused yet."}`] : ["The sign in check isn't on this server yet."]} />
         <div className="ap-tile"><span>Provider error logs</span>{can(ctx.me, "telephony.manage") ? <small>Read from Telnyx and Vapi when you ask, below.</small> : <small>Reading them needs telephony.manage.</small>}</div>
       </div>
       {cost && (
@@ -71,7 +71,7 @@ export default function ProvidersView({ ctx }) {
               <span className="ap-muted">All voice costs</span>
               {month.data.voice.priced ? <b className="ap-big">{moneyText(month.data.voice.estimated_cost) || "Nothing priced in this period"}</b>
                 : <p><b>No prices entered.</b> Costs can&apos;t be estimated until you add the providers&apos; per minute prices.</p>}
-              <span className="ap-muted">{month.data.voice.minutes != null ? `${Number(month.data.voice.minutes).toLocaleString("en-US")} minutes` : "Minutes not available"}. US dollars only.</span>
+              <span className="ap-muted">{month.data.voice.minutes !== null ? `${Number(month.data.voice.minutes).toLocaleString("en-US")} minutes` : "Minutes not available"}. US dollars only.</span>
               {(month.data.voice.by_provider ?? []).length > 0 && (
                 <table className="ap-table"><thead><tr><th>Provider</th><th className="n">Estimated</th></tr></thead>
                   <tbody>{month.data.voice.by_provider.map((p) => <tr key={p.provider + p.currency}><td>{PROVIDERS.find(([k]) => k === p.provider)?.[1] ?? p.provider}</td><td className="n">{moneyText({ [p.currency]: p.estimated_cost })}</td></tr>)}</tbody></table>

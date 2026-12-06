@@ -8,7 +8,7 @@
 export function payRedirect(pathname, search) {
   const params = new URLSearchParams(search);
   const keep = new URLSearchParams();
-  if (params.get("scenario") != null) keep.set("scenario", params.get("scenario"));
+  if (params.get("scenario") !== null) keep.set("scenario", params.get("scenario"));
   if (params.get("card") === "updated") keep.set("card", "updated");
   // the business the link is for (an owner of several picks the right workspace; the server still checks the owner)
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.get("business") ?? "")) keep.set("business", params.get("business").toLowerCase());
@@ -29,6 +29,6 @@ export function payPageAddress(path, businessId, search = "") {
   const q = new URLSearchParams();
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(businessId ?? ""))) q.set("business", String(businessId).toLowerCase());
   const scenario = new URLSearchParams(search).get("scenario");
-  if (scenario != null) q.set("scenario", scenario);
+  if (scenario !== null) q.set("scenario", scenario);
   return path + (q.toString() ? `?${q}` : "");
 }

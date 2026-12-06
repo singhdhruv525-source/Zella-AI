@@ -11,7 +11,7 @@ import { actionLabel } from "../copy/auditActions.js";
 export const SECTION_ERROR = "This part didn't load. Nothing changed.";
 
 const num = (n) => Number(n ?? 0).toLocaleString("en-US");
-const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
+const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://") ? u : null);
 const tierName = (t) => (t ? humanize(t) : "");
 const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
 

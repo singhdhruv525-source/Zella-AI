@@ -17,7 +17,7 @@ const HEX = /^#[0-9A-Fa-f]{6}$/;
 export function identityOf(industry) {
   const i = industry?.identity;
   if (!i || typeof i !== "object") return DEFAULT_IDENTITY;
-  const keys = Object.keys(i).sort().join(",");
+  const keys = Object.keys(i).sort((a, b) => a.localeCompare(b)).join(",");
   if (keys !== "art,deep,ink,tint" || ![i.tint, i.deep, i.ink].every((c) => HEX.test(String(c))) || !ART_KEYS.includes(i.art)) {
     return DEFAULT_IDENTITY;
   }

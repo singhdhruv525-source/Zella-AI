@@ -190,7 +190,7 @@ function Checkout({ summary, payment, kind = "checkout", start, actStart, confir
   // Stripe's own page (owner, 27 Nov 2026: the onboarding fallback): only Stripe's checkout address, and the return there
   // proves nothing (the server confirms)
   function goHosted(url) {
-    if (typeof url !== "string" || !/^https:\/\/checkout\.stripe\.com\//.test(url)) throw Object.assign(new Error("not Stripe's page"), { code: "CHECKOUT_NOT_READY" });
+    if (typeof url !== "string" || !url.startsWith("https://checkout.stripe.com/")) throw Object.assign(new Error("not Stripe's page"), { code: "CHECKOUT_NOT_READY" });
     dispatch({ type: "PROCESSING" });
     window.location.assign(url);
   }

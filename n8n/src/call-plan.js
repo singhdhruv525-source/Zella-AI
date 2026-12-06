@@ -11,7 +11,7 @@ const digits = raw.replace(/\D/g, '');
 let to = null;
 if (raw.trim().startsWith('+') && digits.length >= 8 && digits.length <= 15) to = '+' + digits;
 else if (digits.length === 10) to = '+1' + digits;
-else if (digits.length === 11 && digits[0] === '1') to = '+' + digits;
+else if (digits.length === 11 && digits.startsWith('1')) to = '+' + digits;
 
 if (!to) {
   return source === 'callback'

@@ -624,7 +624,7 @@ function FollowUp({ inc }) {
       )}
       {r.ai && (
         <div className="sp-ai">
-          <strong>AI suggestion: {AI_LABEL[r.ai.label] ?? r.ai.label}{r.ai.confidence != null ? ` (${Math.round(Number(r.ai.confidence) * 100)}%)` : ""}</strong>
+          <strong>AI suggestion: {AI_LABEL[r.ai.label] ?? r.ai.label}{r.ai.confidence !== null ? ` (${Math.round(Number(r.ai.confidence) * 100)}%)` : ""}</strong>
           {r.ai.reason && <span>{r.ai.reason}</span>}
           <small className="ba-muted">A suggestion only. It never blocks anyone or changes this incident; your team decides.</small>
         </div>

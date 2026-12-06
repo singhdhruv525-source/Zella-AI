@@ -5,7 +5,7 @@
 
 export function templatesForBusiness(rows, businessId, industryId) {
   const mine = (rows || []).filter((t) =>
-    t.business_id === businessId || (t.business_id == null && (t.industry_id == null || t.industry_id === industryId)));
+    t.business_id === businessId || (t.business_id === null && (t.industry_id === null || t.industry_id === industryId)));
   const rank = (t) => [t.business_id ? 0 : 1, t.industry_id ? 0 : 1, -(t.version || 0)];
   const cmp = (a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
   const inUse = new Map();

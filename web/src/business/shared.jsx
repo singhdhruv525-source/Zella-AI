@@ -46,7 +46,7 @@ export function describeSettings(settings = {}) {
     parts.push(settings.hours_before.length ? `${settings.hours_before.map(beforeText).join(", ")} before` : "no reminder times");
   } else if (settings.hours_before) parts.push(`${beforeText(settings.hours_before)} before`);
   if (settings.hours_after) parts.push(`${settings.hours_after} h after`);
-  if (settings.minutes_after != null) parts.push(settings.minutes_after === 0 ? "immediately" : `after ${settings.minutes_after} min`);
+  if (settings.minutes_after !== null) parts.push(settings.minutes_after === 0 ? "immediately" : `after ${settings.minutes_after} min`);
   if (settings.max_attempts) parts.push(`up to ${settings.max_attempts} tries`);
   if (settings.retry_after_hours) parts.push(`retry after ${settings.retry_after_hours} h`);
   if (settings.channel) parts.push(`by ${settings.channel.replace("sms_and_call", "text and call").replace("sms", "text")}`);

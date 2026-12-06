@@ -68,8 +68,8 @@ export const outcomePill = (outcome) => OUTCOME[outcome] ?? ["neutral", "Unknown
 export function versionText(d) {
   if (!d) return "Not available";
   const parts = [];
-  if (d.servedVersion != null) parts.push(`Serving version ${d.servedVersion}`);
-  if (d.publishedVersion != null && d.publishedVersion !== d.servedVersion) parts.push(`published version ${d.publishedVersion}`);
+  if (d.servedVersion !== null) parts.push(`Serving version ${d.servedVersion}`);
+  if (d.publishedVersion !== null && d.publishedVersion !== d.servedVersion) parts.push(`published version ${d.publishedVersion}`);
   if (d.syncStatus === "failed") parts.push("last check failed");
   return parts.length ? parts.join(", ") : "No version served yet";
 }

@@ -30,7 +30,7 @@ export function useRead(loader, deps = []) {
   const data = sameDeps ? st.data : null;
   const loading = st.key !== key;
   const error = sameDeps ? st.error : "";
-  const status = data != null ? (error && !loading ? "stale" : "ok")
+  const status = data !== null ? (error && !loading ? "stale" : "ok")
     : loading ? "loading" : st.refused ? "refused" : st.notInstalled ? "not_installed" : "failed";
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, status, okAt: sameDeps ? st.okAt : null, reload };

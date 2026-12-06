@@ -97,7 +97,7 @@ export function BusinessSheet({ b, canManage, onOpen, onSetup, onClose }) {
         </div>
       )}
       {/* problems couldn't be looked up: say so (like the Plan row), never "no problems" */}
-      {problems.count == null && (
+      {problems.count === null && (
         <div className="pn-sheet-section">
           <h3>Problems</h3>
           <p>{problems.label}</p>

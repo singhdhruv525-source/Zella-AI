@@ -167,7 +167,7 @@ export function OfferTop({ row, me, isOwner, canManage, payments = "unknown", re
         </div>
       )}
       <div className="po-nums">
-        <div className="po-num"><span>Claimed</span><b>{row.claims == null ? "Not available" : Number(row.claims).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
+        <div className="po-num"><span>Claimed</span><b>{row.claims === null ? "Not available" : Number(row.claims).toLocaleString("en-US")}</b><small>{Number(row.max_redemptions) > 0 ? `Of ${Number(row.max_redemptions).toLocaleString("en-US")} allowed` : "No total limit"}</small></div>
         <div className="po-num"><span>Can claim today</span><b>{audience ? Number(audience.eligible).toLocaleString("en-US") : "Not shown"}</b><small>{who}</small></div>
         <div className="po-num"><span>Taken off charges</span><b>None</b><small>{chargesNote(payments)}</small></div>
         <div className="po-num"><span>Per business</span><b>{row.max_per_business ?? "Not shown"}</b><small>{Number(row.max_per_business) === 1 ? "Use" : "Uses"} each</small></div>

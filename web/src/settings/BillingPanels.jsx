@@ -398,7 +398,7 @@ function DocLink({ id, label = "Open" }) {
     const win = window.open("", "_blank");
     try {
       const url = await ownerRpc("zella_document_link_new", { p_document: id });
-      if (typeof url === "string" && /^https:\/\//.test(url)) { if (win) win.location.href = url; else window.location.href = url; setState(""); }
+      if (typeof url === "string" && url.startsWith("https://")) { if (win) win.location.href = url; else window.location.href = url; setState(""); }
       else { win?.close(); setState("The document page's address isn't set up yet. Nothing was opened."); }
     } catch (err) { win?.close(); setState(refused(err)); }
   }

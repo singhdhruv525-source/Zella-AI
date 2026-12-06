@@ -67,7 +67,7 @@ export default function SwitchesView({ ctx }) {
           let marked = false;
           return (
             <>
-              <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting == null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
+              <div className="ap-done"><span><b>{sum.listed} switches:</b> {sum.on} on, {sum.off} off. {sum.waiting === null ? "Requests waiting aren't available." : `${sum.waiting} ${sum.waiting === 1 ? "request" : "requests"} waiting.`}</span></div>
               {!d.partner_set && <p className="ap-note"><b>The second Zella Voice owner isn&apos;t named yet.</b> Switching on needs the two owners, so nothing can be switched on until the second owner is named.</p>}
               {waiting.map((q) => <Request key={q.id} q={q} me={d.approver_kind} busy={canceling} onDecide={(approve) => setDialog({ kind: "decide", q, approve, me: d.approver_kind })} onCancel={() => cancel(q)} />)}
               {!asks && unavailable("the asks to stop")}

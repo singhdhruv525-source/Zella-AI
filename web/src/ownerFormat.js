@@ -92,7 +92,7 @@ export function timeAgo(value) {
 }
 
 export function formatDuration(seconds) {
-  if (seconds == null) return "None";
+  if (seconds === null) return "None";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;

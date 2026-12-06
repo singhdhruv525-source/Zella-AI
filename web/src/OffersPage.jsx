@@ -443,7 +443,7 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
         offer_type: o.offer_type, discount_kind: o.discount_kind, percent: fromHundredths(o.percent_off_bp),
         amount: fromHundredths(o.amount_off_cents), currency: o.currency, duration: o.duration,
         duration_months: String(o.duration_months ?? 3), timezone: o.timezone, start_local: o.start_local ?? "",
-        end_local: o.end_local ?? "", max_redemptions: o.max_redemptions == null ? "" : String(o.max_redemptions),
+        end_local: o.end_local ?? "", max_redemptions: o.max_redemptions === null ? "" : String(o.max_redemptions),
         max_per_business: String(o.max_per_business), code: o.code ?? "", code_case_sensitive: o.code_case_sensitive,
         stackable: o.stackable, channels: o.channels ?? [], match: o.eligibility?.match ?? "all",
         rules: (o.eligibility?.rules ?? []).map((r) => ({ ...r })),
@@ -466,8 +466,8 @@ function OfferEditor({ offerId, caps, lookups, onClose, onSaved }) {
     if (termsLocked) return words;
     const pct = toHundredths(f.percent);
     const cents = toHundredths(f.amount);
-    if (f.discount_kind === "percent" && (pct == null || pct < 1 || pct > 10000)) throw new Error("Enter a percentage between 0.01 and 100.");
-    if (f.discount_kind === "fixed" && (cents == null || cents < 1)) throw new Error("Enter the amount off, for example 25 or 19.99.");
+    if (f.discount_kind === "percent" && (pct === null || pct < 1 || pct > 10000)) throw new Error("Enter a percentage between 0.01 and 100.");
+    if (f.discount_kind === "fixed" && (cents === null || cents < 1)) throw new Error("Enter the amount off, for example 25 or 19.99.");
     const max = f.max_redemptions.trim();
     if (max && !/^\d+$/.test(max)) throw new Error("Total claims must be a whole number, or empty for no limit.");
     if (!/^\d+$/.test(f.max_per_business.trim())) throw new Error("Claims per business must be a whole number.");

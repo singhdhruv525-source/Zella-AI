@@ -197,8 +197,8 @@ export function copyStart(o) {
   out.months = o?.duration === "once" ? "1" : o?.duration === "repeating" && Number.isSafeInteger(o?.duration_months) ? String(o.duration_months) : "";
   const rules = o?.eligibility?.match === "all" && Array.isArray(o.eligibility.rules) ? JSON.stringify(o.eligibility.rules) : null;
   out.who = rules === null ? "" : WHO.find(([, , r]) => JSON.stringify(r) === rules)?.[0] ?? "";
-  out.per = Number.isSafeInteger(Number(o?.max_per_business)) && o?.max_per_business != null ? String(o.max_per_business) : "";
-  out.total = Number.isSafeInteger(Number(o?.max_redemptions)) && o?.max_redemptions != null ? String(o.max_redemptions) : "";
+  out.per = Number.isSafeInteger(Number(o?.max_per_business)) && o?.max_per_business !== null ? String(o.max_per_business) : "";
+  out.total = Number.isSafeInteger(Number(o?.max_redemptions)) && o?.max_redemptions !== null ? String(o.max_redemptions) : "";
   if (ZONES.some(([z]) => z === o?.timezone)) out.timezone = o.timezone;
   return out;
 }

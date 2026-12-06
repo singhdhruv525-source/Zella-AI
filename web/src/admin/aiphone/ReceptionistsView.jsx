@@ -58,7 +58,7 @@ export default function ReceptionistsView({ ctx }) {
             <>
               <h3>Platform receptionist</h3>
               {/* a settings list the server didn't send is unavailable, never an empty row (UX-1) */}
-              {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => /^voice_llm_/.test(s.key)).map((s) => (
+              {listOrNull(m, "settings") ? <div className="ap-acts">{m.settings.filter((s) => s.key.startsWith("voice_llm_")).map((s) => (
                 <span key={s.key}>{settingLabel(s.key)}: <b>{s.value == null ? "Not set" : String(s.value)}</b></span>
               ))}</div> : <span data-state="error"><St tone="red">Unavailable</St> The model settings couldn&apos;t be read. <button type="button" className="ap-link" onClick={models.reload}>Try again</button></span>}
               <span className="ap-muted">Values come from settings; nothing here is typed in.</span>

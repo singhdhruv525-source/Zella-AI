@@ -387,7 +387,7 @@ const MONEY = (currency) => new Intl.NumberFormat("en-US", { style: "currency", 
 // { USD: 12140.8 } -> "$12,140.80". Empty when nothing is priced: never "$0.00" for unknown.
 export function moneyText(map) {
   if (!map || typeof map !== "object") return "";
-  const parts = Object.entries(map).filter(([, v]) => v != null && v !== "" && isNum(Number(v))).map(([c, v]) => { try { return MONEY(c).format(Number(v)); } catch { return `${v} ${c}`; } });
+  const parts = Object.entries(map).filter(([, v]) => v !== null && v !== "" && isNum(Number(v))).map(([c, v]) => { try { return MONEY(c).format(Number(v)); } catch { return `${v} ${c}`; } });
   return parts.join(" and ");
 }
 // A minutes tile from one usage_summary read: a missing number is "Not available", never 0, and numbers kept from an
@@ -395,8 +395,8 @@ export function moneyText(map) {
 const READ_GREY = { loading: "Loading", refused: "Not for your role", not_installed: "Not available yet" };
 export function usageTile(r) {
   const v = r?.data?.voice;
-  if (!r?.data || !isNum(Number(v?.minutes)) || v?.minutes == null) return { value: null, grey: READ_GREY[r?.status] ?? "Not available", lines: [] };
-  const lines = [v.calls != null && isNum(Number(v.calls)) ? `${n(Number(v.calls))} calls answered by AI` : "Calls not available"];
+  if (!r?.data || !isNum(Number(v?.minutes)) || v?.minutes === null) return { value: null, grey: READ_GREY[r?.status] ?? "Not available", lines: [] };
+  const lines = [v.calls !== null && isNum(Number(v.calls)) ? `${n(Number(v.calls))} calls answered by AI` : "Calls not available"];
   if (r.status === "stale") lines.push(`Refresh failed. As of ${r.asOf || "an earlier read"}, may be out of date.`);
   return { value: n(Number(v.minutes)), grey: undefined, lines };
 }
@@ -427,7 +427,7 @@ export function providerCards(overview, keys) {
 // No answer is a failure, never an empty success. A refusal never keeps the earlier answer on screen ("Not for your
 // role" wins). Any other failed refresh keeps the last good answer for the same filters, shown as stale.
 export function readSuccess(prev, { key, depsKey, data, now }) {
-  if (data == null) return readFailure(prev, { key, depsKey, error: "The server sent no answer. Nothing was changed.", refused: false, notInstalled: false });
+  if (data === null) return readFailure(prev, { key, depsKey, error: "The server sent no answer. Nothing was changed.", refused: false, notInstalled: false });
   return { key, depsKey, data, error: "", refused: false, notInstalled: false, okAt: now };
 }
 export function readFailure(prev, { key, depsKey, error, refused, notInstalled }) {

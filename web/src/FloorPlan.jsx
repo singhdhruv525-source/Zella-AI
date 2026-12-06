@@ -22,7 +22,7 @@ export function autoPlace(tables) {
   const n = tables.length;
   const cols = Math.max(1, Math.min(5, Math.ceil(Math.sqrt(n * 1.6))));
   const rows = Math.max(1, Math.ceil(n / cols));
-  return tables.map((t, i) => (t.x != null && t.y != null ? t : {
+  return tables.map((t, i) => (t.x !== null && t.y !== null ? t : {
     ...t, x: cols === 1 ? 50 : 12 + (i % cols) * (76 / (cols - 1)), y: rows === 1 ? 50 : 18 + Math.floor(i / cols) * (64 / (rows - 1)),
   }));
 }

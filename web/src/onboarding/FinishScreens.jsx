@@ -57,7 +57,7 @@ export function PlanScreen({ api, state, onState, onReload, onComplete }) {
         {Number(p.overage_cents_per_minute) > 0 && <p className="zob-muted">Extra minutes beyond your plan cost {money(p.overage_cents_per_minute, p.currency)} each.</p>}
       </section>
       {plan.accepted && plan.accepted_version === p.version && <div className="zob-done-note" role="status"><Icon name="task_alt" /><span>You accepted this plan.</span></div>}
-      {!plan.accepted && plan.accepted_version != null && <p className="zob-muted" role="status">Your plan was just updated. Please review it again.</p>}
+      {!plan.accepted && plan.accepted_version !== null && <p className="zob-muted" role="status">Your plan was just updated. Please review it again.</p>}
       <ErrorText>{action.error}</ErrorText>
       <Actions>
         <button type="button" className="ba-btn primary" disabled={action.busy} onClick={accept}>
@@ -139,7 +139,7 @@ export function PaymentScreen({ api, state, onState, onComplete }) {
   const lines = [["Plan", `${money(p.price_cents, p.currency)} ${period}`, "workspace_premium"]];
   if (Number(p.setup_fee_cents) > 0) lines.push(["Setup fee", money(p.setup_fee_cents, p.currency), "build"]);
   if (p.trial_enabled === true) lines.push(["Free trial", trial ? "Starts today" : "Not included", "redeem"]);
-  if (p.minutes != null) lines.push(["Call minutes", `${allowance(p.minutes, "minute")} ${period}`, "call"]);
+  if (p.minutes !== null) lines.push(["Call minutes", `${allowance(p.minutes, "minute")} ${period}`, "call"]);
   const summary = {
     title: p.tier ? `Your ${tierName(p.tier)} plan` : "Your plan",
     lines,

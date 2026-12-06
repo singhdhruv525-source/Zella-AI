@@ -217,11 +217,11 @@ export function availabilityAt(member, blocks, date, timeZone) {
   if (!d?.on) return { state: "off", label: "Not working today" };
   const start = toMinutes(d.start);
   const end = toMinutes(d.end);
-  if (start != null && minutes < start) return { state: "off", label: `Starts at ${formatHM(d.start)}` };
-  if (end != null && minutes >= end) return { state: "off", label: "Finished for today" };
+  if (start !== null && minutes < start) return { state: "off", label: `Starts at ${formatHM(d.start)}` };
+  if (end !== null && minutes >= end) return { state: "off", label: "Finished for today" };
   const bs = toMinutes(d.break_start);
   const be = toMinutes(d.break_end);
-  if (bs != null && be != null && minutes >= bs && minutes < be) return { state: "break", label: `On break until ${formatHM(d.break_end)}` };
+  if (bs !== null && be !== null && minutes >= bs && minutes < be) return { state: "break", label: `On break until ${formatHM(d.break_end)}` };
   return { state: "available", label: "Available" };
 }
 

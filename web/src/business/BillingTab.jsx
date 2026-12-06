@@ -394,7 +394,7 @@ function Payments({ businessId, zone, narrow }) {
         reason={{ label: "Reason", min: 3, max: 300, rows: 1, placeholder: "Why you're opening it" }} errorText={refusedWords}
         onConfirm={({ reason }) => act("zella_admin_document_link", { p_document: doc.documentId, p_reason: reason })}
         after={(res) => {
-          if (res?.link_ready && typeof res.url === "string" && /^https:\/\//.test(res.url)) { setLinks((m) => ({ ...m, [doc.documentId]: res.url })); return null; }
+          if (res?.link_ready && typeof res.url === "string" && res.url.startsWith("https://")) { setLinks((m) => ({ ...m, [doc.documentId]: res.url })); return null; }
           return { stay: true, message: "The document page's address isn't set up yet, so no link was made." };
         }} onClose={() => setDoc(null)} />}
     </Section>

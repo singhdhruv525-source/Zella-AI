@@ -42,7 +42,7 @@ export default function AgentDeliveries({ agent, onClose, asOf }) {
                   <Pill tone={outcomePill(x.outcome)[0]}>{outcomePill(x.outcome)[1]}</Pill>
                   <strong>{timeAgo(x.at)}</strong>
                   <span>
-                    {x.version != null ? `Version ${x.version}` : "No version"}{x.call ? `, call ${x.call}` : ""}
+                    {x.version !== null ? `Version ${x.version}` : "No version"}{x.call ? `, call ${x.call}` : ""}
                     {Array.isArray(x.problems) && x.problems.length > 0 && `, ${x.problems.map(problemText).join("; ")}`}
                   </span>
                 </div>

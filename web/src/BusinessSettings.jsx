@@ -451,7 +451,7 @@ function VoiceUsage({ w }) {
 
 function UsageCard({ e }) {
   const u = e.usage ?? {}; const l = e.limits ?? {};
-  const of = (k, unit) => `${u[k] ?? 0}${l[k] != null ? ` of ${l[k]}` : ""} ${unit}${l[k] != null && l[k] > 0 ? ` (${Math.round(((u[k] ?? 0) / l[k]) * 100)}%)` : ""}`;
+  const of = (k, unit) => `${u[k] ?? 0}${l[k] !== null ? ` of ${l[k]}` : ""} ${unit}${l[k] !== null && l[k] > 0 ? ` (${Math.round(((u[k] ?? 0) / l[k]) * 100)}%)` : ""}`;
   return (
     <Card title="This period" sub={`${e.period?.from || e.period?.to ? `${when(e.period?.from)} to ${when(e.period?.to)}${e.period?.calendar_month ? " (calendar month; no subscription yet)" : ""}` : "No billing period yet"}. Counted from your records.`}>
       <Facts rows={[["AI voice minutes", of("voice_minutes", "min")], ["Texts sent", of("sms_messages", "")], ["Phone numbers", of("phone_numbers", "")], ["Team seats", of("team_members", "")],
@@ -524,7 +524,7 @@ function UsageProtection({ w }) {
 }
 
 function ProtectionForm({ w, p }) {
-  const form = useForm({ mode: p.overage_mode, limit: p.spend_limit_cents != null ? String(p.spend_limit_cents / 100) : "", fallback: p.fallback, thresholds: p.notify_thresholds });
+  const form = useForm({ mode: p.overage_mode, limit: p.spend_limit_cents !== null ? String(p.spend_limit_cents / 100) : "", fallback: p.fallback, thresholds: p.notify_thresholds });
   const [confirm, setConfirm] = useState(false);
   const v = form.values;
   const save = () => form.save(async (x) => {
@@ -538,7 +538,7 @@ function ProtectionForm({ w, p }) {
         <div className="zs-grid">
           <Field label="Extra usage" full><select value={v.mode} onChange={form.set("mode")}>
             <option value="stop">Stop: no extra minutes</option>
-            <option value="pay_as_you_go" disabled={p.payg_cents == null && v.mode !== "pay_as_you_go"}>{p.payg_cents != null ? `Pay as you go: $${(p.payg_cents / 100).toFixed(2)} per extra minute, up to my limit` : p.payg_error ? "Pay as you go (rate unavailable, try again)" : "Pay as you go (not on your plan)"}</option>
+            <option value="pay_as_you_go" disabled={p.payg_cents === null && v.mode !== "pay_as_you_go"}>{p.payg_cents !== null ? `Pay as you go: $${(p.payg_cents / 100).toFixed(2)} per extra minute, up to my limit` : p.payg_error ? "Pay as you go (rate unavailable, try again)" : "Pay as you go (not on your plan)"}</option>
             <option value="auto_top_up">Auto reload a pack, up to my limit</option></select></Field>
           {v.mode !== "stop" && <Field label="Monthly spending limit (USD)" error={v.limit && !(Number(v.limit) > 0) ? "Enter an amount above 0" : ""}><input inputMode="decimal" value={v.limit} onChange={form.set("limit")} /></Field>}
           <Field label="If extra usage isn't allowed"><select value={v.fallback} onChange={form.set("fallback")}>
@@ -571,7 +571,7 @@ function PlanChanges({ w }) {
         <Banner tone="success">{done}</Banner>
         <Card title="Compare plans" sub="Every plan has the full CRM. They differ by included usage and support.">
           <Table rows={plans} empty="Plans aren't published yet. Ask Zella Voice support." columns={[["Plan", (p) => <>{p.name}{e.plan?.id === p.id && <>, <Pill tone="accent">Current</Pill></>}</>],
-            ["Monthly", (p) => (p.price_monthly != null ? `$${p.price_monthly}` : "None")], ["Annual", (p) => (p.price_yearly != null ? `$${p.price_yearly}` : "None")],
+            ["Monthly", (p) => (p.price_monthly !== null ? `$${p.price_monthly}` : "None")], ["Annual", (p) => (p.price_yearly !== null ? `$${p.price_yearly}` : "None")],
             ["AI minutes", (p) => p.limits?.voice_minutes ?? "None"], ["Team seats", (p) => p.limits?.team_members ?? "None"], ["Support", (p) => words(p.limits?.support_level ?? "None")],
             ["", (p) => w.role === "owner" && e.plan?.id !== p.id && <button type="button" className="zs-btn sm" onClick={() => setAsk(p)}>Request this plan</button>]]} />
         </Card>

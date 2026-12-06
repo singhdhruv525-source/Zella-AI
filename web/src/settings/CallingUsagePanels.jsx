@@ -15,9 +15,9 @@ async function rpc(name, args) {
   return data;
 }
 const PAGE = 25;
-const mins = (m) => (m == null ? "Not available" : `${Number(m).toLocaleString(undefined, { maximumFractionDigits: 2 })} min`);
+const mins = (m) => (m === null ? "Not available" : `${Number(m).toLocaleString(undefined, { maximumFractionDigits: 2 })} min`);
 const secs = (s) => {
-  if (s == null) return "Not available";
+  if (s === null) return "Not available";
   const v = Math.abs(Number(s)); const h = Math.floor(v / 3600); const m = Math.floor((v % 3600) / 60); const r = v % 60;
   return `${s < 0 ? "−" : ""}${h ? `${h} h ` : ""}${m || h ? `${m} min ` : ""}${r} s`;
 };
@@ -61,7 +61,7 @@ function Allowance({ a }) {
   }
   return (
     <Facts rows={[["Included this period", mins(a.included_minutes)], ["Used", mins(a.consumed_minutes)], ["Remaining", mins(a.remaining_minutes)],
-      ["Used so far", a.percent_used == null ? "Not available" : `${a.percent_used}%`], ["Period", `${when(a.period_from)} to ${when(a.period_to)}`],
+      ["Used so far", a.percent_used === null ? "Not available" : `${a.percent_used}%`], ["Period", `${when(a.period_from)} to ${when(a.period_to)}`],
       ["Allowance", a.exhausted ? <Pill tone="warning">Used up</Pill> : <Pill tone="success">Available</Pill>]]} />
   );
 }
