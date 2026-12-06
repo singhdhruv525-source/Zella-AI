@@ -21,11 +21,11 @@ declare
     {"sig": "public.zella_admin_contact_lookup(uuid,text,text)", "from": "35ca7417017d5cc8cd74761ebe7ad328", "to": "da9871d630419b90c817b0e32d3550cc"}]';
   r jsonb; s text; cur text; a record; n_applied integer := 0; n_original integer := 0;
   h constant text := 'public.zella_consent_latest(uuid,uuid,text,text,text,text)';
-  v_helper constant text := '1b76ac591b1d9632f24abd719c08ef84';
+  v_helper constant text := '59b215f9aa6f063788fa8e041fa8ee90';
 begin
   -- the customer merge's edit uses zella_consent_latest: roll that back first
   if to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = 'b108b0a1bea295dc5033f532a48de83c' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_merge_customers(uuid,uuid,uuid)'))) = '999a576b84eae4f5f20cc8415cb98d16' then
     raise exception 'ROLLBACK_DRIFT: roll back sql/zella_merge_keeps_opt_out.sql first (it uses zella_consent_latest). Nothing was changed.';
   end if;
   for r in select * from jsonb_array_elements(v) loop

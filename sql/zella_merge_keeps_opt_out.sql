@@ -31,7 +31,7 @@ do $$
 declare
   s constant text := 'public.zella_merge_customers(uuid,uuid,uuid)';
   v_from constant text := '08ab5747bb24046eb2e7af03bd623a72';
-  v_to constant text := 'b108b0a1bea295dc5033f532a48de83c';
+  v_to constant text := '999a576b84eae4f5f20cc8415cb98d16';
   o1 constant text := $o$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer;$o$;
   n1 constant text := $n$declare k public.customers; d public.customers; t record; v_moved integer := 0; v_skipped text[] := '{}'; v_n integer; v_outs jsonb; v_kp text; v_km text;$n$;
   o2 constant text := $o$  update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
@@ -49,7 +49,9 @@ declare
   update public.contact_consents set customer_id = p_keep, evidence = coalesce(evidence, '{}'::jsonb) || jsonb_build_object('merged_from', p_drop)
    where business_id = p_business_id and customer_id = p_drop;
   -- an opt-out on either stays the kept record's latest state: unless the kept record, with the number and address it
-  -- has now, already reads as opted out, one opt-out row on it dated after every row that reading looks at
+  -- has now (its own, or the dropped record's it took over above), already reads as opted out, one opt-out row on it,
+  -- dated after every row that reading looks at. A future-dated opt-in doesn't count yet (zella_consent_latest), but it
+  -- would once its time comes; dating the carried opt-out after it keeps the merge from undoing the opt-out later
   select c.phone, c.email into v_kp, v_km from public.customers c where c.id = p_keep and c.business_id = p_business_id;
   insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, evidence, recorded_by, recorded_at)
   select p_business_id, p_keep, o.channel, o.purpose, 'opted_out', 'system',
@@ -60,7 +62,12 @@ declare
                                               or (v_km is not null and c.email_lower = lower(v_km)))))
     from (select distinct on (e ->> 'channel', e ->> 'purpose') e ->> 'channel' as channel, e ->> 'purpose' as purpose, e ->> 'from' as src
             from jsonb_array_elements(v_outs) e order by e ->> 'channel', e ->> 'purpose', (e ->> 'from' = p_drop::text) desc) o
-   where public.zella_consent_latest(p_business_id, p_keep, public.zella_digits(v_kp), lower(v_km), o.channel, o.purpose) is distinct from 'opted_out';$n$;
+   where public.zella_consent_latest(p_business_id, p_keep, public.zella_digits(v_kp), lower(v_km), o.channel, o.purpose) is distinct from 'opted_out'
+      or exists (select 1 from public.contact_consents c   -- a future-dated opt-in it reads would count once its time comes
+                  where c.business_id = p_business_id and c.channel = o.channel and c.purpose = o.purpose and c.status = 'opted_in'
+                    and c.recorded_at > clock_timestamp()
+                    and (c.customer_id = p_keep or (public.zella_digits(v_kp) is not null and c.phone_digits = public.zella_digits(v_kp))
+                         or (v_km is not null and c.email_lower = lower(v_km))));$n$;
   d text; v_new text;
 begin
   if to_regprocedure(s) is null or to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;

@@ -67,5 +67,24 @@ create temp table got as select pg_temp.lookup('5555550903') as a, pg_temp.looku
 select pg_temp.check((select bool_and(c ->> 'status' = 'opted_out') and count(*) = 2
                         from got, jsonb_array_elements((got.a -> 'consents') || (got.b -> 'consents')) c where c ->> 'channel' = 'call'),
                      'zella_admin_contact_lookup: a tie shows as opted out, whichever row was written first');
+-- 5. future-dated rows (owner ruling on #728, option c; NN-8): an opt-in dated in the future does not count until its
+--    time; an opt-out counts whatever its date; a later opt-in after an opt-out still re-subscribes
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e510000-0000-0000-0000-000000000401', '0e510000-0000-0000-0000-0000000000a1', 'F1', '+15555550905'),
+  ('0e510000-0000-0000-0000-000000000402', '0e510000-0000-0000-0000-0000000000a1', 'F2', '+15555550906'),
+  ('0e510000-0000-0000-0000-000000000403', '0e510000-0000-0000-0000-0000000000a1', 'F3', '+15555550907');
+insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0e510000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550905'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '2 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', null, public.zella_digits('+15555550905'), 'sms', 'marketing', 'opted_in', 'staff', now() + interval '30 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000402', null, 'sms', 'marketing', 'opted_in', 'staff', now() - interval '2 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000402', null, 'sms', 'marketing', 'opted_out', 'staff', now() + interval '30 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000403', null, 'sms', 'marketing', 'opted_out', 'staff', now() - interval '3 days'),
+  ('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000403', null, 'sms', 'marketing', 'opted_in', 'staff', now() - interval '1 day');
+select pg_temp.check(not public.zella_can_contact('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000401', 'sms', 'marketing'),
+                     'zella_can_contact: an opt-in dated in the future does not outrank a STOP until its time');
+select pg_temp.check(not public.zella_can_contact('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000402', 'sms', 'marketing'),
+                     'zella_can_contact: an opt-out counts at once, whatever its date');
+select pg_temp.check(public.zella_can_contact('0e510000-0000-0000-0000-0000000000a1', '0e510000-0000-0000-0000-000000000403', 'sms', 'marketing'),
+                     'zella_can_contact: a past opt-in after a past opt-out still re-subscribes');
 select 'ALL PASSED';
 rollback;

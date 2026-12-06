@@ -5,7 +5,8 @@
 -- WHAT (exact text edits, one rule): each of those lookups orders `recorded_at desc, (status = 'opted_out') desc`, so
 --   at the same moment the opt-out is the latest state. zella_can_contact's lookup moves, unchanged otherwise, into the
 --   new server-only zella_consent_latest (a customer's own rows plus its number's and address's), which the customer
---   merge also uses (ARC-7). Nothing else changes. The same rule is in zella_merge_customers
+--   merge also uses (ARC-7). In it an opt-in dated in the future does not count until its time, while an opt-out always
+--   counts (owner ruling on #728, option c). Nothing else changes. The same rule is in zella_merge_customers
 --   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
 --   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
@@ -43,7 +44,7 @@ declare
 begin
   if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
   if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '1b76ac591b1d9632f24abd719c08ef84' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)'))) <> '59b215f9aa6f063788fa8e041fa8ee90' then
     raise exception 'VERSION_MISMATCH: zella_consent_latest is not this file''s';
   end if;
   -- check everything first, change nothing until every function is a version this file knows
@@ -78,13 +79,17 @@ end $$;
 
 -- the one effective-consent rule (ARC-7): a customer's latest consent for a channel and purpose, from its own rows and
 -- the rows of its number and address (as zella_can_contact has always read it), an opt-out first at the same moment.
--- zella_can_contact and zella_merge_customers both use it, so they can't drift apart. Server only
+-- An opt-in dated in the future (a bad import or clock) does not count until its time; an opt-out counts whatever its
+-- date (owner ruling on #728, option c; NN-8: it only ever makes contact less likely). The clock is the moment of
+-- reading, so an opt-in written earlier in the same transaction counts. zella_can_contact and zella_merge_customers
+-- both use it, so they can't drift apart. Server only
 create or replace function public.zella_consent_latest(p_business_id uuid, p_customer_id uuid, p_digits text, p_email text, p_channel text, p_purpose text)
 returns text
-language sql stable security definer set search_path = '' as $f$
+language sql volatile security definer set search_path = '' as $f$
   select k.status from public.contact_consents k
    where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
      and (k.customer_id = p_customer_id or (p_digits is not null and k.phone_digits = p_digits) or (p_email is not null and k.email_lower = p_email))
+     and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1
 $f$;
 revoke all on function public.zella_consent_latest(uuid, uuid, text, text, text, text) from public, anon, authenticated, service_role;

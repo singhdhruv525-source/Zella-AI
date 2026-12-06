@@ -1267,7 +1267,7 @@ an opt-out on either record as the kept record's latest state. It needs the owne
    nothing. It accepts production's `zella_merge_customers` only, and no other built file changes it. #678 and #726 call
    it unchanged, before or after.
 2. Apply at read committed. Verify: `select md5(pg_get_functiondef('public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure))`
-   gives b108b0a1bea295dc5033f532a48de83c.
+   gives 999a576b84eae4f5f20cc8415cb98d16.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_merge_keeps_opt_out_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on change), before the tie rule's rollback (which refuses while this is applied). Opt-out rows a
    merge carried meanwhile stay.
@@ -1283,10 +1283,10 @@ functions' definitions before (the archive keeps them too) and proof after.
 
 1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
    production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. It adds the server-only
-   `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge). Apply it
+   `zella_consent_latest` (one effective-consent rule, used by `zella_can_contact` and the customer merge; an opt-in dated in the future doesn't count until its time, an opt-out always counts, owner ruling on #728 option c). Apply it
    before `sql/zella_merge_keeps_opt_out.sql`. Verify the md5s: afa07dc5f588757d45e9e7dfccae6f4b,
    2c85c0694e159bd68235a7a902b721d6, da9871d630419b90c817b0e32d3550cc, and `zella_consent_latest`
-   1b76ac591b1d9632f24abd719c08ef84.
+   59b215f9aa6f063788fa8e041fa8ee90.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
