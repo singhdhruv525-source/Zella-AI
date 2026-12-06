@@ -128,6 +128,11 @@ select pg_temp.check(pg_temp.linked('accent') = '0a100000-0000-0000-0000-0000000
 -- 15. the duplicate review works with the review screen's buttons (CodeAnt P2s on #678): "Same person: merge" moves
 -- the lead's message to the customer and closes the review task; "Different person" keeps the lead and adds no one
 select id as wrong_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('wrong')::text \gset
+-- Ana also has a duplicate review task of her own, for another review: resolving this one never closes it (CodeAnt P2 on #678)
+insert into public.crm_tasks (business_id, customer_id, kind, title, status, priority, due_at, source)
+values ('0a100000-0000-0000-0000-0000000000a1', '0a100000-0000-0000-0000-0000000000c1', 'duplicate_review', 'Another review of Ana', 'open', 'normal', now() + interval '1 day', 'staff')
+returning id as ana_task \gset
+select id as wrong_task from public.crm_tasks where customer_id = pg_temp.linked('wrong') and kind = 'duplicate_review' and status = 'open' \gset
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
 select public.zella_resolve_duplicate(:'wrong_review', 'merge');
@@ -135,10 +140,10 @@ reset role;
 select pg_temp.check((select customer_id from public.call_messages where id = (select (v ->> 'message_id')::uuid from r where k = 'wrong'))
                        = '0a100000-0000-0000-0000-0000000000c1',
                      'merge moves the lead''s message to the customer');
-select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0a100000-0000-0000-0000-0000000000a1'
-                       and kind = 'duplicate_review' and status = 'open'
-                       and customer_id in ('0a100000-0000-0000-0000-0000000000c1', (select id from public.customers where metadata ->> 'merged_into' = '0a100000-0000-0000-0000-0000000000c1'))),
+select pg_temp.check((select status = 'done' from public.crm_tasks where id = :'wrong_task'),
                      'merge closes the review task');
+select pg_temp.check((select status = 'open' from public.crm_tasks where id = :'ana_task'),
+                     'merge leaves the customer''s task for another review open');
 select count(*) as before_people from public.customers where business_id = '0a100000-0000-0000-0000-0000000000a1' \gset
 select id as first_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('first')::text \gset
 set local role authenticated;
@@ -169,7 +174,15 @@ select pg_temp.check((select count(*) = 2 and count(distinct d.customer_id) = 2 
                      'a shared number gives one open review against each customer who has it');
 select id as twin_review from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('twin')::text
    and customer_id = '0a100000-0000-0000-0000-0000000000c4' \gset
+select id as twin_other from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.linked('twin')::text
+   and customer_id = '0a100000-0000-0000-0000-0000000000c3' \gset
 select pg_temp.linked('twin') as twin_lead \gset
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_resolve_duplicate(:'twin_other', 'keep_separate');
+reset role;
+select pg_temp.check(exists (select 1 from public.crm_tasks where customer_id = :'twin_lead' and kind = 'duplicate_review' and status = 'open'),
+                     'with one of the lead''s reviews still open, its task stays open');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"0a100000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
 select public.zella_resolve_duplicate(:'twin_review', 'merge');

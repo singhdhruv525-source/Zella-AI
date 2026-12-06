@@ -33,7 +33,7 @@
 -- WHO CAN DO WHAT AFTER: unchanged; zella_ai_voice stays service role only, and the new function is callable by nobody
 -- but the database owner (revoked from public, anon, authenticated and service_role).
 -- VERSION GUARD (DB-3): zella_resolve_duplicate must be production's (4fb68a46448421454f1c1b4482f3b4e1) or this file's
--- (6bcd4919256a7e06a72870d33018a58c); zella_ai_voice must be production's (923639e65151324cdeb431e26367fea1), PR #235's
+-- (da85e9e8c0192121b255377403b98609); zella_ai_voice must be production's (923639e65151324cdeb431e26367fea1), PR #235's
 -- (sql/zella_tool_policy_shared.sql, d1b0fa83bce646e586692ad4d95a442b) or sql/zella_emergency_alert_email.sql's
 -- (1e2176ba3a7f0d4f1b6fcadeba49e341), each becoming this file's edit of it (see v_versions below); the new function
 -- absent or this file's. Anything else stops with VERSION_MISMATCH. The original is kept in zella_function_archive.
@@ -138,9 +138,9 @@ declare
   s constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
   d text; v_new text; v_target text;
   -- each accepted version and this file's edit of it
-  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "4c5373f0fb6c51dd77302cb83465c7fc",
-                                 "d1b0fa83bce646e586692ad4d95a442b": "1430914ce4ae90ce029d84ba28e59db9",
-                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "3649e41c36fc33999604929d0dcdc2fa"}';
+  v_versions constant jsonb := '{"923639e65151324cdeb431e26367fea1": "3556082f1bc5711a54f54f16d5de2581",
+                                 "d1b0fa83bce646e586692ad4d95a442b": "bc5089d9a80b53486be76ed9cb286a58",
+                                 "1e2176ba3a7f0d4f1b6fcadeba49e341": "7345aaafb9899d2600193c5ed7b1a4fa"}';
   anchor constant text := $old$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
     exception when others then v_cust := null; end;
@@ -153,19 +153,23 @@ declare
   anchor2 constant text := $old$    perform public.zella_create_callback(v_biz, v_cphone, case when v_is_open then 'requested' else 'after_hours' end, 'normal',
       left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null);
     return jsonb_build_object('ok', true, 'status', 'message_saved'$old$;
-  -- zella_create_callback keeps one live callback per number and reason and merges a new one into it, keeping its
-  -- customer: a message not verified as that customer's never rewrites or re-points it (CodeAnt P1 on #678), and one
-  -- linked to nobody is never rewritten either (CodeAnt P2 on #678). The
-  -- number already has its callback; the message stays on its own record (and the lead's review task).
-  patch2 constant text := $new$    if not exists (select 1 from public.callbacks cb
-                    where cb.business_id = v_biz and cb.contact_number is not null
-                      and public.zella_digits(cb.contact_number) = public.zella_digits(v_cphone)
-                      and cb.reason = case when v_is_open then 'requested' else 'after_hours' end
-                      and cb.status not in ('completed', 'cancelled', 'needs_review')
-                      and cb.customer_id is distinct from v_cust) then
-      perform public.zella_create_callback(v_biz, v_cphone, case when v_is_open then 'requested' else 'after_hours' end, 'normal',
-        left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null);
-    end if;
+  -- zella_create_callback keeps one live callback per number and reason and merges a new one into it (its upsert),
+  -- keeping its customer: a message not verified as that customer's, or one linked to nobody, must never rewrite or
+  -- re-point it (CodeAnt P1 and P2s on #678). Checked after the upsert, inside a subtransaction: the upsert holds the
+  -- row, so a callback another writer is creating at the same moment is seen once it commits, and a merge into a
+  -- callback of another customer (or of nobody) is undone whole, its notification too. The number already has its
+  -- callback; the message stays on its own record (and the lead's review task).
+  patch2 constant text := $new$    begin
+      -- the upsert first, then the check in its own statement: a statement's snapshot is taken when it starts, so a
+      -- callback another writer committed while the upsert waited is seen only by the next statement
+      perform set_config('zella.message_callback', public.zella_create_callback(v_biz, v_cphone, case when v_is_open then 'requested' else 'after_hours' end, 'normal',
+        left(coalesce(v_cname || ': ', '') || v_msg, 500), null, v_cust, v_call.id, null, 'phone_assistant', null)::text, true);
+      if exists (select 1 from public.callbacks cb where cb.id = current_setting('zella.message_callback')::uuid
+                    and cb.customer_id is distinct from v_cust) then
+        raise exception using errcode = 'ZM678', message = 'the number''s callback belongs to another customer';
+      end if;
+    exception when sqlstate 'ZM678' then null;   -- undone: that callback stays exactly as it was
+    end;
     return jsonb_build_object('ok', true, 'status', 'message_saved'$new$;
 begin
   if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
@@ -184,14 +188,15 @@ begin
   execute v_new;
 end $$;
 -- zella_resolve_duplicate: a review whose duplicate is a customer (duplicate_customer_id, as the phone message lead's
--- review is) closes its open duplicate review tasks when it is merged, kept separate or dismissed, on both customers;
--- before, this path returned before the task cleanup the other path has (CodeAnt on #678). Production's version
+-- review is) closes its own task when it is merged, kept separate or dismissed: the lead's open duplicate review task,
+-- never a task of the customer's other reviews, and only once no other review of the lead is open (CodeAnt on #678).
+-- A merge also closes the lead's other reviews. Before, this path returned before the task cleanup the other path has. Production's version
 -- (4fb68a46448421454f1c1b4482f3b4e1) or this file's; anything else stops with VERSION_MISMATCH.
 do $$
 declare
   s constant text := 'public.zella_resolve_duplicate(uuid,text)';
   v_source constant text := '4fb68a46448421454f1c1b4482f3b4e1';
-  v_target constant text := '6bcd4919256a7e06a72870d33018a58c';
+  v_target constant text := 'da85e9e8c0192121b255377403b98609';
   anchor constant text := $old$    if p_action = 'merge' then
       perform public.zella_merge_customers(d.business_id, d.customer_id, (i ->> 'duplicate_customer_id')::uuid);
       return d.customer_id;
@@ -199,19 +204,25 @@ declare
       update public.duplicate_reviews set status = case when p_action = 'dismiss' then 'dismissed' else 'kept_separate' end, resolved_by = auth.uid(), resolved_at = now() where id = p_review_id;
       return d.customer_id;
     end if;$old$;
-  patch constant text := $new$    if p_action = 'merge' then
+  patch constant text := $new$    if p_action in ('merge', 'keep_separate', 'dismiss') then
+      -- zella_message_caller_match: this review's task closes (the lead's, before a merge moves the lead's rows), never a
+      -- task of another review; while another review of the lead is still open (a shared number), its task stays
+      update public.crm_tasks set status = 'done', completed_at = now()
+       where business_id = d.business_id and kind = 'duplicate_review' and status = 'open'
+         and customer_id = (i ->> 'duplicate_customer_id')::uuid
+         and (p_action = 'merge' or not exists (select 1 from public.duplicate_reviews r
+                where r.business_id = d.business_id and r.id <> p_review_id and r.status = 'open'
+                  and r.incoming ->> 'duplicate_customer_id' = i ->> 'duplicate_customer_id'));
+    end if;
+    if p_action = 'merge' then
       perform public.zella_merge_customers(d.business_id, d.customer_id, (i ->> 'duplicate_customer_id')::uuid);
       -- the lead's other open reviews (a number several customers share) can't be merged any more: closed
       update public.duplicate_reviews set status = 'dismissed', resolved_by = auth.uid(), resolved_at = now()
        where business_id = d.business_id and id <> p_review_id and status = 'open'
          and incoming ->> 'duplicate_customer_id' = i ->> 'duplicate_customer_id';
+      return d.customer_id;
     elsif p_action in ('keep_separate', 'dismiss') then
       update public.duplicate_reviews set status = case when p_action = 'dismiss' then 'dismissed' else 'kept_separate' end, resolved_by = auth.uid(), resolved_at = now() where id = p_review_id;
-    end if;
-    if p_action in ('merge', 'keep_separate', 'dismiss') then   -- zella_message_caller_match: the review's tasks close too
-      update public.crm_tasks set status = 'done', completed_at = now()
-       where business_id = d.business_id and kind = 'duplicate_review' and status = 'open'
-         and customer_id in (d.customer_id, (i ->> 'duplicate_customer_id')::uuid);
       return d.customer_id;
     end if;$new$;
   d text; v_new text;

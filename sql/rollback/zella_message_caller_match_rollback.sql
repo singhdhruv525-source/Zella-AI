@@ -16,9 +16,9 @@ declare
   s constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
   h regprocedure := to_regprocedure('public.zella_message_customer(uuid,text,text,text)');
   -- this file's edit of each accepted version, and the version it came from
-  v_from constant jsonb := '{"4c5373f0fb6c51dd77302cb83465c7fc": "923639e65151324cdeb431e26367fea1",
-                             "1430914ce4ae90ce029d84ba28e59db9": "d1b0fa83bce646e586692ad4d95a442b",
-                             "3649e41c36fc33999604929d0dcdc2fa": "1e2176ba3a7f0d4f1b6fcadeba49e341"}';
+  v_from constant jsonb := '{"3556082f1bc5711a54f54f16d5de2581": "923639e65151324cdeb431e26367fea1",
+                             "bc5089d9a80b53486be76ed9cb286a58": "d1b0fa83bce646e586692ad4d95a442b",
+                             "7345aaafb9899d2600193c5ed7b1a4fa": "1e2176ba3a7f0d4f1b6fcadeba49e341"}';
   r constant text := 'public.zella_resolve_duplicate(uuid,text)';
   d text; a record; b record;
 begin
@@ -26,7 +26,7 @@ begin
   if to_regclass('public.zella_function_archive') is not null then
     select * into b from public.zella_function_archive where migration = 'zella_message_caller_match' and signature = r;
     if found then
-      if md5(pg_get_functiondef(r::regprocedure)) <> '6bcd4919256a7e06a72870d33018a58c' or md5(b.definition) <> b.definition_md5 then
+      if md5(pg_get_functiondef(r::regprocedure)) <> 'da85e9e8c0192121b255377403b98609' or md5(b.definition) <> b.definition_md5 then
         raise exception 'ROLLBACK_DRIFT: % is not the migration''s edit of the archived version', r;
       end if;
     end if;

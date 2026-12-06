@@ -36,14 +36,14 @@ out=$({ echo "set default_transaction_isolation = 'repeatable read';"; cat "$MIG
 [[ "$out" == *ISOLATION_REQUIRED* ]] && [ "$(fp)" = "$before" ] && ok "refuses repeatable read (ISOLATION_REQUIRED), nothing changed" || bad "isolation check: $out"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies" || { bad "applies"; "${P[@]}" -d "$DB" -f "$MIG" 2>&1 | tail -3; exit 1; }
 after=$(fp)
-[ "$after" = "4c5373f0fb6c51dd77302cb83465c7fc true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
+[ "$after" = "3556082f1bc5711a54f54f16d5de2581 true" ] && ok "zella_ai_voice is this file's edit of production's version" || bad "after: $after"
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" = "$after" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(acl)" = "$before_acl" ] && ok "grants and owner of zella_ai_voice unchanged ($before_acl)" || bad "grants changed: $(acl)"
 
 out=$(behavior); code=$?
 echo "$out" | grep -o 'PASS .*' | sed 's/^/  /'
 n=$(echo "$out" | grep -c '^PASS ')
-[ $code -eq 0 ] && [ "$n" = "31" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
+[ $code -eq 0 ] && [ "$n" = "33" ] && ok "after: behavior test passes ($n checks)" || { bad "after: behavior ($n checks)"; echo "$out" | grep -m2 -E 'ERROR|FAILED'; }
 
 # drift is refused by the migration and the rollback
 q "create or replace function public.zella_message_customer(p_business_id uuid, p_caller_id text, p_phone text, p_name text) returns uuid language sql security definer set search_path = '' as 'select null::uuid'" > /dev/null
@@ -66,10 +66,24 @@ out=$(behavior); [ $? -ne 0 ] && echo "$out" | grep -q "$FINDING" && ok "after t
 for step in zella_tool_policy_shared zella_emergency_alert_email; do
   "${P[@]}" -d "$DB" -f "$REPO/sql/$step.sql" > /dev/null 2>&1 || { bad "could not apply $step"; continue; }
   base=$(fp)
-  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "31" ] \
+  "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && [ "$(fp)" != "$base" ] && [ "$(behavior | grep -c '^PASS ')" = "33" ] \
     && ok "applies over $step's version and the behavior test passes" || bad "over $step: $(fp)"
   rollback && [ "$(fp)" = "$base" ] && ok "the rollback restores $step's version exactly" || bad "rollback over $step: $(fp)"
 done
 "${P[@]}" -d "$DB" -f "$MIG" > /dev/null 2>&1 && ok "applies again after the rollback" || bad "reapply"
 
+# two writers of one number's callback at the same moment (CodeAnt P2 on #678): a staff callback for the customer is
+# being written while a message that fails the match comes in; the message waits for it and never rewrites it
+"${P[@]}" -d "$DB" -c "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0a200000-0000-0000-0000-0000000000a1', 'Race', 'UTC', true, 'active');
+  insert into public.customers (id, business_id, first_name, last_name, phone) values ('0a200000-0000-0000-0000-0000000000c1', '0a200000-0000-0000-0000-0000000000a1', 'Eve', 'Stone', '+15555550481');
+  insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values ('0a200000-0000-0000-0000-0000000000d1', '0a200000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550489', 'race-call-1')" > /dev/null
+{ echo "begin;"; for rs in requested after_hours; do echo "select public.zella_create_callback('0a200000-0000-0000-0000-0000000000a1', '+15555550481', '$rs', 'normal', 'Eve: verified callback', null, '0a200000-0000-0000-0000-0000000000c1', null, null, 'staff', null);"; done
+  echo "select pg_sleep(2); commit;"; } | "${P[@]}" -d "$DB" -f - > /dev/null 2>&1 &
+holder=$!
+for _ in $(seq 50); do [ "$(q "select count(*) from pg_stat_activity where datname = '$DB' and query like '%pg_sleep(2)%' and state = 'active' and pid <> pg_backend_pid()")" = 1 ] && break; sleep 0.1; done
+q "select public.zella_ai_voice('race-call-1', '0a200000-0000-0000-0000-0000000000a1', 'message', '{\"message\": \"Rewrite it\", \"name\": \"Not Eve\", \"phone\": \"+15555550481\"}')" > /dev/null 2>&1
+wait $holder
+got=$(q "select count(*) || ':' || bool_and(summary = 'Eve: verified callback' and customer_id = '0a200000-0000-0000-0000-0000000000c1' and call_id is null)
+  from public.callbacks where business_id = '0a200000-0000-0000-0000-0000000000a1'")
+[ "$got" = "2:true" ] && ok "a message racing a verified callback's writer never rewrites it" || bad "race: $got"
 echo; [ $fails = 0 ] && echo "ALL PASSED" || { echo "$fails FAILED"; exit 1; }
