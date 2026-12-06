@@ -199,7 +199,8 @@ test('reminder text: a 429 is named as a rate limit and waits 30 minutes', () =>
 // blindly), and one urgent platform alert so a person checks Telnyx before anything is sent again.
 test('reminder text: no answer from Telnyx holds the reminder and raises one alert, never a retry', () => {
   for (const item of [{ statusCode: undefined, body: undefined }, { error: { message: 'timeout of 300000ms exceeded', name: 'NodeApiError' } }]) {
-    const a = runCode('sms-after-send.js', { json: item, nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' } } }).json;
+    const a = runCode('sms-after-send.js', { json: { ...item, business_id: 'from-telnyx-never-used' },
+      nodes: { 'After log': { reminder_id: R.reminder_id, message_id: 'm1' }, Plan: { envelope: { p_business_id: BIZ, p_claim_token: 'secret-claim-token' } } } }).json;
     assert.equal(a.hold, true);
     assert.equal(a.update, undefined, 'the message is not marked failed: it may have been sent');
     assert.equal(a.finish, undefined, 'the reminder is not finished, so nothing retries it');
@@ -209,6 +210,9 @@ test('reminder text: no answer from Telnyx holds the reminder and raises one ale
     assert.deepEqual(a.alert.p_meta, { workflow: 'Zella Voice - SMS Sender', reminder_id: R.reminder_id, message_id: 'm1', outcome: 'unknown' });
     assert.equal(a.alert.p_dedupe_key, 'sms-sender|no answer|' + R.reminder_id);
     assert.ok(!JSON.stringify(a.alert).includes('timeout of 300000ms'), 'the provider error text is never stored');
+    assert.equal(a.alert.p_business_id, BIZ, 'the affected business, from the claim envelope only (OBS-2)');
+    assert.ok(!JSON.stringify(a).includes('secret-claim-token'), 'the claim token never goes into an alert');
+    assert.ok(!JSON.stringify(a).includes('from-telnyx-never-used'), 'nothing from the provider names the business');
   }
 });
 test('reminder text: any other refusal sends the same request as before (no wait given)', () => {

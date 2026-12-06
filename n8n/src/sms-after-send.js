@@ -8,6 +8,8 @@
 const prev = $('After log').item.json;
 const status = Number($json.statusCode);
 if (isNaN(status)) {
+  // the affected business comes only from the reminder's own claim envelope (Plan), never from Telnyx's answer (OBS-2)
+  const env = $('Plan').item.json.envelope || {};
   return {
     json: {
       reminder_id: prev.reminder_id,
@@ -16,6 +18,7 @@ if (isNaN(status)) {
         p_kind: 'workflow_failed',
         p_title: 'Reminder text: no answer from Telnyx',
         p_severity: 'urgent',
+        p_business_id: env.p_business_id ?? null,
         p_detail: 'No answer from the provider (timed out). The text may have been sent. The reminder is held and is not sent again automatically: check the message at Telnyx before anyone sends it again.',
         p_dedupe_key: 'sms-sender|no answer|' + prev.reminder_id,
         p_meta: { workflow: 'Zella Voice - SMS Sender', reminder_id: prev.reminder_id, message_id: prev.message_id, outcome: 'unknown' },
