@@ -22,7 +22,7 @@ fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { ech
 made=()
 cleanup() { for d in "${made[@]}"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
 trap cleanup EXIT
-err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1; }   # first error code of a file run, empty if none
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }   # first error code of a file run (ERROR for one without a code), empty if none
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
@@ -99,6 +99,15 @@ drift=$(fp "$DB")
 [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] && ok "and stops the rollback (ROLLBACK_DRIFT), changing nothing" || bad "function drift (rollback)"
 printf '%s;\n' "$cc_def" | "${P[@]}" -d "$DB" -f - > /dev/null
 [ "$(fp "$DB")" = "$after" ] || bad "could not restore the function"
+# the combine trigger's function changed: the file and the rollback stop, changing nothing
+CT="'public.zella_callback_combine_trg()'::regprocedure"
+ct_def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($CT)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($CT), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] \
+  && ok "a changed combine trigger stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT), changing nothing" || bad "combine trigger drift"
+printf '%s;\n' "$ct_def" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore the combine trigger"
 q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index callbacks_one_live_customer_idx on public.callbacks (business_id, reason) where contact_number is not null" > /dev/null
 drift=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$drift" ] && ok "a different index under the new name stops the file (VERSION_MISMATCH), changing nothing" || bad "index drift"
@@ -176,6 +185,13 @@ q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '$
   && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false" ] \
   && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null and to_regclass('public.callbacks_business_id_id_key') is null")" = t ] \
   && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record (and the payment stop list it made)" || bad "backfill rollback: $(q "$DB" "$flags")"
+# an index callbacks_business_id_id_key the backfill didn't make (made before it) stays after the backfill's rollback
+q "$DB" "create unique index callbacks_business_id_id_key on public.callbacks (business_id, id)" > /dev/null
+[ "$(err "$DB" "$BF")" = "" ] && [ "$(err "$DB" "$BF")" = "" ] && [ "$(q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '${X}a1' and summary = 'The number''s real owner' returning 1" | wc -l)" -ge 0 ] \
+  && [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] \
+  && [ "$(q "$DB" "select to_regclass('public.callbacks_business_id_id_key') is not null and obj_description(to_regclass('public.callbacks_business_id_id_key'), 'pg_class') is null and to_regclass('public.zella_callback_unverified_backfill') is null")" = t ] \
+  && ok "an index on callbacks (business_id, id) the backfill didn't make is kept, unchanged, by its rollback" || bad "backfill rollback dropped an index it didn't make"
+q "$DB" "drop index public.callbacks_business_id_id_key" > /dev/null
 q "$DB" "delete from public.callbacks where business_id in ('${X}a1', '${X}a2'); delete from public.calls where business_id in ('${X}a1', '${X}a2');
   delete from public.customers where business_id in ('${X}a1', '${X}a2'); delete from public.businesses where id in ('${X}a1', '${X}a2')" > /dev/null
 

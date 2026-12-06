@@ -12,8 +12,8 @@
 --   the rollback turns back. A child of callbacks, so tenant owned (TEN-1, TEN-10): business_id not null, a foreign
 --   key to businesses, and a composite foreign key (business_id, callback_id) to callbacks (business_id, id) on delete
 --   cascade, so a row can only name its callback's own business (TEN-5). For that key, a unique index on callbacks
---   (business_id, id) is added (callbacks_business_id_id_key; checked by its exact definition; the rollback drops it
---   when no other constraint uses it, as #604 does for billing_checkouts). business_id is indexed (DB-15). Server only:
+--   (business_id, id) is added (callbacks_business_id_id_key; checked by its exact definition; made and marked by its
+--   comment only when absent; the rollback drops it only when this file made it and no constraint uses it). business_id is indexed (DB-15). Server only:
 --   row security on, no policies, no grants. It is listed in the failed payment stop's payment_stop_tables (#676,
 --   D-124) as not guarded, ('zella_callback_unverified_backfill', false, 'written by the server, or a record of another
 --   write'); the list is made, empty and in #676's shape, if #676 isn't applied yet, so the two files apply in either
@@ -65,8 +65,14 @@ do $$ begin
 end $$;
 
 -- the composite key's target: one row per (business, id) on callbacks, as id alone already is
-create unique index if not exists callbacks_business_id_id_key on public.callbacks (business_id, id);
-comment on index public.callbacks_business_id_id_key is 'Zella Voice: (business, id) for composite foreign keys (TEN-5); added by sql/zella_callback_customer_backfill.sql';
+-- made, and marked as this file's, only when absent: an index someone else made stays theirs (the rollback drops only
+-- this file's, and only when nothing uses it)
+do $$ begin
+  if to_regclass('public.callbacks_business_id_id_key') is null then
+    create unique index callbacks_business_id_id_key on public.callbacks (business_id, id);
+    comment on index public.callbacks_business_id_id_key is 'Zella Voice: (business, id) for composite foreign keys (TEN-5); added by sql/zella_callback_customer_backfill.sql';
+  end if;
+end $$;
 create table if not exists public.zella_callback_unverified_backfill (
   callback_id uuid,
   business_id uuid not null,

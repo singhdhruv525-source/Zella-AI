@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_callback_customer.sql: exact. zella_create_callback, zella_ai_voice and zella_staff_create_callback
 -- go back to the definitions that file found (from zella_function_archive), the old index callbacks_one_live_idx comes
--- back, callbacks_one_live_customer_idx goes, and the column callbacks.contact_unverified is dropped (it only said which
+-- back, callbacks_one_live_customer_idx goes, the combine trigger zella_callback_combine and its function go, and the column callbacks.contact_unverified is dropped (it only said which
 -- unknown callers' callbacks never merge). No other callback data changes.
 -- Refuses (ROLLBACK_DRIFT) if a function is neither that file's version nor one it found, or its archived copy isn't what
 -- that file found. Refuses (CALLBACKS_SPLIT) while two live callbacks share a business, number and reason (two customers
@@ -47,6 +47,12 @@ begin
       raise exception 'ROLLBACK_DRIFT: the archived % is not the definition zella_callback_customer.sql found', r.sig;
     end if;
   end loop;
+  if (to_regprocedure('public.zella_callback_combine_trg()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> '64241ecfe25e6fd97cad83684d521ba3')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.callbacks'::regclass and tgname = 'zella_callback_combine'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_callback_combine BEFORE UPDATE OF customer_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_combine_trg()') then
+    raise exception 'ROLLBACK_DRIFT: zella_callback_combine is not the trigger zella_callback_customer.sql made';
+  end if;
   if to_regclass('public.callbacks_one_live_customer_idx') is not null and exists (
        select 1 from public.callbacks where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')
         group by business_id, public.zella_digits(contact_number), reason having count(*) > 1) then
@@ -63,6 +69,8 @@ begin
   delete from public.zella_function_archive where migration = 'zella_callback_customer';
 end $$;
 
+drop trigger if exists zella_callback_combine on public.callbacks;
+drop function if exists public.zella_callback_combine_trg();
 create unique index if not exists callbacks_one_live_idx on public.callbacks (business_id, (public.zella_digits(contact_number)), reason)
   where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review');
 drop index if exists public.callbacks_one_live_customer_idx;

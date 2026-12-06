@@ -1094,7 +1094,9 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 ## A callback belongs to the right customer (owner-approved fix, 6 Dec 2026; D-128)
 
-`sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
+`sql/zella_callback_customer.sql` is built, not applied. It changes no row when applied; afterwards its trigger
+`zella_callback_combine` combines two live callbacks of one customer when a customer merge or the end-of-call link
+would make them collide. Each step needs the owner's approval (`NN-4`).
 
 1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235),
    `sql/zella_emergency_alert_email.sql` and `sql/zella_message_caller_match.sql` (#678), for whichever of them go in;

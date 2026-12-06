@@ -194,5 +194,51 @@ select pg_temp.check(not exists (select 1 from public.callbacks where customer_i
 select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550602', 'after_hours', 'normal', 'Text reply', null, null, null, null, 'customer_reply');
 select pg_temp.check((select customer_id = '0c500000-0000-0000-0000-0000000000c2' from pg_temp.live('+15555550602', 'after_hours')),
                      'a customer''s own text reply is linked to them');
+-- 14. two customers on one phone each have a live callback; merging the customers, or linking a callback to a customer
+--     who already has one on that number and reason, combines them instead of failing (CodeAnt on #725). Every path
+--     that changes a callback's customer is covered: the customer merge and the end-of-call link both change
+--     callbacks.customer_id, and the database combines a collision there, once.
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0c500000-0000-0000-0000-0000000000c5', '0c500000-0000-0000-0000-0000000000a1', 'Fay', 'Ruiz', '+15555550607'),
+  ('0c500000-0000-0000-0000-0000000000c6', '0c500000-0000-0000-0000-0000000000a1', 'Gus', 'Ruiz', '(555) 555-0607');
+select pg_temp.staff_add('+15555550607', 'Fay: roof leak', '0c500000-0000-0000-0000-0000000000c5');
+select pg_temp.staff_add('(555) 555-0607', 'Gus: invoice question', '0c500000-0000-0000-0000-0000000000c6', 'urgent');
+create function pg_temp.merge(p_keep uuid, p_drop uuid) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0c500000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_merge_customers('0c500000-0000-0000-0000-0000000000a1', p_keep, p_drop);
+  execute 'reset role';
+  return v;
+end $$;
+insert into said values ('merge', pg_temp.merge('0c500000-0000-0000-0000-0000000000c5', '0c500000-0000-0000-0000-0000000000c6'));
+select pg_temp.check(not (select v -> 'tables_skipped' from said where k = 'merge') ? 'callbacks'
+                     and not exists (select 1 from public.callbacks where customer_id = '0c500000-0000-0000-0000-0000000000c6'),
+                     'merging two customers who share a phone and each have a live callback moves every callback to the kept customer');
+select pg_temp.check((select count(*) = 1 and bool_and(c.customer_id = '0c500000-0000-0000-0000-0000000000c5' and c.priority = 'urgent'
+                             and c.summary = 'Fay: roof leak' and c.note like '%Gus: invoice question%')
+                        from public.callbacks c where c.business_id = '0c500000-0000-0000-0000-0000000000a1' and public.zella_digits(c.contact_number) = public.zella_digits('+15555550607')
+                         and c.status not in ('completed', 'cancelled', 'needs_review'))
+                     and (select count(*) = 1 and bool_and(c.customer_id = '0c500000-0000-0000-0000-0000000000c5' and c.outcome = 'combined' and c.auto_call = false)
+                        from public.callbacks c where c.business_id = '0c500000-0000-0000-0000-0000000000a1' and public.zella_digits(c.contact_number) = public.zella_digits('+15555550607')
+                         and c.status = 'cancelled'),
+                     'the two become one live callback for the kept customer (more urgent priority, the other request kept in its note); the other is closed as combined');
+-- the end-of-call link (zella_record_inbound_call): an unknown caller ID's callback is linked to the customer the call
+-- found, who already has a live callback on that number and reason
+insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values
+  ('0c500000-0000-0000-0000-0000000000d6', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550608', 'cbcust-unknown6');
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550608', 'missed_call', 'normal', 'Missed call from caller ID', null, null, '0c500000-0000-0000-0000-0000000000d6', null, 'phone_assistant', null);
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0c500000-0000-0000-0000-0000000000c7', '0c500000-0000-0000-0000-0000000000a1', 'Hal', 'Noor', '+15555550608');
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550608', 'missed_call', 'high', 'Hal: missed call earlier', null, '0c500000-0000-0000-0000-0000000000c7', null, null, 'system', null);
+update public.callbacks set customer_id = '0c500000-0000-0000-0000-0000000000c7' where call_id = '0c500000-0000-0000-0000-0000000000d6' and customer_id is null;
+select pg_temp.check((select count(*) = 1 and bool_and(customer_id = '0c500000-0000-0000-0000-0000000000c7') from pg_temp.live('+15555550608', 'missed_call'))
+                     and exists (select 1 from public.callbacks where call_id = '0c500000-0000-0000-0000-0000000000d6' and status = 'cancelled' and outcome = 'combined'
+                                   and customer_id = '0c500000-0000-0000-0000-0000000000c7'),
+                     'linking a callback to a customer who already has a live one on that number and reason combines them instead of failing');
+-- another business is never touched by a combine
+select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a2'),
+                     'combining never touches another business''s callbacks');
 select 'ALL PASSED';
 rollback;

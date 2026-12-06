@@ -49,7 +49,15 @@
 --   writes until it finishes (apply at a quiet hour, DEPLOY_ORDER).
 -- WHO CAN DO WHAT AFTER: zella_create_callback stays server only; Add callback is for owners, admins, managers and staff.
 -- VERIFY: tests/callback_customer/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: the three functions back from the archive, the old
+--   6. a callback's customer changing onto a customer who already has a live callback on that number and reason (a
+--      customer merge, the end-of-call link): the trigger zella_callback_combine combines the two instead of a unique
+--      error, which made zella_merge_customers skip every callback and left them on the archived customer, and would
+--      have failed the end-of-call report (CodeAnt on #725). The kept callback takes the more urgent priority and the
+--      other request in its note; the other is closed as 'combined'. Same business only; unverified callbacks never
+--      combine. Whole class: with the finer index, only a change of customer can newly collide (an insert, a reopen or a
+--      number change collided under the old index too; the contact_unverified flag changes only in the backfill and its
+--      rollback, which check for it).
+-- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: the trigger dropped, the three functions back from the archive, the old
 --   index back, the column dropped; refuses with CALLBACKS_SPLIT while two live callbacks share a business, number and
 --   reason, since the old index can't hold them; a person closes or merges one first).
 begin;
@@ -179,6 +187,13 @@ begin
                and not (data_type = 'boolean' and is_nullable = 'NO' and column_default = 'false')) then
     raise exception 'VERSION_MISMATCH: callbacks.contact_unverified is not the column this file adds';
   end if;
+  -- the combine trigger (item 6): absent, or this file's
+  if (to_regprocedure('public.zella_callback_combine_trg()') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> '64241ecfe25e6fd97cad83684d521ba3')
+     or exists (select 1 from pg_trigger where tgrelid = 'public.callbacks'::regclass and tgname = 'zella_callback_combine'
+                  and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_callback_combine BEFORE UPDATE OF customer_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_combine_trg()') then
+    raise exception 'VERSION_MISMATCH: zella_callback_combine is not the trigger this file adds';
+  end if;
 end $$;
 
 -- 1. the column
@@ -220,4 +235,39 @@ begin
     execute v_new;
   end loop;
 end $$;
+
+-- 6. a callback's customer changing (a customer merge, the end-of-call link, any path) onto a customer who already has a
+--    live callback on that number and reason: the two are combined, never a unique error (CodeAnt on #725). The kept
+--    callback takes the more urgent priority and the other request in its note; the moved one is closed as 'combined'
+--    and stays linked to the same customer. Only rows of the same business; an unverified callback never combines.
+create or replace function public.zella_callback_combine_trg() returns trigger
+language plpgsql set search_path = public as $f$
+declare k public.callbacks;
+begin
+  if new.customer_id is null or new.customer_id is not distinct from old.customer_id or new.contact_number is null
+     or new.status in ('completed', 'cancelled', 'needs_review') or new.contact_unverified then
+    return new;
+  end if;
+  select * into k from public.callbacks c
+   where c.business_id = new.business_id and c.id <> new.id and c.customer_id = new.customer_id and c.reason = new.reason
+     and c.contact_number is not null and public.zella_digits(c.contact_number) = public.zella_digits(new.contact_number)
+     and c.status not in ('completed', 'cancelled', 'needs_review') and not c.contact_unverified
+   for update;
+  if k.id is null then return new; end if;
+  update public.callbacks set
+      priority = case when 'urgent' in (k.priority, new.priority) then 'urgent' when 'high' in (k.priority, new.priority) then 'high' else 'normal' end,
+      call_id = coalesce(k.call_id, new.call_id),
+      note = concat_ws(E'\n', nullif(k.note, ''),
+                       case when nullif(new.summary, '') is not null and new.summary is distinct from k.summary then 'Also asked: ' || new.summary end),
+      updated_at = now()
+   where id = k.id;
+  new.status := 'cancelled'; new.outcome := 'combined'; new.auto_call := false; new.locked_at := null;
+  new.completed_at := now(); new.updated_at := now();
+  new.note := concat_ws(E'\n', nullif(new.note, ''), 'Combined with another open callback for the same customer, number and reason.');
+  return new;
+end $f$;
+revoke execute on function public.zella_callback_combine_trg() from public, anon, authenticated, service_role;
+drop trigger if exists zella_callback_combine on public.callbacks;
+create trigger zella_callback_combine before update of customer_id on public.callbacks
+  for each row execute function public.zella_callback_combine_trg();
 commit;

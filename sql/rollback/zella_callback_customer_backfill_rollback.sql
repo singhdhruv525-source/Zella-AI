@@ -35,8 +35,9 @@ begin
   end if;
   execute 'update public.callbacks c set contact_unverified = false from public.zella_callback_unverified_backfill b where b.callback_id = c.id and c.contact_unverified';
   execute 'drop table public.zella_callback_unverified_backfill';
-  -- the composite key's index on callbacks, when nothing else uses it (as #604 does for billing_checkouts)
+  -- the composite key's index on callbacks: only when that file made it (its comment) and nothing else uses it
   if to_regclass('public.callbacks_business_id_id_key') is not null
+     and obj_description(to_regclass('public.callbacks_business_id_id_key'), 'pg_class') is not distinct from 'Zella Voice: (business, id) for composite foreign keys (TEN-5); added by sql/zella_callback_customer_backfill.sql'
      and not exists (select 1 from pg_constraint c where c.conindid = to_regclass('public.callbacks_business_id_id_key')) then
     execute 'drop index public.callbacks_business_id_id_key';
   end if;
