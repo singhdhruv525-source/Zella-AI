@@ -1223,7 +1223,8 @@ and in a business whose only active member is the owner a confirmed merge makes 
    window (never production). If 17 prints a function differently, the file refuses safely and 17's md5 is added in a
    reviewed change.
 5. One consent rule (ARC-7): `zella_form_consent_confirm_trg` reads the customer it confirms onto with its own copy of
-   the effective-consent lookup (own rows, own phone's and address's; an opt-out wins a tie). #728 adds the shared
+   the effective-consent lookup (own rows, own phone's and address's; an opt-out wins a tie; an opt-in dated in the future waits for its time, owner
+   ruling on #728, option c). #728 adds the shared
    `zella_consent_latest` with the same rule. Whichever of #726 and #728 merges second replaces that copy with
    `zella_consent_latest` in a follow-up file (new md5s, tests rerun). Until then `tests/form_lead_match/behavior.sql`
    checks the copy against `zella_can_contact`, and against `zella_consent_latest` when #728's file is applied.

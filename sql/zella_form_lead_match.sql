@@ -157,13 +157,13 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '8a8bd8e67383218b8310fc88eecf0cff')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd03eac15af4a8be5908362884f9322eb')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> 'b5a8d0dc0894b0c50069cb1a4586aa8e' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '40092415df67261f5d9aae0db212250b' then
     raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
   end if;
   if to_regclass('public.customers_form_lead_key_idx') is not null
@@ -179,7 +179,8 @@ create unique index if not exists customers_form_lead_key_idx on public.customer
 -- the one test of whether a typed phone or email may be contacted on a channel (NN-8; CodeAnt P1 on #726): blocked when
 -- any customer of this business with it (current or archived) asked not to be contacted on that channel, or the latest
 -- consent for that channel and purpose on the detail itself or on any such customer is an opt-out (an opt-out wins a
--- tie at the same moment: D-247, NN-8; every latest-consent lookup in this file orders that way). Within the business
+-- tie at the same moment: D-247, NN-8; an opt-in dated in the future waits for its time while an opt-out always
+-- counts: owner ruling on #728, option c; every latest-consent lookup in this file reads that way). Within the business
 create or replace function public.zella_form_detail_blocked(p_business_id uuid, p_channel text, p_purpose text, p_digits text, p_email text)
 returns boolean
 language sql stable security definer set search_path = '' as $f$
@@ -196,6 +197,7 @@ language sql stable security definer set search_path = '' as $f$
                       and ((p_channel <> 'email' and p_digits is not null and k.phone_digits = p_digits)
                            or (p_channel = 'email' and p_email is not null and k.email_lower = p_email)
                            or k.customer_id in (select h.id from holders h))
+                      and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())   -- a future-dated opt-in waits for its time
                     order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)
 $f$;
 revoke all on function public.zella_form_detail_blocked(uuid, text, text, text, text) from public, anon, authenticated, service_role;
@@ -375,12 +377,15 @@ begin
         -- the customer it lands on, read exactly as zella_can_contact reads a customer (its own rows and its own phone's
         -- and address's; an opt-out wins a tie): anything that has this customer opted out blocks the opt-in, whatever
         -- was typed (CodeAnt P1 on #726; the typed details are checked above). The same rule as zella_consent_latest
-        -- in sql/zella_consent_tie_opt_out.sql (#728), which this should call once that is applied (ARC-7)
+        -- in sql/zella_consent_tie_opt_out.sql (#728), which this should call once that is applied (ARC-7), including
+        -- its date rule: an opt-in dated in the future waits for its time, an opt-out always counts (owner ruling on
+        -- #728, option c)
         select k.status into v_latest from public.contact_consents k
          where k.business_id = new.business_id and k.channel = ch ->> 'channel' and k.purpose = ch ->> 'purpose'
            and (k.customer_id = t.id
                 or (public.zella_digits(t.phone) is not null and k.phone_digits = public.zella_digits(t.phone))
                 or (t.email is not null and k.email_lower = lower(t.email)))
+           and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())   -- a future-dated opt-in waits for its time
          order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1;
         if v_latest = 'opted_out' then v_why := 'opted_out'; end if;
       end if;
@@ -414,7 +419,8 @@ begin
     elsif not public.zella_can_contact(new.business_id, t.id, 'call', 'transactional')
        or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'), null)
        or coalesce((select k.status = 'opted_out' from public.contact_consents k where k.business_id = new.business_id and k.channel = 'call'
-                      and k.phone_digits = public.zella_digits(v_hold ->> 'phone') order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false) then
+                      and k.phone_digits = public.zella_digits(v_hold ->> 'phone') and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())
+                    order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false) then
       v_cb_why := 'do_not_contact';
     elsif v_final = 'kept_separate'
        or (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1

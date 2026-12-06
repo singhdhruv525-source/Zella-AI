@@ -743,12 +743,15 @@ insert into mx values
   ('x4', '0f100000-0000-0000-0000-0000000000f9', '+15555550827', 'm4@matrix.test', '[["p", "opted_in"]]'),
   ('x5', '0f100000-0000-0000-0000-0000000000fa', '+15555550829', 'm5@matrix.test', '[["e", "opted_out"]]'),
   ('x6', '0f100000-0000-0000-0000-0000000000fb', '+15555550831', 'm6@matrix.test', '[["c", "opted_out"]]'),
-  ('x7', '0f100000-0000-0000-0000-0000000000fc', '+15555550833', 'm7@matrix.test', '[["p", "opted_out"], ["e", "opted_in"]]');
+  ('x7', '0f100000-0000-0000-0000-0000000000fc', '+15555550833', 'm7@matrix.test', '[["p", "opted_out"], ["e", "opted_in", "2 hours"]]'),
+  ('x8', '0f100000-0000-0000-0000-0000000000fd', '+15555550835', 'm8@matrix.test', '[["p", "opted_out", "-2 days"], ["p", "opted_in", "30 days"]]'),
+  ('x9', '0f100000-0000-0000-0000-0000000000fe', '+15555550837', 'm9@matrix.test', '[["c", "opted_out", "30 days"]]'),
+  ('xa', '0f100000-0000-0000-0000-0000000000ff', '+15555550839', 'ma@matrix.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 day"]]');
 insert into public.customers (id, business_id, first_name, last_name, phone, email)
 select cust, '0f100000-0000-0000-0000-0000000000a1', 'Matrix', k, phone, mail from mx;
 insert into public.contact_consents (business_id, customer_id, phone_digits, email_lower, channel, purpose, status, source, recorded_at)
 select '0f100000-0000-0000-0000-0000000000a1', case when r ->> 0 = 'c' then mx.cust end, case when r ->> 0 = 'p' then public.zella_digits(mx.phone) end,
-       case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + interval '1 day'
+       case when r ->> 0 = 'e' then mx.mail end, 'sms', 'marketing', r ->> 1, 'staff', now() + coalesce(r ->> 2, '1 day')::interval
   from mx, jsonb_array_elements(mx.rows) with ordinality as e(r, n) order by mx.k, e.n;
 insert into got select k, pg_temp.web(k, 'Matrix ' || k, '+1555555' || (8900 + row_number() over (order by k))::text, mail, true) from mx;
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'x_';
@@ -764,10 +767,28 @@ do $$ begin
                from mx where mx.k = o.k$q$;
   end if;
 end $$;
--- (a tie, x1 and x2: zella_can_contact on main still reads a tie by write order, so the tie cases are compared with
--- the rule itself, an opt-out wins, and with zella_consent_latest when #728's file is applied)
-select pg_temp.check((select bool_and((k in ('x1', 'x2') or recorded = can) and (helper is null or recorded = (helper is distinct from 'opted_out'))) from mx_out)
-                     and (select string_agg(k || ':' || recorded, ',' order by k) from mx_out) = 'x1:false,x2:false,x3:false,x4:true,x5:false,x6:false,x7:false',
-                     'the trigger''s reading of the customer agrees with zella_can_contact''s: ties both ways, number only, email only, customer only (ARC-7)');
+-- (a tie, x1 and x2, and a future-dated opt-in after a STOP, x8: zella_can_contact on main still reads a tie by write
+-- order and lets a future-dated opt-in win, so those cases are compared with the rule itself, an opt-out wins and a
+-- future-dated opt-in waits for its time (owner ruling on #728, option c), and with zella_consent_latest when #728's
+-- file is applied. x9: an opt-out dated in the future counts at once; xa: a later opt-in re-subscribes)
+select pg_temp.check((select bool_and((k in ('x1', 'x2', 'x8') or recorded = can) and (helper is null or recorded = (helper is distinct from 'opted_out'))) from mx_out)
+                     and (select string_agg(k || ':' || recorded, ',' order by k) from mx_out)
+                         = 'x1:false,x2:false,x3:false,x4:true,x5:false,x6:false,x7:false,x8:false,x9:false,xa:true',
+                     'the trigger''s reading of the customer agrees with zella_can_contact''s: ties both ways, number only, email only, customer only, future-dated rows (ARC-7)');
+-- the typed details follow the same rule (owner ruling on #728, option c): a STOP on the typed number, then an opt-in
+-- on it dated in the future, still blocks the form's opt-in when the lead is kept separate
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000e0', '0f100000-0000-0000-0000-0000000000a1', 'Fut', 'Ure', '+15555550841');
+insert into public.contact_consents (business_id, phone_digits, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550841'), 'sms', 'marketing', 'opted_out', 'inbound_sms_keyword', now() - interval '2 days'),
+  ('0f100000-0000-0000-0000-0000000000a1', public.zella_digits('+15555550841'), 'sms', 'marketing', 'opted_in', 'staff', now() + interval '30 days');
+insert into got values ('w25', pg_temp.web('w25', 'Someone Fut', '+15555550841', null, true));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w25';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w25')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check((select status = 'kept_separate' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w25')::text)
+                     and not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w25') and status = 'opted_in')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w25')::text
+                                   and new_data -> 'skipped' @> '[{"channel": "sms", "reason": "blocked_detail"}]'),
+                     'a STOP on the typed number with a future-dated opt-in after it: the form records no opt-in');
 select 'ALL PASSED';
 rollback;
