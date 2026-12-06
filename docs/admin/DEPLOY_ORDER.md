@@ -430,11 +430,16 @@ Three parts, each with its own approval (`NN-4`), in this order:
    this fix; putting it back is a separate data change for the owner to approve (the businesses' own fields kept
    theirs).
 2. Apply `sql/zella_preset_field_privacy.sql`. Verify: `select tgname from pg_trigger where tgname = 'zella_preset_field_privacy';`
+   and `select md5(pg_get_functiondef('public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)'::regprocedure));`
+   returns `c2a71db3c18dc61e3499a3a5b8500b49` (the server-only first copy of the general set).
 3. Deploy `owner-provision-business`, then the web app. Before step 3, a save from the current editor that would drop a
-   flag is refused with a general error and nothing is saved.
+   flag is refused with a general error and nothing is saved. The new `owner-provision-business` makes an industry's
+   first copy through `zella_industry_preset_copy`, so it must come after step 2: before it, a first copy fails with a
+   general error and nothing is saved.
 
 Rollback: the web app and `owner-provision-business` may stay; `sql/rollback/zella_preset_field_privacy_rollback.sql`
-drops the trigger (refuses if it or its function changed since).
+drops the trigger and `zella_industry_preset_copy` (refuses if either function or the trigger changed since). Roll
+`owner-provision-business` back first if industries still need their first copy of the general set.
 
 
 ## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)

@@ -7,7 +7,7 @@ begin;
 create function pg_temp.try(p_sql text) returns text language plpgsql as $$
 begin execute p_sql; return 'saved';
 exception when others then return sqlerrm; end $$;
-delete from public.industry_crm_presets where key in ('zpfp_private', 'zpfp_new', 'other');
+delete from public.industry_crm_presets where key in ('zpfp_private', 'zpfp_new', 'zpfp_copy', 'other');
 insert into public.industry_crm_presets (key, match, config) values
   ('other', '{}', '{"types": [{"key": "jobs", "fields": [{"key": "gate_code", "type": "text", "sensitive": true}, {"key": "notes", "type": "text"}]}]}'),
   ('zpfp_private', '{zpfptest}', '{"types": [{"key": "properties", "fields": [{"key": "access", "label": "Access", "type": "text", "sensitive": true}, {"key": "notes", "type": "text"}]}]}');
@@ -38,6 +38,23 @@ begin
   r := pg_temp.try($q$update public.industry_crm_presets set match = '{zpfpnew,zpfpnew2}', updated_at = now() where key = 'zpfp_new'$q$);
   assert r = 'saved', 'match changed: ' || r;
 end $$;
+-- a first copy of the general set for an industry (zella_industry_preset_copy, server only): it is written only while
+-- the general set is still the version the editor loaded, checked under a lock on the general set's row (CodeAnt, PR #264)
+do $$
+declare v timestamptz := (select updated_at from public.industry_crm_presets where key = 'other'); r text;
+begin
+  assert public.zella_industry_preset_copy('zpfp_copy', '{zpfpcopy}', '{"types": [{"key": "jobs", "fields": [{"key": "gate_code", "type": "text", "sensitive": true}]}]}',
+                                           v - interval '1 second') = 'GENERAL_CHANGED', 'a copy of an older general set is refused';
+  assert not exists (select 1 from public.industry_crm_presets where key = 'zpfp_copy'), 'nothing was written';
+  r := pg_temp.try($q$select public.zella_industry_preset_copy('zpfp_copy', '{zpfpcopy}', '{"types": [{"key": "jobs", "fields": [{"key": "gate_code", "type": "text"}]}]}', (select updated_at from public.industry_crm_presets where key = 'other'))$q$);
+  assert r = 'PRIVATE_FIELD_STAYS_PRIVATE', 'the copy still keeps private fields private: ' || r;
+  assert public.zella_industry_preset_copy('zpfp_copy', '{zpfpcopy}', '{"types": [{"key": "jobs", "fields": [{"key": "gate_code", "type": "text", "sensitive": true}]}]}',
+                                           v) = 'ok', 'a copy of the current general set is written';
+  assert (select match = '{zpfpcopy}' and config #> '{types,0,fields,0,sensitive}' = 'true'::jsonb from public.industry_crm_presets where key = 'zpfp_copy'), 'written as sent';
+  assert has_function_privilege('service_role', 'public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)', 'execute')
+     and not has_function_privilege('authenticated', 'public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)', 'execute')
+     and not has_function_privilege('anon', 'public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)', 'execute'), 'server only';
+end $$;
 -- browsers can't write presets at all (unchanged)
 set local role authenticated;
 do $$ begin
@@ -45,5 +62,5 @@ do $$ begin
   exception when insufficient_privilege then null; end;
 end $$;
 reset role;
-select 'PASS preset privacy: 4 ways to make a private field public refused; keeping, adding, removing and other columns saved';
+select 'PASS preset privacy: 4 ways to make a private field public refused; keeping, adding, removing and other columns saved; a first copy is written only from the current general set, server only';
 rollback;

@@ -388,10 +388,16 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const used = new Set((taken ?? []).map((r) => r.key));
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
-    const { error } = await admin.from("industry_crm_presets").insert({ key, match: [name], config: { types }, updated_at: new Date().toISOString() });
+    // Checked and written in one step by the database: the general set's row is locked, its version compared with the
+    // one the editor loaded (or, from an older editor, the one this save read), and the copy written only if it is the
+    // same (CodeAnt, PR #264).
+    const general = fields.generalUpdatedAt !== undefined ? fields.generalUpdatedAt : (fallback?.updated_at ?? null);
+    const { data: copied, error } = await admin.rpc("zella_industry_preset_copy",
+      { p_key: key, p_match: [name], p_config: { types }, p_general_updated_at: general });
     // another first save took the same key at the same moment: the same answer as any change saved in between
     if ((error as { code?: string } | null)?.code === "23505") throw changedMeanwhile();
     if (error) throw refused(error);
+    if (copied !== "ok") throw changedMeanwhile();
     return { industryId: industry.id, presetKey: key, created: true, before: [], after: types.map((t) => t.key) };
   };
 

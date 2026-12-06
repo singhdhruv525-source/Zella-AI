@@ -15,10 +15,14 @@
 --   industry preset is copied from. The row lock of the update, and on insert a share lock on the general set's row,
 --   make the reference the latest committed config, so a save at the same time can't drop a flag either. Removing a field or a record type is allowed (as today: businesses
 --   keep their own copies). Rows already stored are not changed.
+--   A first copy of the general set for an industry goes through zella_industry_preset_copy (server only): it locks the
+--   general set's row, compares its updated_at with the version the editor loaded, and writes the copy only if they
+--   match (GENERAL_CHANGED and nothing written otherwise), so a copy never carries a general set older than the one saved
+--   at the same moment (CodeAnt, PR #264).
 -- Dependencies: public.industry_crm_presets (production's columns key, match, config, updated_at). Nothing replaced.
 -- Who can do what after it: unchanged: only server code writes presets (the edge function with the service key, and
 --   migrations), and none of them can make a private preset field ordinary. Browsers still can't write presets.
--- Version guard (DB-3): the table must exist; the function and the trigger absent or exactly this file's, otherwise
+-- Version guard (DB-3): the table must exist; the functions and the trigger absent or exactly this file's, otherwise
 --   VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- Verify: tests/preset_field_privacy/run.sh; web/supabase/functions/owner-provision-business/platform_test.ts.
 -- Rollback: sql/rollback/zella_preset_field_privacy_rollback.sql (exact). Deploy: this file first, then
@@ -45,6 +49,10 @@ begin
   if exists (select 1 from pg_trigger where tgrelid = 'public.industry_crm_presets'::regclass and tgname = 'zella_preset_field_privacy'
              and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_preset_field_privacy BEFORE INSERT OR UPDATE OF config ON public.industry_crm_presets FOR EACH ROW EXECUTE FUNCTION zella_preset_field_privacy_trg()') then
     raise exception 'VERSION_MISMATCH: trigger zella_preset_field_privacy is not this file''s version';
+  end if;
+  if to_regprocedure('public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)') is not null
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)'))) <> 'c2a71db3c18dc61e3499a3a5b8500b49' then
+    raise exception 'VERSION_MISMATCH: zella_industry_preset_copy exists and is not this file''s version';
   end if;
 end $$;
 
@@ -73,4 +81,20 @@ revoke all on function public.zella_preset_field_privacy_trg() from public, anon
 drop trigger if exists zella_preset_field_privacy on public.industry_crm_presets;
 create trigger zella_preset_field_privacy before insert or update of config on public.industry_crm_presets
   for each row execute function public.zella_preset_field_privacy_trg();
+
+-- A first copy of the general set for an industry, as one step: the general set's row is locked (a save of it at the
+-- same time finishes first), its version is compared with the one the editor loaded, and only then is the copy written.
+-- GENERAL_CHANGED and nothing written if it moved; the trigger above still checks the private flags on the insert.
+-- Server only (owner-provision-business industry_records_save, CodeAnt PR #264).
+create or replace function public.zella_industry_preset_copy(p_key text, p_match text[], p_config jsonb, p_general_updated_at timestamptz)
+returns text language plpgsql security definer set search_path = '' as $$
+declare v_general timestamptz;
+begin
+  select p.updated_at into v_general from public.industry_crm_presets p where p.key = 'other' for share;
+  if v_general is distinct from p_general_updated_at then return 'GENERAL_CHANGED'; end if;
+  insert into public.industry_crm_presets (key, match, config, updated_at) values (p_key, p_match, p_config, clock_timestamp());
+  return 'ok';
+end $$;
+revoke all on function public.zella_industry_preset_copy(text, text[], jsonb, timestamptz) from public, anon, authenticated;
+grant execute on function public.zella_industry_preset_copy(text, text[], jsonb, timestamptz) to service_role;
 commit;

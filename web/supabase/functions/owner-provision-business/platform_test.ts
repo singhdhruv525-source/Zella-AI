@@ -100,6 +100,7 @@ Deno.test("industry record type saves keep private fields private and refuse a s
     const row = { key: copy ? "other" : "test", match: copy ? [] : ["test"], config: { types: stored }, updated_at: stamp };
     const writes: { config: { types: { fields: unknown[] }[] }; updated_at?: string }[] = [];
     const filters: unknown[][] = [];
+    const copies: { p_key: string; p_match: string[]; p_general_updated_at: string | null }[] = [];
     const admin = {
       from: (table: string) => ({
         select: () => ({
@@ -119,15 +120,21 @@ Deno.test("industry record type saves keep private fields private and refuse a s
           };
           return q;
         },
-        insert: async (values: typeof writes[number]) => {
-          // two first saves at once picked the same free key: the second hits the primary key
-          if (mode === "copy, same key at once") return { error: { code: "23505", message: "duplicate key value violates unique constraint" } };
-          writes.push(values); return { error: null };
-        },
+        // a first copy is never a plain insert: it goes through zella_industry_preset_copy (CodeAnt, PR #264)
+        insert: () => { throw new Error("a first copy must use zella_industry_preset_copy"); },
       }),
+      rpc: async (fn: string, args: { p_key: string; p_match: string[]; p_config: typeof writes[number]["config"]; p_general_updated_at: string | null }) => {
+        if (fn !== "zella_industry_preset_copy") throw new Error(`unexpected rpc ${fn}`);
+        copies.push(args);
+        // two first saves at once picked the same free key: the second hits the primary key
+        if (mode === "copy, same key at once") return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+        // the general set was saved between this save's read and its copy: the database says so under its lock
+        if (mode === "copy, general saved at once" || args.p_general_updated_at !== row.updated_at) return { data: "GENERAL_CHANGED", error: null };
+        writes.push({ config: args.p_config }); return { data: "ok", error: null };
+      },
     } as unknown as SupabaseClient;
     const handlers = platformHandlers(admin, { industryId: "industry", types, ...extra }, kit).handlers;
-    return { call: handlers.industry_records_save, get: handlers.industry_records_get, writes, filters };
+    return { call: handlers.industry_records_save, get: handlers.industry_records_get, writes, filters, copies };
   };
   // the editor sends the flag it has; an older editor sends none: either way the stored private fields stay private,
   // and a new private field is kept
@@ -157,6 +164,18 @@ Deno.test("industry record type saves keep private fields private and refuse a s
   // someone else saved in between, or made the industry's own set first, or the database refused: 409, nothing written
   for (const mode of ["update, someone else saved", "copy, someone else made it", "update, database refuses"]) {
     const { call, writes } = await run(mode, sent);
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  // the first copy is checked and written in one step by the database, against the general set's version this save
+  // read (or the one the editor loaded): a save of the general set in between is the same 409 (CodeAnt, PR #264)
+  {
+    const { call, copies } = await run("copy", sent);
+    await call();
+    assertEquals(copies.map((c) => [c.p_key, c.p_match, c.p_general_updated_at]), [["test", ["test"], stamp]]);
+  }
+  {
+    const { call, writes } = await run("copy, general saved at once", sent);
     assertEquals((await assertRejects(call, InputError)).status, 409);
     assertEquals(writes, []);
   }
