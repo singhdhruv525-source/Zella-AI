@@ -38,7 +38,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "e36951611ebb0b7436da5cae719f5423",
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "7ce2d98febf965594b23f6abed49c7f4",
                             "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
@@ -53,7 +53,7 @@ end $$;
 
 create or replace function public.zella_billing_checkout_release(p_checkout_id uuid, p_reason text) returns text
 language plpgsql security definer set search_path = public as $$
-declare c public.billing_checkouts; v_biz uuid;
+declare c public.billing_checkouts; v_biz uuid; v_all integer; v_locked integer;
 begin
   if p_checkout_id is null or p_reason is null or p_reason not in ('consent_mismatch', 'interrupted', 'stale') then raise exception 'INVALID_INPUT'; end if;
   select business_id into v_biz from public.billing_checkouts where id = p_checkout_id;
@@ -62,10 +62,20 @@ begin
   -- outbox result locks its command first and its after-send step the checkout next, so both go the same way and never
   -- deadlock (CodeAnt on #604). A worker's claim (FOR UPDATE SKIP LOCKED) either finished first, and is seen below, or
   -- skips the commands until this commits; never a command sent after the check.
-  perform 1 from public.businesses where id = v_biz for update;
+  -- the business row as no key update: it still waits for a checkout start (which takes it for update), but never blocks
+  -- a command being added for this business (that takes key share for its foreign key), so a continuation holding the
+  -- checkout can finish instead of deadlocking with this release (CodeAnt P1 on #604)
+  perform 1 from public.businesses where id = v_biz for no key update;
   perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = p_checkout_id order by id for update;
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
+  -- a command queued while this waited for the checkout (a continuation holds the checkout while it adds one) is locked
+  -- now too; one a worker or a result already holds is in flight, so the hold stays. With the checkout locked no new
+  -- command can be added, and the commands are taken without waiting, so this never deadlocks (CodeAnt P1 on #604)
+  select count(*) into v_all from public.billing_outbox where local_kind = 'checkout' and local_id = c.id;
+  select count(*) into v_locked from (select 1 from public.billing_outbox where local_kind = 'checkout' and local_id = c.id
+                                        for update skip locked) x;
+  if v_locked <> v_all then return 'kept'; end if;
   -- the sweep picked it as over an hour old before these locks: checked again, and a checkout whose request queued a
   -- command within the hour (the owner resumed it) is still in use and kept (CodeAnt on #604)
   if p_reason = 'stale' and (c.updated_at >= now() - interval '1 hour' or exists (select 1 from public.billing_outbox o
@@ -118,7 +128,7 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "e36951611ebb0b7436da5cae719f5423",
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "7ce2d98febf965594b23f6abed49c7f4",
                            "public.zella_billing_checkout_sweep_preparing(integer)": "1852fad224dd15e5780caeeada6d2c59"}';
 begin
   for s in select jsonb_object_keys(made) loop

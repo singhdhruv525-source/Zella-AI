@@ -151,6 +151,25 @@ for i in 1 2 3; do C=$(mk "prot-$i" preparing '9 hours'); cmd "$C" checkout_sess
 FREE=$(mk free preparing '8 hours')
 [ "$(q "select public.zella_billing_checkout_sweep_preparing(1)")/$(st "$FREE")" = "1/failed" ] \
   && ok "older checkouts that keep their hold never block the sweep from a releasable one" || bad "sweep fairness: $(st "$FREE")"
+# a command queued while the release waited for the checkout (a continuation), then claimed by a worker before the
+# release looked at it: the release keeps the hold, never fails a checkout whose command is being sent (CodeAnt P1 on #604)
+CQ=$(mk queued-late preparing '1 minute')
+HL=$(mktemp); WL=$(mktemp)
+"${P[@]}" -c "begin; select 1 from public.billing_checkouts where id = '$CQ' for update; select pg_sleep(6); commit;" > "$HL" 2>&1 &
+HOLD=$!
+waitq() { for _ in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and $1")" -ge 1 ] && return 0; sleep 0.1; done; return 1; }
+waitq "query like '%pg_sleep(6)%' and state = 'active'" || bad "late command: the holder never started"
+REL=$(mktemp); ( rel "$CQ" consent_mismatch > "$REL" 2>&1 ) &
+RELP=$!
+waitq "wait_event_type = 'Lock' and query like '%zella_billing_checkout_release%'" || bad "late command: the release never waited"
+cmd "$CQ" checkout_session pending 0
+"${P[@]}" -c "begin; select 1 from public.billing_outbox where local_id = '$CQ' and status = 'pending' for update skip locked; select pg_sleep(8);
+  update public.billing_outbox set status = 'sending', attempts = 1, first_sent_at = now() where local_id = '$CQ' and status = 'pending'; commit;" > "$WL" 2>&1 &
+waitq "query like '%pg_sleep(8)%' and state = 'active'" || bad "late command: the worker never claimed"
+WORK=$!; wait $HOLD; wait $RELP; wait $WORK
+[ "$(cat "$REL")/$(st "$CQ")/$(q "select status from public.billing_outbox where local_id = '$CQ'")" = "kept/preparing/sending" ] \
+  && ok "a command queued while the release waited, then claimed by a worker: the hold stays, the checkout is not failed" || bad "late command: $(cat "$REL")/$(st "$CQ")"
+rm -f "$HL" "$WL" "$REL"
 # lock order: an outbox result locks its command, then its after-send step locks the checkout; a release at the same
 # moment takes the commands before the checkout, so the two never deadlock (CodeAnt on #604)
 CD=$(mk deadlock preparing '1 minute'); cmd "$CD" checkout_session pending 0

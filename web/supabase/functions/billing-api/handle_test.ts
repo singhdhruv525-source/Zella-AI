@@ -758,6 +758,17 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   Deno.env.set("STRIPE_PUBLISHABLE_KEY", env.STRIPE_PUBLISHABLE_KEY);
   assertEquals([closed.status, closed.body.code], [503, "PAYMENTS_MISCONFIGURED"]);
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "interrupted" }, "server"]]);
+  // CodeAnt on #604: the start itself refuses the agreement for a checkout an earlier request reserved (preparing): it is
+  // released too, by the server, with the reason; an open one is left as it is
+  db = { checkout: { ...openRow(sess.id), status: "preparing", stripe_session_id: null }, payment: {}, start: new Error("CONSENT_MISMATCH") };
+  calls.length = 0;
+  const refusedStart = await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-005" }));
+  assertEquals(refusedStart.body.code, "CONSENT_MISMATCH");   // the start's own refusal, as before (its status unchanged)
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_release").map((c) => [c.args, c.as]), [[{ p_checkout_id: CHECKOUT, p_reason: "consent_mismatch" }, "server"]]);
+  db = { checkout: openRow(sess.id), payment: {}, start: new Error("CONSENT_MISMATCH") };
+  calls.length = 0;
+  await act(await withConsent({ action: "checkout_start", business_id: BIZ, idempotency_key: "release-key-006" }));
+  assert(!calls.some((c) => c.fn === "zella_billing_checkout_release"), "an open checkout is left as it is");
 });
 
 
