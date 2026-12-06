@@ -552,8 +552,9 @@ most often needed:
 
 - **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
   `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
-  `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. Other free text erasure still leaves
-  (listed in that pull request) waits for the owner's answer; nothing else was changed.
+  `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
+  refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
+  back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
 - **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
