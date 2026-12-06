@@ -781,13 +781,70 @@ most often needed:
   costs) and D-79 (approvers include both owners). Gaps in the built code, where the partner still has fewer rights than
   the owner, are listed in the audit of that day (to be closed by code changes, not here). **Equal rights (owner, same day):** the partner gets exactly the same platform rights as the owner everywhere. Two-person rules still need both owners (never the same owner twice), nobody approves their own request, sensitive actions keep their second confirmation and audit (`SEC-18`), and the "keep at least one owner" protection counts both. Being built in a separate pull request (`claude/partner-equal-owner`); not live yet. Removing or demoting either owner needs both owners: one asks, the other confirms, and the requester can never confirm; the system always keeps at least one owner. Nobody approves their own retention purge run (owner, same day). A data deletion (purge) run needs one approval from the other owner: one owner asks, the other approves, never the asker; a non-owner admin's request still needs an owner's approval (owner, same day).
 - **D-81, emergencies with passing calls off (owner, 4 Dec 2026):** when a business has switched off "pass calls to a
-  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); being built: the emergency alert email (`claude/emergency-alert-email`, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is being built on `claude/emergency-alert-email`.
+  person", an emergency does not override it and no call is transferred. The AI tells the caller to call emergency services, records the emergency (`report_emergency`), and alerts the business at once with an **email from Zella Voice** and the **pop-up in the app and the CRM, never a text** (owner, 4 Dec 2026, changed later the same day). Only emergencies change: other urgent alerts keep today's behaviour, including texts from the Zella Voice platform number to staff who turned text alerts on. Built: the pop-up (`staff_notifications`, read every 20 seconds); built, not applied: the emergency alert email (`sql/zella_emergency_alert_email.sql`, #248, sent only while email is live, `ARC-8`); push to the phone is not built (D-40 open) (REQ-VOX-04b). The emergency alert email (owner, 4 Dec 2026) always goes to the business's owners and admins and cannot be turned off (other optional emails keep their settings). It says "Emergency reported on a call at <time, business time zone>" with a link to the call and no caller details. A basic form already exists (template N1 through `platform_emails`); the improved version is built, not applied (`sql/zella_emergency_alert_email.sql`, #248).
 - **D-82, phone design with UXKIN (owner, 4 Dec 2026):** "Everything related to phone design should be handled by
   uxkin plugin." Every phone (small screen, 360 px) design decision starts from real app references in the UXKIN tools
   (`find_ui_references`, `get_journey`), and the pull request names the references used. References are studied as
   patterns only, never copied: no other product's branding, icons or copy. Adds to `UX-21` and `UX-24`; the design
   tokens and the rulebook still apply. Recorded in `docs/ARCHITECTURE.md` (D-82, §23.1f, REQ-MOB-18) and
   `docs/DESIGN_SYSTEM.md` (Phone navigation). A matching rulebook line is the owner's call.
+- **D-83, emergencies outside transfer hours (owner, 4 Dec 2026):** when a business has passing calls to a person
+  switched on but it is outside its transfer hours (closed) and a caller reports an emergency, the AI still tries to
+  pass the call to the business's on-call person. If nobody answers, the business is alerted by the emergency alert
+  email (a business can't turn it off; while `email_live` is off it is only a dry run, so the pop-up and the callback are the alert), the pop-up in the app and the CRM, and one callback. When passing calls is off, an emergency is
+  never transferred (D-81, unchanged). This is how the receptionist handles emergencies under `AI-4` and `AI-20`.
+  Recorded in `docs/ARCHITECTURE.md` (D-83, §23.1f) and `docs/PRODUCT.md` (Reports emergencies).
+- **D-84, business data exports (owner, 4 Dec 2026):** a business exporting its own data gets everything, including
+  in sensitive industries: call summaries and call notes always, and transcripts and call recordings only if its plan
+  includes transcripts and call recording (left out when it does not). Zella Voice staff can never open or see that
+  content. Every export is recorded in the audit log (`PRV-3`). Replaces the earlier rule that sensitive industries'
+  exports leave out transcripts and summaries. The export worker is not changed yet: it still leaves out sensitive
+  industries' transcripts and call summaries, and recording links (`sql/zella_business_export.sql`). Recorded in `docs/ARCHITECTURE.md`
+  (D-84, §23.1f) and `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-85, plan costs in admin (owner, 4 Dec 2026):** plan-save records that hold prices and Zella Voice costs are
+  visible on the Zella Voice admin side only to the two Zella Voice owners. Extends D-72. Recorded in
+  `docs/ARCHITECTURE.md` (D-85, §23.1f).
+- **D-86, billing history in a business (owner, 4 Dec 2026):** every billing audit record (refunds, disputes, plan
+  changes) is hidden from a business's staff and viewers. Owners, admins and managers see them (`TEN-9`). Recorded in
+  `docs/ARCHITECTURE.md` (D-86, §23.1f, §27 permission matrix).
+- **D-87, Google review profiles (owner, 4 Dec 2026):** the Google sign-in that lets an owner prove they own their
+  Google Business Profile is to be built now, as its own pull request, with a plan first for the owner's approval.
+  Reviews stay off (`reviews_live`) until it is done. Recorded in `docs/ARCHITECTURE.md` (D-87, §23.1f).
+- **D-88, business export delivery (owner, 4 Dec 2026):** a Zella Voice owner may approve that a business export
+  runs, but sees only who asked and when, and can never open or download the file. Only the business's own owner who
+  asked gets it, sent to their email as a secure, expiring download link. When it has been mailed, they see a pop-up in
+  the app: "Your export has been mailed." Every step is audited. Only the business owner can ask for a data export;
+  admins and other roles can't (owner, same day). Replaces today's flow, where the approving Zella Voice owner can
+  download the file. Not built yet. The
+  approval step was removed later (D-175, 5 Dec 2026): an owner's own export runs at once after the business owner confirms with a fresh two step code, and the Zella Voice owners are told; a cancelled business's final export needs no code (D-176, D-196). Recorded in `docs/ARCHITECTURE.md` (D-88, §23.1f) and
+  `docs/PRODUCT.md` (Settings, Data lifecycle).
+- **D-89, reusing a released phone number (owner, 4 Dec 2026):** a phone number that was released can be given to a
+  different business only with a Zella Voice owner's approval, through the approved number move (an owner's approval
+  plus the 24 hour hold). Giving it back to the same business needs no approval. Recorded in `docs/ARCHITECTURE.md`
+  (D-89, §23.1f).
+- **D-90, Google profile sign-in details (owner, 4 Dec 2026):** only the business owner connects Google. The person
+  signing in must be an owner or manager of the Google Business Profile, and the profile must be verified by Google.
+  One Google profile per business for now, one per location when Locations ships. On disconnect, approved but
+  unposted replies wait and post only if the owner reconnects the same profile. The broader Google permission ("manage
+  your Business Profile") is accepted, but the code only reads the profile and reviews and posts approved replies.
+  Adds to D-87. Recorded in `docs/ARCHITECTURE.md` (D-90, §23.1f).
+- **D-91, who assigns work (owner, 4 Dec 2026):** staff can never assign or claim any record or job, ordinary or
+  private. Only managers, admins and owners assign work. Staff can still work on, update and close what is assigned to
+  them personally, not their team's (owner, 6 Dec 2026, D-231) (`TEN-9`). Recorded in `docs/ARCHITECTURE.md` (D-91,
+  D-231, §23.1f, §27 permission matrix).
+- **D-92, export download link (owner, 4 Dec 2026):** the export email gives the business owner a one-click download
+  link with no extra sign-in. The link opens a Zella Voice page with one "Download your export" button, so mail
+  scanners can't download it. It is valid 7 days, for one business and one export, and stored only as a hash. The
+  stored copy of the email has the link removed, so Zella Voice staff can never use it. Each download is audited.
+  Refines D-88. Recorded in `docs/ARCHITECTURE.md` (D-92, §23.1f).
+- **D-93, email-promised business actions (owner, 4 Dec 2026):** the business owner and admins may use three
+  email-promised actions: end a Zella Voice support access grant; stop a phone number move any time until Zella Voice
+  completes it (trying again needs the business's new consent); ask Zella Voice to resubmit a failed texting
+  registration (the team resubmits by hand). Impersonation is not built now. Recorded in `docs/ARCHITECTURE.md`
+  (D-93, §23.1f, §27) by #273, the plan for these actions.
+- **D-94, costs hidden from businesses (owner, 5 Dec 2026):** business owners never see Zella Voice's costs or
+  profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see
+  their own plan and price in Billing. Extends D-72 and D-85. Recorded in `docs/ARCHITECTURE.md` (D-94, §23.1f).
 - **D-96, AI model name shown to admins only (owner, 5 Dec 2026):** the AI model name may be shown only to
   Zella Voice platform admins. Today that is AI and phone > Receptionists ("Platform receptionist") and Security and
   abuse ("AI second opinion"). It is never shown in the business CRM, the business app, or to callers or customers, including
@@ -799,11 +856,16 @@ most often needed:
   columns and, for calls, the recording link and sensitive-industry transcripts and summaries). The two n8n fallback
   model values (`n8n/src/knowledge-draft-plan.js`, `n8n/src/review-draft-plan.js`) were removed by #717, and the
   database fallbacks by `sql/zella_model_defaults.sql` (G-4).
-- **D-128, messages from callers not recognized by caller ID (owner, 5 Dec 2026):** such a message is linked to an
-  existing customer only when the caller gives that customer's number and at least one more matching detail (full name,
-  a booking confirmation code, or a booking's date, time or service). The caller says them; the AI never reads details
-  out or says which was wrong. The database checks the match, never the model. Otherwise the message becomes a new,
-  separate contact labeled with what the caller said, for staff to link. Not built yet: its own pull request.
+- **D-128, phone messages from callers not recognized by caller ID (owner, 5 Dec 2026):** linked to an existing
+  customer only with that customer's number and at least one more matching detail, checked by the database; the caller
+  says them and the AI never reads details out or says which was wrong. Answers the same day: 1a recognized callers
+  giving their own number are linked as before; 2a full first and last name, ignoring case, accents and spaces; 3a a
+  booking's time counts only with its date; 4a only bookings not cancelled, upcoming or from the last 90 days; 5a no
+  match: a new lead (source "phone message") flagged in duplicate review, with the number given kept in its notes, the
+  review and the callback, never its phone field; 6a database matching first, name only, no tool change; the booking
+  fields of take_message are a later step that needs the owner's approval and the AI evaluation set. A matching booking
+  confirmation code is the key proof and counts as a detail once that field exists. Built: name only,
+  `sql/zella_message_caller_match.sql` (built, not applied).
 - **Calls, cancellation, first number, data (owner, 4 Dec 2026; `docs/ARCHITECTURE.md` §23.1f):** the longest AI call
   is 10 minutes, then a transfer or a message (replaces 20 minutes; REQ-BIL-24). Cancelling keeps service to the end of
   the paid period, no refund for the rest (REQ-BIL-44; the price list's "promptly" is replaced). A self signed-up
@@ -1430,7 +1492,7 @@ most often needed:
 - **Whole business export (Lane B, SET-DL-EXPORT, 16 Nov 2026):** an admin requests, a Zella Voice owner other than the
   requester approves, downloadable for 7 days through signed links that end with it, by the requester or an owner.
   Never in an export: secret tables and columns, recording links, and transcripts in sensitive industries. Default,
-  owner can change.
+  owner can change. (Transcripts and recordings replaced by D-84, and who gets the download by D-88, 4 Dec 2026.)
 
 - **Export worker limit (Lane B, 16 Nov 2026; changed in review 19 Nov 2026):** each worker run has about 2 minutes. A run
   that runs out pauses the job (zella_export_pause): it saves where it stopped, page by page, and isn't counted as a try,
