@@ -103,15 +103,19 @@ database against the business that owns the row), `DB-13` (audit), `SEC-18` (sec
     one the caller names (`TEN-3`). Allowed for an active owner or admin of that business, any time until Zella Voice
     completes the move (prepared or approved, during or after the hold; D-93). Locks the row; cancels it with the same columns as the admin cancel; audits
     `telephony.number_move_stopped` on both businesses (`by: business`); raises a platform alert so a person follows
-    up. Stopping twice changes nothing. Stable codes: `NOT_ALLOWED`, `NOT_FOUND`, `NOT_STOPPABLE`.
+    up. Stopping twice changes nothing. Stable codes: `NOT_ALLOWED` and `NOT_STOPPABLE`. An unknown move answers `NOT_ALLOWED`, the same as another
+    business's move, so the answer never tells whether a move exists (`SEC-14`); the screen treats both the same.
   - A stopped move is `cancelled`. Trying again needs the business's new consent: Zella Voice prepares a new move
     with a consent time after the stop (D-93). `zella_number_move_prepare` gets a new version that refuses consent
     recorded before the **minute** of that number's last stop by its business (`CONSENT_BEFORE_STOP`). The admin form
     records consent to the minute, with no seconds, so consent in the stop's own minute is accepted and consent in
     any earlier minute is refused. The comparison is `date_trunc('minute', stopped_at) > consent_at`.
   - Version guarded against `zella_number_moves.sql`, exact rollback, safe to run twice.
-- **UI:** on Phone system > Phone numbers, a warning card above the list when a move is open: "(555) 010-0123 moves
-  on Dec 5, 2026, 3:00 PM ET." Facts: when consent was recorded and the consent note, or, for a withheld note, "Ask Zella Voice support for
+- **UI (built, `web/src/settings/NumberMovesPanel.jsx`; no new words here, D-227):** on Phone system > Phone numbers,
+  a card per open move, with steps that depend on its state. A `prepared` move has no hold date yet and shows "Waiting
+  for approval", with no date. An `approved` move shows "Can't move before <hold end>" while the hold runs and "The hold
+  ended <time>" after it. No step promises a move date, because the move happens only when Zella Voice completes it.
+  Facts: when consent was recorded and the consent note, or, for a withheld note, "Ask Zella Voice support for
   the details." Button "Stop the move".
   - Confirm dialog (`SEC-18`): "The number stays with your business. Zella Voice will contact you." Reason optional.
   - Success after the server confirms: "Move stopped. The number stays yours." Refused: say why, nothing changed.
