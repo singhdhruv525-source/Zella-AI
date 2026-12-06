@@ -332,6 +332,44 @@ both changes back (`e6430626…`, md5 checked) and restores both saved versions,
 selective rollback, history kept. A retry of step 3a's rollback after it has restored location_number_billing's
 handler changes nothing. Proof: `tests/billing_migration_order/run.sh`.
 
+## Auto reload cap from the plan (owner decision PL4, 5 Dec 2026, D-106)
+
+`sql/zella_auto_reload_cap_max.sql` is built, not applied. It depends only on production (md5 checked), works before
+or after `sql/zella_pricing_v11.sql`, and takes the billing chain's lock, then the schema change lock. Until the price
+list is applied, production's plans are `base` or `pro`, and those keep today's highest ($100,000), so the file
+changes nothing for saves on its own. It rewrites no saved limit (`DB-5`). Each step needs the owner's approval
+(`NN-4`):
+
+1. Read only, before applying: how many saved limits would be above the new maximum. Before the price list is applied
+   this is 0 by construction (no plan can be Core, Nova or Apex). Once it is applied, this returns one count and
+   nothing else. It reads the plan and price list version as the file does: the plan the current billing period
+   started with (else the latest saved), and that plan's own price list version when it records one, else the current:
+   ```sql
+   with plan_now as (
+     select a.monthly_cap_cents,
+            case when bnd is not null then public.zella_billing_plan_at(a.business_id, (bnd ->> 'from')::timestamptz)
+                 else public.zella_billing_plan_current(a.business_id) end as p
+       from public.auto_reload_settings a, lateral public.zella_billing_period_bounds(a.business_id, now()) bnd)
+   select count(*) from plan_now n
+     join public.pricing_plan_limits l
+       on l.catalog_version = coalesce(to_jsonb(n.p) ->> 'catalog_version', (select c.version from public.pricing_catalog_versions c where c.is_current))
+      and l.plan_code = 'plan_' || (n.p).tier and l.limit_key = 'default_spend_cap_cents' and not l.unlimited
+    where (n.p).tier in ('core', 'nova', 'apex') and n.monthly_cap_cents > l.value;
+   ```
+   After step 2 the same count is
+   `select count(*) from public.auto_reload_settings a where a.monthly_cap_cents > (public.zella_auto_reload_cap_max_for(a.business_id) ->> 'max_cents')::bigint;`
+2. Apply `sql/zella_auto_reload_cap_max.sql`. Verify: the file's VERIFY line.
+3. Deploy the web app: Settings > Billing > Auto reload says the plan's highest and checks it before saving.
+4. Rollback if needed: `sql/rollback/zella_auto_reload_cap_max_rollback.sql` (refuses on drift, and while a Zella
+   Voice owner's raised limit is saved: clear those first).
+
+**Saved limits above the new maximum (proposal, not built; the owner decides).** They are kept as saved and the
+settings screen asks the owner to save a lower one; a new save must be within the maximum. Reloads don't run while
+payments are off, so nothing is charged on them today. Proposed, before payments are switched on: (a) a reload counts
+the lower of the saved limit and the maximum (one change in `zella_billing_maybe_reload` and `zella_call_gate`, in
+the billing chain), and (b) each affected owner is told once in the app, with the new highest. Or (c) a Zella Voice
+owner raises the maximum for a business that needs its saved limit (`zella_admin_set_auto_reload_cap_max`, audited).
+
 ## Plans and offers (branch `claude/plans-offers-backend`, 2 Dec 2026)
 
 Every file below is built, not applied. Each step needs the owner's approval on its own, with a backup before and proof
@@ -633,6 +671,30 @@ later part still asks the check). Every part's rollback refuses while the switch
 request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
 first. R12a's keeps `payment_stop_events` when it has rows.
 
+## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
+
+`sql/zella_owner_invitation_acceptance.sql` replaces one function, `zella_accept_my_invitations()`. It needs nothing
+else deployed first and nothing waits for it. Needs the owner's approval (`NN-4`).
+
+1. Apply it at read committed. It stops with VERSION_MISMATCH unless production still runs the
+   `zella_invitation_hardening.sql` version (md5 `d7649fe0f057b69d8643c4f84ff8dbef`).
+2. Verify: `select md5(pg_get_functiondef('public.zella_accept_my_invitations()'::regprocedure));` returns
+   `c1b954726db8f5d894b93a8901b59f0c`.
+3. Rollback if needed: `sql/rollback/zella_owner_invitation_acceptance_rollback.sql` through `sql/rollback/run.sh`.
+
+Before applying, the owner may want this read-only count on production: invited owner seats with no open owner
+invitation that would activate it (bound to that person, sent to their current address and not expired). Each one stays
+invited after the apply, and an admin resends the invitation to let that person in.
+
+```sql
+select count(*) from public.business_members m
+ where m.role = 'owner' and m.status = 'invited'
+   and not exists (select 1 from public.business_invitations i where i.business_id = m.business_id
+                    and i.auth_user_id = m.user_id and i.role = 'owner' and i.status in ('pending', 'sent')
+                    and lower(i.email) = (select lower(u.email) from auth.users u where u.id = m.user_id)
+                    and (i.expires_at is null or i.expires_at > now()));
+```
+
 ## Invitation emails switch (#169 rebuild R6; D-113, D-145, D-146)
 
 1. `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql` first (Admin safety steps 2 and 2a: the second
@@ -718,6 +780,22 @@ the From address. Each step needs the owner's approval on its own, with a backup
    affected until it is switched on.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_inbound_email_sender_rollback.sql ...` (refuses if the
    function changed since; brings back the loose From parse).
+
+## Brand name in full in staff notices (BRD-1)
+
+`sql/zella_brand_name_full.sql` is built, not applied. Database only; no workflow, edge function or web change goes
+with it. Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Order: if `sql/zella_transfer_numbers_us.sql`, `sql/zella_contact_window.sql` or `sql/zella_business_clock.sql` is
+   going in soon, apply it first. This file accepts their versions, but their guards accept only production's, so
+   after this file they would refuse (VERSION_MISMATCH, nothing changed) until rebuilt on this version.
+2. Read only, before applying: the md5 of `pg_get_functiondef` for each of the 16 functions listed in the file must be
+   one of the versions it accepts. Any other value: stop and report (the file refuses anyway).
+3. Apply `sql/zella_brand_name_full.sql` (read committed; it takes the `zella_schema_change` lock). Verify: each
+   function is at the result md5 the file records, and no function's code says "Zella" alone except the two left to
+   open PRs #267 and #270.
+4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_brand_name_full_rollback.sql ...` (refuses if a function
+   changed since; restores every archived body exactly and removes the archive rows).
 
 ## Refused cross-business requests are recorded (tenant isolation finding F-13, group REC; 5 Dec 2026)
 
@@ -910,3 +988,118 @@ needs the owner's approval on its own, with a backup before and proof after (`NN
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_voice_model_list_rollback.sql ...` restores production's definition exactly
    from `zella_function_archive` (that definition writes the model ids in its body again). It refuses if the function
    changed since.
+
+## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
+
+`sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified
+customer it names, of the same business, or with no customer to an active member of that business (`TEN-13`,
+REQ-AUT-ISO-02). It is a table guard on `sms_messages` and `email_messages` and changes no function, so it has no
+place in the messaging safety order: it applies before or after `sql/zella_texting_sender.sql`,
+`sql/zella_texting_range_guard.sql` and `sql/zella_business_email_send.sql`, whose version checks it does not touch.
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`):
+
+1. Read only, before applying: count the outgoing rows that would not pass today, with a customer (not that customer's
+   own number or address in the same business) and without one (not an active member's). The answer is
+   `texts|emails`. An email counts unless it is exactly one valid address (`zella_valid_email`). The migration never checks or changes these rows (`DB-5`); it reports the same two numbers as a
+   NOTICE (`tests/dispatch_destination/run.sh` checks they agree). A number above 0 is shown to the owner with the rows
+   (they show which worker sent where; nothing is rewritten). After step 2 none of them can be made sendable again:
+   setting one back to queued is refused (`DESTINATION_MISMATCH`), while receipts on them still record. The query uses the same +E.164 rule as the guard,
+   written out because the function doesn't exist yet:
+
+   <!-- dispatch-destination-check -->
+   ```sql
+   with n as (
+     select m.business_id, m.customer_id, d.v as dest
+       from public.sms_messages m,
+            lateral (select regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') as g) x,
+            lateral (select case when coalesce(m.to_number, '') like '+%' and length(x.g) between 8 and 15 then '+' || x.g
+                                 when length(x.g) = 10 then '+1' || x.g
+                                 when length(x.g) = 11 and left(x.g, 1) = '1' then '+' || x.g end as v) d
+      where m.direction = 'outbound'),
+   p as (
+     select c.business_id, c.id as customer_id, null::uuid as user_id, c.phone as raw from public.customers c
+     union all
+     select bm.business_id, null, bm.user_id, pr.phone from public.business_members bm join public.profiles pr on pr.id = bm.user_id
+      where bm.status = 'active'),
+   pn as (
+     select p.business_id, p.customer_id, p.user_id, d.v as dest
+       from p, lateral (select regexp_replace(coalesce(p.raw, ''), '\D', '', 'g') as g) x,
+            lateral (select case when coalesce(p.raw, '') like '+%' and length(x.g) between 8 and 15 then '+' || x.g
+                                 when length(x.g) = 10 then '+1' || x.g
+                                 when length(x.g) = 11 and left(x.g, 1) = '1' then '+' || x.g end as v) d)
+   select (select count(*) from n where n.dest is null or not exists (
+             select 1 from pn where pn.business_id = n.business_id and pn.dest = n.dest
+                and (pn.customer_id = n.customer_id or (n.customer_id is null and pn.user_id is not null))))
+          || '|' ||
+          (select count(*) from public.email_messages m
+            where m.direction = 'outbound' and (not public.zella_valid_email(m.to_email) or not exists (
+              select 1 from public.customers c where m.customer_id is not null and c.id = m.customer_id
+                 and c.business_id = m.business_id and lower(trim(c.email)) = lower(trim(m.to_email))
+              union all
+              select 1 from public.business_members bm join auth.users u on u.id = bm.user_id
+               where m.customer_id is null and bm.business_id = m.business_id and bm.status = 'active'
+                 and lower(trim(u.email)) = lower(trim(m.to_email)))));
+   ```
+
+   Also read only: list the outgoing rows already `queued` (the one status a worker sends) whose destination would
+   not pass. Step 2 refuses to apply (`QUEUED_MISMATCH` with the count, nothing changed) while any exists; the owner
+   decides about each one (the migration never rewrites them, `DB-5`). Every column is a rule of the guard, written
+   out as above:
+
+   <!-- dispatch-destination-queued -->
+   ```sql
+   with e as (
+     select m.id, m.business_id, m.customer_id, m.to_number, m.created_at,
+            case when coalesce(m.to_number, '') like '+%' and length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(m.to_number, ''), '\D', '', 'g') end as dest
+       from public.sms_messages m where m.direction = 'outbound' and m.status = 'queued')
+   select 'sms' as channel, e.id, e.business_id, e.customer_id, right(coalesce(e.to_number, ''), 4) as to_last4, e.created_at
+     from e
+    where e.dest is null or not exists (
+      select 1 from public.customers c
+       where e.customer_id is not null and c.id = e.customer_id and c.business_id = e.business_id
+         and case when coalesce(c.phone, '') like '+%' and length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(c.phone, ''), '\D', '', 'g') end = e.dest
+      union all
+      select 1 from public.business_members bm join public.profiles pr on pr.id = bm.user_id
+       where e.customer_id is null and bm.business_id = e.business_id and bm.status = 'active'
+         and case when coalesce(pr.phone, '') like '+%' and length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) between 8 and 15
+                    then '+' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) = 10 then '+1' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')
+                  when length(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g')) = 11 and left(regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g'), 1) = '1'
+                    then '+' || regexp_replace(coalesce(pr.phone, ''), '\D', '', 'g') end = e.dest)
+   union all
+   select 'email', m.id, m.business_id, m.customer_id, null, m.created_at
+     from public.email_messages m
+    where m.direction = 'outbound' and m.status = 'queued' and (not public.zella_valid_email(m.to_email) or not exists (
+      select 1 from public.customers c where m.customer_id is not null and c.id = m.customer_id
+         and c.business_id = m.business_id and lower(trim(c.email)) = lower(trim(m.to_email))
+      union all
+      select 1 from public.business_members bm join auth.users u on u.id = bm.user_id
+       where m.customer_id is null and bm.business_id = m.business_id and bm.status = 'active'
+         and lower(trim(u.email)) = lower(trim(m.to_email))))
+    order by 1, 6;
+   ```
+   (The same rules as the guard, written out because its functions don't exist yet; the number of rows equals the
+   count `QUEUED_MISMATCH` reports.)
+
+   After step 2 the same count is `select count(*) from public.sms_messages m where m.direction = 'outbound' and not
+   public.zella_dispatch_destination_ok(m.business_id, m.customer_id, 'sms', m.to_number);` (and the same for
+   `email_messages` and `to_email`).
+2. Apply `sql/zella_dispatch_destination.sql` (read committed; it takes the schema change lock), outside busy
+   texting hours. It counts the history (the NOTICE) before taking any table lock, so that scan blocks no writes. Then
+   it locks both message tables against writes (reads go on) while it checks the outgoing queued rows and creates the
+   triggers; writes wait for that part only. Each lock is waited for at most 10 s, else it stops with `LOCK_BUSY` and
+   changes nothing: run it again. `QUEUED_MISMATCH`: see step 1. Verify: the three md5 values in the file's VERIFY line, and
+   `select tgrelid::regclass from pg_trigger where tgname = 'zella_dispatch_destination';` returns both tables.
+3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_dispatch_destination_rollback.sql ...` (refuses if a
+   function it made changed since; drops the two triggers and three functions; changes no rows).
+
+Tests: `tests/dispatch_destination/run.sh`, `tests/tenant_isolation/suite/dispatch_destination_test.sql`
+(`tests/tenant_isolation/suite.sh`), `tests/security/dispatch_destination_test.sql` (in `tests/security/run.sh`).
