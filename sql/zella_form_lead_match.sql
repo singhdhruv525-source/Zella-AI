@@ -165,7 +165,7 @@ begin
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
   end if;
   if to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '40092415df67261f5d9aae0db212250b' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_form_detail_blocked(uuid,text,text,text,text)'))) <> '8d02ffb2b32dcfb6abd1ecb35bbaaa86' then
     raise exception 'VERSION_MISMATCH: zella_form_detail_blocked is not this file''s';
   end if;
   if to_regclass('public.customers_form_lead_key_idx') is not null
@@ -189,15 +189,17 @@ language sql stable security definer set search_path = '' as $f$
   with holders as (
     select c.id, c.do_not_contact, c.do_not_sms, c.do_not_call, c.do_not_email from public.customers c
      where c.business_id = p_business_id
-       and ((p_channel <> 'email' and p_digits is not null and public.zella_digits(c.phone) = p_digits)
-            or (p_channel = 'email' and p_email is not null and lower(c.email) = p_email)))
+       -- found by either typed detail, whatever the channel: a customer matched by email who said don't call blocks
+       -- the typed phone's call too (CodeAnt P1 on #726)
+       and ((p_digits is not null and public.zella_digits(c.phone) = p_digits)
+            or (p_email is not null and lower(c.email) = p_email)))
   select exists (select 1 from holders h where coalesce(h.do_not_contact, false)
                    or (p_channel = 'sms' and coalesce(h.do_not_sms, false)) or (p_channel = 'call' and coalesce(h.do_not_call, false))
                    or (p_channel = 'email' and coalesce(h.do_not_email, false)))
       or coalesce((select k.status = 'opted_out' from public.contact_consents k
                     where k.business_id = p_business_id and k.channel = p_channel and k.purpose = p_purpose
-                      and ((p_channel <> 'email' and p_digits is not null and k.phone_digits = p_digits)
-                           or (p_channel = 'email' and p_email is not null and k.email_lower = p_email)
+                      and ((p_digits is not null and k.phone_digits = p_digits)
+                           or (p_email is not null and k.email_lower = p_email)
                            or k.customer_id in (select h.id from holders h))
                       and (k.status = 'opted_out' or k.recorded_at <= clock_timestamp())   -- a future-dated opt-in waits for its time
                     order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false)

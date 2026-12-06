@@ -25,7 +25,7 @@ declare
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', '460fd2f62c3d2413fab7782a5bec1cb9'),
     jsonb_build_array('public.zella_form_consent_confirm_trg()', '9f68eeca988ca72f23c5a29f489a7c1f'),
-    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '40092415df67261f5d9aae0db212250b'));
+    jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', '8d02ffb2b32dcfb6abd1ecb35bbaaa86'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
   f jsonb; cur text; a record; st text[] := '{}';
 begin

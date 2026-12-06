@@ -903,5 +903,19 @@ select pg_temp.check(pg_temp.held_clean(pg_temp.lead_of('w8')) and pg_temp.held_
 select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w9b')
                      and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = pg_temp.lead_of('w9')),
                      'the same held details again within 10 minutes reuse the held lead (a duplicate)');
+-- an archived customer found by either typed detail counts for every channel (CodeAnt P1 on #726; NN-8): matched by
+-- email, with a new typed phone, an archived customer who said don't call (flag) or opted out of calls (consent) holds
+-- the form: a held lead with no phone, and no callback
+insert into public.customers (id, business_id, first_name, last_name, phone, email, status, do_not_call) values
+  ('0f100000-0000-0000-0000-0000000001d1', '0f100000-0000-0000-0000-0000000000a3', 'Arc', 'Flag', null, 'arcflag@o.example', 'archived', true),
+  ('0f100000-0000-0000-0000-0000000001d2', '0f100000-0000-0000-0000-0000000000a3', 'Arc', 'Consent', null, 'arcconsent@o.example', 'archived', false);
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a3', '0f100000-0000-0000-0000-0000000001d2', 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day');
+insert into got values ('o11', pg_temp.webo2('o11', 'New Phone', '+15555550731', 'arcflag@o.example')),
+                       ('o12', pg_temp.webo2('o12', 'New Phone', '+15555550732', 'arcconsent@o.example'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('o11', 'o12');
+select pg_temp.check((select bool_and(c.metadata -> 'form_lead' ->> 'held' = 'true' and c.phone is null) from public.customers c where c.id in (pg_temp.lead_of('o11'), pg_temp.lead_of('o12')))
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) in (public.zella_digits('+15555550731'), public.zella_digits('+15555550732'))),
+                     'an archived customer matched by email who said don''t call, or opted out of calls, holds a form with a new phone: held, no phone, no callback');
 select 'ALL PASSED';
 rollback;
