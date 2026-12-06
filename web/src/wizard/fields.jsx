@@ -74,9 +74,11 @@ export function Badge({ tone = "neutral", children }) {
   return <span className={`wiz-badge wiz-badge-${tone}`}>{text}</span>;
 }
 
-export function AutoSelect({ item, setting, options, onSet, numeric = true }) {
+// label: the select's own accessible name; several selects share one sentence label, which names only the first (UX-18)
+export function AutoSelect({ item, setting, options, onSet, numeric = true, label }) {
   return (
     <select
+      aria-label={label}
       value={item.settings[setting]}
       disabled={!item.enabled}
       onChange={(e) => onSet(setting, numeric ? Number(e.target.value) : e.target.value)}
