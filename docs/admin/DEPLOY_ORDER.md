@@ -623,7 +623,9 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   first and checks the schema after each rollback against the snapshot taken before that file's apply (functions with
   their md5, tables, columns, constraints, indexes, policies, triggers, grants, scheduled jobs), and applies everything
   again. It names the file, the step and the error. `--keep-going` applies every file to list all failures.
-- A line may say `skip: <reason>` (a file that needs data or an external precondition; the reason is printed) or
+- A line may say `skip: <reason>` (a file that needs data or an external precondition, or one `docs/SCHEMA_STATUS.md`
+  marks "never apply"; the reason is printed. Two do: `zella_stripe_plan_guard`, superseded by
+  `zella_plan_step_guard`, and `zella_voice_model_list`, which needs the owner's platform setting `voice_llm_vapi_models`) or
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
   is left out of the exact comparison, never a change to them, and they are printed). Eleven rollbacks keep a table or
   a column with its rows; each says so in its header.
