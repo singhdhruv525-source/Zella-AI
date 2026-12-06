@@ -489,3 +489,25 @@ Deno.test("platform Send again: a payment stop that begins during the step sends
   assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [409, "PAUSED_FOR_PAYMENT", []]);
   assertEquals(calls.some((c) => c.startsWith("admin-resend:")), true);
 });
+
+// CodeAnt on #705: the step can wait on locks, so whether the person is an owner or Admin of the business is asked
+// once more right before Auth; one who became one meanwhile gets no email
+Deno.test("platform Send again: someone who became an owner or Admin during the step gets no email", async () => {
+  let asks = 0;
+  const { deps, calls } = fake({
+    findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    protectedMember: async () => { asks += 1; return asks > 1; },
+  }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r.status, r.body.code, asks, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [409, "MEMBER_ROLE_PROTECTED", 2, []]);
+});
+
+Deno.test("platform first send: the owner or Admin check is asked again right before Auth too", async () => {
+  let asks = 0;
+  const { deps, calls } = fake({
+    findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }),
+    protectedMember: async () => { asks += 1; return asks > 1; },
+  }, { role: "staff" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
+  assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], ["MEMBER_ROLE_PROTECTED", []]);
+});

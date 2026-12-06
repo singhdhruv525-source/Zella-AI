@@ -260,6 +260,15 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
     const stop = await stopCheck(false);
     if (stop) return stop;
   }
+  // the admin path asks once more, right before Auth, whether the person is an owner or Admin of the business (the step
+  // can wait on locks; CodeAnt on #705): one who became one meanwhile gets no email. One that can't be checked sends
+  // nothing. The finalizer still checks it in the database.
+  if (platform && target) {
+    let still: boolean | null = null;
+    try { still = await deps.protectedMember(invitation.business_id, target.id); } catch { still = null; }
+    if (still === null) return err(503, "Zella Voice couldn't check this person's role in the business, so nothing was sent. Try again in a few minutes.", "MEMBER_CHECK_UNKNOWN");
+    if (still) return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
+  }
   try {
     // An account that was only ever invited (never confirmed, never signed in) gets the invitation email again.
     // Any other existing account gets a sign-in link: having signed in before proves nothing about the address.
