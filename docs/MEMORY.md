@@ -260,8 +260,9 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   erasure and every erasure request fails with a not-null violation and changes nothing (`PRV-5`). `sql/zella_erase_customer_qualification.sql` sets `'{}'`
   instead; it needs the owner's approval (`docs/admin/DEPLOY_ORDER.md`). Open for the owner: two read only checks on
   production, waiting for the owner's approval and not done yet: the column's nullability, and erasure requests still
-  open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). Also open: whether `customers.lost_reason` (free text
-  staff write) should also be cleared on erasure.
+  open (to retry once applied; queries in `docs/admin/DEPLOY_ORDER.md`). `customers.lost_reason` is cleared too from
+  `sql/zella_erase_customer_lost_reason.sql` on (D-135, built, not applied). Also open: the other free text erasure
+  still leaves on customers and their child rows (listed in that file's pull request).
 - **Work envelope, reminders (tenant isolation F-06, queue 1 of option B, owner 5 Dec 2026):**
   `sql/zella_envelope_reminders.sql` is built, not applied. It needs the owner's approval together with importing the
   rebuilt SMS Sender and Email Sender (`docs/admin/DEPLOY_ORDER.md`, "Work envelope: reminders"). After it, a reminder
@@ -549,6 +550,11 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
+- **D-135, erasure clears the lost reason (owner, 5 Dec 2026):** erasing a customer (`PRV-5`) also clears
+  `customers.lost_reason`, the free text staff write when a lead is marked lost (`zella_set_lead_stage`). Built in
+  `sql/zella_erase_customer_lost_reason.sql`, stacked on PR #680, not applied. The same file makes `zella_set_lead_stage`
+  refuse an erased customer (`CUSTOMER_ERASED`, found by review), so marking it lost again can't write a new reason
+  back. Other free text erasure still leaves (listed in that pull request) waits for the owner's answer.
 - **5 Dec 2026, D-164 to D-200 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite

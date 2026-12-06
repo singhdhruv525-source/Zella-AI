@@ -562,8 +562,13 @@ customer erasure, and every erasure request, fails with a not-null violation and
    above. Their guards accept only the versions without this fix and refuse (`VERSION_MISMATCH`, nothing changes) after it.
 3. `sql/zella_erase_customer_qualification.sql`, at read committed. It accepts production's version and each of
    those versions.
+4. `sql/zella_erase_customer_lost_reason.sql` (owner decision D-135), right after step 3, at read committed: erasure
+   also clears `customers.lost_reason`, and `zella_set_lead_stage` refuses an erased customer (`CUSTOMER_ERASED`). It
+   accepts only step 3's versions and refuses (`VERSION_MISMATCH`) before it.
 
-Rollback: `sql/rollback/zella_erase_customer_qualification_rollback.sql` first, before any rollback of #223, #215 or
+Rollback: `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` first (it restores step 3's version and
+production's `zella_set_lead_stage`), then
+`sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
 `sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
 between stay erased.
 
