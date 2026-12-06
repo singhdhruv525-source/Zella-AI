@@ -13,6 +13,12 @@ export function loadCode(file, vars = {}) {
   let text = readFileSync(join(here, file), 'utf8').replace('__EVENT_TYPES__', JSON.stringify(eventTypes));
   if (text.includes('__VAPI_CALL_EVENTS__')) text = text.replace('__VAPI_CALL_EVENTS__', () => shared('vapi-call-events.js'));
   if (text.includes('__MAILBOX_RESULT__')) text = text.replace('__MAILBOX_RESULT__', () => readFileSync(join(here, 'mailbox-result.js'), 'utf8'));
+  // Parts shared by the reminder and follow-up workers (ARC-7): the placeholder's whole line becomes the part, so the
+  // shipped code is exactly what each worker had before the parts were shared. The line may end in \r\n (a Windows
+  // checkout), so the end of line is matched either way.
+  for (const [mark, file] of [['__FOLLOWUP_KINDS__', 'followup-kinds.js'], ['__APPOINTMENT_WHEN__', 'appointment-when.js']]) {
+    if (text.includes(mark)) text = text.replace(new RegExp(mark + '\\r?\\n'), () => readFileSync(join(here, file), 'utf8'));
+  }
   if (text.includes('__VAPI_BRAIN_TOOLS__')) text = text.replace('__VAPI_BRAIN_TOOLS__', () => shared('vapi-brain-tools.js'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
   return text;

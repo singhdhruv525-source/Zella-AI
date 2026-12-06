@@ -34,7 +34,7 @@ const json = (body: unknown, status: number) => new Response(JSON.stringify(body
 const env = (k: string) => Deno.env.get(k) ?? "";
 const T = 10_000;   // BE-3: every outside call has a time limit
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STATUS: Record<string, number> = { not_allowed: 403, two_step_required: 403, linked_elsewhere: 409, try_again: 502 };
+const STATUS: Record<string, number> = { not_allowed: 403, two_step_required: 403, business_not_active: 403, linked_elsewhere: 409, try_again: 502 };
 
 // SEC-12: per person, then per business once the database has said the person may act for it
 export const USER_LIMIT = { max: 20, seconds: 60 }, BUSINESS_LIMIT = { max: 30, seconds: 60 };
@@ -135,14 +135,13 @@ export const handle = withCors(async (req: Request): Promise<Response> => {
   if (mine) return mine;
   const asPerson = (name: string, b: unknown) => db(base, anon, who.auth, name, b);
   const business = (b: string) => limit(base, server, [`google-profile:business:${idKey(b)}`, BUSINESS_LIMIT.max, BUSINESS_LIMIT.seconds]);
+  // the database says why not (asked as the person, so the two-step sign-in counts): the two-step sign-in is named only
+  // to the owner of an active business; anything unknown is refused
   const mayConnect = async (b: string): Promise<Response | null> => {
-    const can = await asPerson("zella_google_profile_can_connect", { p_business_id: b });
-    if (!can.ok) return failed(can.error);
-    if (can.value === true) return null;
-    // a no can be the two-step sign-in the owner set up and hasn't used yet: say so, so they know what to do
-    const twoStep = await asPerson("zella_mfa_satisfied", {});
-    if (!twoStep.ok) return failed(twoStep.error);
-    return failed(twoStep.value === true ? "not_allowed" : "two_step_required");
+    const why = await asPerson("zella_google_profile_connect_check", { p_business_id: b });
+    if (!why.ok) return failed(why.error);
+    if (why.value === "ok") return null;
+    return failed(["two_step_required", "business_not_active"].includes(String(why.value)) ? String(why.value) : "not_allowed");
   };
 
   if (action === "start") {
