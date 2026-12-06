@@ -14,10 +14,15 @@ bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -qtAX -v ON_ERROR_STOP=1 -v ON_ERROR_ROLLBACK=off)
 MIG="$REPO/sql/zella_plan_audit_member_reads.sql"
 RB="$REPO/sql/rollback/zella_plan_audit_member_reads_rollback.sql"
+SL='public.zella_security_log(uuid,integer,timestamp with time zone)'   # the team screen's security log (security definer)
 state() { "${P[@]}" -c "select string_agg(polname || '|' || polcmd::text || '|' || polpermissive || '|' || polroles::text || '|' ||
   coalesce(pg_get_expr(polqual, polrelid), '') || '|' || coalesce(pg_get_expr(polwithcheck, polrelid), ''), E'\n' order by polname)
   || (select relrowsecurity::text || relforcerowsecurity::text || coalesce(relacl::text, '') from pg_class where oid = 'public.audit_logs'::regclass)
+  || '|' || (select md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '') || p.proowner::regrole::text from pg_proc p where p.oid = '$SL'::regprocedure)
+  || '|' || (select count(*) from public.zella_function_archive where migration = 'zella_plan_audit_member_reads')
   from pg_policy where polrelid = 'public.audit_logs'::regclass"; }
+# drift helper: the security log with one harmless change in its body, or back to a saved definition
+sl_change() { "${P[@]}" -c "do \$\$ begin execute replace(pg_get_functiondef('$SL'::regprocedure), 'least(greatest(p_limit,1),200)', 'least(greatest(p_limit,1),199)'); end \$\$" > /dev/null; }
 rows() { "${P[@]}" -c "select count(*) || ':' || md5(coalesce(string_agg(id::text || action || coalesce(old_data::text, '') || coalesce(new_data::text, ''), ',' order by id), '')) from public.audit_logs"; }
 rollback() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q; }
 pass=0; ok() { echo "PASS $1"; pass=$((pass + 1)); }
@@ -50,7 +55,13 @@ for pol in zella_audit_hide_plan_saves zella_audit_billing_roles; do
   "${P[@]}" -c "drop policy $pol on public.audit_logs" > /dev/null
 done
 [ "$(state)" = "$before" ] || fail "could not restore after the name drift check"
-ok "the file refuses a changed member policy and a different policy under either of its names, changing nothing (VERSION_MISMATCH)"
+saved=$("${P[@]}" -c "select pg_get_functiondef('$SL'::regprocedure)")
+sl_change; drift=$(state)
+if out=$("${P[@]}" -f "$MIG" 2>&1); then fail "the file applied over a changed security log"; fi
+[[ "$out" == *VERSION_MISMATCH* && "$(state)" == "$drift" ]] || fail "security log drift: $out"
+"${P[@]}" -c "$saved" > /dev/null
+[ "$(state)" = "$before" ] || fail "could not restore the security log"
+ok "the file refuses a changed member policy, a different policy under either of its names, or a changed security log, changing nothing (VERSION_MISMATCH)"
 
 "${P[@]}" -f "$MIG" > /dev/null; after=$(state)
 "${P[@]}" -f "$MIG" > /dev/null
@@ -72,11 +83,17 @@ if out=$(rollback 2>&1); then fail "the rollback dropped a changed billing polic
 [[ "$out" == *ROLLBACK_DRIFT* && "$(state)" == "$drift" ]] || fail "rollback drift refusal (billing): $out"
 "${P[@]}" -c "alter policy zella_audit_billing_roles on public.audit_logs using (not starts_with(action, 'billing.') or public.zella_has_role(business_id, array['owner', 'admin', 'manager']))" > /dev/null
 [ "$(state)" = "$after" ] || fail "could not restore after the rollback drift check"
-ok "the rollback refuses either changed policy and changes nothing (ROLLBACK_DRIFT)"
+saved=$("${P[@]}" -c "select pg_get_functiondef('$SL'::regprocedure)")
+sl_change; drift=$(state)
+if out=$(rollback 2>&1); then fail "the rollback ran over a changed security log"; fi
+[[ "$out" == *ROLLBACK_DRIFT* && "$(state)" == "$drift" ]] || fail "rollback security log drift: $out"
+"${P[@]}" -c "$saved" > /dev/null
+[ "$(state)" = "$after" ] || fail "could not restore the security log after the rollback drift check"
+ok "the rollback refuses either changed policy or a changed security log and changes nothing (ROLLBACK_DRIFT)"
 
 rollback > /dev/null; rollback > /dev/null
 [ "$(state)" = "$before" ] && [ "$(rows)" = "$rows_before" ] || fail "the rollback did not restore the policies exactly"
-ok "the rollback (run twice) restores audit_logs' policies exactly; no audit row changed"
+ok "the rollback (run twice) restores audit_logs' policies and the security log exactly (its grants and owner too, no archive row left); no audit row changed"
 
 "${P[@]}" -f "$MIG" > /dev/null
 [ "$(state)" = "$after" ] || fail "the file did not apply again after the rollback"

@@ -13,7 +13,9 @@
 -- or manager of that business, through zella_has_role). Rows already written are covered too. No row is changed or deleted; the audit trail keeps every
 -- snapshot. Server code (service role, the admin edge function) and security definer functions are not affected, so the
 -- platform Audit logs and business Activity pages are unchanged. The member automation history (entity_type
--- automation) still reads as before.
+-- automation) still reads as before. zella_security_log (the team screen's security log, security definer, owners and
+-- admins only) leaves out plan save rows too, so no member sees them by any path; production's definition is archived
+-- in zella_function_archive and edited exactly (md5 7a694e75d6baed82cb8760f094db0419 to ac7e2be9c71daec569586269d39a92d3).
 -- GUARD (DB-3): audit_logs must have row security on and the member policy must be production's exact one; each new
 -- policy must be absent or exactly this file's; otherwise VERSION_MISMATCH and nothing changes. Safe to run twice (DB-2).
 -- LOCK: read committed only (ISOLATION_REQUIRED), then the schema change lock hashtextextended('zella_schema_change', 0).
@@ -46,6 +48,12 @@ begin
   if to_regprocedure('public.zella_has_role(uuid,text[])') is null then
     raise exception 'VERSION_MISMATCH: zella_has_role is missing';
   end if;
+  if to_regclass('public.zella_function_archive') is null
+     or to_regprocedure('public.zella_security_log(uuid,integer,timestamp with time zone)') is null
+     or md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure))
+        not in ('7a694e75d6baed82cb8760f094db0419', 'ac7e2be9c71daec569586269d39a92d3') then
+    raise exception 'VERSION_MISMATCH: zella_security_log is not the version this file was written for';
+  end if;
   if not exists (select 1 from pg_policy where polrelid = t and polname = 'business members can view audit logs'
                    and polcmd = 'r' and polpermissive and polroles = array['authenticated'::regrole]::oid[]
                    and pg_get_expr(polqual, polrelid) = member_qual) then
@@ -75,5 +83,26 @@ begin
       raise exception 'VERSION_MISMATCH: % was not created as expected', name;
     end if;
   end loop;
+end $$;
+
+-- The team screen's security log reads audit_logs as its owner (security definer), so the policies above don't reach
+-- it: it leaves out plan save rows itself, the same rule as zella_audit_hide_plan_saves (D-72). It already admits only
+-- owners and admins, who may read the other billing rows. An exact text edit of production's definition, archived
+-- first for the rollback; grants and owner are kept (CodeAnt, PR #257).
+do $$
+declare
+  s constant text := 'public.zella_security_log(uuid,integer,timestamp with time zone)';
+  d text := pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure);
+  v_new text;
+begin
+  if md5(d) = 'ac7e2be9c71daec569586269d39a92d3' then return; end if;   -- already this file's version
+  v_new := replace(d, 'where business_id = p_business_id and (p_before is null',
+                      'where business_id = p_business_id and action <> ''billing.plan_saved'' and (p_before is null');
+  if md5(v_new) <> 'ac7e2be9c71daec569586269d39a92d3' then
+    raise exception 'VERSION_MISMATCH: zella_security_log did not edit to this file''s version';
+  end if;
+  insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+  values ('zella_plan_audit_member_reads', s, d, md5(d)) on conflict (migration, signature) do nothing;
+  execute v_new;
 end $$;
 commit;

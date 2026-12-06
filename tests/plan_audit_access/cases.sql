@@ -62,9 +62,9 @@ begin
   end loop;
 end $$;
 
--- the functions members call that read audit_logs as their owner (security definer) give staff and viewers no billing
--- row either, and never hand out a row's prices or costs (CodeAnt, PR #257): the security log is for owners and admins
--- and returns only action, type, time and who; the customer timeline returns only that customer's own change rows
+-- the functions members call that read audit_logs as their owner (security definer) follow the same rules (CodeAnt,
+-- PR #257): the security log is for owners and admins, returns only action, type, time and who, and leaves out plan
+-- save rows; the customer timeline returns only that customer's own change rows
 do $$
 declare r record; v jsonb;
 begin
@@ -76,6 +76,10 @@ begin
     begin
       v := public.zella_security_log('a1000000-0000-4000-8000-000000000001');
       assert r.who in ('owner', 'admin'), format('%s read the security log', r.who);
+      -- the plan save row is hidden here too, as from the table (D-72); the business's other rows still show
+      assert not v @> '[{"action": "billing.plan_saved"}]', format('the security log listed a plan save row to the %s', r.who);
+      assert v @> '[{"action": "billing.refund_requested"}]' and v @> '[{"action": "automation.updated"}]',
+        format('the security log lost the business''s other rows for the %s', r.who);
       assert v::text not like '%price%' and v::text not like '%margin%' and v::text not like '%amount%',
         format('the security log handed %s a billing row''s values', r.who);
     exception when others then

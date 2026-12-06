@@ -629,14 +629,18 @@ partner, D-80) sees plan save rows (D-72);
 inside a business, staff and viewers see no billing row. Each step needs the owner's approval on its own, with a backup
 before and proof after (`NN-4`, `DEC-1`). The two steps don't depend on each other.
 
-1. Apply `sql/zella_plan_audit_member_reads.sql` (two row security policies, no data change). Verify:
+1. Apply `sql/zella_plan_audit_member_reads.sql` (two row security policies, and the team screen's security log
+   `zella_security_log` leaves out plan save rows too; no data change). Verify:
    `select polname, pg_get_expr(polqual, polrelid), polpermissive from pg_policy where polrelid = 'public.audit_logs'::regclass and polname like 'zella_audit_%';`
    returns `zella_audit_hide_plan_saves` with `(action <> 'billing.plan_saved'::text)` and `zella_audit_billing_roles`
-   with the `starts_with` and `zella_has_role` expression, both `f`.
+   with the `starts_with` and `zella_has_role` expression, both `f`; and
+   `select md5(pg_get_functiondef('public.zella_security_log(uuid,integer,timestamp with time zone)'::regprocedure));`
+   returns `ac7e2be9c71daec569586269d39a92d3`.
 2. Deploy `owner-provision-business`. Verify with a harmless read: signed in as an admin who isn't a Zella Voice
    owner, Audit logs filtered to the action `billing.plan_saved` shows no rows; as a Zella Voice owner it shows them.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_plan_audit_member_reads_rollback.sql ...` (refuses if
-   either policy changed since; reopens the exposure), and redeploy the previous `owner-provision-business`.
+   either policy or the security log changed since; reopens the exposure and puts production's security log back
+   exactly), and redeploy the previous `owner-provision-business`.
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
