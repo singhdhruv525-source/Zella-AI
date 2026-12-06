@@ -123,4 +123,16 @@ for order in before after; do
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
 done
 
+# the deploy chain with #725 (main's zella_callback_customer.sql, after scheduling_edit and #678): its key puts the
+# customer in a callback's identity, so a merged lead's callback on a shared number is the customer's own and the
+# collision guard never needs to act (the behavior asserts that outcome when #725's index is there), before or after
+for order in before after; do
+  V="${DB}_c725$order"; fresh "$V" || continue
+  e0=$(err "$V" "$REPO/sql/zella_callback_scheduling_edit.sql")$(err "$V" "$MCM")
+  if [ $order = before ]; then e1=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); e2=$(err "$V" "$M"); else e1=$(err "$V" "$M"); e2=$(err "$V" "$REPO/sql/zella_callback_customer.sql"); fi
+  [ -z "$e0$e1$e2" ] && [ -n "$(q "$V" "select to_regclass('public.callbacks_one_live_customer_idx')")" ] && [ "$(behavior "$V")" = "ALL PASSED" ] \
+    && ok "with #725 (and the files it comes after) applied $order this file, both apply and the behavior passes" || bad "#725 $order: [$e0] [$e1] [$e2] $(behavior "$V")"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+done
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
