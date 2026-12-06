@@ -36,6 +36,9 @@ while i < len(sql):
             i += 1
         else: sys.exit('refused: unterminated quote')
         parts.append(' literal ')
+    elif (m := re.match(r'[A-Za-z_\u0080-\U0010ffff][A-Za-z_0-9$\u0080-\U0010ffff]*', sql[i:])):
+        # A whole identifier or keyword, as psql reads it: "a$b$" is one identifier, not the start of a dollar quote.
+        parts.append(m.group()); i += len(m.group())
     elif (m := re.match(r'\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$', sql[i:])):
         tag = m.group()
         end = sql.find(tag, i + len(tag))
@@ -46,6 +49,9 @@ while i < len(sql):
         parts.append(sql[i]); i += 1
 clean = ''.join(parts)
 statements = [s.strip().lower() for s in clean.split(';') if s.strip()]
+# psql reads inline COPY data as raw lines, not SQL, so this check can't see what follows it (#203).
+if any(re.match(r'^copy\b.*\bfrom\s+stdin\b', s, re.DOTALL) for s in statements):
+    sys.exit('refused: COPY FROM STDIN is not allowed in a rollback file')
 if (not path.name.endswith('_rollback.sql') or len(statements) < 2
         or statements[0] != 'begin' or statements[-1] != 'commit'
         or not clean.rstrip().endswith(';') or '\\' in clean
