@@ -468,13 +468,16 @@ Each assistant loads only its own business's:
 **A callback belongs to the right customer** (`sql/zella_callback_customer.sql`, built, not applied; D-128, `TEN-4`,
 `TEN-5`). `zella_create_callback` is the only writer of callbacks, and every path goes through it: staff Add callback,
 missed call, failed transfer, needs a person, new lead, text reschedule and the receptionist.
-- One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`; an unknown
-  caller counts as one "no customer"). A second request from the same customer merges into their callback; another
-  customer on the same number (a family phone) gets their own, so a request never rewrites or re-points someone else's.
+- One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
+  request from the same customer merges into their callback; another customer on the same number (a family phone) gets
+  their own, so a request never rewrites or re-points someone else's (owner, 6 Dec 2026).
+- An unknown caller's callbacks combine only when the same caller ID shows them; a number that was only said, or a
+  request with no call, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026).
 - A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
   only says to the receptionist never picks a customer. The emergency path takes its customer from caller ID too.
 - A given customer or appointment must belong to the business (`TENANT_MISMATCH` otherwise).
+- Add callback (`zella_staff_create_callback`) is for owners, admins, managers and staff; viewers never write (`TEN-9`).
 - What the caller hears is the same whether or not the number they said is a customer's (`AI-5`).
 
 **Call routing (traced 27 Nov 2026).** One function maps a call to a business: `zella_business_for_number(called

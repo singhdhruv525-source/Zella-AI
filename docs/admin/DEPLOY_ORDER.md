@@ -1071,13 +1071,12 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
 
 `sql/zella_callback_customer.sql` is built, not applied. It changes no row. Each step needs the owner's approval (`NN-4`).
 
-1. Order: this file comes last among the files that change `zella_create_callback` or `zella_ai_voice`, for whichever of
-   them go in: `sql/zella_contact_window.sql`, then `sql/zella_tool_policy_shared.sql` (#235), then
-   `sql/zella_emergency_alert_email.sql`, #278's `sql/zella_one_callback_per_transfer.sql` and #292's
-   `sql/zella_emergency_callback_late_failure.sql`, and #678's `sql/zella_message_caller_match.sql`, then this file. It
-   accepts each of their versions (each of them refuses with `VERSION_MISMATCH` if it comes later, which the tests show
-   for contact_window, #235, #278 and #678). #292's versions are added to this file's list once #292's own guard accepts
-   #278's current head.
+1. Order: this file comes after `sql/zella_contact_window.sql`, `sql/zella_tool_policy_shared.sql` (#235) and
+   `sql/zella_emergency_alert_email.sql`, for whichever of them go in; it accepts their versions of
+   `zella_create_callback` and `zella_ai_voice`, and each of them refuses with `VERSION_MISMATCH` if it comes later
+   (tested). Open PRs that change the same functions (#278, #292, #678): the guards list main's versions only (conduct
+   20); whichever of them and this PR merges later adds the others' versions to its own guard, in that PR (owner,
+   6 Dec 2026).
 2. Apply it at a quiet hour (read committed; it takes the schema change lock; building the new index blocks callback
    writes, the receptionist's included, until it finishes, so the voice path waits: `SCL-4`). Check the size first,
    read only: `select count(*) from public.callbacks;`.

@@ -936,8 +936,8 @@ most often needed:
   is built, not applied. A request on a number never merges into another customer's live callback (one live callback
   per business, number, reason and customer), the receptionist never picks a customer from a number the caller only
   says (emergency and transfer included), and a callback never links to another business's customer or appointment.
-  Found on the way, not fixed (reported): `zella_staff_create_callback` lets any active member, viewers included,
-  create a callback (`TEN-9`: viewers never write).
+  An unknown caller's callbacks combine only when the same caller ID shows them (owner, 6 Dec 2026), and Add callback
+  now refuses viewers (`TEN-9`, folded in by the owner).
 - **Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026):** a callback can link only to a call of its own business. A composite foreign key `callbacks (business_id, call_id) -> calls (business_id, id)` is the boundary, and a table trigger (not a change to `zella_create_callback`, so the md5 chains of `zella_contact_window.sql` and `zella_tool_policy_shared.sql` stay intact) refuses any other call on every write with `TENANT_MISMATCH`. Before applying, the read only check in `docs/admin/DEPLOY_ORDER.md` ("Callback call links") must answer 0 and 0; otherwise the file stops (`REVIEW_NEEDED`) and a person reviews the rows, never rewritten. A refused write is not yet recorded anywhere (tenant isolation audit group REC). Built in `sql/zella_callback_call_tenant_fk.sql` (built, not applied).
 - **Billing email wording (owner, 4 Dec 2026, merging PR #168):** the detailed wording stays: "we will charge your Visa
   ending 4242 $299.00 on Feb 1, 2027" (card, amount and date; `billingEmails_test.ts`). With auto-debit off

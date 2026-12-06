@@ -1,5 +1,5 @@
--- Zella Voice: a callback belongs to the right customer, never someone else's (owner-approved fix, 6 Dec 2026; D-128,
--- TEN-4, TEN-5, TEN-11, NN-6, AI-5, SEC-21, ARC-2, ARC-7).
+-- Zella Voice: a callback belongs to the right customer, never someone else's (owner-approved fix and owner answers,
+-- 6 Dec 2026; D-128, TEN-4, TEN-5, TEN-9, TEN-11, NN-6, AI-5, SEC-21, ARC-2, ARC-7).
 -- WHY:
 --   1. zella_create_callback keeps one live callback per business, phone number and reason. A second request on that
 --      number was merged into the first whatever its customer: the first callback took the new summary, priority and
@@ -11,40 +11,44 @@
 --      emergency path matched the said number itself.
 --   3. A customer or appointment given to zella_create_callback was never checked against the business, so a member of
 --      one business could link a callback to another business's customer (TEN-5).
+--   4. zella_staff_create_callback ("Add callback") let any active member write a callback, viewers included (TEN-9).
 -- WHAT (one place, the database: zella_create_callback is the only writer of callbacks):
---   1. Index: callbacks_one_live_idx (business, number digits, reason) becomes callbacks_one_live_customer_idx (business,
---      number digits, reason, customer; an unknown caller counts as one "no customer"). A request merges only into a live
---      callback of the same customer (or, for an unknown caller, the live unlinked one on that number); another
---      customer's request is its own callback. The old index is dropped in the same transaction (the conflict target
---      must name the new one).
---   2. zella_create_callback, two exact text edits:
+--   1. callbacks.contact_unverified (boolean, default false): true for a callback with no customer whose number is not
+--      the verified caller ID of its call (a number the caller only said, or no call at all).
+--   2. Index: callbacks_one_live_idx (business, number digits, reason) becomes callbacks_one_live_customer_idx (business,
+--      number digits, reason, customer, and the row's own id when contact_unverified). Owner answers, 6 Dec 2026:
+--      - two customers on one phone each get their own callback; a second request from the same customer merges into
+--        theirs as before;
+--      - an unknown caller's requests combine only when the same caller ID shows them; a number that was only said, or a
+--        request with no call, stays a callback of its own.
+--      The old index is dropped in the same transaction (the conflict target must name the new one).
+--   3. zella_create_callback, exact text edits:
 --      - a given customer, or appointment, must be one of this business's (TENANT_MISMATCH, errcode 23514, otherwise);
 --      - with no customer given, a customer is linked from the number only when the number is trusted: on a call, it is
 --        that call's verified caller ID; without a call, the business itself entered or verified it (staff, system, a
 --        customer's own text reply). A number from the receptionist ('ai', 'phone_assistant') never picks a customer;
---      - the conflict target names the new index.
---   3. zella_ai_voice, emergency: the customer comes from the call's caller ID, never from a number the caller said.
---      What the caller hears is unchanged in every case (AI-5).
---   The message path is #678's (zella_message_customer); this file leaves that block as it finds it.
--- VERSIONS ACCEPTED (DB-3; each is edited by exact text, then checked against the list of results):
+--      - it records contact_unverified, and the conflict target names the new index.
+--   4. zella_ai_voice, emergency: the customer comes from the call's caller ID, never from a number the caller said.
+--      What the caller hears is unchanged in every case (AI-5). The message path is #678's (zella_message_customer).
+--   5. zella_staff_create_callback: owners, admins, managers and staff only (NOT_ALLOWED for viewers, TEN-9).
+-- VERSIONS ACCEPTED (DB-3; main's only, conduct 20; each is edited by exact text, then checked against the result list):
 --   zella_create_callback: production (f9221c13), sql/zella_contact_window.sql's (d64861c5), sql/zella_tool_policy_shared.sql's
---     on production (0e45263a) and on contact_window (dc595ffe), and #278's sql/zella_one_callback_per_transfer.sql (at
---     c6812efe) on each of those two (601ba496, 320b40c9). #292 (sql/zella_emergency_callback_late_failure.sql) also
---     replaces it; its own guard doesn't accept #278's current head yet, so its versions are added here once it does.
---   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba),
---     and #678's (sql/zella_message_caller_match.sql at ae87f67e) on each of those three (fa8c1422, 6a0e0618, b91f68de);
---     if #678 changes zella_ai_voice again, this list follows it.
+--     on production (0e45263a) and on contact_window (dc595ffe).
+--   zella_ai_voice: production (923639e6), tool_policy_shared's (d1b0fa83), sql/zella_emergency_alert_email.sql's (1e2176ba).
+--   zella_staff_create_callback: production (35116839).
+--   Open PRs that change these functions (#278, #292, #678): whichever merges later adds the others' versions to its own
+--   guard, in that PR (owner, 6 Dec 2026).
 --   The old index: if a pre-baseline bootstrap file (sql/zella_run_all.sql, sql/zella_workflows.sql) is ever run again and
 --   brings callbacks_one_live_idx back, running this file again drops it (tested); those files are history, never re-run.
 --   Anything else: VERSION_MISMATCH, nothing changes. Apply this file after those files (DEPLOY_ORDER); if one of them
 --   comes later, its own guard refuses rather than undo this fix.
--- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. The index swap takes a short lock on
---   callbacks (writes wait).
--- WHO CAN DO WHAT AFTER: unchanged. zella_create_callback stays server only; its callers keep their own role checks.
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Building the index blocks callback
+--   writes until it finishes (apply at a quiet hour, DEPLOY_ORDER).
+-- WHO CAN DO WHAT AFTER: zella_create_callback stays server only; Add callback is for owners, admins, managers and staff.
 -- VERIFY: tests/callback_customer/run.sh (isolated Postgres only).
--- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: both functions back from the archive, the old index
---   back; refuses with CALLBACKS_SPLIT while two live callbacks share a business, number and reason, since the old index
---   can't hold them; a person closes or merges one first).
+-- ROLLBACK: sql/rollback/zella_callback_customer_rollback.sql (exact: the three functions back from the archive, the old
+--   index back, the column dropped; refuses with CALLBACKS_SPLIT while two live callbacks share a business, number and
+--   reason, since the old index can't hold them; a person closes or merges one first).
 begin;
 do $$ begin
   if current_setting('transaction_isolation') <> 'read committed' then
@@ -53,66 +57,18 @@ do $$ begin
 end $$;
 select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 
-do $$
-declare
-  cc constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)';
-  av constant text := 'public.zella_ai_voice(text,uuid,text,jsonb)';
-  cc_from constant text[] := array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc'];
-  cc_to constant text[] := array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374', 'a3a2b3aa16d12ce4931e8882ac359df0', '40677424f04d1fd4dc8e3f5edf52fe85'];
-  av_from constant text[] := array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
-                                   'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'];
-  av_to constant text[] := array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68', 'dc8cd0e42bc68870e64612e2c2ff3dec', '4c37393e17587d02d44960a786107af1', 'f99ced7501b50c541b8e9673e680a86f'];
-  old_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
-  new_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_customer_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason, COALESCE(customer_id, ''00000000-0000-0000-0000-000000000000''::uuid)) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
-  d text; v text;
-begin
-  if to_regprocedure(cc) is null or to_regprocedure(av) is null or to_regclass('public.zella_function_archive') is null
-     or to_regprocedure('public.zella_match_customer(uuid,text,text)') is null then
-    raise exception 'VERSION_MISMATCH: something this file needs is missing';
-  end if;
-  d := md5(pg_get_functiondef(cc::regprocedure));
-  if not (d = any (cc_from) or d = any (cc_to)) then
-    raise exception 'VERSION_MISMATCH: zella_create_callback is not a version this file was written for (%)', d;
-  end if;
-  v := md5(pg_get_functiondef(av::regprocedure));
-  if not (v = any (av_from) or v = any (av_to)) then
-    raise exception 'VERSION_MISMATCH: zella_ai_voice is not a version this file was written for (%)', v;
-  end if;
-  -- the index: the old one or this file's, never anything else under either name
-  if (to_regclass('public.callbacks_one_live_idx') is not null and pg_get_indexdef(to_regclass('public.callbacks_one_live_idx')) <> old_idx)
-     or (to_regclass('public.callbacks_one_live_customer_idx') is not null and pg_get_indexdef(to_regclass('public.callbacks_one_live_customer_idx')) <> new_idx)
-     or (to_regclass('public.callbacks_one_live_idx') is null and to_regclass('public.callbacks_one_live_customer_idx') is null) then
-    raise exception 'VERSION_MISMATCH: the live callbacks index is not the one this file was written for';
-  end if;
-  -- an archive row, if any, must be the definition this file found (so the rollback restores exactly)
-  if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_callback_customer'
-               and (md5(a.definition) <> a.definition_md5 or (a.signature = cc and not a.definition_md5 = any (cc_from))
-                    or (a.signature = av and not a.definition_md5 = any (av_from)))) then
-    raise exception 'VERSION_MISMATCH: the archived definitions are not ones this file was written for';
-  end if;
-  if (d = any (cc_to) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_callback_customer' and a.signature = cc))
-     or (v = any (av_to) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_callback_customer' and a.signature = av)) then
-    raise exception 'VERSION_MISMATCH: a function is this file''s version but its original is not archived';
-  end if;
-end $$;
-
--- 1. the index: one live callback per business, number, reason and customer (an unknown caller is one "no customer")
-create unique index if not exists callbacks_one_live_customer_idx on public.callbacks
-  (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)))
-  where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review');
-drop index if exists public.callbacks_one_live_idx;
-
--- 2 and 3. exact text edits of the functions, originals archived first
-do $$
-declare
-  r record; d text; v_new text; e record;
-begin
-  for r in select * from (values
-      ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
-       array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403', '601ba49683ccdc4a02ce4d74b2826589', '320b40c91c06d41ecd164f6c3ba1e0fc'],
-       array['896572d849cb2821d0c0c0cdae7c01f0', '52b46c1ca9f65f8aa61b9a793af2769e', 'e1d202717fb4c655955b11b8c0c62323', 'a2f9b4e549fecbd18aac3307967bc374', 'a3a2b3aa16d12ce4931e8882ac359df0', '40677424f04d1fd4dc8e3f5edf52fe85'],
-       jsonb_build_array(
-         jsonb_build_array(
+-- the versions this file edits and what each becomes, and the exact edits (one list, read by the guard and the edit)
+create temp table zella_callback_customer_versions (sig text primary key, froms text[], tos text[], edits jsonb) on commit drop;
+insert into zella_callback_customer_versions values
+  ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
+   array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
+   array['48b3c5241d1e718a3f8ad2094c471b46', 'cb26c7329f534790709a33acaf6fbd11', '0d533f5bc6c26087de1e2b72ad15ac93', 'fce0ad01da64954521297f9d4146e708'],
+   jsonb_build_array(
+     jsonb_build_array(
+$o0$  v_max integer; v_delay integer; v_first integer;$o0$,
+$n0$  v_max integer; v_delay integer; v_first integer;
+  v_unverified boolean;   -- zella_callback_customer: no customer and no verified caller ID$n0$),
+     jsonb_build_array(
 $o1$  if v_cust is null then select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_contact_number, null) m where m.certainty = 'exact'; end if;$o1$,
 $n1$  -- zella_callback_customer: a given customer or appointment must be this business's (TEN-5)
   if v_cust is not null and not exists (select 1 from public.customers c where c.id = v_cust and c.business_id = p_business_id) then
@@ -121,38 +77,116 @@ $n1$  -- zella_callback_customer: a given customer or appointment must be this b
   if p_appointment_id is not null and not exists (select 1 from public.appointments a where a.id = p_appointment_id and a.business_id = p_business_id) then
     raise exception using errcode = '23514', message = 'TENANT_MISMATCH: the appointment is not one of this business''s';
   end if;
+  -- is the number this business's call's verified caller ID?
+  v_unverified := not coalesce(p_call_id is not null and public.zella_digits(p_contact_number) =
+                    (select public.zella_digits(k.from_number) from public.calls k where k.id = p_call_id and k.business_id = p_business_id), false);
   -- a customer is picked from the number only when the number is trusted: on a call, that call's verified caller ID;
   -- without a call, a number the business entered or verified itself (staff, system, the customer's own text). Never a
   -- number the caller only said to the receptionist (D-128, TEN-4).
-  if v_cust is null and (case when p_call_id is not null
-        then public.zella_digits(p_contact_number) = (select public.zella_digits(k.from_number) from public.calls k where k.id = p_call_id and k.business_id = p_business_id)
-        else p_created_by in ('staff', 'system', 'customer_reply') end) is true then
+  if v_cust is null and (case when p_call_id is not null then not v_unverified else p_created_by in ('staff', 'system', 'customer_reply') end) then
     select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_contact_number, null) m where m.certainty = 'exact';
-  end if;$n1$),
-         jsonb_build_array(
-$o2$  on conflict (business_id, (public.zella_digits(contact_number)), reason) where contact_number is not null and status not in ('completed','cancelled','needs_review')$o2$,
-$n2$  -- zella_callback_customer: merged only into a live callback of the same customer (or the unlinked one of an unknown caller)
-  on conflict (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)))
-    where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')$n2$))),
-      ('public.zella_ai_voice(text,uuid,text,jsonb)',
-       array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
-             'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
-       array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68', 'dc8cd0e42bc68870e64612e2c2ff3dec', '4c37393e17587d02d44960a786107af1', 'f99ced7501b50c541b8e9673e680a86f'],
-       jsonb_build_array(jsonb_build_array(
-$o3$    begin
+  end if;
+  -- an unknown caller's callbacks combine only when the same caller ID shows them (owner, 6 Dec 2026): with no customer
+  -- and no verified caller ID, the callback stands alone
+  v_unverified := v_cust is null and v_unverified;$n1$),
+     jsonb_build_array(
+$o2$  insert into public.callbacks (business_id, customer_id, call_id, appointment_id, reason, priority, status, contact_number, summary,$o2$,
+$n2$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,$n2$),
+     jsonb_build_array(
+$o3$  values (p_business_id, v_cust, p_call_id, p_appointment_id, v_reason, v_priority, 'scheduled', p_contact_number, left(p_summary, 1000),$o3$,
+$n3$  values (p_business_id, v_cust, v_unverified, p_call_id, p_appointment_id, v_reason, v_priority, 'scheduled', p_contact_number, left(p_summary, 1000),$n3$),
+     jsonb_build_array(
+$o4$  on conflict (business_id, (public.zella_digits(contact_number)), reason) where contact_number is not null and status not in ('completed','cancelled','needs_review')$o4$,
+$n4$  -- zella_callback_customer: merged only into a live callback of the same customer, or, for an unknown caller, of the same caller ID
+  on conflict (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)),
+               (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
+    where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')$n4$))),
+  ('public.zella_ai_voice(text,uuid,text,jsonb)',
+   array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341'],
+   array['326ed485b5852e34d8ac386afe101f1d', '5916497bbbf86e4e34cc6d7cc23adbc7', '490794f95a853a911fcfc6972e509f68'],
+   jsonb_build_array(jsonb_build_array(
+$o5$    begin
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_cphone, null) m where m.certainty = 'exact' limit 1;
     exception when others then v_cust := null; end;
     insert into public.call_messages (business_id, call_id, customer_id, kind, caller_name, caller_phone, message, after_hours)
-    values (v_biz, v_call.id, v_cust, 'emergency'$o3$,
-$n3$    begin
+    values (v_biz, v_call.id, v_cust, 'emergency'$o5$,
+$n5$    begin
       -- zella_callback_customer: the customer comes from the call's verified caller ID, never a number the caller said
       select m.customer_id into v_cust from public.zella_match_customer(v_biz, v_call.from_number, null) m
        where m.certainty = 'exact' and public.zella_digits(v_call.from_number) is not null limit 1;
     exception when others then v_cust := null; end;
     insert into public.call_messages (business_id, call_id, customer_id, kind, caller_name, caller_phone, message, after_hours)
-    values (v_biz, v_call.id, v_cust, 'emergency'$n3$)))
-  ) x(sig, froms, tos, edits)
-  loop
+    values (v_biz, v_call.id, v_cust, 'emergency'$n5$))),
+  ('public.zella_staff_create_callback(uuid,text,text,timestamp with time zone,uuid,text)',
+   array['3511683904b5cf75d65ca63b07efae72'],
+   array['b6618fdb7df878f2b015de11f8719e13'],
+   jsonb_build_array(jsonb_build_array(
+$o6$  if not public.zella_is_member(p_business_id) then raise exception 'NOT_ALLOWED'; end if;$o6$,
+$n6$  -- zella_callback_customer: owners, admins, managers and staff add callbacks; viewers never write (TEN-9)
+  if not public.zella_has_role(p_business_id, array['owner', 'admin', 'manager', 'staff']) then raise exception 'NOT_ALLOWED'; end if;$n6$)));
+
+do $$
+declare
+  old_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
+  new_idx constant text := 'CREATE UNIQUE INDEX callbacks_one_live_customer_idx ON public.callbacks USING btree (business_id, zella_digits(contact_number), reason, COALESCE(customer_id, ''00000000-0000-0000-0000-000000000000''::uuid), (
+CASE
+    WHEN contact_unverified THEN id
+    ELSE ''00000000-0000-0000-0000-000000000000''::uuid
+END)) WHERE ((contact_number IS NOT NULL) AND (status <> ALL (ARRAY[''completed''::text, ''cancelled''::text, ''needs_review''::text])))';
+  r record; d text;
+begin
+  if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_match_customer(uuid,text,text)') is null
+     or to_regprocedure('public.zella_has_role(uuid,text[])') is null then
+    raise exception 'VERSION_MISMATCH: something this file needs is missing';
+  end if;
+  for r in select * from zella_callback_customer_versions loop
+    if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
+    d := md5(pg_get_functiondef(r.sig::regprocedure));
+    if not (d = any (r.froms) or d = any (r.tos)) then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', r.sig, d;
+    end if;
+    -- an archive row, if any, must be a definition this file was written for, and it must be there once the function
+    -- is this file's version (so the rollback restores exactly)
+    if exists (select 1 from public.zella_function_archive a where a.migration = 'zella_callback_customer' and a.signature = r.sig
+                 and (md5(a.definition) <> a.definition_md5 or not a.definition_md5 = any (r.froms))) then
+      raise exception 'VERSION_MISMATCH: the archived % is not a definition this file was written for', r.sig;
+    end if;
+    if d = any (r.tos) and not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_callback_customer' and a.signature = r.sig) then
+      raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', r.sig;
+    end if;
+  end loop;
+  -- the index: the old one or this file's, never anything else under either name
+  if (to_regclass('public.callbacks_one_live_idx') is not null and pg_get_indexdef(to_regclass('public.callbacks_one_live_idx')) <> old_idx)
+     or (to_regclass('public.callbacks_one_live_customer_idx') is not null and pg_get_indexdef(to_regclass('public.callbacks_one_live_customer_idx')) <> new_idx)
+     or (to_regclass('public.callbacks_one_live_idx') is null and to_regclass('public.callbacks_one_live_customer_idx') is null) then
+    raise exception 'VERSION_MISMATCH: the live callbacks index is not the one this file was written for';
+  end if;
+  -- the column: absent, or this file's
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'callbacks' and column_name = 'contact_unverified'
+               and not (data_type = 'boolean' and is_nullable = 'NO' and column_default = 'false')) then
+    raise exception 'VERSION_MISMATCH: callbacks.contact_unverified is not the column this file adds';
+  end if;
+end $$;
+
+-- 1. the column
+alter table public.callbacks add column if not exists contact_unverified boolean not null default false;
+comment on column public.callbacks.contact_unverified is
+  'Zella Voice: true for a callback with no customer whose number is not its call''s verified caller ID (said, or no call). It never merges with another (owner, 6 Dec 2026; zella_callback_customer).';
+
+-- 2. the index: one live callback per business, number, reason and customer; an unknown caller's only with the same
+--    caller ID (an unverified one is keyed by its own id, so it never merges)
+create unique index if not exists callbacks_one_live_customer_idx on public.callbacks
+  (business_id, (public.zella_digits(contact_number)), reason, (coalesce(customer_id, '00000000-0000-0000-0000-000000000000'::uuid)),
+   (case when contact_unverified then id else '00000000-0000-0000-0000-000000000000'::uuid end))
+  where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review');
+drop index if exists public.callbacks_one_live_idx;
+
+-- 3 to 5. exact text edits of the functions, originals archived first; grants and owners are kept
+do $$
+declare
+  r record; d text; v_new text; e record;
+begin
+  for r in select * from zella_callback_customer_versions loop
     d := pg_get_functiondef(r.sig::regprocedure);
     if md5(d) = any (r.tos) then continue; end if;   -- already this file's version
     v_new := d;

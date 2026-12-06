@@ -18,10 +18,14 @@ insert into public.customers (id, business_id, first_name, last_name, phone) val
   ('0c500000-0000-0000-0000-0000000000c9', '0c500000-0000-0000-0000-0000000000a2', 'Eve', 'Moss', '+15555550601');
 insert into public.appointments (id, business_id, customer_id, title, start_time, end_time) values
   ('0c500000-0000-0000-0000-0000000000f9', '0c500000-0000-0000-0000-0000000000a2', '0c500000-0000-0000-0000-0000000000c9', 'B visit', now() + interval '1 day', now() + interval '1 day 30 minutes');
-insert into auth.users (id, email, email_confirmed_at) values ('0c500000-0000-0000-0000-0000000000e1', 'owner@cbcust.test', now());
-insert into public.profiles (id) values ('0c500000-0000-0000-0000-0000000000e1') on conflict do nothing;
+insert into auth.users (id, email, email_confirmed_at) values ('0c500000-0000-0000-0000-0000000000e1', 'owner@cbcust.test', now()),
+  ('0c500000-0000-0000-0000-0000000000e2', 'viewer@cbcust.test', now()), ('0c500000-0000-0000-0000-0000000000e3', 'staff@cbcust.test', now());
+insert into public.profiles (id) values ('0c500000-0000-0000-0000-0000000000e1'), ('0c500000-0000-0000-0000-0000000000e2'), ('0c500000-0000-0000-0000-0000000000e3')
+  on conflict do nothing;
 insert into public.business_members (business_id, user_id, role, status) values
-  ('0c500000-0000-0000-0000-0000000000a1', '0c500000-0000-0000-0000-0000000000e1', 'owner', 'active');
+  ('0c500000-0000-0000-0000-0000000000a1', '0c500000-0000-0000-0000-0000000000e1', 'owner', 'active'),
+  ('0c500000-0000-0000-0000-0000000000a1', '0c500000-0000-0000-0000-0000000000e2', 'viewer', 'active'),
+  ('0c500000-0000-0000-0000-0000000000a1', '0c500000-0000-0000-0000-0000000000e3', 'staff', 'active');
 -- the receptionist: emergencies on, no transfer number (so a request for a person becomes a callback)
 insert into public.ai_agents (id, business_id, name, agent_type, is_default) values
   ('0c500000-0000-0000-0000-0000000000b1', '0c500000-0000-0000-0000-0000000000a1', 'Receptionist', 'receptionist', true);
@@ -48,10 +52,11 @@ language sql as $$
      and c.reason = p_reason and c.status not in ('completed', 'cancelled', 'needs_review') order by c.created_at, c.id;
 $$;
 -- staff "Add callback", signed in as business A's owner
-create function pg_temp.staff_add(p_number text, p_summary text, p_customer uuid, p_priority text default 'normal') returns uuid language plpgsql as $$
+create function pg_temp.staff_add(p_number text, p_summary text, p_customer uuid, p_priority text default 'normal',
+                                   p_user uuid default '0c500000-0000-0000-0000-0000000000e1') returns uuid language plpgsql as $$
 declare v uuid;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', '0c500000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   execute 'set local role authenticated';
   v := public.zella_staff_create_callback('0c500000-0000-0000-0000-0000000000a1', p_number, p_summary, null, p_customer, p_priority);
   execute 'reset role';
@@ -66,6 +71,7 @@ $$;
 create function pg_temp.voice(p_call text, p_action text, p_args jsonb) returns jsonb language sql as $$
   select public.zella_ai_voice(p_call, '0c500000-0000-0000-0000-0000000000a1', p_action, p_args);
 $$;
+create temp table said (k text primary key, v jsonb);
 create function pg_temp.refused(p_sql text) returns text language plpgsql as $$
 begin execute p_sql; return 'ran'; exception when others then return sqlstate || ' ' || sqlerrm; end $$;
 
@@ -95,6 +101,30 @@ select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15
 select pg_temp.check((select count(*) = 1 and bool_and(customer_id is null and summary = 'Missed call 2') from pg_temp.live('+15555550698', 'missed_call')),
                      'two requests from an unknown caller on one number stay one callback');
 
+-- 3b. an unknown caller's callbacks combine only when the same caller ID shows them (owner, 6 Dec 2026)
+--     the same unknown caller ID asking twice for a person, with the number it shows: one callback
+insert into said values ('same-id-1', pg_temp.voice('cbcust-unknown2', 'transfer', '{"phone": "+15555550698", "reason": "First ask"}')),
+                        ('same-id-2', pg_temp.voice('cbcust-unknown2', 'transfer', '{"phone": "+15555550698", "reason": "Second ask"}'));
+select pg_temp.check((select count(*) = 1 from pg_temp.live('+15555550698', 'needs_human')),
+                     'an unknown caller asking twice from the same caller ID is one callback');
+--     two different callers saying the same unknown number: two callbacks, neither rewrites the other
+insert into said values ('two-ids-1', pg_temp.voice('cbcust-unknown', 'transfer', '{"phone": "+15555550693", "reason": "Caller one"}')),
+                        ('two-ids-2', pg_temp.voice('cbcust-unknown3', 'transfer', '{"phone": "+15555550693", "reason": "Caller two"}'));
+select pg_temp.check((select count(*) = 2 and count(distinct summary) = 2 from pg_temp.live('+15555550693', 'needs_human')),
+                     'two callers saying the same unknown number get a callback each');
+--     an unknown number with no call (staff typing it twice): never merged
+select pg_temp.staff_add('+15555550692', 'Unknown number, first note', null);
+select pg_temp.staff_add('+15555550692', 'Unknown number, second note', null);
+select pg_temp.check((select count(*) = 2 from pg_temp.live('+15555550692', 'requested')),
+                     'an unknown number with no call is never merged into another callback');
+
+-- 3c. Add callback is for owners, admins, managers and staff; a viewer is refused and nothing is written (TEN-9)
+select pg_temp.check(pg_temp.refused($q$select pg_temp.staff_add('+15555550691', 'Viewer tries', null, 'normal', '0c500000-0000-0000-0000-0000000000e2')$q$) like '%NOT_ALLOWED%'
+                     and not exists (select 1 from public.callbacks where contact_number = '+15555550691'),
+                     'a viewer can''t add a callback (NOT_ALLOWED), nothing written');
+select pg_temp.staff_add('+15555550690', 'Staff adds one', null, 'normal', '0c500000-0000-0000-0000-0000000000e3');
+select pg_temp.check(exists (select 1 from public.callbacks where contact_number = '+15555550690'), 'staff can still add a callback');
+
 -- 4. a missed call from a customer's own number (verified caller ID) is still linked to them
 select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550601', 'missed_call', 'normal', 'Missed call. Call them back.', null, null,
                                     '0c500000-0000-0000-0000-0000000000d1', null, 'system');
@@ -111,7 +141,6 @@ select pg_temp.check((select customer_id = '0c500000-0000-0000-0000-0000000000c2
 insert into public.callbacks (business_id, customer_id, reason, priority, status, contact_number, summary, due_at, created_by)
 values ('0c500000-0000-0000-0000-0000000000a1', '0c500000-0000-0000-0000-0000000000c1', 'needs_human', 'normal', 'scheduled', '+15555550601',
         'Ana: please call about my deposit', now() + interval '1 hour', 'staff');
-create temp table said (k text primary key, v jsonb);
 insert into said values ('transfer-said', pg_temp.voice('cbcust-unknown', 'transfer', '{"phone": "+15555550601", "reason": "Wants a person"}'));
 select pg_temp.check((select summary = 'Ana: please call about my deposit' and priority = 'normal' and call_id is null
                         from pg_temp.live('+15555550601', 'needs_human') where customer_id = '0c500000-0000-0000-0000-0000000000c1'),
