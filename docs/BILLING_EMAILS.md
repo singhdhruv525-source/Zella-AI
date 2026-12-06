@@ -264,7 +264,8 @@ adds its email here in the same change.
 which adds `invoiceId` to the invoice emails on this file's trigger (owner decision, 4 Dec 2026;
 `docs/admin/DEPLOY_ORDER.md`). Every billing email gets `hasCard` and, only when
 Stripe sent one, the card's brand and last 4 digits (nothing more, NN-9); with no card the email uses its own words and
-never names one. `hasFallback` likewise (D5 and D8 say what callers hear when there is no fallback number). Every date
+never names one. `hasFallback` likewise (D8 says what callers hear when there is no fallback number; D5 did too, but it is retired and
+never sent, D-63). Every date
 is on the business's own clock in American style ("Feb 1, 2027", AA21, AA27); a business with no known zone gets no
 date, so the email is held for a person, never sent in UTC. D1 gives the bank's own reason (Stripe's decline code in
 plain words, else "Your bank didn't say why.") and a retry date only when Stripe set one; an unfinished bank check sends
@@ -275,8 +276,8 @@ coupons. The read only stage after 3 days unpaid is built on claude/business-man
 **Usage at 80% and 100% (sql/zella_email_must.sql, owner decision MA4).** Minutes keep F1 and F2. Texts and emails get
 U1 and U2 (texts) and U3 and U4 (emails) at 80% and 100% (BIL-5, REQ-BIL-21; ARCHITECTURE §28 now says 80% and 100%),
 and M21 at 105%, when the small reserve for reminders is used too and every text or email stops. 80% is optional; 100%
-and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount),
-D5 without a fallback number and M1 (the read only stage). **M1 (sql/zella_email_read_only.sql, built, not applied;
+and 105% are always sent. The other Must emails that touch money are E14 (plan changed by Zella Voice), E15 (discount)
+and M1 (the read only stage). D5 (once listed here without a fallback number) is retired and never sent (D-63). **M1 (sql/zella_email_read_only.sql, built, not applied;
 needs sql/zella_billing_read_only.sql from claude/business-manage-backend first):** a database sweep every 15 minutes
 queues it once per unpaid spell, when the source's own read only moment has come (3 days, `read_only_after_days`) and
 the pause (5 days, `pause_after_days`; the owner decided on 4 Dec 2026 that everything stops at the first failed plan payment, `BIL-6`, so the read only stage and this email must change) has not, with the unpaid invoice's number and amount due, the read only day and
