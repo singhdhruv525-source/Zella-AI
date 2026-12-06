@@ -248,6 +248,7 @@ Not found (no record anywhere).
 | [D-227](#d-227) | 6 Dec 2026 | Decided | A mock-up the owner approves before every visible change | working process |
 | [D-228](#d-228) | 6 Dec 2026 | Decided | When the database checks the fallback number | [#681](https://github.com/singhdhruv525-source/Zella-AI/pull/681) (open) |
 | [D-229](#d-229) | 6 Dec 2026 | Decided | Written TEN-10 exception for export purge records | the export file purge work (#700) |
+| [D-230](#d-230) | 6 Dec 2026 | Decided | A customer erasure never stops a business export in progress | [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open) |
 
 ## Each decision
 
@@ -1167,6 +1168,10 @@ This number was never given to a decision. _(Not used; none)_
 
 **Written TEN-10 exception for export purge records.** A written exception to TEN-10: export_file_purges and business_export_jobs may have business_id set to null after the business is deleted, so its export files are still removed (PRV-4). Both tables are server only. _(6 Dec 2026; Decided; rules: TEN-10, PRV-4, SEC-7; the export file purge work (#700))_
 
+### D-230
+
+**A customer erasure never stops a business export in progress.** A customer erasure never stops or restarts a whole-business export that is being made. The export is marked; when it finishes it ends instead of becoming ready, so it is never emailed or opened, and the export file purge (#700) deletes its files. An export that is already ready still ends at once. Goes with D-139 and D-185. _(6 Dec 2026; Decided; rules: PRV-5, PRV-4, NN-11; [#692](https://github.com/singhdhruv525-source/Zella-AI/pull/692) (open))_ Owner's words: "First task first means after sending export data it will be erased." (6 Dec 2026, as relayed by the main session).
+
 ## Needs a number or conflicts
 
 These are for the main session to settle. Nothing here was given a number by this log.
@@ -1232,6 +1237,14 @@ The model change by admins and the admin-dashboard-first order were given D-147 
   (2 Dec 2026, §9.6, §18.5a, §18.5b), O1 to O6 (§17.3a), P1 to P9 (§17), C2, D2 and E4 (§18.5a), PL1 to PL7 and
   PO1 to PO11 (5 Dec 2026, [#280](https://github.com/singhdhruv525-source/Zella-AI/pull/280) (open, draft)), the R and M series in the #169 rebuild and email plans.
   Main session to decide whether they get D-numbers or stay as their own series.
+
+## Ideas to do later (not decisions)
+
+Owner ideas recorded so they aren't lost. None is decided or built; each needs its own decision and, for screens, an
+owner-approved mock-up first (D-227).
+
+- A general pop-up when something is already running: "something is already running, continue or cancel?" (owner, 6
+  Dec 2026, after D-230). Screen work: needs a mock-up the owner approves before anything is built.
 
 ## Proposed rulebook updates (owner must approve)
 
