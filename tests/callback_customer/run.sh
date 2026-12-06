@@ -70,6 +70,19 @@ V="${DB}_n678"; fresh "$V" se && {
     && ok "on a zella_ai_voice without #678 (a spoken number still picks a message's customer) the file refuses (VERSION_MISMATCH), changing nothing" || bad "no #678: $(err "$V" "$M")"
   "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
 
+# callbacks already on file with numbers that have no digits ("unknown"; made before this file): the new index leaves
+# them out, as the old one did (their key was null), so the file applies, and the rollback doesn't count them as a
+# split (CodeAnt on #725)
+V="${DB}_nd"; fresh "$V" && {
+  q "$V" "insert into public.businesses (id, name, timezone, is_active, onboarding_status) values ('0c700000-0000-0000-0000-0000000000a1', 'No digits', 'UTC', true, 'active');
+    insert into public.callbacks (business_id, reason, status, contact_number, summary, due_at, created_by) values
+      ('0c700000-0000-0000-0000-0000000000a1', 'requested', 'scheduled', 'unknown', 'one', now(), 'staff'),
+      ('0c700000-0000-0000-0000-0000000000a1', 'requested', 'scheduled', 'n/a', 'two', now(), 'staff')" > /dev/null
+  e1=$(err "$V" "$M"); e2=$(err "$V" "$R")
+  [ -z "$e1" ] && [ -z "$e2" ] && [ "$(q "$V" "select count(*) from public.callbacks where business_id = '0c700000-0000-0000-0000-0000000000a1' and status = 'scheduled'")" = 2 ] \
+    && ok "callbacks on file with numbers that have no digits neither stop the file nor make its rollback refuse; both stay" || bad "digitless rows: file [$e1] rollback [$e2]"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null; }
+
 fresh "$DB" || exit 1
 before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
 [ "$(behavior "$DB")" != "ALL PASSED" ] && ok "the behavior fails on production as it is (a second customer's request is merged into the first's)" || bad "the behavior passed without the file"
@@ -128,7 +141,7 @@ drift=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(fp "$DB")" = "$drift" ] && ok "a different index under the new name stops the file (VERSION_MISMATCH), changing nothing" || bad "index drift"
 q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index callbacks_one_live_customer_idx on public.callbacks
   (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end)) nulls not distinct
-  where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')" > /dev/null
+  where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review')" > /dev/null
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift checks"
 
 # a pre-baseline bootstrap file run again (sql/zella_run_all.sql, sql/zella_workflows.sql) brings the old index back; this

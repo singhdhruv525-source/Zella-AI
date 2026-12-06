@@ -282,6 +282,16 @@ select pg_temp.staff_add('+15555550614', 'Request for the all-zero customer', '0
 select pg_temp.check((select count(*) = 2 and count(*) filter (where customer_id = '00000000-0000-0000-0000-000000000000' and summary = 'Request for the all-zero customer') = 1
                              and count(*) filter (where customer_id is null and summary = 'Unknown caller ID') = 1 from pg_temp.live('+15555550614', 'requested')),
                      'a customer with the all-zero id gets their own callback, never merged into an unknown caller''s');
+-- a number with no digits ("unknown") is no number (CodeAnt on #725): with no customer it is refused (NO_CONTACT), as a
+-- blank number is; with a customer, the customer's own phone is used. So two such requests never share a key
+select pg_temp.check(pg_temp.refused($q$select pg_temp.staff_add('unknown', 'No digits at all', null)$q$) like '%NO_CONTACT%'
+                     and pg_temp.refused($q$select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', 'n/a', 'requested', 'normal', 'x', null, null, null, null, 'system', null)$q$) like '%NO_CONTACT%'
+                     and not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a1' and public.zella_digits(contact_number) is null and contact_number is not null),
+                     'a number with no digits and no customer is refused (NO_CONTACT), nothing written');
+select pg_temp.staff_add('unknown', 'Ben, number not given', '0c500000-0000-0000-0000-0000000000c2');
+select pg_temp.check(exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a1' and customer_id = '0c500000-0000-0000-0000-0000000000c2'
+                               and summary = 'Ben, number not given' and public.zella_digits(contact_number) = public.zella_digits('+15555550602')),
+                     'a number with no digits for a known customer uses the customer''s own phone');
 -- another business is never touched by a combine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a2'),
                      'combining never touches another business''s callbacks');

@@ -27,7 +27,7 @@ begin
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
        array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-       array['44689f0d96ab010e106c9d64a11de690', '7f5f758a81e637c38805b1fc51403bdf', 'ea822eeca2ef18b47ce713936ddd231b', '60ea00ca6e79eeef603c79874aeb0582']),
+       array['f4cfc4c81dbce1475769ec74472d2e73', 'a9bffbbaa92e64c3c6a42fec49f526fd', 'f493520acd9b67d4d5131ff09f7d7279', '92b82931515b368635d2d8743b6768a6']),
       ('public.zella_ai_voice(text,uuid,text,jsonb)',
        array['fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
        array['cf2dacc9d7958f11191ad1307821428c', '45d405b31af1e3115ab2bbabd7ca8296', '84dc18a8196ec588cd2b9141eda69f60'])
@@ -48,7 +48,8 @@ begin
     raise exception 'ROLLBACK_DRIFT: zella_callback_combine is not the trigger zella_callback_customer.sql made';
   end if;
   if to_regclass('public.callbacks_one_live_customer_idx') is not null and exists (
-       select 1 from public.callbacks where contact_number is not null and status not in ('completed', 'cancelled', 'needs_review')
+       select 1 from public.callbacks where contact_number is not null and public.zella_digits(contact_number) is not null
+          and status not in ('completed', 'cancelled', 'needs_review')   -- no digits: never in either index (CodeAnt on #725)
         group by business_id, public.zella_digits(contact_number), reason having count(*) > 1) then
     raise exception 'CALLBACKS_SPLIT: two live callbacks share a business, number and reason (two customers on one number, or an unknown caller''s said number); close or merge one first. Nothing was changed.';
   end if;
