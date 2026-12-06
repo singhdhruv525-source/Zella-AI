@@ -58,6 +58,11 @@ r=""; for u in 01 02 03 04 05; do r="$r$(denied "${U}$u" fix_note)$(denied "${U}
 [ "$(as "${U}03" "select status || '/' || (fix_requested_at is not null)::text from public.texting_registrations where business_id = '$BA'")" = "rejected/true" ] \
   && ok "a manager still reads the status and when it was asked (main's member read is unchanged)" || bad "manager status"
 fr() { as "$1" "select public.zella_texting_registration_fix_request('$2') ->> '${3:-fix_note}'" "${4:-aal1}"; }
+# nor through the audit log every member reads (CodeAnt on #276): the request's row says who asked, as every audited
+# action does (DB-13), and whether a note was given, never the note's words
+[ "$(as "${U}05" "select count(*) from public.audit_logs where action = 'comms.texting_registration_send_again' and business_id = '$BA' and new_data::text like '%Updated the website%'")" = 0 ] \
+  && [ "$(q "select (new_data ->> 'note_given') || '/' || (new_data ? 'note')::text from public.audit_logs where action = 'comms.texting_registration_send_again' and business_id = '$BA' and user_id = '${U}02'")" = "true/false" ] \
+  && ok "the business's audit log says a note was given, never its words" || bad "audit note: $(q "select new_data from public.audit_logs where action = 'comms.texting_registration_send_again' and business_id = '$BA' limit 1")"
 [ "$(fr "${U}01" "$BA")/$(fr "${U}02" "$BA" fix_requested_by)" = "Updated the website on the business page/${U}02" ] && ok "an owner and an admin read the note and who asked" || bad "owner/admin read: $(fr "${U}01" "$BA")"
 [ "$(fr "${U}03" "$BA")/$(fr "${U}04" "$BA")/$(fr "${U}05" "$BA")/$(fr "${U}06" "$BA")/$(fr "${U}11" "$BA")" = "NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED/NOT_ALLOWED" ] \
   && ok "manager, staff, viewer and another business's owner and admin can't read A's note" || bad "note refusals"

@@ -37,7 +37,7 @@ begin
     raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
   end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'bf08360bad8d393c3a6a08ec07459154' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'e6c251927c683826de86a2359d0f1f58' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
   end if;
   if to_regprocedure('public.zella_texting_registration_fix_request(uuid)') is not null
@@ -123,7 +123,9 @@ begin
    where business_id = p_business returning * into r;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, v_uid, 'comms.texting_registration_send_again', 'texting_registration', p_business, null,
-          jsonb_build_object('by', v_role, 'note', v_note, 'rejected_at', r.rejected_at));
+          -- whether a note was given, never its words: every member reads this business's audit log, and the note is for
+          -- owners and admins only (CodeAnt on #276; zella_texting_registration_fix_request)
+          jsonb_build_object('by', v_role, 'note_given', v_note is not null, 'rejected_at', r.rejected_at));
   perform public.zella_platform_alert('texting_registration_send_again', 'A business asked to send its texting registration again',
     'The carriers asked for a change and the business says it is fixed. Check its details, resubmit by hand, then record the submission.',
     'warning', p_business, 'texting_send_again:' || to_char(r.rejected_at at time zone 'UTC', 'YYYYMMDDHH24MISSUS'), jsonb_build_object('note', v_note));
