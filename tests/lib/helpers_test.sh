@@ -23,6 +23,13 @@ fails=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fails=$((fails + 1));
 [ "$code" != 0 ] && ! grep -q "drop database if exists zfull" "$STUB_LOG" \
   && ok "build_full.sh refuses its own template zfull as the target, before dropping anything" || bad "build_full.sh zfull: exit $code; $(grep -m1 drop "$STUB_LOG")"
 
+# nor any other shared template or reference database, which other suites copy from (CodeAnt on #606)
+for t in zbase zprod3 zstg zdocs zvoice zlive zcar_main zloc_live zemail_live zbill_live zpb_live_tpl; do
+  : > "$STUB_LOG"; STUB_FAIL= "$REAL_REPO/tests/lib/build_full.sh" "$t" > "$T/out" 2>&1; code=$?
+  [ "$code" != 0 ] && ! grep -q "drop database" "$STUB_LOG" || bad "build_full.sh $t: exit $code; $(grep -m1 drop "$STUB_LOG")"
+done
+ok "build_full.sh refuses every shared template name (zbase, zprod3, ..., any *_live or *_tpl) before dropping anything"
+
 # zella_restore_with_fixes stops the calling script with a FAIL line when the industry seed fails
 mkdir -p "$T/repo/sql/baseline" "$T/repo/tests/calls"; printf '#!/usr/bin/env bash\nexit 0\n' > "$T/repo/sql/baseline/restore.sh"; chmod +x "$T/repo/sql/baseline/restore.sh"
 : > "$STUB_LOG"; out=$(REPO="$T/repo" STUB_FAIL=industries_seed bash -c '. "$0"; zella_restore_with_fixes zc5stub; echo "went on"' "$REAL_REPO/tests/lib/seventeen.sh" 2>&1); code=$?
