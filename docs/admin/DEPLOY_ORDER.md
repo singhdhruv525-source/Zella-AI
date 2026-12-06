@@ -921,7 +921,7 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    waits 30 minutes.
 4. Before the SMS Sender, apply `sql/zella_reminder_unknown.sql` (after `sql/zella_envelope_reminders.sql`; read
    committed, schema change lock). Verify: `select md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));`
-   is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `8597a9cce5d56a9a95be674c150d7fd6`,
+   is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `10ce967205456b4827e7b098dd311e84`,
    `zella_admin_messaging_overview(timestamptz,timestamptz)`'s is `b9f11dc598915131f450eaaa2fc7a02a` (from production's
    `c845850aab5be0ca467bfb44a9a1eb76`), `appointment_reminders_status_check` lists `'unknown'`, and
    `select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass);` ends with

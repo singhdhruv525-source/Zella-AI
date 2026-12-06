@@ -22,7 +22,7 @@
 --      booking's reminders are then planned again for its current time (zella_replace_reminders, as for a moved
 --      booking; COM-15 and the owner, 6 Dec 2026: never a missed reminder for the real booking time, never a wrong one):
 --      a booking moved meanwhile gets its reminders for the new time, a cancelled or past one gets none, nothing extra
---      goes out for one that didn't move. "Not sent" with nothing of that kind still coming (its slots are past): this
+--      goes out for one that didn't move. "Not sent" with no other reminder of that kind pending, being sent or unknown: this
 --      reminder goes out once rather than none at all, inside 07:00-21:00 in the recipient's zone (else at the next
 --      07:00), never under an hour before the visit, and only when every template it could use names the date and
 --      time without relative words (COM-3, COM-15, NN-11).
@@ -81,7 +81,7 @@ begin
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
   if to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '8597a9cce5d56a9a95be674c150d7fd6' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '10ce967205456b4827e7b098dd311e84' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
@@ -164,7 +164,7 @@ begin
   -- 2026: a customer never misses the reminder for their real booking time, nor gets a wrong one). Pending ones are
   -- replaced, slots still ahead are planned, a cancelled or past booking gets none.
   perform public.zella_replace_reminders(r.appointment_id, false, 'reconciled');
-  -- "not sent", and nothing of this kind is still coming for the booking (its slots are past): this reminder goes out
+  -- "not sent", and no other reminder of this kind is pending, being sent or unknown (its slots are past): this reminder goes out
   -- once, rather than none at all (the owner, 6 Dec 2026), only as COM-3 and COM-15 allow and only with words that are
   -- true at any time:
   --   - inside 07:00-21:00 in the recipient's zone (zella_recipient_timezone when there, else the booking's, else the
@@ -175,8 +175,11 @@ begin
   --     sent at another time than its slot, a relative word would be wrong (NN-11, P2).
   select * into a from public.appointments where id = r.appointment_id;
   if not p_sent and found and a.status in ('scheduled', 'confirmed') and coalesce(a.booking_state, 'confirmed') = 'confirmed'
+     -- any other reminder of this kind still in flight counts, whatever its due time: pending (due, or planned ahead),
+     -- sending (the replan cancels only pending ones, so one being sent stays) or unknown (it may have reached the
+     -- customer). Either way the customer may get that text, so this one is not sent as well (CodeAnt P2 on #677)
      and not exists (select 1 from public.appointment_reminders x where x.appointment_id = r.appointment_id and x.kind = r.kind
-                      and x.status in ('pending', 'sending', 'unknown') and x.due_at > now()) then
+                      and x.id <> r.id and x.status in ('pending', 'sending', 'unknown')) then
     if to_regprocedure('public.zella_recipient_timezone(uuid,uuid)') is not null then
       execute 'select public.zella_recipient_timezone($1, $2)' into v_tz using a.customer_id, a.business_id;
     end if;
@@ -236,7 +239,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '8597a9cce5d56a9a95be674c150d7fd6' then
+  if md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure)) <> '10ce967205456b4827e7b098dd311e84' then
     raise exception 'PATCH_FAILED: zella_reminder_reconcile is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_reminder_reconcile(uuid,boolean,text)'::regprocedure));
   end if;
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then

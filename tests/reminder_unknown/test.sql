@@ -328,6 +328,38 @@ do $$ begin
   end if;
   raise notice 'PASS the catch-up reads only the templates this business could be sent with (TEN-8)';
 end $$;
+-- D7 and D8 (CodeAnt P2 on #677): another reminder of the same kind still in flight blocks the catch-up, whatever its due
+-- time. The replan cancels only pending reminders, so one being sent ('sending', due an hour ago) stays, and one whose
+-- answer is also unknown may already have reached the customer: either way the customer may get that text, so the
+-- reconciled one is never sent as well
+insert into public.message_templates (business_id, industry_id, key, channel, locale, body)
+  values (null, null, 'appointment_reminder', 'sms', 'en-US', 'Hi {{first_name}}, a reminder of your {{appointment}} at {{business}} on {{date}} at {{time}}.{{reschedule_line}} Reply STOP to opt out.');
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000a', 'Test Unknown J'), ('d6770000-0000-0000-0000-00000000000b', 'Test Unknown K');
+insert into public.appointments (id, business_id, title, status, start_time, end_time, timezone) values
+  ('d6770000-0000-0000-0000-0000000000d7', 'd6770000-0000-0000-0000-00000000000a', 'D7', 'confirmed', now() + interval '23 hours', now() + interval '24 hours', (select day_tz from zt_tz)),
+  ('d6770000-0000-0000-0000-0000000000d8', 'd6770000-0000-0000-0000-00000000000b', 'D8', 'confirmed', now() + interval '23 hours', now() + interval '24 hours', (select day_tz from zt_tz));
+delete from public.appointment_reminders where appointment_id in ('d6770000-0000-0000-0000-0000000000d7', 'd6770000-0000-0000-0000-0000000000d8');
+insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status) values
+  ('d6770000-0000-0000-0000-0000000001d7', 'd6770000-0000-0000-0000-00000000000a', 'd6770000-0000-0000-0000-0000000000d7', 'reminder', 'sms', 24, now() - interval '2 hours', 'unknown'),
+  ('d6770000-0000-0000-0000-0000000002d7', 'd6770000-0000-0000-0000-00000000000a', 'd6770000-0000-0000-0000-0000000000d7', 'reminder', 'sms', 23.5, now() - interval '1 hour', 'sending'),
+  ('d6770000-0000-0000-0000-0000000001d8', 'd6770000-0000-0000-0000-00000000000b', 'd6770000-0000-0000-0000-0000000000d8', 'reminder', 'sms', 24, now() - interval '2 hours', 'unknown'),
+  ('d6770000-0000-0000-0000-0000000002d8', 'd6770000-0000-0000-0000-00000000000b', 'd6770000-0000-0000-0000-0000000000d8', 'reminder', 'sms', 23.5, now() - interval '1 hour', 'unknown');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d7', false, null);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001d8', false, null);
+reset role;
+do $$ begin
+  if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d7') <> 'cancelled'
+     or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000002d7') <> 'sending' then
+    raise exception 'FAIL D7 a reminder still being sent did not block the catch-up: both texts could go out';
+  end if;
+  if (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001d8') <> 'cancelled'
+     or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000002d8') <> 'unknown' then
+    raise exception 'FAIL D8 another unknown reminder did not block the catch-up';
+  end if;
+  raise notice 'PASS another reminder of the same kind in flight (sending or unknown, whatever its due time) blocks the catch-up';
+end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
