@@ -790,5 +790,41 @@ select pg_temp.check((select status = 'kept_separate' from public.duplicate_revi
                      and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w25')::text
                                    and new_data -> 'skipped' @> '[{"channel": "sms", "reason": "blocked_detail"}]'),
                      'a STOP on the typed number with a future-dated opt-in after it: the form records no opt-in');
+-- a live callback on the same number and reason that is not this customer's (here a caller nobody linked; CodeAnt P2
+-- on #726): the merge's callback never takes it over. It stays exactly as it was, and staff are asked to call instead
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000001a1', '0f100000-0000-0000-0000-0000000000a3', 'Col', 'Lide', '+15555550727');
+insert into public.callbacks (id, business_id, customer_id, reason, priority, status, contact_number, summary, due_at, auto_call) values
+  ('0f100000-0000-0000-0000-0000000001b1', '0f100000-0000-0000-0000-0000000000a3', null, 'requested', 'normal', 'scheduled', '+15555550727', 'Someone else asked', now() + interval '1 hour', false);
+create temp table cb_snap as select md5(c::text) h from public.callbacks c where id = '0f100000-0000-0000-0000-0000000001b1';
+insert into got values ('o9', pg_temp.webo('o9', 'Col Lide', '+15555550727'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o9';
+insert into got values ('o9r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o9'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'o9r') = 'ok'
+                     and (select h from cb_snap) = (select md5(c::text) from public.callbacks c where id = '0f100000-0000-0000-0000-0000000001b1')
+                     and case when to_regclass('public.callbacks_one_live_customer_idx') is null
+                         -- production's key (business, number, reason): the callback would have been someone else's, so
+                         -- none is made and staff are asked to call
+                         then not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000001a1')
+                              and pg_temp.a3call('0f100000-0000-0000-0000-0000000001a1')
+                         -- with #725's key (customer included) the customer gets a callback of its own and nothing collides
+                         else (select count(*) = 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000001a1')
+                              and not exists (select 1 from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000001a1' and kind = 'follow_up') end,
+                     'a live callback on the number that is not this customer''s stays exactly as it was; staff are asked to call (or, with #725, the customer gets its own)');
+-- two candidates on one number, the lead merged into one (CodeAnt P2 on #726): the other review closes with it, so the
+-- consent and the call follow at once, once, with or without #678
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000001a2', '0f100000-0000-0000-0000-0000000000a1', 'Sib', 'One', '+15555550801'),
+  ('0f100000-0000-0000-0000-0000000001a3', '0f100000-0000-0000-0000-0000000000a1', 'Sib', 'Two', '+15555550801');
+insert into got values ('w26', pg_temp.web('w26', 'Sib One', '+15555550801', null, true, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w26';
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w26')::text and customer_id = '0f100000-0000-0000-0000-0000000001a2'), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.check(not exists (select 1 from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w26')::text and status = 'open')
+                     and (select count(*) = 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000001a2' and source = 'web_form' and status = 'opted_in')
+                     and pg_temp.calltasks('0f100000-0000-0000-0000-0000000001a2') = 1
+                     and not exists (select 1 from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000001a3')
+                     and exists (select 1 from public.audit_logs where action = 'review.closed_by_merge' and business_id = '0f100000-0000-0000-0000-0000000000a1'
+                                   and new_data ->> 'lead' = pg_temp.lead_of('w26')::text),
+                     'merged into one of two candidates: the other review closes (audited), and the consent and call follow once');
 select 'ALL PASSED';
 rollback;

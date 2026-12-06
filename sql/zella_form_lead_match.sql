@@ -157,7 +157,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd03eac15af4a8be5908362884f9322eb')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '8086c813afdc9d15577ed42df5ab2c32')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -292,7 +292,7 @@ create or replace function public.zella_form_consent_confirm_trg() returns trigg
 language plpgsql security definer set search_path = '' as $f$
 declare
   v_lead uuid; v_by uuid; l public.customers; t public.customers; ch jsonb; v_phone text; v_email text; v_latest text;
-  v_done jsonb := '[]'::jsonb; v_skipped jsonb := '[]'::jsonb; v_why text; v_consent boolean; v_hold jsonb; v_cb uuid; v_cb_why text; v_final text; v_form text;
+  v_done jsonb := '[]'::jsonb; v_skipped jsonb := '[]'::jsonb; v_why text; v_consent boolean; v_hold jsonb; v_cb uuid; v_cb_why text; v_final text; v_form text; v_closed jsonb;
 begin
   if old.status <> 'open' or new.status = 'open' or not (new.incoming ? 'duplicate_customer_id') then return null; end if;
   -- only a form lead's review (the lead this file made, in this business)
@@ -316,6 +316,23 @@ begin
     else
       raise exception 'NOT_ALLOWED';
     end if;
+  end if;
+  -- merged: the lead's other open reviews can't be merged any more, so they close with this one, audited (CodeAnt P2 on
+  -- #726; #678 does the same in zella_resolve_duplicate, so it works in either order). Each closes through this trigger
+  -- first, which may apply the consent and the call then; the lead is read again after, so they follow once
+  if new.status = 'merged' then
+    with closed as (
+      update public.duplicate_reviews r set status = 'dismissed', resolved_by = coalesce(new.resolved_by, auth.uid()), resolved_at = now()
+       where r.business_id = new.business_id and r.id <> new.id and r.status = 'open'
+         and r.incoming ->> 'duplicate_customer_id' = new.incoming ->> 'duplicate_customer_id'
+      returning r.id)
+    select coalesce(jsonb_agg(closed.id), '[]'::jsonb) into v_closed from closed;
+    if jsonb_array_length(v_closed) > 0 then
+      insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+      values (new.business_id, coalesce(new.resolved_by, auth.uid()), 'review.closed_by_merge', 'duplicate_review', new.id,
+              jsonb_build_object('lead', v_lead, 'closed', v_closed));
+    end if;
+    select * into l from public.customers where id = v_lead and business_id = new.business_id for update;
   end if;
   -- the review's task closes when it is merged, kept separate or dismissed (with or without #678's resolver change),
   -- once no other review of the lead is open (a number several customers share); within this business; idempotent
@@ -430,13 +447,21 @@ begin
       begin
         v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',
                                              null, t.id, null, null, 'system', v_hold ->> 'automation');
+        -- the callback it returned must be this customer's: zella_create_callback keeps one live callback per number and
+        -- reason, so on a shared number it can return someone else's, or an unlinked one, updated. That one is never
+        -- taken over (CodeAnt P2 on #726): raising here undoes this block's changes, so it stays exactly as it was, and
+        -- staff call instead. With #725 applied the key includes the customer, so this only guards
+        if not exists (select 1 from public.callbacks c where c.id = v_cb and c.business_id = new.business_id and c.customer_id = t.id) then
+          raise exception 'CALLBACK_NOT_THIS_CUSTOMER';
+        end if;
       exception
         -- a rule said no (zella_create_callback's own refusals; the code is kept, OBS-1): one about not contacting this
         -- person is final (NN-8: no task, as above); any other leaves the call to staff, below
         when check_violation or raise_exception then
+          v_cb := null;
           if sqlerrm in ('DO_NOT_CONTACT', 'DO_NOT_CALL', 'OPTED_OUT', 'CONTACT_BLOCKED') then
             v_cb_why := 'do_not_contact';
-          elsif sqlstate = '23514' or sqlerrm in ('NO_CONTACT', 'BUSINESS_NOT_FOUND') then
+          elsif sqlstate = '23514' or sqlerrm in ('NO_CONTACT', 'BUSINESS_NOT_FOUND', 'CALLBACK_NOT_THIS_CUSTOMER') then
             v_cb_why := 'refused:' || sqlstate;
           else
             v_cb_why := 'error:' || sqlstate;
@@ -444,6 +469,7 @@ begin
         -- anything else is a fault, not a rule: the staff's decision stands (the review stays resolved), no callback;
         -- staff are asked to call and the platform is alerted, below
         when others then
+          v_cb := null;
           v_cb_why := 'error:' || sqlstate;
       end;
     end if;
