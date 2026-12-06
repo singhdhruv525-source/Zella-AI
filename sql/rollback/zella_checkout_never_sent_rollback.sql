@@ -14,8 +14,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "c03768f8028392a278c6f0f3d0c2aa1a",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "219ccca7f668b1babc803b8bb3c9b531"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then

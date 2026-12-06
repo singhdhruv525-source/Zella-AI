@@ -5,14 +5,17 @@
 -- Stripe, yet the row stays "preparing" and counts as a checkout in flight (one per business,
 -- billing_checkouts_one_open_uidx; the plan step's CHECKOUT_IN_PROGRESS hold in sql/zella_plan_step_guard.sql).
 --   1. zella_billing_checkout_release(checkout, reason): server only. Under the business row lock (the lock a checkout
---      start takes), a "preparing" checkout with no Stripe session (no stripe_session_id, and no checkout_session or
---      checkout_expire command that was tried: sending, sent, held, an attempt or a first send) becomes "failed"; its
---      own session commands still queued are cancelled; a billing.checkout_released audit row keeps the reason
---      (consent_mismatch, interrupted or stale). Setup commands (customer, product, prices), sent or queued, are kept
---      as they are: they bill no one, their keys are the business's, and the next checkout reuses those rows. Its
---      commands are locked first, so a worker's claim and a release never cross. Answers released, kept or not_found.
+--      start takes), then its commands' locks, then the checkout's (the order an outbox result and its after-send step
+--      use, so the two never deadlock), a "preparing" checkout with no Stripe session (no stripe_session_id, and no
+--      checkout_session or checkout_expire command that was tried: sending, sent, held, an attempt or a first send) and
+--      no setup command still in flight (tried and not finished: sending, or waiting to retry) becomes "failed". Every
+--      command of it that was never sent is cancelled with its key retired (Stripe never saw it), so the business's next
+--      checkout queues its own setup commands under the same keys and is continued by them; sent setup commands stay as
+--      they are (they bill no one; the next checkout uses what Stripe made). A billing.checkout_released audit row keeps
+--      the reason (consent_mismatch, interrupted or stale). Answers released, kept or not_found.
 --   2. zella_billing_checkout_sweep_preparing(limit): server only. Releases (reason stale) "preparing" checkouts
---      untouched for over an hour, oldest first, at most the batch (1 to 200, default 50). The billing worker runs it
+--      untouched for over an hour that the release would free, oldest first, at most the batch (1 to 200, default 50);
+--      older ones that keep their hold never fill the batch. The billing worker runs it
 --      each time (web/supabase/functions/_shared/billingWorker.ts), so the database-scheduled worker job does it (ARC-5).
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
 -- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
@@ -34,8 +37,8 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "c03768f8028392a278c6f0f3d0c2aa1a",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "219ccca7f668b1babc803b8bb3c9b531"}';
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null then
     raise exception 'VERSION_MISMATCH: billing_checkouts and billing_outbox are needed (sql/zella_stripe_checkout.sql)';
@@ -54,23 +57,27 @@ begin
   if p_checkout_id is null or p_reason is null or p_reason not in ('consent_mismatch', 'interrupted', 'stale') then raise exception 'INVALID_INPUT'; end if;
   select business_id into v_biz from public.billing_checkouts where id = p_checkout_id;
   if v_biz is null then return 'not_found'; end if;
-  -- the business row lock a checkout start takes, then the checkout itself
+  -- lock order: the business row (a checkout start takes it), then the checkout's commands, then the checkout. An
+  -- outbox result locks its command first and its after-send step the checkout next, so both go the same way and never
+  -- deadlock (CodeAnt on #604). A worker's claim (FOR UPDATE SKIP LOCKED) either finished first, and is seen below, or
+  -- skips the commands until this commits; never a command sent after the check.
   perform 1 from public.businesses where id = v_biz for update;
+  perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = p_checkout_id order by id for update;
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
-  -- its commands locked too: a worker's claim (FOR UPDATE SKIP LOCKED) either finished first, and is seen below, or
-  -- skips them until this commits; never a session sent after the check (CodeAnt on #604)
-  perform 1 from public.billing_outbox where local_kind = 'checkout' and local_id = c.id for update;
-  -- a session command that was tried may have made a session at Stripe: the hold stays (fails closed)
+  -- a session command that was tried may have made a session at Stripe, and a setup command tried and not finished
+  -- (sending, or waiting to retry) may still be answered and continue this checkout: the hold stays (fails closed)
   if exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = c.id
-               and o.kind in ('checkout_session', 'checkout_expire')
-               and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)) then
+               and ((o.kind in ('checkout_session', 'checkout_expire')
+                     and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null))
+                 or (o.status in ('sending', 'pending', 'retry_wait') and (o.status = 'sending' or o.attempts > 0 or o.first_sent_at is not null)))) then
     return 'kept';
   end if;
-  -- only this checkout's own session commands are cancelled; the business's setup commands (customer, product, prices)
-  -- keep their keys and stay sendable, since the next checkout gets those very rows back (zella_billing_outbox_add)
-  update public.billing_outbox set status = 'cancelled', updated_at = now()
-   where local_kind = 'checkout' and local_id = c.id and kind in ('checkout_session', 'checkout_expire') and status in ('pending', 'retry_wait');
+  -- every command of this checkout that was never sent is cancelled. Its key is retired (Stripe never saw it), so the
+  -- business's next checkout queues its own setup command under the same key (customer:<business>, ...) and is
+  -- continued by it; left pending under this checkout, the next one got this row back and never moved (CodeAnt on #604)
+  update public.billing_outbox set status = 'cancelled', idempotency_key = left(idempotency_key, 200) || ':released:' || c.id, updated_at = now()
+   where local_kind = 'checkout' and local_id = c.id and status in ('pending', 'retry_wait') and attempts = 0 and first_sent_at is null;
   update public.billing_checkouts set status = 'failed', updated_at = now() where id = c.id;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (c.business_id, null, 'billing.checkout_released', 'billing_checkout', c.id, jsonb_build_object('status', 'preparing'),
@@ -78,12 +85,18 @@ begin
   return 'released';
 end $$;
 
+-- only checkouts the release would free are picked, so old ones that keep their hold never fill the batch (CodeAnt on
+-- #604); the release checks again under its locks
 create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer
 language plpgsql security definer set search_path = public as $$
 declare r record; n integer := 0;
 begin
-  for r in select id from public.billing_checkouts where status = 'preparing' and updated_at < now() - interval '1 hour'
-            order by updated_at, id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
+  for r in select k.id from public.billing_checkouts k
+            where k.status = 'preparing' and k.stripe_session_id is null and k.updated_at < now() - interval '1 hour'
+              and not exists (select 1 from public.billing_outbox o where o.local_kind = 'checkout' and o.local_id = k.id
+                                and (o.status in ('sending', 'sent', 'held') or o.attempts > 0 or o.first_sent_at is not null)
+                                and (o.kind in ('checkout_session', 'checkout_expire') or o.status in ('sending', 'pending', 'retry_wait')))
+            order by k.updated_at, k.id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
     if public.zella_billing_checkout_release(r.id, 'stale') = 'released' then n := n + 1; end if;
   end loop;
   return n;
@@ -96,11 +109,11 @@ grant execute on function public.zella_billing_checkout_sweep_preparing(integer)
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "962382ac218a5a2b94d792092311dd77",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "c03cc139bf67df072c4dc0095eb0a4ee"}';
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text)": "c03768f8028392a278c6f0f3d0c2aa1a",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "219ccca7f668b1babc803b8bb3c9b531"}';
 begin
   for s in select jsonb_object_keys(made) loop
-    if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version', s; end if;
+    if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;
   end loop;
 end $$;
 commit;

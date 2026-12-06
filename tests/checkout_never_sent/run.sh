@@ -64,15 +64,39 @@ st() { q "select status from public.billing_checkouts where id = '$1'"; }
 rel() { q "select public.zella_billing_checkout_release('$1', '$2')"; }
 
 # a consent mismatch before anything was sent: released, its own queued session command cancelled, audited, plan free.
-# A queued setup command (the business's customer) is left pending: its key is the business's, and the next checkout
-# reuses that very row (zella_billing_outbox_add returns it); cancelled, it would leave the next checkout nothing to send
-# (CodeAnt on #604)
-C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0; cmd "$C1" checkout_session pending 0
+# A setup command it queued that was never sent (the business's customer, key customer:<business>) is cancelled too,
+# and its key retired, so the next checkout queues its own and is continued by it; left pending under the old
+# checkout, the next checkout got that row back, could not find it as its own next command, and its send continued the
+# failed checkout (CodeAnt P1 on #604)
+C1=$(mk one preparing '1 minute')
+q "update public.platform_settings set value = '\"https://app.example.com\"' where key = 'app_base_url'" > /dev/null
+q "insert into public.platform_settings (key, value) values ('app_base_url', '\"https://app.example.com\"') on conflict (key) do nothing" > /dev/null
+q "select public.zella_billing_checkout_continue('$C1', false)" > /dev/null; cmd "$C1" checkout_session pending 0
+BIZ1=$(q "select business_id from public.billing_checkouts where id = '$C1'")
 [ "$(rel "$C1" consent_mismatch)/$(st "$C1")" = "released/failed" ] \
-  && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C1'")" = "checkout_session:cancelled,customer:pending" ] \
-  && ok "a checkout refused before Stripe is released: failed, its own session command cancelled, the business's setup command kept for the next checkout" || bad "release: $(st "$C1") $(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C1'")"
-[ "$(q "select (public.zella_billing_outbox_add(b.business_id, 'customer', 'nsent:' || '$C1' || ':customer', 'POST', '/v1/customers', '{}'::jsonb, 'checkout', gen_random_uuid())).status from (select business_id from public.billing_checkouts where id = '$C1') b")" = pending ] \
-  && ok "the next checkout gets that setup command back still sendable (pending), never a cancelled one" || bad "setup command reuse"
+  && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C1'")" = "checkout_session:cancelled,customer:cancelled" ] \
+  && [ "$(q "select count(*) from public.billing_outbox where idempotency_key = 'customer:$BIZ1'")" = 0 ] \
+  && ok "a checkout refused before Stripe is released: failed, its never-sent commands cancelled and the setup command's key retired" \
+  || bad "release: $(st "$C1") $(q "select string_agg(kind || ':' || status || ':' || idempotency_key, ',' order by kind) from public.billing_outbox where local_id = '$C1'")"
+# the next checkout of the business: its own customer command, found as its next command, and its send continues it
+C1B=$(q "insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
+  select business_id, business_plan_id, 'pay', 'preparing', 29900, 0, 'nsent-key-one-b' from public.billing_checkouts where id = '$C1' returning id" | head -1)
+O1B=$(q "select public.zella_billing_checkout_continue('$C1B', false)")
+[ -n "$O1B" ] && [ "$(q "select public.zella_billing_checkout_next_command('$C1B')")" = "$O1B" ] \
+  && [ "$(q "select local_id || ':' || status || ':' || idempotency_key from public.billing_outbox where id = '$O1B'")" = "$C1B:pending:customer:$BIZ1" ] \
+  && ok "the next checkout queues its own customer command and finds it as its next command" || bad "next checkout: '$O1B' next $(q "select public.zella_billing_checkout_next_command('$C1B')")"
+q "update public.billing_outbox set status = 'sent', attempts = 1, first_sent_at = now(), stripe_id = 'cus_test_fake', response = '{\"livemode\": false}' where id = '$O1B'" > /dev/null
+q "select public.zella_stripe_after_customer(o) from public.billing_outbox o where o.id = '$O1B'" > /dev/null
+[ "$(q "select kind || ':' || local_id from public.billing_outbox where id = public.zella_billing_checkout_next_command('$C1B')")" = "product:$C1B" ] \
+  && ok "its customer command's send continues the new checkout (the product command is next)" || bad "after send: next is $(q "select kind || ':' || local_id from public.billing_outbox where id = public.zella_billing_checkout_next_command('$C1B')")"
+q "update public.billing_checkouts set status = 'failed' where id = '$C1B'" > /dev/null
+# a setup command that was tried and is not finished (sending, or waiting to retry) may still be answered: the
+# checkout keeps the hold, so the answer continues it; the sweep releases it once nothing is left in flight
+for s in "sending 1" "retry_wait 1" "pending 1"; do
+  C=$(mk "setup-${s%% *}" preparing '1 minute'); cmd "$C" customer $s
+  [ "$(rel "$C" consent_mismatch)/$(st "$C")" = "kept/preparing" ] || bad "a setup command in flight ($s) was released"
+done
+ok "a setup command tried and not finished keeps the hold, so its answer still continues the checkout"
 [ "$(q "select new_data ->> 'reason' || ',' || (old_data ->> 'status') || ',' || (new_data ->> 'status') from public.audit_logs where action = 'billing.checkout_released' and entity_id = '$C1'")" = "consent_mismatch,preparing,failed" ] \
   && ok "the release is audited with its reason (DB-13)" || bad "audit row"
 [ "$(q "select count(*) from public.billing_checkouts where business_id = (select business_id from public.billing_checkouts where id = '$C1') and status in ('preparing', 'open', 'expiring', 'completed')")" = 0 ] \
@@ -80,8 +104,8 @@ C1=$(mk one preparing '1 minute'); cmd "$C1" customer pending 0; cmd "$C1" check
 [ "$(rel "$C1" consent_mismatch)" = kept ] && ok "a second release changes nothing (kept)" || bad "second release"
 # a setup command already tried (a customer at Stripe) never bills anyone: the checkout is still released
 C2=$(mk two preparing '1 minute'); cmd "$C2" customer sent 1; cmd "$C2" product pending 0
-[ "$(rel "$C2" interrupted)/$(st "$C2")" = "released/failed" ] && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C2'")" = "customer:sent,product:pending" ] \
-  && ok "only setup commands reached Stripe (no session): released, the sent one kept as it was" || bad "setup sent: $(st "$C2")"
+[ "$(rel "$C2" interrupted)/$(st "$C2")" = "released/failed" ] && [ "$(q "select string_agg(kind || ':' || status, ',' order by kind) from public.billing_outbox where local_id = '$C2'")" = "customer:sent,product:cancelled" ] \
+  && ok "only setup commands reached Stripe (no session): released, the sent one kept as it was, the never-sent one cancelled" || bad "setup sent: $(st "$C2")"
 # anything that may have reached Stripe as a session keeps the hold
 for s in "sending 1" "sent 1" "held 1" "retry_wait 1" "pending 1"; do
   C=$(mk "s-${s%% *}" preparing '2 hours'); cmd "$C" checkout_session $s
@@ -114,6 +138,21 @@ N=$(q "select public.zella_billing_checkout_sweep_preparing(50)")
 for i in 1 2 3; do mk "batch-$i" preparing '5 hours' > /dev/null; done
 [ "$(q "select public.zella_billing_checkout_sweep_preparing(2)")" = 2 ] && [ "$(q "select public.zella_billing_checkout_sweep_preparing(0)")" = 1 ] \
   && ok "the sweep takes at most its batch (at least one), oldest first (SCL-2)" || bad "batch limit"
+
+# protected old checkouts never fill the batch: with only one released per run, the releasable one is still reached,
+# however many older ones keep their hold (CodeAnt on #604)
+for i in 1 2 3; do C=$(mk "prot-$i" preparing '9 hours'); cmd "$C" checkout_session sent 1; done
+FREE=$(mk free preparing '8 hours')
+[ "$(q "select public.zella_billing_checkout_sweep_preparing(1)")/$(st "$FREE")" = "1/failed" ] \
+  && ok "older checkouts that keep their hold never block the sweep from a releasable one" || bad "sweep fairness: $(st "$FREE")"
+# lock order: an outbox result locks its command, then its after-send step locks the checkout; a release at the same
+# moment takes the commands before the checkout, so the two never deadlock (CodeAnt on #604)
+CD=$(mk deadlock preparing '1 minute'); cmd "$CD" checkout_session pending 0
+DLF=$(mktemp)
+"${P[@]}" -c "begin; select 1 from public.billing_outbox where local_id = '$CD' for update; select pg_sleep(2);
+  select 1 from public.billing_checkouts where id = '$CD' for update; commit;" > "$DLF" 2>&1 &
+sleep 0.7; RD=$(rel "$CD" interrupted 2>&1); wait; DL=$(cat "$DLF"); rm -f "$DLF"
+[[ "$RD$DL" != *deadlock* ]] && [[ "$RD" == released || "$RD" == kept ]] && ok "a release at the same moment as a result's after-send step never deadlocks" || bad "lock order: $RD | $DL"
 
 # ---- the rollback keeps every checkout as it is (released ones stay failed: a record, DB-4)
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ "$(st "$C1")/$(st "$NEWC")" = "failed/preparing" ] \

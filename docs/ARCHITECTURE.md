@@ -3692,7 +3692,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 
 | ID | Decision | Applied in |
 |---|---|---|
-| D-121 | **A checkout that never reached Stripe no longer holds the plan.** billing-api reserves a checkout as "preparing" before it checks the owner's agreement; when it refuses then (a consent mismatch) or the request stops, the reservation is released (failed), and a sweep releases "preparing" checkouts older than an hour that sent nothing to Stripe. Anything that may have reached Stripe (a session command tried, a session id) keeps the hold (option B; its own billing pull request, not the plan step's) | `sql/zella_checkout_never_sent.sql`, billing-api, the billing worker |
+| D-121 | **A checkout that never reached Stripe no longer holds the plan.** billing-api reserves a checkout as "preparing" before it checks the owner's agreement; when it refuses then (a consent mismatch) or the request stops, the reservation is released (failed), and a sweep releases "preparing" checkouts older than an hour that sent nothing to Stripe. Anything that may have reached Stripe (a session command tried, a session id, a setup command still in flight) keeps the hold (option B; its own billing pull request, not the plan step's) | `sql/zella_checkout_never_sent.sql`, billing-api, the billing worker |
 
 ### 23.3 Rulebook alignment
 
