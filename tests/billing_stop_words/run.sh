@@ -30,7 +30,7 @@ stripe_setup() { # business n
      values ('$1', 'active', 'monthly', 'stripe', 'sub_$2', now() - interval '10 days', now() + interval '20 days', '{\"stripe_item\":\"si_$2\",\"stripe_price\":\"price_$2\"}');
      select public.zella_billing_open_period('$1', now())" > /dev/null
 }
-stripe_setup "$BA" A; stripe_setup "$BB" B; stripe_setup "$BZ" Z
+for b in "$BA:A" "$BB:B" "$BZ:Z"; do stripe_setup "${b%%:*}" "${b#*:}" || { bad "stripe setup ${b#*:}"; loc_done; exit 1; }; done
 evt() { # event id, type, object json
   local oid otype id
   oid=$(echo "$3" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])"); otype=$(echo "$3" | python3 -c "import json,sys; print(json.load(sys.stdin)['object'])")
@@ -55,7 +55,6 @@ if os.environ.get("PDF"): o["invoice_pdf"] = os.environ["PDF"]
 print(json.dumps(o))
 PY
 }
-stripe_setup "$BA" A; stripe_setup "$BB" B; stripe_setup "$BZ" Z
 q "update public.subscriptions set metadata = metadata || '{\"collection_method\":\"send_invoice\"}' where business_id = '$BB'" > /dev/null
 F=$REPO/sql/zella_billing_stop_words.sql; RB=$REPO/sql/rollback/zella_billing_stop_words_rollback.sql
 NEXT=$(( $(date +%s) + 3 * 86400 ))
