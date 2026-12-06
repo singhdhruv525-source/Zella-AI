@@ -47,7 +47,7 @@
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Deploy: this file, then owner-provision-business and staff-invite, then the web build. Verify:
 -- tests/admin_staff_invite/run.sh.
--- Rollback: sql/rollback/zella_admin_staff_invite_rollback.sql (drops both functions and the index; keeps every
+-- Rollback: sql/rollback/zella_admin_staff_invite_rollback.sql (drops its functions and the index; keeps every
 -- invitation and audit row). Needs the owner's approval before production (NN-4).
 begin;
 do $$ begin   -- read committed only: a statement after the lock below sees what the session before it committed
@@ -59,10 +59,11 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text; n integer;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "aee368d1cb2490e4c0f07df5448f4cf7",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "6cbd53fd5d77d21b982266147d787fd3",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
-    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "4a6323448474240c579847dab8950e14"
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "30f46106b6dcc02ceba142bb7c451863",
+    "public.zella_admin_staff_invite_hold_subscription(uuid)": "89382d031c85c4d7e963e81669b30014"
   }';
 begin
   -- D-150 is a hard gate, not only a written hold: nothing here applies until the failed payment stop check exists
@@ -202,6 +203,29 @@ insert into public.payment_stop_tables (table_name, guarded, why)
 values ('staff_invitation_admin_reasons', false, 'Zella Voice platform data')
 on conflict (table_name) do nothing;
 
+-- the failed payment stop's subscription row, held shared to commit before an admin invitation path's last payment
+-- stop read (CodeAnt on #705): a payment provider's update that would stop the business waits for this transaction,
+-- or this one sees it once it has committed. Taken after the business row and never by waiting on it: the daily
+-- zella_apply_payment_policy holds the subscription and then waits for the business row, and a provider update's own
+-- triggers write alert rows that hold the business row too, so a blocking wait here could close a cycle. It asks again
+-- every 50 ms for about two seconds, holding nothing it waits on, then refuses PAYMENT_STOP_UNKNOWN (fails closed; the
+-- caller's whole call is undone and can be tried again). A business with no subscription row needs nothing more: a new
+-- one waits for the business row the caller holds. Server only, for the admin invitation functions alone.
+-- The time based stops (the renewal date passed unpaid, #691) are read from now(), fixed for the whole transaction, so
+-- they need no lock.
+create or replace function public.zella_admin_staff_invite_hold_subscription(p_business uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  for n in 1 .. 40 loop
+    perform 1 from public.subscriptions s where s.business_id = p_business for share skip locked;
+    if found or not exists (select 1 from public.subscriptions s where s.business_id = p_business) then return; end if;
+    perform pg_sleep(0.05);
+  end loop;
+  raise exception 'PAYMENT_STOP_UNKNOWN';
+end $$;
+revoke all on function public.zella_admin_staff_invite_hold_subscription(uuid) from public, anon, authenticated, service_role;
+
 create or replace function public.zella_admin_staff_invite(p_actor uuid, p_business uuid, p_email text, p_name text, p_role text, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_reason text := btrim(coalesce(p_reason, '')); v_email text := lower(btrim(coalesce(p_email, ''))); b record; i public.business_invitations;
@@ -263,9 +287,11 @@ begin
   end if;
   -- D-150 once more under the lock: a stop that began while this waited is honored, and nothing is saved or counted
   -- (the whole call is undone). Read only here; the first check recorded it (CodeAnt on #705)
+  -- the subscription row too, shared, after the business row and without ever waiting on it (CodeAnt on #705)
+  perform public.zella_admin_staff_invite_hold_subscription(p_business);
   -- the payment stop switch's own lock, shared, as #676's write guard and the invitation email gate take it, held to
   -- commit: a switch change waits for this check, and this read sees one that committed first (CodeAnt P1 on #705).
-  -- Last in the lock order: the invitation, the emails switch, the counters, the business row, then this
+  -- Last in the lock order: the invitation, the emails switch, the counters, the business row, the subscription, then this
   perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
   v_stop := public.zella_payment_stop(p_business);
   if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
@@ -367,16 +393,21 @@ begin
     for l in select * from jsonb_array_elements(coalesce(p_send_limits, '[]'::jsonb)) loop
       if not public.zella_rate_limit(l ->> 0, (l ->> 1)::integer, (l ->> 2)::integer) then raise exception 'TOO_MANY_EMAILS'; end if;
     end loop;
+    -- the business row, then the subscription row shared (the lock order of the admin invite and Send again: a new
+    -- subscription waits for the business row; CodeAnt on #705); a cancellation meanwhile is honored
+    perform 1 from public.businesses b where b.id = i.business_id for update of b;
+    if exists (select 1 from public.businesses b where b.id = i.business_id and b.cancelled_at is not null) then raise exception 'BUSINESS_CLOSED'; end if;
+    perform public.zella_admin_staff_invite_hold_subscription(i.business_id);
     -- the payment stop switch's own lock, shared, as #676's write guard and the invitation email gate take it, held to
     -- commit: a switch change waits for this check, and this read sees one that committed first (CodeAnt P1 on #705).
-    -- Last in the lock order: the invitation, the emails switch, the counters (this step holds no business row), then this
+    -- Last in the lock order: the invitation, the emails switch, the counters, the business row, the subscription, then this
     perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
     v_stop := public.zella_payment_stop(i.business_id);
     if v_stop is null or jsonb_typeof(v_stop -> 'enforced') is distinct from 'boolean' then raise exception 'PAYMENT_STOP_UNKNOWN'; end if;
     if (v_stop ->> 'enforced')::boolean then raise exception 'PAUSED_FOR_PAYMENT'; end if;
   exception when raise_exception then
     -- the block is undone, so no limit stays counted
-    if sqlerrm in ('TOO_MANY_EMAILS', 'PAYMENT_STOP_UNKNOWN', 'PAUSED_FOR_PAYMENT') then return sqlerrm; end if;
+    if sqlerrm in ('TOO_MANY_EMAILS', 'PAYMENT_STOP_UNKNOWN', 'PAUSED_FOR_PAYMENT', 'BUSINESS_CLOSED') then return sqlerrm; end if;
     raise;
   end;
   return 'ok';
@@ -413,11 +444,12 @@ create unique index if not exists business_invitations_one_open_staff on public.
   where status in ('pending', 'sent') and role <> 'owner';
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> 'aee368d1cb2490e4c0f07df5448f4cf7'
+  if md5(pg_get_functiondef('public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)'::regprocedure)) <> '6cbd53fd5d77d21b982266147d787fd3'
      or md5(pg_get_functiondef('public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)'::regprocedure)) <> '0d0b2b5af3646226d4370cca57a8878f'
      or md5(pg_get_functiondef('public.zella_team_capacity_trg()'::regprocedure)) <> 'a282dbdebfd1fdbc1132f8c909d3e609'
      or md5(pg_get_functiondef('public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)'::regprocedure)) <> 'da7e5d40f11c8ef2a3769a3230162dbc'
-     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> '4a6323448474240c579847dab8950e14' then
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)'::regprocedure)) <> '30f46106b6dcc02ceba142bb7c451863'
+     or md5(pg_get_functiondef('public.zella_admin_staff_invite_hold_subscription(uuid)'::regprocedure)) <> '89382d031c85c4d7e963e81669b30014' then
     raise exception 'VERSION_MISMATCH: a function after the change is not this file''s version';
   end if;
 end $$;

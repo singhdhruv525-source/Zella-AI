@@ -290,6 +290,8 @@ stop_race() {   # business, then the call to make while it is held
 stop_race "$A" 'invite "${U}3" "$A" race.stop@staffinvite.test staff'
 [ "$RACE/$(q "select count(*) from public.business_invitations where lower(email) = 'race.stop@staffinvite.test'")" = "PAUSED_FOR_PAYMENT/0" ] \
   && ok "the payment stop switched on while an admin invitation is checked: it waits, then nothing is saved" || bad "invite stop race: $RACE"
+. "$REPO/tests/admin_staff_invite/sub_race.sh"
+sub_races "$A" "admin invite" 'invite "${U}3" "$A" race.sub@staffinvite.test staff' "q \"select count(*) from public.business_invitations where lower(email) = 'race.sub@staffinvite.test'\""
 
 # the admin first send's server step (CodeAnt on #705): its email limits counted all or nothing, with the switch and the
 # payment stop read again inside it, under the business app's lock order (the invitation, the switch, the counters)
@@ -300,6 +302,7 @@ hits() { q "select coalesce(sum(hits), 0) from public.rate_limits where key = '$
 [ "$(sstep "${U}3" "$STI" '[["zt:a:60", 5, 60], ["zt:b:60", 5, 60]]')/$(hits zt:a:60)/$(hits zt:b:60)" = "ok/1/1" ] && ok "send step: ok, every email limit counted" || bad "send step ok: $(sstep "${U}3" "$STI" '[]')"
 stop_race "$A" 'sstep "${U}3" "$STI" "[[\"zt:r:60\", 5, 60]]"'
 [ "$RACE/$(hits zt:r:60)" = "PAUSED_FOR_PAYMENT/0" ] && ok "send step: the payment stop switched on meanwhile waits and is refused, nothing counted" || bad "send step stop race: $RACE"
+sub_races "$A" "send step" 'sstep "${U}3" "$STI" "[[\"zt:s:60\", 50, 60]]"' "hits zt:s:60"
 q "select public.zella_rate_limit('zt:d:60', 1, 60)" > /dev/null
 [ "$(sstep "${U}3" "$STI" '[["zt:c:60", 5, 60], ["zt:d:60", 1, 60]]')/$(hits zt:c:60)" = "TOO_MANY_EMAILS/0" ] \
   && ok "send step: a later limit reached refuses and the earlier one isn't counted either (all or nothing)" || bad "send step atomic: $(hits zt:c:60)"

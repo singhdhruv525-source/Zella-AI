@@ -17,12 +17,17 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare s text;
   owned constant jsonb := '{
-    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "aee368d1cb2490e4c0f07df5448f4cf7",
+    "public.zella_admin_staff_invite(uuid,uuid,text,text,text,text)": "6cbd53fd5d77d21b982266147d787fd3",
     "public.zella_admin_staff_invite_finalize(uuid,uuid,uuid,boolean)": "0d0b2b5af3646226d4370cca57a8878f",
     "public.zella_admin_staff_invitation_reasons(uuid,uuid,uuid)": "da7e5d40f11c8ef2a3769a3230162dbc",
-    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "4a6323448474240c579847dab8950e14"
+    "public.zella_admin_staff_invite_send_step(uuid,uuid,jsonb)": "30f46106b6dcc02ceba142bb7c451863",
+    "public.zella_admin_staff_invite_hold_subscription(uuid)": "89382d031c85c4d7e963e81669b30014"
   }';
 begin
+  -- sql/zella_admin_staff_invite_manage.sql's Send again uses this file's functions: roll it back first
+  if to_regprocedure('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text,jsonb)') is not null then
+    raise exception 'ROLLBACK_IN_USE: roll back sql/zella_admin_staff_invite_manage.sql first (zella_admin_staff_invite_resend uses this file''s functions)';
+  end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then
       raise exception 'ROLLBACK_DRIFT: % is not the version sql/zella_admin_staff_invite.sql installed', s;
@@ -43,6 +48,7 @@ drop function if exists public.zella_admin_staff_invite(uuid, uuid, text, text, 
 drop function if exists public.zella_admin_staff_invite_finalize(uuid, uuid, uuid, boolean);
 drop function if exists public.zella_admin_staff_invitation_reasons(uuid, uuid, uuid);
 drop function if exists public.zella_admin_staff_invite_send_step(uuid, uuid, jsonb);
+drop function if exists public.zella_admin_staff_invite_hold_subscription(uuid);
 -- the reasons table only while it is empty: a reason already given is never lost (DB-4); a later run drops it once
 -- a person has kept them elsewhere and emptied it
 do $$ begin

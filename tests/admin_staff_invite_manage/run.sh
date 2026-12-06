@@ -35,6 +35,11 @@ st() { q "select status from public.business_invitations where id = '$1'"; }
 "${P[@]}" -f "$REPO/tests/admin_staff_invite/payment_stop_stub.sql" > /dev/null || { bad "payment stop stand-in"; finish; exit 1; }
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_admin_staff_invite.sql first" || bad "dependency"
 "${P[@]}" -f "$REPO/sql/zella_admin_staff_invite.sql" > /dev/null 2>&1 || { bad "invite file"; finish; exit 1; }
+# Send again holds the subscription through the invite file's helper (CodeAnt on #705): needed, and it keeps that
+# file's rollback from running while Send again is here
+q "alter function public.zella_admin_staff_invite_hold_subscription(uuid) rename to zr_hold_hidden" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs the invite file's subscription hold first" || bad "hold dependency"
+q "alter function public.zr_hold_hidden(uuid) rename to zella_admin_staff_invite_hold_subscription" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *"VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first"* ]] && [ "$(fns)" = 0 ] && ok "needs sql/zella_invite_email_gate.sql first (the switch Send again checks, D-187)" || bad "gate dependency"
 "${P[@]}" -f "$REPO/sql/zella_invite_email_gate.sql" > /dev/null 2>&1 || { bad "gate file"; finish; exit 1; }
 emails() { q "update public.platform_settings set value = '$1'::jsonb where key = 'auth_invite_emails_live'" > /dev/null; }
@@ -183,6 +188,8 @@ stop_race() {   # business, then the call to make while it is held
 SRI=$(mk "$A" race.stop@staffmanage.test expired staff)
 stop_race "$A" "srv \"select public.zella_admin_staff_invite_resend('${U}3', '$A', '$SRI', '$REASON')\""
 [ "$RACE/$(st "$SRI")" = "PAUSED_FOR_PAYMENT/expired" ] && ok "Send again with the payment stop switched on meanwhile waits and reopens nothing" || bad "resend stop race: $RACE / $(st "$SRI")"
+. "$REPO/tests/admin_staff_invite/sub_race.sh"
+sub_races "$A" "Send again" "srv \"select public.zella_admin_staff_invite_resend('${U}3', '$A', '$SRI', '$REASON')\"" "st $SRI"
 
 LOI=$(mk "$A" lockorder@staffmanage.test failed staff)
 BIZ=$A; WHAT="Send again"; CALL="select public.zella_admin_staff_invite_resend('${U}3', '$A', '$LOI', '$REASON')"
@@ -304,6 +311,9 @@ q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/nul
 q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 
 ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")
+[[ "$("${P[@]}" -f "$REPO/sql/rollback/zella_admin_staff_invite_rollback.sql" 2>&1)" == *ROLLBACK_IN_USE* ]] && [ "$(fns)" = 2 ] \
+  && [ "$(q "select count(*) from pg_proc where proname = 'zella_admin_staff_invite_hold_subscription'")" = 1 ] \
+  && ok "the invite file's rollback waits until Send again is rolled back, changing nothing" || bad "invite rollback while manage applied"
 # the rollback removes a 4 argument draft too
 q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes both functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
