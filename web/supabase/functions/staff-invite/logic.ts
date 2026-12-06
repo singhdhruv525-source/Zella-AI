@@ -44,6 +44,8 @@ export interface Deps {
   resendStep(invitationId: string, actorId: string, limits: readonly (readonly [string, number, number])[]): Promise<string>;
   // #169 rebuild R8 (D-199, D-187 on the admin path): the admin page's Send again step, zella_admin_staff_invite_resend,
   // run right before the email; "ok", or the database's refusal code
+  // #169 rebuild R8: the invitation emails switch read as it is now, recording nothing (the admin Send again's last check)
+  emailsLive(): Promise<boolean>;
   adminResendStep(invitationId: string, actorId: string, businessId: string, reason: string,
                   limits: readonly (readonly [string, number, number])[]): Promise<string>;
   now(): Date;
@@ -161,8 +163,10 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   // NN-3, ARC-8: no invitation email while the live switch is off. Asked before the send limits (CodeAnt on #704,
   // D-187): while off, or unreadable, a press counts nothing against them. The invitation stays saved as it is (never
   // marked sent), so Send again works once the switch is on. A switch that can't be read sends nothing (fails closed).
-  let gate: { live?: unknown } | null = null;
-  try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; }
+  // the admin Send again leaves this to its server step, which reads the switch under its lock and records nothing
+  // while it is off (D-187; CodeAnt on #705)
+  let gate: { live?: unknown } | null = platform && resend ? { live: true } : null;
+  if (!(platform && resend)) { try { gate = await deps.emailGate(invitation.id, callerId); } catch { gate = null; } }
   if (!gate || typeof gate.live !== "boolean") {
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }
@@ -226,8 +230,11 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   // turned off since the first check is honored: nothing is emailed and the invitation stays as it is. A switch turned
   // off after this point can't recall an email Auth already has (as for texts, rulebook Part 12). Send again's server
   // step above read it under its lock already.
-  let last: { live?: unknown } | null = resend ? { live: true } : null;
+  // The admin Send again reads it again too, without recording anything, so the switch stays in force until Auth has the
+  // email (CodeAnt on #705, NN-3): switched off after its step, nothing is emailed and the invitation stays saved.
+  let last: { live?: unknown } | null = resend && !platform ? { live: true } : null;
   if (!resend) { try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; } }
+  else if (platform) { try { last = { live: await deps.emailsLive() }; } catch { last = null; } }
   if (!last || typeof last.live !== "boolean") {
     return err(503, "The invitation is saved, but no email was sent because Zella Voice couldn't check whether invitation emails are on. Use Send again in a few minutes.", "EMAIL_SWITCH_UNKNOWN");
   }

@@ -153,6 +153,12 @@ Deno.serve(withCors(async (req: Request) => {
     appUrlSet: () => appUrl !== "",
     // D-199: Send again's server step (zella_staff_invite_resend, server only)
     resendStep: (id, actorId, limits) => rpcText(admin, "zella_staff_invite_resend", { p_invitation: id, p_actor: actorId, p_send_limits: limits }),
+    // R8: the switch as it is now, read only (the admin Send again's last check before Auth; records nothing)
+    async emailsLive() {
+      const { data, error } = await admin.from("platform_settings").select("value").eq("key", "auth_invite_emails_live").maybeSingle();
+      if (error) throw error;
+      return data?.value === true;
+    },
     // R8 (D-199, D-187 on the admin path): the admin page's Send again step; a refusal is its stable code
     async adminResendStep(id, actorId, businessId, why, limits) {
       const { error } = await admin.rpc("zella_admin_staff_invite_resend", { p_actor: actorId, p_business: businessId, p_invitation: id, p_reason: why, p_send_limits: limits });

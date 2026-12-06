@@ -41,6 +41,11 @@ emails() { q "update public.platform_settings set value = '$1'::jsonb where key 
 emails true
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# a leftover 4 argument zella_admin_staff_invite_resend (an earlier draft) would be a second callable overload: the
+# file refuses it, changing nothing (tenant isolation review on #705)
+q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"OLD_RESEND_SIGNATURE"* ]] && [ "$(fns)" = 1 ] && ok "refuses while a 4 argument Send again function exists, changing nothing" || bad "old signature: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+q "drop function public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text)" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] && ok "applies" || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"; finish; exit 1; }
 M1=$(md "$SIG_R"); M2=$(md "$SIG_C")
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(md "$SIG_R")/$(md "$SIG_C")" = "$M1/$M2" ] && ok "applies again with no change" || bad "second apply"
@@ -230,6 +235,8 @@ q "update public.businesses set cancelled_at = now() where id = '$A'" > /dev/nul
 q "update public.businesses set cancelled_at = null where id = '$A'" > /dev/null
 
 ROWS=$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations"); AUD=$(q "select count(*) from public.audit_logs where action in ('staff_invitation.resend_requested', 'invitation_revoked')")
+# the rollback removes a 4 argument draft too
+q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback removes both functions" || bad "rollback: $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && ok "rollback runs twice" || bad "second rollback"
 [ "$(q "select count(*) || '/' || string_agg(status, ',' order by id) from public.business_invitations")" = "$ROWS" ] \

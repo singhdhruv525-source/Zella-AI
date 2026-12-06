@@ -25,5 +25,7 @@ begin
   end loop;
 end $$;
 drop function if exists public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text, jsonb);
+-- an earlier 4 argument draft of Send again, if one was ever made on this database
+drop function if exists public.zella_admin_staff_invite_resend(uuid, uuid, uuid, text);
 drop function if exists public.zella_admin_staff_invite_cancel(uuid, uuid, uuid, text);
 commit;

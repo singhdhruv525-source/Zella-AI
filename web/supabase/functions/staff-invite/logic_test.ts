@@ -25,6 +25,7 @@ function fake(over: Partial<Deps> = {}, inv: Partial<Invitation> = {}) {
     platformCanManage: async (u) => u === PLATFORM,
     finalizeAsPlatformAdmin: async (_i, actor, user, existing) => { calls.push(`admin-finalize:${actor}:${user}:${existing}`); return "sent"; },
     resendStep: async (_i, actor, limits) => { calls.push(`resend:${actor}:${limits.length}`); return "ok"; },
+    emailsLive: async () => { calls.push("live"); return true; },
     adminResendStep: async (_i, actor, business, reason, limits) => { calls.push(`admin-resend:${actor}:${business}:${reason}:${limits.length}`); return "ok"; },
     appUrlSet: () => true,
     now: () => new Date("2026-11-04T12:00:00Z"),
@@ -393,18 +394,18 @@ Deno.test("D-199: the server step's refusals are said plainly and nothing is sen
 // D-199 and D-187 on the admin path (owner, 5 Dec 2026, relayed by main): the admin page's Send again is one request.
 // The reopening (zella_admin_staff_invite_resend) is the server step right before the email, after the first switch
 // check, and it reads the switch again under its lock; a switch turned off between the two changes nothing
-Deno.test("platform Send again: the switch, then the admin server step with the reason and the email limits, then the email", async () => {
+Deno.test("platform Send again: the admin server step (it reads the switch under its lock) with the reason and the email limits, the switch once more, then the email", async () => {
   const counted: string[] = [];
   const { deps, calls } = fake({ rateLimit: async (k) => { counted.push(k); return true; } }, { role: "staff", status: "sent" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
   assertEquals([r, calls, counted], [{ status: 200, body: { sent: true, existingAccount: false } },
-    ["gate:u-zella-admin", "admin-resend:u-zella-admin:b1:The owner asked us again:3", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"], []]);
+    ["admin-resend:u-zella-admin:b1:The owner asked us again:3", "live", "invite:person@example.com", "admin-finalize:u-zella-admin:u-new:false"], []]);
 });
 
-Deno.test("platform Send again: switched off between the first check and the step: nothing sent, nothing changed", async () => {
+Deno.test("platform Send again while emails are off: the step says so, nothing sent, nothing changed or recorded (no dry run gate)", async () => {
   const { deps, calls } = fake({ adminResendStep: async (_i, actor) => { calls.push(`admin-resend:${actor}`); return "INVITE_EMAILS_OFF"; } }, { role: "staff", status: "expired" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
-  assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["gate:u-zella-admin", "admin-resend:u-zella-admin"]]);
+  assertEquals([r, calls], [{ status: 200, body: { sent: false, emailsOff: true } }, ["admin-resend:u-zella-admin"]]);
 });
 
 Deno.test("platform Send again: the step's refusal is said, nothing is emailed; a step that fails says nothing was sent", async () => {
@@ -445,4 +446,18 @@ Deno.test("platform admin mode: an origin that can't be read sends nothing (fail
   const { deps, calls } = fake({ adminMade: async () => { throw new Error("down"); } }, { role: "staff" });
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.status, r.body.code, calls], [503, "ORIGIN_UNKNOWN", []]);
+});
+
+// CodeAnt on #705: the switch stays in force until the email is handed to Auth. Turned off after the step: no email
+// (the invitation stays reopened, saved and not emailed; nothing reaches the real world while the switch is off, NN-3)
+Deno.test("platform Send again: switched off after the step, before Auth: no email, no finalize", async () => {
+  const { deps, calls } = fake({ emailsLive: async () => { calls.push("live"); return false; } }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [{ status: 200, body: { sent: false, emailsOff: true } }, []]);
+});
+
+Deno.test("platform Send again: a switch that can't be read after the step sends nothing (fails closed)", async () => {
+  const { deps, calls } = fake({ emailsLive: async () => { throw new Error("down"); } }, { role: "staff", status: "sent" });
+  const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+  assertEquals([r.status, r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], [503, "EMAIL_SWITCH_UNKNOWN", []]);
 });

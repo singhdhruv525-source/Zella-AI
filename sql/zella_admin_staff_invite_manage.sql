@@ -58,6 +58,10 @@ begin
      or to_regprocedure('public.zella_entitlement_allows(uuid,text,numeric)') is null then
     raise exception 'VERSION_MISMATCH: apply sql/zella_admin_staff_invite.sql first';
   end if;
+  -- an earlier 4 argument draft of Send again would be a second callable overload: never left next to this one
+  if to_regprocedure('public.zella_admin_staff_invite_resend(uuid,uuid,uuid,text)') is not null then
+    raise exception 'OLD_RESEND_SIGNATURE: zella_admin_staff_invite_resend(uuid, uuid, uuid, text) exists; a person drops it first';
+  end if;
   if not exists (select 1 from public.platform_settings where key = 'auth_invite_emails_live') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first';
   end if;
