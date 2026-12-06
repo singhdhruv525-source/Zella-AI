@@ -81,6 +81,24 @@ rollback > /dev/null; "${P[@]}" -f "$F" > /dev/null
 [ "$(fns)" = "$after_fns" ] || { echo "FAIL the file did not apply again after the rollback"; exit 1; }
 "${P[@]}" -f "$T" > /dev/null
 echo "PASS applies again after the rollback, and the behavior checks pass again"
+# the retry trigger itself drifted (CodeAnt P2 on #285): another WHEN, or switched off, with the same function body.
+# The migration refuses (VERSION_MISMATCH) and the rollback refuses (ROLLBACK_DRIFT), and neither changes the trigger.
+tdef() { "${P[@]}" -c "select coalesce((select pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text from pg_trigger t
+  where t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'), 'none')"; }
+mine=$(tdef)
+for change in "drop trigger zella_checkin_retry on public.followup_tasks; create trigger zella_checkin_retry before update of status on public.followup_tasks for each row when (old.status = 'failed') execute function public.zella_checkin_retry_trg()" \
+              "alter table public.followup_tasks disable trigger zella_checkin_retry"; do
+  "${P[@]}" -c "$change" > /dev/null; changed=$(tdef)
+  if out=$("${P[@]}" -f "$F" 2>&1); then echo "FAIL the migration replaced a changed retry trigger"; exit 1; fi
+  [[ "$out" == *VERSION_MISMATCH* ]] && [ "$(tdef)" = "$changed" ] || { echo "FAIL expected VERSION_MISMATCH and the trigger kept, got: $out"; exit 1; }
+  if out=$(rollback 2>&1); then echo "FAIL the rollback dropped a changed retry trigger"; exit 1; fi
+  [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(tdef)" = "$changed" ] && [ "$(fns)" = "$after_fns" ] || { echo "FAIL expected ROLLBACK_DRIFT and nothing changed, got: $out"; exit 1; }
+  "${P[@]}" -c "drop trigger zella_checkin_retry on public.followup_tasks; create trigger zella_checkin_retry before update of status on public.followup_tasks
+    for each row when (old.status = 'failed' and new.status = 'pending') execute function public.zella_checkin_retry_trg()" > /dev/null
+  [ "$(tdef)" = "$mine" ] || { echo "FAIL could not put the retry trigger back: $(tdef)"; exit 1; }
+done
+"${P[@]}" -f "$F" > /dev/null; [ "$(tdef)" = "$mine" ] || { echo "FAIL the file changed its own retry trigger on a second run"; exit 1; }
+echo "PASS the migration (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT) both refuse a retry trigger that changed, and keep it"
 LOCK="hashtextextended('zella_schema_change', 0)"
 for f in "$F" "$RB"; do
   grep -qF "select pg_advisory_xact_lock($LOCK);" "$f" || { echo "FAIL $(basename "$f") does not take the schema change lock"; exit 1; }

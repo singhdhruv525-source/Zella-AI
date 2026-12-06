@@ -24,6 +24,8 @@
 --                             same "your visit" title, so it counts as the visit's check-in (CodeAnt P1 on #285).
 --   zella_checkin_retry (new trigger, BEFORE UPDATE of status on followup_tasks, failed to pending): a retried check-in
 --                             whose visit had another check-in since is refused (NOT_RETRYABLE, nothing changes).
+--                             A trigger or function of that name that differs from this file's is refused
+--                             (VERSION_MISMATCH), never replaced.
 -- DATA: none rewritten (DB-5). A business that saved 'all' keeps that value in businesses.setup_data.message_policy;
 --   it no longer has any effect. The read only count is in docs/admin/DEPLOY_ORDER.md ("Contact ceiling").
 -- WHO CAN DO WHAT AFTER: unchanged. Owners and admins of the business change its message policy (without 'all');
@@ -116,9 +118,20 @@ end $$;
 -- (CodeAnt P1 on #285). The same customer lock as the insert path, so the two are decided one at a time.
 do $$
 declare f regprocedure := to_regprocedure('public.zella_checkin_retry_trg()');
+  -- the retry trigger as this file creates it, and that it is on (tgenabled O)
+  want_trigger constant text := 'CREATE TRIGGER zella_checkin_retry BEFORE UPDATE OF status ON public.followup_tasks FOR EACH ROW WHEN (((old.status = ''failed''::text) AND (new.status = ''pending''::text))) EXECUTE FUNCTION zella_checkin_retry_trg()|O';
 begin
   if f is not null and md5(pg_get_functiondef(f)) <> 'db50b52e5c825d5a7a986c1e0f60b9dd' then
     raise exception 'VERSION_MISMATCH: zella_checkin_retry_trg exists and is not this file''s version';
+  end if;
+  if f is not null then
+    -- the trigger too (CodeAnt P2 on #285): replaced only when it is exactly this file's, attached once, and switched on
+    if exists (select 1 from pg_trigger t where t.tgfoid = f and not (t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'))
+       or coalesce((select replace(pg_get_triggerdef(t.oid), 'EXECUTE FUNCTION public.', 'EXECUTE FUNCTION ') || '|' || t.tgenabled::text
+                      from pg_trigger t where t.tgrelid = 'public.followup_tasks'::regclass and t.tgname = 'zella_checkin_retry'),
+                   want_trigger) <> want_trigger then
+      raise exception 'VERSION_MISMATCH: the zella_checkin_retry trigger has changed since zella_checkins_one_per_visit';
+    end if;
   end if;
 end $$;
 create or replace function public.zella_checkin_retry_trg() returns trigger
