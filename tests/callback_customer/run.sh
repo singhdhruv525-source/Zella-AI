@@ -116,7 +116,31 @@ set -- $(race 1 1)
 set -- $(race 1 2)
 [ "${1:-9999}" -lt 900 ] && [ "${2:-}" = "2:c1=first,c2=second" ] && ok "two requests at once from two customers on one number: neither waits for the other or is merged" || bad "two customers race: waited ${1:-?} ms, rows ${2:-?}"
 
-q "$DB" "delete from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1'" > /dev/null
+# two sessions moving callbacks onto the same customer, number and reason at once (a customer merge, an end-of-call
+# link), and a new request racing a move: the second waits on the key, then combines; never a unique error (CodeAnt P2
+# on #725)
+q "$DB" "insert into public.customers (id, business_id, first_name, phone) values ('0c600000-0000-0000-0000-0000000000c3', '0c600000-0000-0000-0000-0000000000a1', 'Three', '+15555550702')" > /dev/null
+move_race() {   # $1 the held first statement, $2 the second statement; echoes "second's error|live for c3|combined"
+  q "$DB" "delete from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1';
+    insert into public.callbacks (id, business_id, customer_id, reason, status, contact_number, summary, due_at, created_by) values
+      ('0c600000-0000-0000-0000-0000000000f1', '0c600000-0000-0000-0000-0000000000a1', '0c600000-0000-0000-0000-0000000000c1', 'requested', 'scheduled', '+15555550701', 'one', now(), 'staff'),
+      ('0c600000-0000-0000-0000-0000000000f2', '0c600000-0000-0000-0000-0000000000a1', '0c600000-0000-0000-0000-0000000000c2', 'requested', 'scheduled', '+15555550701', 'two', now(), 'staff')" > /dev/null
+  ( "${P[@]}" -d "$DB" -c "begin" -c "$1" -c "select pg_sleep(2)" -c "commit" > /dev/null 2>&1 ) & h=$!
+  sleep 0.7
+  e=$("${P[@]}" -d "$DB" -c "$2" 2>&1 | grep -o 'ERROR: .*' | head -1)
+  wait $h
+  echo "${e:-none}|$(q "$DB" "select count(*) from public.callbacks where customer_id = '0c600000-0000-0000-0000-0000000000c3' and status not in ('completed', 'cancelled', 'needs_review')")|$(q "$DB" "select count(*) from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1' and outcome = 'combined'")"
+}
+mv1="update public.callbacks set customer_id = '0c600000-0000-0000-0000-0000000000c3' where id = '0c600000-0000-0000-0000-0000000000f1'"
+mv2="update public.callbacks set customer_id = '0c600000-0000-0000-0000-0000000000c3' where id = '0c600000-0000-0000-0000-0000000000f2'"
+r=$(move_race "$mv1" "$mv2")
+[ "$r" = "none|1|1" ] && ok "two sessions moving callbacks onto one customer, number and reason at once: the second waits, then combines; no error" || bad "move race: $r"
+r=$(move_race "$(mk 3 held)" "$mv2")
+[ "$r" = "none|1|1" ] && ok "a new request and a move onto the same key at once: the move waits, then combines; no error" || bad "insert then move race: $r"
+r=$(move_race "$mv1" "$(mk 3 later)")
+[ "$r" = "none|1|0" ] && ok "a move and then a new request onto the same key at once: the request waits, then merges into it; no error" || bad "move then insert race: $r"
+
+q "$DB" "delete from public.callbacks where business_id = '0c600000-0000-0000-0000-0000000000a1'; delete from public.customers where id = '0c600000-0000-0000-0000-0000000000c3'" > /dev/null
 after=$(fp "$DB")   # the applied state, with the race's business and customers kept for the rollback check below
 # drift: a changed function or index stops the file and the rollback, changing nothing
 CC="'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure"

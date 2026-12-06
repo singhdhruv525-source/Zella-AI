@@ -81,7 +81,7 @@ create temp table zella_callback_customer_versions (sig text primary key, froms 
 insert into zella_callback_customer_versions values
   ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
    array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-   array['30847e9a633c7b3c1962d6c4613b8661', 'c0b060fdefe7d385921dd0d6d276ffba', '33f63993c97f80530bd687636539332b', 'a0927e1368f185c4199d39dae0339082'],
+   array['2f0ec416cdca5b5a4ce95da519aec87c', '2bcb99c9640b5d888c66b6b07a7d3c8c', '13d6a8088bad6afc6b8960c3ebe0cb40', 'efdda55139ad6c74aba9f5150f573d18'],
    jsonb_build_array(
      jsonb_build_array(
 $o0$  v_max integer; v_delay integer; v_first integer;$o0$,
@@ -110,7 +110,10 @@ $n1$  -- zella_callback_customer: a given customer or appointment must be this b
   v_unverified := v_cust is null and v_unverified and p_created_by is distinct from 'staff';$n1$),
      jsonb_build_array(
 $o2$  insert into public.callbacks (business_id, customer_id, call_id, appointment_id, reason, priority, status, contact_number, summary,$o2$,
-$n2$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,$n2$),
+$n2$  -- zella_callback_customer: one writer at a time per live-callback key (business, number, reason, customer), the same
+  -- lock the combine trigger takes, so a request and a move onto the same key never meet as a unique error
+  if not v_unverified then perform public.zella_callback_key_lock(p_business_id, p_contact_number, v_reason, v_cust); end if;
+  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,$n2$),
      jsonb_build_array(
 $o3$  values (p_business_id, v_cust, p_call_id, p_appointment_id, v_reason, v_priority, 'scheduled', p_contact_number, left(p_summary, 1000),$o3$,
 $n3$  values (p_business_id, v_cust, v_unverified, p_call_id, p_appointment_id, v_reason, v_priority, 'scheduled', p_contact_number, left(p_summary, 1000),$n3$),
@@ -189,7 +192,9 @@ begin
   end if;
   -- the combine trigger (item 6): absent, or this file's
   if (to_regprocedure('public.zella_callback_combine_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> 'f2d123cc4df1caff0c95c940ffe415c7')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> '1bcfad54dc53e965a68a734c121f4526')
+     or (to_regprocedure('public.zella_callback_key_lock(uuid,text,text,uuid)') is not null
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_key_lock(uuid,text,text,uuid)'))) <> '502e805307a2948682eb21b4b9366f4e')
      or exists (select 1 from pg_trigger where tgrelid = 'public.callbacks'::regclass and tgname = 'zella_callback_combine'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_callback_combine BEFORE UPDATE OF customer_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_combine_trg()') then
     raise exception 'VERSION_MISMATCH: zella_callback_combine is not the trigger this file adds';
@@ -211,6 +216,20 @@ create unique index if not exists callbacks_one_live_customer_idx on public.call
   -- nulls were distinct there); this file refuses new ones (CodeAnt on #725)
   where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review');
 drop index if exists public.callbacks_one_live_idx;
+
+-- the one derivation of a live-callback key's lock (CodeAnt P2 on #725): a transaction-scoped advisory lock on the
+-- business, number digits, reason and customer, taken by zella_create_callback before it writes and by the combine
+-- trigger before it looks, so two writers aiming at one key take turns and the second sees the first's row. A number with
+-- no digits has no key and takes no lock. Unverified callbacks (keyed by their own id) never take it either. The
+-- backfill's rollback, the only other writer of a key, holds a table lock on callbacks instead
+create or replace function public.zella_callback_key_lock(p_business_id uuid, p_number text, p_reason text, p_customer_id uuid) returns void
+language plpgsql security definer set search_path = '' as $f$
+begin
+  if public.zella_digits(p_number) is null then return; end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_callback_key:' || p_business_id::text || ':' || public.zella_digits(p_number) || ':'
+                                                  || coalesce(p_reason, '') || ':' || coalesce(p_customer_id::text, '-'), 0));
+end $f$;
+revoke all on function public.zella_callback_key_lock(uuid, text, text, uuid) from public, anon, authenticated, service_role;
 
 -- 3 to 5. exact text edits of the functions, originals archived first; grants and owners are kept
 do $$
@@ -251,6 +270,9 @@ begin
      or new.status in ('completed', 'cancelled', 'needs_review') or new.contact_unverified then
     return new;
   end if;
+  -- the key's lock first (the same one zella_create_callback takes): a writer aiming at this key at the same moment
+  -- finishes first, and this lookup, a new statement, then sees its row (CodeAnt P2 on #725)
+  perform public.zella_callback_key_lock(new.business_id, new.contact_number, new.reason, new.customer_id);
   select * into k from public.callbacks c
    where c.business_id = new.business_id and c.id <> new.id and c.customer_id = new.customer_id and c.reason = new.reason
      and c.contact_number is not null and public.zella_digits(c.contact_number) = public.zella_digits(new.contact_number)
