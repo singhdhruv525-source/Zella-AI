@@ -157,11 +157,23 @@ has "signed-in people can't start one directly" "$(as $OA "select public.zella_o
 
 # ------------------------------------------------------------------ saving a connection (server only, owner only)
 SCOPE='openid email https://www.googleapis.com/auth/business.manage'
-save() { svc "select public.zella_google_profile_connection_save('$1', '$2', '$3', '$4', '$5', '$6')::text"; }
-has "signed-in people can't save a connection" "$(as $OA "select public.zella_google_profile_connection_save('$OA', '$A', 's', 'a@example.com', '$SCOPE', 'test-refresh-token')::text")" "permission denied"
+# a finished sign-in, as google-profile makes it before saving: its state issued, then used up by the same person for
+# the same business. Prints the state's hash, which the save names (CodeAnt P1 on #267)
+nh() { printf '%s' "$1" | sha256sum | cut -c1-64; }
+signin() { local h; h=$(nh "$1-$2-$RANDOM-$(date +%s%N)")
+  svc "select public.zella_oauth_state_issue('$h', '$1', '$2', 'google_profile', 300)" > /dev/null
+  svc "select public.zella_oauth_state_consume('$h', '$1', '$2', 'google_profile')" > /dev/null; echo "$h"; }
+save() { local h=${7:-$(signin "$1" "$2")}; svc "select public.zella_google_profile_connection_save('$1', '$2', '$3', '$4', '$5', '$6', '$h')::text"; }
+has "signed-in people can't save a connection" "$(as $OA "select public.zella_google_profile_connection_save('$OA', '$A', 's', 'a@example.com', '$SCOPE', 'test-refresh-token', '$(nh x)')::text")" "permission denied"
 has "an admin of A can't connect A" "$(save $AA $A sub-admin admin.a@example.com "$SCOPE" test-refresh-token-x)" "NOT_ALLOWED"
 has "the owner of B can't connect A" "$(save $OB $A sub-b owner.b@example.com "$SCOPE" test-refresh-token-x)" "NOT_ALLOWED"
 has "the Business Profile scope is required" "$(save $OA $A sub-a owner.a@example.com 'openid email' test-refresh-token-x)" "SCOPE_MISSING"
+# the token is saved only for the sign-in it came from: a state this person used up for this business (CodeAnt P1 on #267)
+HU=$(nh "unused-$R"); svc "select public.zella_oauth_state_issue('$HU', '$OA', '$A', 'google_profile', 300)" > /dev/null
+has "a sign-in whose state was never used up can't save a token" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-x $HU)" "STALE_SIGN_IN"
+has "nor one that was never started" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-x "$(nh "never-$R")")" "STALE_SIGN_IN"
+has "nor another business's sign-in" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-x "$(signin $OB $B)")" "STALE_SIGN_IN"
+check "nothing was saved" "$(q "select (select count(*) from public.google_profile_connections where business_id = '$A') || ':' || (select count(*) from vault.secrets where name = 'google_profile_$A')")" "0:0"
 has "the owner of A connects A" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a1)" "connection_id"
 check "the connection is connected, with the Google email and a hash of the Google id only" \
   "$(q "select status || '|' || google_email || '|' || (google_subject_hash = encode(sha256(convert_to('sub-a', 'UTF8')), 'hex')) || '|' || (vault_secret_name = 'google_profile_$A') from public.google_profile_connections where business_id = '$A'")" \
@@ -216,6 +228,16 @@ has "a profile Google hasn't verified can't be linked (D-90.5)" "$(link $OA $C50
 has "a site manager in Google can't link (D-90.5)" "$(link $OA $C502)" "GOOGLE_ROLE_NOT_ALLOWED"
 q "update public.google_profile_candidates set expires_at = now() - interval '1 second' where id = '$C503'" > /dev/null
 has "an expired choice can't be linked" "$(link $OA $C503)" "CANDIDATE_EXPIRED"
+# a newer sign-in, with another Google account, while the owner's pick from the earlier list waits for the business
+# lock: the pick is read again after the lock and refused, never linked under the new account (CodeAnt P2 on #267)
+HZ=$(signin $OA $A)
+q "do \$\$ begin perform public.zella_google_profile_connection_save('$OA', '$A', 'sub-z', 'owner.a@example.com', '$SCOPE', 'test-refresh-token-z', '$HZ');
+   perform pg_sleep(2); end \$\$" > /dev/null 2>&1 &
+BG=$!; sleep 0.7
+has "a pick from a list a newer sign-in replaced is refused once the lock is free" "$(link $OA $C500)" "CANDIDATE_EXPIRED"
+wait $BG
+check "and nothing was linked" "$(q "select count(*) from public.review_sources where business_id = '$A' and verification = 'google_sign_in'")" "0"
+save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a1 > /dev/null; cands $OA $A "$ITEMS" > /dev/null; C500=$(cid $A 500)
 has "the owner links the verified profile" "$(link $OA $C500)" '"linked": true'
 check "A's link is verified, from the connection, waiting cleared" \
   "$(q "select account_id || ':' || location_id || ':' || verification || ':' || (connection_id is not null) || ':' || (waiting_since is null) || ':' || location_title from public.review_sources where business_id = '$A'")" \
@@ -246,6 +268,9 @@ live true
 check "only A and B are fetched, never C's old link" \
   "$(svc "select string_agg(e ->> 'location_id', ',' order by e ->> 'location_id') from jsonb_array_elements(public.zella_review_claim_fetch(10)) e")" "500,600"
 check "the token goes only to a claimed business's worker" "$(svc "select public.zella_google_profile_credentials('$A') ->> 'refresh_token'")" "test-refresh-token-a1"
+# with the sign-in it belongs to, which the worker names when Google refuses that token (CodeAnt on #267)
+SIA=$(svc "select public.zella_google_profile_credentials('$A') ->> 'sign_in'")
+check "the worker is told which sign-in the token is from" "$SIA" "$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")"
 has "never to a business without a claim" "$(svc "select public.zella_google_profile_credentials('$C')::text")" "NOT_ALLOWED"
 has "never to signed-in people" "$(as $OA "select public.zella_google_profile_credentials('$A')::text")" "permission denied"
 check "ingest keeps the location for new reviews" \
@@ -260,20 +285,26 @@ check "linking did not mark it as for another profile; it waits" \
   "$(q "select status || ':' || coalesce(post_error, '-') from public.reviews where external_id = 'ga1'")" "approved:-"
 GA2=$(q "select id from public.reviews where external_id = 'ga2'"); GA3=$(q "select id from public.reviews where external_id = 'ga3'"); GA4=$(q "select id from public.reviews where external_id = 'ga4'")
 check "approving says it will post" "$(as $MA "select public.zella_review_decide('$GA2', 'approve', 'Thanks so much')")" "will_post"
+# the page promises a post only for a review from the profile linked and connected now (CodeAnt P2 on #271)
+GA1=$(q "select id from public.reviews where external_id = 'ga1'")
+check "the list says which reviews came from the profile linked now" \
+  "$(as $OA "select string_agg((e ->> 'id' = '$GA2')::text || ':' || (e ->> 'origin_linked'), ',' order by e ->> 'id' = '$GA2') from jsonb_array_elements(public.zella_reviews_list('$A') -> 'reviews') e where e ->> 'id' in ('$GA1', '$GA2')")" \
+  "false:false,true:true"
 
 # ------------------------------------------------------------------ a refused token
 ATT=$(q "select post_attempts from public.reviews where id = '$GA2'")
 check "the worker claims the approved reply" "$(svc "select string_agg(e ->> 'external_id', ',') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2"
-check "Google refusing the token marks the connection" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant')")" "needs_reconnect"
+has "a refusal must name the sign-in its token is from" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', null)")" "BAD_REQUEST"
+check "Google refusing the token marks the connection" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA')")" "needs_reconnect"
 check "a reply claimed when Google refused goes back to approved, its attempt given back (never failed by a refusal)" \
   "$(q "select status || ':' || (post_attempts = $ATT) from public.reviews where id = '$GA2'")" "approved:true"
-svc "select public.zella_google_profile_refused('$A', 'invalid_grant')" > /dev/null
+svc "select public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA')" > /dev/null
 check "the owners are told once" "$(q "select count(*) from public.staff_notifications where business_id = '$A' and kind = 'google_profile_needs_reconnect'")" "1"
 check "nothing is posted or fetched for A" "$(svc "select public.zella_review_claim_posts(10)::text || public.zella_review_claim_fetch(10)::text")" "[][]"
 check "the approved reply waits" "$(q "select status from public.reviews where id = '$GA2'")" "approved"
 check "and approving now says it waits" "$(as $MA "select public.zella_review_decide('$GA3', 'approve', 'Thank you')")" "waiting_for_google"
 has "a token for a refused connection is never handed out" "$(svc "select public.zella_google_profile_credentials('$A')::text")" "NOT_ALLOWED"
-has "an unknown reason is refused" "$(svc "select public.zella_google_profile_refused('$A', 'whatever')")" "BAD_REQUEST"
+has "an unknown reason is refused" "$(svc "select public.zella_google_profile_refused('$A', 'whatever', '$SIA')")" "BAD_REQUEST"
 
 # ------------------------------------------------------------------ reconnecting the same profile (D-90.3)
 save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-a2 > /dev/null
@@ -281,6 +312,10 @@ check "signing in again needs the profile picked again" "$(q "select verificatio
 check "the Vault secret holds the new token" "$(q "select secret from vault.secrets where name = 'google_profile_$A'")" "test-refresh-token-a2"
 cands $OA $A "$ITEMS" > /dev/null
 link $OA "$(cid $A 500)" > /dev/null
+# Google's late refusal of the token from before reconnecting says nothing about the new one (CodeAnt on #267)
+check "a refusal for the earlier sign-in's token changes nothing" "$(svc "select public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA')")" "stale"
+check "the new connection stays connected" "$(q "select status from public.google_profile_connections where business_id = '$A'")" "connected"
+SIA=$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")
 check "the same profile again: the waiting replies post" \
   "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2,ga3"
 # the final check just before the worker calls Google (the dispatch boundary, ARC-4)
@@ -303,7 +338,7 @@ check "one passes the final check before the owner disconnects" "$(svc "select p
 # it may be at Google, so it keeps its claim and its result is recorded (ARC-4); the one not yet past it goes back.
 # Tried inside a transaction that is undone, so the disconnect below starts from the same state.
 check "a refused token keeps a reply past the final check and voids only the one that isn't" \
-  "$(q "do \$\$ begin perform public.zella_google_profile_refused('$A', 'invalid_grant');
+  "$(q "do \$\$ begin perform public.zella_google_profile_refused('$A', 'invalid_grant', '$SIA');
         raise exception 'R=%', (select string_agg(external_id || ':' || status, ',' order by external_id) from public.reviews where id in ('$GA5', '$GA6'));
         end \$\$" 2>&1 | sed -n 's/.*R=//p')" "ga5:posting,ga6:approved"
 
@@ -314,6 +349,7 @@ has "the owner of B can't disconnect A" "$(dis $OB $A)" "NOT_ALLOWED"
 # a sign-in the owner started before disconnecting can't finish afterwards and connect again (CodeAnt nitpick on #268)
 HD=$(printf 'd%.0s' $(seq 64))
 check "a sign-in started before the disconnect" "$(svc "select public.zella_oauth_state_issue('$HD', '$OA', '$A', 'google_profile', 300)::text")" "true"
+HP=$(signin $OA $A)   # another one whose state was used up just before the disconnect, its token exchange still running
 check "disconnect hands the token back once, for revoking at Google" "$(svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'")" "test-refresh-token-a2"
 # one lock order with connecting, so a disconnect and a reconnect never deadlock (connecting locks the business row, then
 # the Vault secret, then the connection; disconnect took the connection, then the Vault secret): disconnect now takes the
@@ -322,6 +358,11 @@ check "disconnect locks the business row before the connection and the Vault sec
   "$(q "select (strpos(d, 'from public.businesses where id = p_business_id for update') between 1 and strpos(d, 'from public.google_profile_connections where business_id = p_business_id for update'))::text
         from pg_get_functiondef('public.zella_google_profile_disconnect(uuid,uuid)'::regprocedure) d")" "true"
 check "can't be finished after it" "$(svc "select public.zella_oauth_state_consume('$HD', '$OA', '$A', 'google_profile')::text")" "false"
+# one whose state was used up before the disconnect never saves its token afterwards: the owner's disconnect wins
+# (CodeAnt P1 on #267)
+has "a sign-in in flight at the disconnect can't connect again afterwards" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-late $HP)" "STALE_SIGN_IN"
+check "A stays disconnected, with no token in Vault" \
+  "$(q "select status || ':' || (select count(*) from vault.secrets where name = 'google_profile_$A') from public.google_profile_connections where business_id = '$A'")" "disconnected:0"
 check "the token is gone from Vault" "$(q "select count(*) from vault.secrets where name like 'google_profile_$A%'")" "0"
 check "the connection is disconnected and the link unverified, waiting from now" \
   "$(q "select c.status || ':' || (c.disconnected_at is not null) || ':' || s.verification || ':' || (s.connection_id is null) || ':' || (s.waiting_since > now() - interval '1 minute') from public.google_profile_connections c join public.review_sources s using (business_id) where business_id = '$A'")" \
@@ -383,7 +424,7 @@ check "the owner may connect" "$(as $OA "select public.zella_google_profile_stat
 check "no token or Vault name in the status" "$(as $OA "select (public.zella_google_profile_status('$A')::text ~ '(test-refresh|google_profile_)')::text")" "false"
 has "staff can't read it" "$(as $SA "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
 has "the owner of B can't read A's" "$(as $OB "select public.zella_google_profile_status('$A')::text")" "NOT_ALLOWED"
-has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing')")" "unlinked"
+has "refused reasons that unlink: a profile Google no longer lists" "$(svc "select public.zella_google_profile_refused('$A', 'profile_missing', '$(q "select sign_in_id from public.google_profile_connections where business_id = '$A'")')")" "unlinked"
 # an approved reply of unknown origin (no location, from before the sign-in) is waiting too when no profile is usable:
 # null against no usable profile must still count (CodeAnt nitpick on #267)
 W0=$(as $OA "select public.zella_google_profile_status('$A') ->> 'waiting'")

@@ -140,22 +140,13 @@ md5fn() { "${P[@]}" -c "select md5(pg_get_functiondef($FN))"; }
 # the recovery the refusals give: one transaction, under the lock, removing the row only while the function is an earlier version
 RECOVER="begin; select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); delete from public.zella_function_archive where migration = 'zella_invitation_resend_authorization' and md5(pg_get_functiondef('public.zella_resend_invitation(uuid)'::regprocedure)) in ('bc0872cbffde6dc83f1bb89943aef9bf', 'a0c7a9e4e89dbbe930f0b1a1aa41781b'); commit;"
 archived() { "${P[@]}" -c "select count(*) from public.zella_function_archive where migration = 'zella_invitation_resend_authorization'"; }
-KEY=$("${P[@]}" -c "select $LOCK")
-# waits up to 10 s for <n> sessions <granted / not granted> the schema change lock in this database; fails otherwise
-waitlocks() { local k=0; until [ "$("${P[@]}" -c "select count(*) from pg_locks l join pg_database d on d.oid = l.database
-  where l.locktype = 'advisory' and d.datname = '$DB' and ((l.classid::bigint << 32) | l.objid::bigint) = $KEY and $2")" -ge "$1" ]; do
-  k=$((k + 1)); [ $k -gt 50 ] && return 1; sleep 0.2; done; }
+# KEY, waitlocks, GATE_SQL and gate_held: tests/lib/schema_lock_race.sh
+. "$REPO/tests/lib/schema_lock_race.sh"
 # race <first file> <second file>: a gate session takes a gate lock and keeps it until it is ended (no time limit of
 # its own); once the gate lock is seen granted to that session, a holder takes the schema change lock and then waits
 # for the gate. The files start in turn. Once both are seen waiting (or after the 10 s timeout, which leaves
 # QUEUED=no) the observer ends the gate session, which must still be holding the gate, so the holder commits and the
 # files run. Sets RC, E2 and QUEUED; GATE_ENDED says the observer ended a live gate holding its lock.
-GATE_SQL="select pg_advisory_lock(hashtextextended('$GATE', 0)); do \$\$ begin loop perform pg_sleep(1); end loop; end \$\$;"
-gate_held() {   # the gate lock is granted to the gate session itself
-  "${P[@]}" -c "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
-    where a.application_name = '$GATE' and a.datname = '$DB' and l.locktype = 'advisory' and l.granted
-      and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('$GATE', 0)"
-}
 race() {
   local o1 o2 g h p1 p2 r1=0 r2=0 k=0; o1=$(mktemp); o2=$(mktemp); QUEUED=no; GATE_ENDED=no
   PGAPPNAME=$GATE "${P[@]}" -c "$GATE_SQL" > /dev/null 2>&1 & g=$!

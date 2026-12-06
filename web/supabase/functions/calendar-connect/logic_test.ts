@@ -52,3 +52,24 @@ Deno.test("state: short lived (5 minutes) and carries a random value whose hash 
   assertEquals((await verifyState(S, await signState(S, { b: B, p: "google", u: U, n })))?.n, n);
   assert(/^[0-9a-f]{64}$/.test(await nonceHash(n)) && (await nonceHash(n)) !== (await nonceHash(newNonce())));
 });
+
+// the signing helpers shared with business-email/oauth.ts (ARC-7): one implementation for both sign ins
+import { b64url, fromB64url, hmac, same } from "./logic.ts";
+Deno.test("signing helpers: base64url round-trips every byte, with no padding or + and /", () => {
+  const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+  const text = b64url(bytes);
+  assert(!/[+/=]/.test(text));
+  assertEquals(fromB64url(text), bytes);
+  assertEquals(fromB64url(b64url(new Uint8Array([251]))), new Uint8Array([251]));
+});
+Deno.test("signing helpers: HMAC SHA-256 matches the RFC 4231 test vector, in base64url", async () => {
+  const hex = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+  const want = b64url(Uint8Array.from(hex.match(/../g)!.map((h) => parseInt(h, 16))));
+  assertEquals(await hmac("Jefe", "what do ya want for nothing?"), want);
+});
+Deno.test("signing helpers: same compares whole strings only", () => {
+  assert(same("abc", "abc"));
+  assert(!same("abc", "abd"));
+  assert(!same("abc", "abcd"));
+  assert(same("", ""));
+});

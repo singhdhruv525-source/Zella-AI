@@ -150,7 +150,7 @@ Deno.test("finish: the whole sign-in, with the person's own token listing their 
   assertEquals([form.code, form.code_verifier, form.client_secret], ["CODE", await pkceVerifier(SECRET, N), "gp-secret"]);
   const saved = JSON.parse(calls.find((c) => c.url.endsWith("connection_save"))!.body);
   assertEquals(saved, { p_user_id: U, p_business_id: B, p_google_subject: "1234567890", p_google_email: "owner@example.com",
-    p_scopes: TOKEN.scope, p_refresh_token: "test-refresh-token" });
+    p_scopes: TOKEN.scope, p_refresh_token: "test-refresh-token", p_nonce_hash: await nonceHash(N) });
   const google = calls.filter((c) => c.url.includes("mybusiness"));
   assertEquals(google.map((c) => c.headers.Authorization), ["Bearer test-access-token", "Bearer test-access-token"]);
   const items = JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body);
@@ -207,6 +207,37 @@ Deno.test("finish: no profiles on that Google account is an empty list, not an e
     assertEquals([r.status, (await r.json()).candidates], [200, []]);
     assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("candidates_save"))!.body).p_items, []);
   }));
+// CodeAnt P1 on #267: the save names the sign-in it is for, so one still finishing when the owner disconnected is refused
+Deno.test("finish: a sign-in a disconnect replaced is refused as an expired sign in", mock(
+  (c) => c.url.endsWith("connection_save") ? j({ code: "P0001", message: "STALE_SIGN_IN" }, 400) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    assertEquals([r.status, (await r.json()).error], [400, "link_expired"]);
+    assert(!calls.some((c) => c.url.includes("mybusiness")));
+  }));
+// CodeAnt P2 on #268: an owner who set up the two-step sign-in and hasn't used it this session is told so, not "not allowed"
+Deno.test("start: an owner without the two-step sign-in they set up is told to use it", mock(
+  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
+    assertEquals(calls.find((c) => rpcName(c) === "zella_mfa_satisfied")!.headers.Authorization, "Bearer user-jwt");
+    assert(!calls.some((c) => c.url.endsWith("state_issue")));
+  }));
+Deno.test("finish: the same before the state is used", mock(
+  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j(false) : null, async (calls) => {
+    const r = await post({ action: "finish", code: "CODE", state: await state() });
+    assertEquals([r.status, (await r.json()).error], [403, "two_step_required"]);
+    assert(!calls.some((c) => c.url.endsWith("state_consume") || c.url.includes("googleapis")));
+  }));
+Deno.test("start: with the two-step sign-in done, a no is not_allowed", mock(
+  (c) => c.url.endsWith("can_connect") ? j(false) : null, async () => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [403, "not_allowed"]);
+  }));
+Deno.test("start: the two-step check unanswered is try_again, never not_allowed", mock(
+  (c) => c.url.endsWith("can_connect") ? j(false) : c.url.endsWith("/rpc/zella_mfa_satisfied") ? j({ message: "boom" }, 500) : null, async () => {
+    const r = await post({ action: "start", business_id: B });
+    assertEquals([r.status, (await r.json()).error], [502, "try_again"]);
+  }));
 Deno.test("finish: the database refusing the save stops there", mock(
   (c) => c.url.endsWith("connection_save") ? j({ code: "P0001", message: "NOT_ALLOWED" }, 400) : null, async (calls) => {
     const r = await post({ action: "finish", code: "CODE", state: await state() });
@@ -256,6 +287,21 @@ Deno.test("disconnect: Google not confirming is recorded, and said truthfully", 
     const r = await post({ action: "disconnect", business_id: B });
     assertEquals([r.status, await r.json()], [200, { ok: true, revoked: false }]);
     assertEquals(JSON.parse(calls.find((c) => c.url.endsWith("revoke_result"))!.body).p_ok, false);
+  }));
+// CodeAnt P2 on #268: Google didn't confirm and the database couldn't record it: tried once more, then said so (the
+// token is already gone, so a later disconnect can't record it)
+Deno.test("disconnect: a failed revoke that can't be recorded is tried again, then said", mock(
+  (c) => c.url === "https://oauth2.googleapis.com/revoke" ? j({}, 400) : c.url.endsWith("revoke_result") ? j({ message: "boom" }, 500) : null, async (calls) => {
+    const r = await post({ action: "disconnect", business_id: B });
+    assertEquals([r.status, await r.json()], [200, { ok: true, revoked: false, recorded: false }]);
+    assertEquals(calls.filter((c) => c.url.endsWith("revoke_result")).length, 2);
+  }));
+Deno.test("disconnect: a failed revoke recorded on the second try", mock((() => {
+  let n = 0;
+  return (c: Call) => c.url === "https://oauth2.googleapis.com/revoke" ? j({}, 400) : c.url.endsWith("revoke_result") ? (++n === 1 ? j({ message: "boom" }, 500) : j("recorded")) : null;
+})(), async () => {
+    const r = await post({ action: "disconnect", business_id: B });
+    assertEquals([r.status, await r.json()], [200, { ok: true, revoked: false }]);
   }));
 Deno.test("disconnect: nothing to revoke when already disconnected", mock(
   (c) => c.url.endsWith("_disconnect") ? j({ disconnected: true, token: null }) : null, async (calls) => {
