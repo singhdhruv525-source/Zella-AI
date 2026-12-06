@@ -340,7 +340,9 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     if (error) throw error;
     return {
       industryId: industry.id, presetKey: preset?.key ?? null, usesGeneral: !preset, sharedWith,
-      types: obj(source?.config).types ?? [], updatedAt: preset?.updated_at ?? null, businesses: count ?? 0,
+      types: obj(source?.config).types ?? [], updatedAt: preset?.updated_at ?? null,
+      // the general set's version while this industry uses it, so a save can tell that the set it copies changed
+      generalUpdatedAt: preset ? null : fallback?.updated_at ?? null, businesses: count ?? 0,
     };
   };
 
@@ -354,10 +356,17 @@ export function platformHandlers(admin: SupabaseClient, fields: Json, kit: Platf
     const changedMeanwhile = () => new InputError("Someone changed these record types while you were saving. Reload the page and try again.", 409);
     // The version the editor loaded (industry_records_get's updatedAt, null for the general set). When it is sent, a
     // save from a page loaded before someone else's save is refused, even though this save reads the newer row.
-    if (fields.updatedAt !== undefined) {
-      const loaded = fields.updatedAt;
-      if (loaded !== null && (typeof loaded !== "string" || loaded.length > 40 || Number.isNaN(Date.parse(loaded)))) throw new InputError("updatedAt must be a time or null");
-      if (loaded !== (preset?.updated_at ?? null)) throw changedMeanwhile();
+    const version = (name: string) => {
+      const loaded = fields[name];
+      if (loaded !== null && (typeof loaded !== "string" || loaded.length > 40 || Number.isNaN(Date.parse(loaded)))) throw new InputError(`${name} must be a time or null`);
+      return loaded;
+    };
+    if (fields.updatedAt !== undefined && version("updatedAt") !== (preset?.updated_at ?? null)) throw changedMeanwhile();
+    // An industry on the general set copies it: the general set's version the editor loaded (generalUpdatedAt) must
+    // still be the one read here, or the copy would carry types from before someone else's change (CodeAnt, PR #264).
+    if (fields.generalUpdatedAt !== undefined) {
+      const loaded = version("generalUpdatedAt");
+      if (!preset && loaded !== (fallback?.updated_at ?? null)) throw changedMeanwhile();
     }
     if (preset) {
       const before = obj(preset.config).types ?? [];

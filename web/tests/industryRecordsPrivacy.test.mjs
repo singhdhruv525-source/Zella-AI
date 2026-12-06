@@ -15,5 +15,11 @@ test("forSave keeps a field's private flag", () => {
 // The save says which version the editor loaded, so a page left open over someone else's save is refused, not
 // written over it (CodeAnt, PR #264).
 test("the save sends the version the editor loaded", () => {
-  assert.match(editor, /callOwnerFunction\("industry_records_save", \{ industryId, updatedAt: data\?\.updatedAt \?\? null, types: forSave\(types\) \}\)/);
+  assert.match(editor, /callOwnerFunction\("industry_records_save", \{ industryId, updatedAt: data\?\.updatedAt \?\? null, /);
+});
+
+// For an industry on the general set it also sends the general set's version, so a page loaded before someone changed
+// the general set is refused rather than copying the old types (CodeAnt, PR #264).
+test("the save sends the general set's version it loaded", () => {
+  assert.match(editor, /callOwnerFunction\("industry_records_save", \{ industryId, updatedAt: data\?\.updatedAt \?\? null, generalUpdatedAt: data\?\.generalUpdatedAt \?\? null, types: forSave\(types\) \}\)/);
 });

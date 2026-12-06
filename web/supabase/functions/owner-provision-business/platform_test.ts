@@ -126,8 +126,8 @@ Deno.test("industry record type saves keep private fields private and refuse a s
         },
       }),
     } as unknown as SupabaseClient;
-    const call = platformHandlers(admin, { industryId: "industry", types, ...extra }, kit).handlers.industry_records_save;
-    return { call, writes, filters };
+    const handlers = platformHandlers(admin, { industryId: "industry", types, ...extra }, kit).handlers;
+    return { call: handlers.industry_records_save, get: handlers.industry_records_get, writes, filters };
   };
   // the editor sends the flag it has; an older editor sends none: either way the stored private fields stay private,
   // and a new private field is kept
@@ -184,5 +184,27 @@ Deno.test("industry record type saves keep private fields private and refuse a s
     const { call, writes } = await run("update", sent, { updatedAt: 5 });
     assertEquals((await assertRejects(call, InputError)).status, 400);
     assertEquals(writes, []);
+  }
+  // an industry on the general set: the editor also sends the general set's version, so a page loaded before someone
+  // changed the general set never copies the old types into the industry's own set (CodeAnt, PR #264)
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: "2026-10-01T00:00:00+00:00" });
+    assertEquals((await assertRejects(call, InputError)).status, 409);
+    assertEquals(writes, []);
+  }
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: stamp });
+    await call();
+    assertEquals(writes.length, 1);
+  }
+  {
+    const { call, writes } = await run("copy", sent, { updatedAt: null, generalUpdatedAt: "soon" });
+    assertEquals((await assertRejects(call, InputError)).status, 400);
+    assertEquals(writes, []);
+  }
+  // the editor gets that version from industry_records_get: the general set's time while the industry uses it, else null
+  for (const mode of ["copy", "update"]) {
+    const { get } = await run(mode, sent);
+    assertEquals((await get() as { generalUpdatedAt: string | null }).generalUpdatedAt, mode === "copy" ? stamp : null, mode);
   }
 });
