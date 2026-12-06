@@ -155,9 +155,9 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '31fe478f1fd537c148d771c357764f74')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '0cefb30d23e895477d903e91e10b64ae')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '891599fc9d671fbe2dd10cae402c5e2e')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'b41e0dc2ccc15206ebabd81373ee3e9f')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -232,15 +232,15 @@ begin
 
   v_first := nullif(split_part(btrim(coalesce(p_name, '')), ' ', 1), '');
   v_last := nullif(btrim(substr(btrim(coalesce(p_name, '')), length(coalesce(v_first, '')) + 1)), '');
-  v_given := concat_ws('. ', case when p_phone is not null then 'Phone given: ' || left(btrim(p_phone), 40) end,
-                             case when v_email is not null then 'Email given: ' || left(v_email, 254) end);
+  -- the notes' words are the owner's (D-248), exactly
+  v_given := coalesce(' Phone provided: ' || left(btrim(p_phone), 40) || '.', '') || coalesce(' Email provided: ' || left(v_email, 254) || '.', '');
   -- the typed phone and email only in the notes and the evidence, never the lead's phone or email (as #678), so the
   -- customer whose they are still matches alone and is never contacted because of this form
   insert into public.customers (business_id, first_name, last_name, status, source, lead_stage, notes, metadata)
   values (p_business_id, left(coalesce(v_first, p_default_name), 80), left(v_last, 80), 'active', p_source, 'new',
-          p_label || '. ' || v_given || case when v_held
-            then '. This phone or email asked not to be contacted before (a former customer, or a stop on file), so nobody was contacted. Check before contacting.'
-            else '. Possibly the same person as a customer on file; check the duplicate review.' end,
+          p_label || '.' || v_given || case when v_held
+            then ' This person previously asked not to be contacted. Please review before contacting them.'
+            else ' This may be an existing customer. Please see the duplicate review.' end,
           jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held, 'key', v_key))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 and not v_held then   -- a held lead keeps none
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
@@ -257,8 +257,8 @@ begin
   end if;
   -- held: no review (the record that asked not to be contacted is archived), a task for staff
   if v_held then
-    perform public.zella_create_task(p_business_id, v_new, 'follow_up', 'Check before contacting: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
-      'A form gave a phone or email that asked not to be contacted before, so it was saved without them and nobody was contacted. Check before contacting.',
+    perform public.zella_create_task(p_business_id, v_new, 'follow_up', 'Review before contacting: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
+      'This person previously asked not to be contacted. We saved the lead without their contact details and have not reached out. Please review before contacting them.',
       'normal', now() + interval '1 day', null, 'automation', v_new);
     perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead needs review',   -- the owner's words (D-248)
       p_label || ' previously asked not to be contacted. We have not reached out. Please review.', 'info', 'customers', v_new);
@@ -274,8 +274,8 @@ begin
      and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))
    order by c.created_at, c.id limit 10;
   perform public.zella_create_task(p_business_id, v_new, 'duplicate_review',
-    'Possible duplicate: check ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
-    'A form gave a phone or email already on file, so it was saved as a new contact and nobody was contacted. Link or merge it if it is the same person, or keep it separate.',
+    'Possible duplicate: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
+    'A new lead''s phone or email matches an existing customer. We saved it as a new contact and have not reached out. Please merge it, link it, or keep it separate.',
     'normal', now() + interval '1 day', null, 'automation', v_new);   -- the task names the lead, so its review closes it
   perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead needs review',   -- the owner's words (D-248)
     p_label || '''s details match an existing customer. Please review before contacting them.', 'info', 'customers', v_new);
@@ -418,18 +418,25 @@ begin
       v_cb_why := 'staff_follow_up';
       -- the lead's form, by an explicit match on its source (NN-11): only zella_capture_web_lead ('website',
       -- 'website_chat') and zella_meta_capture_lead ('facebook', 'instagram') make these leads (run.sh checks it); any
-      -- other source is refused (FORM_SOURCE_UNKNOWN, nothing changes) rather than named wrongly
+      -- other source is never named wrongly: the review still resolves (its consent above stands), no task, the skip
+      -- audited, and the platform is alerted to add the source (owner, D-248)
       v_form := case when l.source in ('website', 'website_chat') then 'website form'
                      when l.source in ('facebook', 'instagram') then 'Facebook or Instagram lead form' end;
-      if v_form is null then raise exception 'FORM_SOURCE_UNKNOWN'; end if;
-      -- the words are the owner's (D-248, Version A, and its Meta wording), exactly
-      perform public.zella_create_task(new.business_id, t.id, 'follow_up',
-        'Return call requested: ' || coalesce(nullif(btrim(concat_ws(' ', t.first_name, t.last_name)), ''), 'a form lead'),
-        'This customer asked to be called back through your ' || v_form || '. Please call them at your earliest convenience.'
-          || case when v_final = 'kept_separate' then ' The phone number they provided is in the notes.' else '' end,
-        case when v_hold ->> 'priority' = 'high' then 'high' else 'normal' end, now(), null, 'automation', t.id);
-      perform public.zella_notify(new.business_id, 'form_lead_call', 'New callback request',
-        'A customer has requested a call back.', 'info', 'customers', t.id);
+      if v_form is null then
+        v_cb_why := 'unknown_source';
+        perform public.zella_platform_alert('form_lead_source_unknown', 'Unrecognized lead form source',
+          'A confirmed lead came from a form source we don''t have wording for, so no callback task was created. Please add this source.', 'warning',
+          new.business_id, 'form_lead_source_unknown:' || new.id::text, jsonb_build_object('review', new.id, 'source', left(l.source, 40)));
+      else
+        -- the words are the owner's (D-248, Version A, and its Meta wording), exactly
+        perform public.zella_create_task(new.business_id, t.id, 'follow_up',
+          'Return call requested: ' || coalesce(nullif(btrim(concat_ws(' ', t.first_name, t.last_name)), ''), 'a form lead'),
+          'This customer asked to be called back through your ' || v_form || '. Please call them at your earliest convenience.'
+            || case when v_final = 'kept_separate' then ' The phone number they provided is in the notes.' else '' end,
+          case when v_hold ->> 'priority' = 'high' then 'high' else 'normal' end, now(), null, 'automation', t.id);
+        perform public.zella_notify(new.business_id, 'form_lead_call', 'New callback request',
+          'A customer has requested a call back.', 'info', 'customers', t.id);
+      end if;
     else
       begin
         v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',
@@ -441,17 +448,17 @@ begin
             v_cb_why := 'refused:' || sqlstate;
           else
             v_cb_why := 'error:' || sqlstate;
-            perform public.zella_platform_alert('form_lead_callback_failed', 'A confirmed lead''s callback could not be made',
-              'Unexpected error ' || sqlstate || ' making the callback for a confirmed form lead; staff were left to call.', 'warning',
-              new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id));
+            perform public.zella_platform_alert('form_lead_callback_failed', 'Callback could not be created',
+              'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.', 'warning',
+              new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id, 'code', sqlstate));
           end if;
         -- anything else is a fault, not a rule: the staff's decision stands (the review stays resolved), no callback, and
         -- the platform is alerted with the code, never the typed details
         when others then
           v_cb_why := 'error:' || sqlstate;
-          perform public.zella_platform_alert('form_lead_callback_failed', 'A confirmed lead''s callback could not be made',
-            'Unexpected error ' || sqlstate || ' making the callback for a confirmed form lead; staff were left to call.', 'warning',
-            new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id));
+          perform public.zella_platform_alert('form_lead_callback_failed', 'Callback could not be created',
+            'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.', 'warning',
+            new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id, 'code', sqlstate));
       end;
     end if;
     update public.customers set metadata = jsonb_set(metadata, '{form_lead,callback_done}',

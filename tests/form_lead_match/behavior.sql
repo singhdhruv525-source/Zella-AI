@@ -246,13 +246,14 @@ select pg_temp.check(exists (select 1 from public.contact_consents k where k.cus
                      and not pg_temp.can('0f100000-0000-0000-0000-0000000000c1', 'sms', 'marketing')
                      and not exists (select 1 from public.contact_consents k where k.customer_id = '0f100000-0000-0000-0000-0000000000c1' and k.channel = 'sms' and k.status = 'opted_in'),
                      'merging the lead into the customer applies its consent then, except where the customer opted out');
-select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Zed Fox'),
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: Zed Fox')
+                     and exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and title = 'Possible duplicate: Zed Fox'),
                      'merging closes the review''s task (with or without #678)');
 -- after staff resolved its review, the same details again within 10 minutes reuse that lead (CodeAnt P2 on #726)
 insert into got values ('w1c', pg_temp.web('w1c', 'Zed Fox', '+15555550701', 'zed@example.com', true));
 select pg_temp.check((select v ->> 'ok' = 'true' and not v ? 'submission_id' from got where k = 'w1c')
                      and exists (select 1 from public.lead_submissions where status = 'duplicate' and customer_id = '0f100000-0000-0000-0000-0000000000c1')
-                     and (select count(*) = 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and notes like '%Phone given: +15555550701. Email given: zed@example.com%'),
+                     and (select count(*) = 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and notes like '%Phone provided: +15555550701. Email provided: zed@example.com.%'),
                      'after the review is resolved (merged), the same details within 10 minutes are a duplicate of the customer it became, no second lead');
 select pg_temp.check(not exists (select 1 from public.followup_tasks where customer_id in ('0f100000-0000-0000-0000-0000000000c1', pg_temp.lead_of('w1')) and id not in (select id from ft0)),
                      'merged within minutes, nothing queued for the lead (it had no phone or email) reaches the customer');
@@ -261,7 +262,8 @@ select pg_temp.resolve((select id from public.duplicate_reviews where incoming -
 select pg_temp.check((select count(*) = 2 and bool_and(k.phone_digits is null and k.email_lower is null) from public.contact_consents k where k.customer_id = pg_temp.lead_of('m1'))
                      and (select c.metadata -> 'form_consent' ->> 'status' = 'applied' from public.customers c where c.id = pg_temp.lead_of('m1')),
                      'keeping it separate applies its consent to the lead alone, never to the number on file');
-select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Ivo Lake'),
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: Ivo Lake')
+                     and exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and title = 'Possible duplicate: Ivo Lake'),
                      'keeping it separate closes the review''s task');
 -- a Meta event retried after its review was resolved: the same lead, a duplicate
 insert into got values ('m1b', pg_temp.meta('91000011', 'Ivo Lake', '+15555550701', 'yes'));
@@ -371,7 +373,8 @@ select pg_temp.check(not exists (select 1 from public.audit_logs a where a.actio
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text), 'dismiss', '0f100000-0000-0000-0000-0000000000e1');
 select pg_temp.check(not exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w2') or email_lower = 'ana@example.com'),
                      'a dismissed review applies nothing');
-select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: check Ann Other'),
+select pg_temp.check(not exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and status = 'open' and title = 'Possible duplicate: Ann Other')
+                     and exists (select 1 from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'duplicate_review' and title = 'Possible duplicate: Ann Other'),
                      'dismissing closes the review''s task');
 -- 8. D-244 (amended): after a confirmed merge, the system callback the form would have made, only when the owner is the
 --    business's only active member, and only if every contact rule allows it; otherwise staff call
@@ -637,12 +640,33 @@ select pg_temp.check((select body = 'This customer asked to be called back throu
                         from public.crm_tasks where customer_id = '0f100000-0000-0000-0000-0000000000df' and kind = 'follow_up')
                      and pg_temp.note_ok(pg_temp.lead_of('m7'), 'Instagram lead form''s details match an existing customer. Please review before contacting them.'),
                      'an Instagram lead: the Meta wording in the task, its label in the notification');
-insert into got values ('w22', pg_temp.web('w22', 'Odd Source', '+15555550806', null, false, 'callback_request'));
+insert into got values ('w22', pg_temp.web('w22', 'Odd Source', '+15555550806', null, true, 'callback_request'));
 update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w22';
 update public.customers set source = 'google_lead_form' where id = pg_temp.lead_of('w22');
-select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1') = 'FORM_SOURCE_UNKNOWN'
-                     and (select status = 'open' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text)
-                     and pg_temp.calltasks(pg_temp.lead_of('w22')) = 0,
-                     'a lead from a source neither form writes: its deferred call is refused (FORM_SOURCE_UNKNOWN), the review stays open, no task, never a wrong form name');
+insert into got values ('w22r', to_jsonb(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1')));
+select pg_temp.check((select v #>> '{}' from got where k = 'w22r') = 'allowed'
+                     and (select status = 'kept_separate' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w22')::text)
+                     and pg_temp.calltasks(pg_temp.lead_of('w22')) = 0
+                     and exists (select 1 from public.contact_consents where customer_id = pg_temp.lead_of('w22') and channel = 'sms' and purpose = 'marketing' and status = 'opted_in' and phone_digits is null)
+                     and (select count(*) = 1 and bool_and(title = 'Unrecognized lead form source'
+                                 and detail = 'A confirmed lead came from a form source we don''t have wording for, so no callback task was created. Please add this source.')
+                            from public.platform_alerts where kind = 'form_lead_source_unknown' and business_id = '0f100000-0000-0000-0000-0000000000a1')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w22')::text
+                                   and new_data ->> 'callback_skipped' = 'unknown_source'),
+                     'a lead from a source neither form writes (D-248): the review resolves and its consent applies, no task, one platform alert, the skip audited');
+-- the remaining staff-facing words are the owner's, exactly (D-248)
+select pg_temp.check((select title = 'Possible duplicate: Zed Fox'
+                             and body = 'A new lead''s phone or email matches an existing customer. We saved it as a new contact and have not reached out. Please merge it, link it, or keep it separate.'
+                        from public.crm_tasks where kind = 'duplicate_review' and title = 'Possible duplicate: Zed Fox' limit 1)
+                     and (select title = 'Review before contacting: Someone Else'
+                                 and body = 'This person previously asked not to be contacted. We saved the lead without their contact details and have not reached out. Please review before contacting them.'
+                            from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and kind = 'follow_up' and title like 'Review before contacting:%')
+                     and (select notes = 'Website form. Phone provided: +15555550742. This person previously asked not to be contacted. Please review before contacting them.'
+                            from public.customers where id = pg_temp.lead_of('w8'))
+                     and (select notes = 'Website form. Phone provided: +15555550792. This may be an existing customer. Please see the duplicate review.'
+                            from public.customers where id = pg_temp.lead_of('w12'))
+                     and exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and title = 'Callback could not be created'
+                                   and detail = 'An error prevented the callback for a confirmed lead. The business''s staff have been asked to call.'),
+                     'the duplicate-review and held-lead tasks, the lead''s notes and the admin alert use the owner''s words (D-248)');
 select 'ALL PASSED';
 rollback;
