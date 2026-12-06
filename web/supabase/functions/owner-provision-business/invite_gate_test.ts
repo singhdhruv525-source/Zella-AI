@@ -1,0 +1,128 @@
+// #169 rebuild R6: the invitation emails switch auth_invite_emails_live in owner-provision-business (D-113, D-145, D-146;
+// NN-3, ARC-8). The owner's invitation (Finish setup and Resend invitation) asks zella_invite_email_gate first; Zella Voice's
+// own admin invitations (admin_invite) never do and always send. Fakes only: no network, nothing is emailed.
+// deno test --no-lock -A web/supabase/functions/owner-provision-business/invite_gate_test.ts
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { ownerInviteChecks } from "./settings.ts";
+
+// index.ts starts the server when it is imported; here it must not.
+(Deno as unknown as { serve: unknown }).serve = () => ({ finished: Promise.resolve(), shutdown: () => Promise.resolve() });
+Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+const { adminInvite, invitationResend, AUDITED } = await import("./index.ts");
+
+const OWNER = "3e000000-0000-0000-0000-0000000000a1";
+const BIZ = "3e000000-0000-0000-0000-00000000b000";
+
+// A fake service client. Every query chain records its table and filters; answers come from `rows`. The switch is OFF:
+// the gate answers { live: false } to anyone who asks it.
+function fakeAdmin(rows: { business?: unknown; invitation?: unknown; gates?: boolean[]; updates?: boolean } = {}) {
+  let asked = 0;
+  const log: string[] = [];
+  const query = (table: string) => {
+    const filters: Record<string, unknown> = {};
+    let op = "select"; let patch: unknown = null;
+    const answer = () => {
+      log.push(`${op}:${table}${filters.user_id ? `:${filters.user_id}` : ""}${rows.updates && patch ? `:${JSON.stringify(patch)}` : ""}`);
+      if (op !== "select") return { data: rows.updates ? [{ id: "inv-1" }] : [], error: null };
+      if (table === "platform_admins") return { data: filters.user_id === OWNER ? { role: "zella_owner", is_active: true } : null, error: null };
+      if (table === "businesses") return { data: rows.business ?? null, error: null };
+      if (table === "business_invitations") return { data: rows.invitation ?? null, error: null };
+      return { data: null, error: null };
+    };
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "neq", "is", "in", "order", "limit"]) {
+      chain[m] = (k?: string, v?: unknown) => { if (m === "eq" && typeof k === "string") filters[k] = v; return chain; };
+    }
+    chain.update = (p?: unknown) => { op = "update"; patch = p ?? null; return chain; };
+    chain.insert = () => { op = "insert"; return chain; };
+    chain.maybeSingle = () => Promise.resolve(answer());
+    chain.single = () => Promise.resolve(answer());
+    chain.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, ko);
+    return chain;
+  };
+  const admin = {
+    from: (t: string) => query(t),
+    rpc: (name: string, args: Record<string, unknown>) => {
+      log.push(`rpc:${name}`);
+      if (name === "zella_invite_email_gate") { asked++; return Promise.resolve({ data: { live: rows.gates?.[asked - 1] ?? false }, error: null }); }
+      if (name === "zella_platform_is_approver") return Promise.resolve({ data: args.p_user === OWNER, error: null });
+      if (name === "zella_admin_access_set") return Promise.resolve({ data: { reason: null }, error: null });
+      return Promise.resolve({ data: true, error: null });
+    },
+    auth: { admin: {
+      listUsers: () => Promise.resolve({ data: { users: [] }, error: null }),
+      inviteUserByEmail: (email: string) => { log.push(`email:${email}`); return Promise.resolve({ data: { user: { id: "u-new-admin" } }, error: null }); },
+    } },
+  };
+  return { admin: admin as unknown as SupabaseClient, log };
+}
+
+Deno.test("D-146: a Zella Voice admin invitation is emailed while invitation emails are switched off", async () => {
+  const { admin, log } = fakeAdmin();
+  const r = await adminInvite(admin, { email: "new.admin@example.com", role: "read_only_admin" }, OWNER);
+  assertEquals([r.invited, r.email], [true, "new.admin@example.com"]);
+  assert(log.includes("email:new.admin@example.com"), log.join(", "));
+  assertEquals(log.filter((l) => l === "rpc:zella_invite_email_gate").length, 0);   // never asks the switch
+});
+
+Deno.test("D-145: Resend invitation while emails are off: nothing emailed, claimed or changed; the answer says so", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null },
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "pending", invited_at: null, updated_at: null },
+  });
+  const r = await invitationResend(admin, { businessId: BIZ }, OWNER) as Record<string, unknown>;
+  assertEquals([r.emailsOff, r.invitationStatus, r.email], [true, "pending", "owner@example.com"]);
+  assertEquals(log.filter((l) => l.startsWith("email:") || l.startsWith("update:") || l.startsWith("insert:")), []);
+  assertEquals(log.filter((l) => l === "rpc:zella_invite_email_gate").length, 1);
+});
+
+Deno.test("D-145: Resend invitation asks the switch before its claim and its email; Finish setup passes the switch", () => {
+  const src = Deno.readTextFileSync(new URL("./index.ts", import.meta.url));
+  const resend = src.slice(src.indexOf("async function invitationResend"), src.indexOf("const invited = { user: { id: sent.userId } }"));
+  const gate = resend.indexOf("inviteEmailGate(");
+  assert(gate > 0, "invitationResend asks inviteEmailGate");
+  assert(gate < resend.indexOf("const lease ="), "before the claim");
+  assert(gate < resend.indexOf("sendOwnerEmail("), "before the email");
+  const finish = src.slice(src.indexOf("async function finishSetup"), src.indexOf("async function finishSetup") + 6000);
+  assert(finish.includes("emailGate: (id) => inviteEmailGate(admin, id, actorId)"), "Finish setup asks the gate as the person finishing");
+  const invite = src.slice(src.indexOf("async function adminInvite"), src.indexOf("export const ACCESS_REFUSALS"));
+  assertEquals(invite.includes("inviteEmailGate") || invite.includes("zella_invite_email_gate"), false);   // D-146
+});
+
+Deno.test("D-145: the activity log says a held resend wasn't emailed, never 'resent' or 'failed'", () => {
+  const entry = AUDITED.invitation_resend({}, { businessId: BIZ, email: "owner@example.com", invitationStatus: "pending", emailsOff: true, before: { status: "pending" } });
+  assertEquals(entry.action, "invitation.resend_held");
+  assertEquals((entry.new_data as Record<string, unknown>).emails_off, true);
+  const fin = AUDITED.setup_finish({}, { businessId: BIZ, businessName: "Glow", completed: true, invitationStatus: "pending", emailsOff: true, after: {} });
+  assertEquals([fin.action, (fin.new_data as Record<string, unknown>).emails_off], ["setup.finished", true]);
+  // CodeAnt on #704 (P2): an invitation that failed earlier, held now: the finish is not "invitation.failed"
+  const earlier = AUDITED.setup_finish({}, { businessId: BIZ, businessName: "Glow", completed: true, invitationStatus: "failed", emailsOff: true, after: {} });
+  assertEquals([earlier.action, (earlier.new_data as Record<string, unknown>).emails_off], ["setup.finished", true]);
+});
+
+// Owner review M1 on #704: Settings > Business onboarding says an owner invitation is saved, not emailed (UX-1), instead
+// of "Missing", from the invitation's own status (pending = never emailed)
+Deno.test("onboarding checks: an owner invitation that is saved but not emailed is told apart from a missing one", () => {
+  assertEquals(ownerInviteChecks([{ status: "pending" }]), { owner_invited: false, owner_invite_saved: true });
+  assertEquals(ownerInviteChecks([{ status: "sent" }]), { owner_invited: true, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([{ status: "accepted" }, { status: "pending" }]), { owner_invited: true, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([{ status: "failed" }]), { owner_invited: false, owner_invite_saved: false });
+  assertEquals(ownerInviteChecks([]), { owner_invited: false, owner_invite_saved: false });
+});
+
+// CodeAnt on #704 (P1): Resend asks the switch once more right before the email (the dispatch boundary). Turned off
+// after the claim: the claim is given back (status and updated_at as they were), nothing is emailed, the answer says so
+Deno.test("Resend: switched off between the first check and the email: claim given back, nothing emailed", async () => {
+  const { admin, log } = fakeAdmin({
+    business: { id: BIZ, name: "Glow", cancelled_at: null }, gates: [true, false], updates: true,
+    invitation: { id: "inv-1", email: "owner@example.com", owner_name: "Pat", status: "failed", invited_at: null, updated_at: "2026-12-01T10:00:00.000Z" },
+  });
+  Deno.env.set("ZELLA_APP_URL", "https://app.example.com");
+  const r = await invitationResend(admin, { businessId: BIZ }, OWNER) as Record<string, unknown>;
+  assertEquals([r.emailsOff, r.invitationStatus], [true, "failed"]);
+  assertEquals(log.filter((l) => l.startsWith("email:")), []);
+  assertEquals(log.filter((l) => l === "rpc:zella_invite_email_gate").length, 2);
+  const updates = log.filter((l) => l.startsWith("update:business_invitations"));
+  assertEquals(updates.at(-1), 'update:business_invitations:{"status":"failed","updated_at":"2026-12-01T10:00:00.000Z"}');
+});
