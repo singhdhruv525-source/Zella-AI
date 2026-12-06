@@ -2106,7 +2106,7 @@ industry pays the same price; English and Spanish are included on every plan at 
 | Extra location | not available | $39/month (up to 2) | $39/month (no limit) | $20/month each after 5, up to 10 |
 | Extra user | $15/month (up to 3) | $15/month (up to 10) | included | included |
 | AI voices | 2 | 6 | 12 | 12 plus a custom brand voice |
-| Calls at the same time | 2 | 5 | 10 | 20 |
+| Calls at the same time | 2 | 5 | 10 | 20, or the number a Zella Voice owner sets for the business (D-105) |
 | Longest call | 10 minutes | 10 minutes | 10 minutes | 10 minutes |
 | AI talk-back (calls back missed callers and leads) | no | no | yes, uses plan minutes (off until counsel approves the consent wording, L1) | yes |
 | Automations | 10 standard | 12 (adds lead nurture, recall and win-back) | 15 (adds up to 5 custom workflows, multi-location rules, industry software sync) | all 15, plus up to 10 custom workflows |
@@ -2125,6 +2125,12 @@ industry pays the same price; English and Spanish are included on every plan at 
 | Minute packs | up to 2 a month (500 extra minutes) | no limit (1,500 extra minutes) | no limit (3,000 extra minutes) | in the contract |
 | Overage | $0.40 a minute, $0.05 a text, $0.003 an email | same | same | $0.30 a minute |
 | Rollover | minutes only: up to 20% of plan minutes for one month, monthly and yearly plans (P7). **Texts and emails never roll over** (owner, 4 Dec 2026) | same | same | same |
+
+Calls at the same time are enforced from the plan by `zella_concurrent_call_limit` (owner decision PL3, 5 Dec 2026,
+D-105; `sql/zella_calls_at_same_time.sql`, built, not applied): Core, Nova and Apex from this table, Custom from the
+number a Zella Voice owner sets (`zella_admin_set_concurrent_calls`, audited; the business's audit row
+says a reason was given, and the reason is in `concurrent_call_limit_reasons`, which only Zella Voice owners read), else 20. A business on any other tier
+keeps today's rule until it has one of these plans: the business's own value, else the platform setting (10). Extra call lines are not counted yet.
 
 **Setup fee covers:** owner ID check, the phone number (new or forwarding) and US texting registration, the industry
 template, knowledge, the greeting in English and Spanish, the AI voice, business hours and fallback number, the plan's
@@ -3563,6 +3569,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | D-60 | ~~Sign-in methods beyond email and password~~ **Decided 4 Dec 2026:** email and password, plus Sign in with Apple and Google (each a sub-processor, `PRV-8`; Apple's rule on Sign in with Apple is met) | owner, closed |
 | D-61 | App Store and Google Play developer accounts and the publisher name | owner |
 | D-62 | ~~Self sign-up details~~ **Decided 4 Dec 2026:** all 28 industries may sign themselves up (the regulated six only after their legal review, `BIZ-8`); a self sign-up never starts a trial on its own; documents are reviewed by hand first, an ID service later only with the owner's approval (REQ-LC-03) | owner, closed |
+| D-105 | ~~Calls at the same time~~ **Decided 5 Dec 2026 (PL3):** from the plan: Core 2, Nova 5, Apex 10; Custom set per business by the Zella Voice owners. Businesses without one of these tiers keep today's platform value (10) until the price list v11 is applied. **Custom with no value set (owner, 5 Dec 2026):** 20 calls at the same time, the price list's Custom number, until a Zella Voice owner sets one. Built in `sql/zella_calls_at_same_time.sql`, not applied (§17.0) | owner, closed |
 | D-145 | ~~Owner invitations while invitation emails are off~~ **Decided 5 Dec 2026:** business invitation emails (owner and staff) stay behind `auth_invite_emails_live` (D-113) only until launch. While it is off, Finish setup still finishes and switches the business on; the invitation is saved as pending, never marked sent, a dry run is recorded, and the page says "Saved, not emailed" (one label on every invitation screen; the action is Send again, D-168). Send again and staff invitations work the same. At launch the owner turns the switch on once (#169 rebuild R6) | owner, closed |
 | D-199 | ~~Send again's checks and re-dating, and a switch-off after the press~~ **Decided 5 Dec 2026:** option B. The business app's Send again is one request to `staff-invite`, which asks the switch and then runs the role checks, limits and re-dating in the server only `zella_staff_invite_resend` right before the email; `zella_resend_invitation` no longer re-dates. A Send again while invitation emails are off changes nothing, even when they go off after the press (D-187, CodeAnt on #704) | owner, closed |
 | D-187 | ~~Send again while invitation emails are off~~ **Decided 5 Dec 2026:** while `auth_invite_emails_live` is off, Send again extends nothing and changes nothing (`zella_resend_invitation` refuses `INVITE_EMAILS_OFF` after its authorization checks); pressing it shows a pop-up saying emails are off and who turns them on (the business app never names the switch; admin owners get Open Switches); never turned on automatically (`NN-3`). Refines D-145 (#704) | owner, closed |
@@ -3645,6 +3652,7 @@ Knowledge, Automations, Reports, Team, Settings.
 | Profit check | Cost and margin are shown only to the two owners, everywhere, never to delegated approvers (round 6, closes D-72); the profit view includes add-on costs (round 2). Implemented on `claude/plan-step-ui` (commit 8efb34cd) | §17.1a, §17.3 |
 | Zella Voice app | A downloadable app on the App Store and Google Play for owners and their team, on the same backend; designed with the UXKIN plugin from the owner's Stitch file; look decided later. Published in the United States only; the platform admin controls app and self sign-up businesses like any other | REQ-MOB-01, REQ-MOB-13 to 17, `UX-24` |
 | Longest call | 10 minutes, then a transfer or a message; replaces the 20-minute rule | REQ-BIL-24, §17.0 |
+| Calls at the same time (5 Dec, D-105) | From the plan: Core 2, Nova 5, Apex 10; Custom set per business by the Zella Voice owners (audited). Until the price list v11 is applied, businesses on other tiers keep the platform's 10 | §17.0, `BIL-8` |
 | Cancellation | Service continues to the end of the paid period, no refund for the rest (the price list's "promptly" is replaced) | REQ-BIL-44 |
 | First number at self sign-up | Bought instantly once the business has paid and passed the ID check, with no separate approval by an owner for that first number; applies once payments and the ID check are live (`BIZ-9`). Extra numbers later and number moves keep their approvals (changes the 2 Dec 2026 rule for this case only) | REQ-LC-03, REQ-LC-10, rulebook "Who the owner is" |
 | Data after cancellation | Deleted 30 days after cancelling, after an export offer (`PRV-4` stands; the price list's "kept until asked" is replaced) | REQ-BIL-49, `PRV-4` |
