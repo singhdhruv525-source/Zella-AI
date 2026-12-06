@@ -54,8 +54,8 @@ sleep 1; t0=$(date +%s); "${P[@]}" -f "$F" > /dev/null 2>&1; t1=$(date +%s); wai
 
 # ---- who may call them: the server only
 G=$(q "select string_agg(r || ':' || has_function_privilege(r, f, 'execute')::text, ',' order by r, f) from unnest(array['anon', 'authenticated', 'service_role']) r,
-  unnest(array['public.zella_billing_checkout_release(uuid,text,text)', 'public.zella_billing_checkout_sweep_preparing(integer)', 'public.zella_billing_checkout_hold(uuid)', 'public.zella_billing_checkout_unhold(text)']) f")
-[ "$G" = "anon:false,anon:false,anon:false,anon:false,authenticated:false,authenticated:false,authenticated:false,authenticated:false,service_role:true,service_role:true,service_role:true,service_role:true" ] && ok "server only: never anon or a signed-in user (SEC-7)" || bad "grants: $G"
+  unnest(array['public.zella_billing_checkout_release(uuid,text,text)', 'public.zella_billing_checkout_sweep_preparing(integer)', 'public.zella_billing_checkout_hold(uuid)', 'public.zella_billing_checkout_unhold(text)', 'public.zella_billing_checkout_hold_bind(text,uuid)']) f")
+[ "$G" = "anon:false,anon:false,anon:false,anon:false,anon:false,authenticated:false,authenticated:false,authenticated:false,authenticated:false,authenticated:false,service_role:true,service_role:true,service_role:true,service_role:true,service_role:true" ] && ok "server only: never anon or a signed-in user (SEC-7)" || bad "grants: $G"
 
 # ---- fixtures: fake businesses, each with a plan and one checkout
 mk() {   # <name> <checkout status> <age interval> -> checkout id
@@ -246,6 +246,30 @@ BX=$(q "select business_id from public.billing_checkouts where id = '$CB'"); q "
 q "update public.billing_checkout_holds set expires_at = now() - interval '1 minute' where business_id = '$BX'" > /dev/null
 q "select public.zella_billing_checkout_sweep_preparing(1)" > /dev/null
 [ "$(q "select count(*) from public.billing_checkout_holds where expires_at < now()")" = 0 ] && ok "the sweep purges holds that ended" || bad "expired holds left"
+# a hold keeps only the checkout its request is using (senior review on #604): once the start answers, the hold is
+# bound to that checkout; a hold bound to another checkout of the business keeps nothing here, and a hold never bound
+# (a request between its hold and its start, seconds) counts only for its first minute, so an owner who keeps retrying
+# never keeps an old abandoned checkout alive
+CA=$(mk bind-abandoned preparing '3 hours'); BA=$(q "select business_id from public.billing_checkouts where id = '$CA'")
+q "update public.billing_checkouts set status = 'expired' where id = '$CA'" > /dev/null
+CN=$(q "insert into public.billing_checkouts (business_id, business_plan_id, mode, status, first_amount_minor, setup_fee_minor, idempotency_key)
+  select business_id, business_plan_id, 'pay', 'preparing', 29900, 0, 'bind-new-key' from public.billing_checkouts where id = '$CA' returning id" | head -1)
+q "update public.billing_checkouts set status = 'preparing', updated_at = now() - interval '3 hours' where id = '$CA'" > /dev/null 2>&1 || true
+HB=$(hold "$BA"); q "select public.zella_billing_checkout_hold_bind('$HB', '$CN')" > /dev/null
+[ "$(q "select checkout_id from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HB', 'UTF8')), 'hex')")" = "$CN" ] \
+  && ok "a request's hold is bound to the checkout its start answered" || bad "bind: $(q "select checkout_id from public.billing_checkout_holds where business_id = '$BA'")"
+[ "$(relh "$CN" interrupted "$(hold "$BA")")/$(st "$CN")" = "kept/preparing" ] && ok "a hold bound to this checkout keeps it" || bad "bound keeps: $(st "$CN")"
+q "update public.billing_checkouts set status = 'expired' where id = '$CN'" > /dev/null
+q "update public.billing_checkouts set status = 'preparing' where id = '$CA'" > /dev/null 2>&1
+q "update public.billing_checkout_holds set checkout_id = gen_random_uuid() where false" > /dev/null
+HU=$(hold "$BA"); q "update public.billing_checkout_holds set created_at = now() - interval '2 minutes' where token_hash = encode(sha256(convert_to('$HU', 'UTF8')), 'hex')" > /dev/null
+[ "$(rel "$CA" stale)/$(st "$CA")" = "released/failed" ] \
+  && ok "a hold bound to another checkout, or never bound after its first minute, never keeps an old abandoned one" || bad "abandoned kept: $(st "$CA")"
+CO2=$(mk bind-other-biz preparing '1 minute'); HO2=$(hold "$(q "select business_id from public.billing_checkouts where id = '$CO2'")")
+q "select public.zella_billing_checkout_hold_bind('$HO2', '$CA')" > /dev/null 2>&1
+[ "$(q "select checkout_id is null from public.billing_checkout_holds where token_hash = encode(sha256(convert_to('$HO2', 'UTF8')), 'hex')")" = t ] \
+  && ok "a hold is never bound to another business's checkout (TEN-3)" || bad "cross business bind"
+q "delete from public.billing_checkout_holds" > /dev/null
 # a request that ends any other way (an open session, a refusal) drops its hold at its end, so a later request's
 # release is not kept for 15 minutes by a request that is already over
 CU=$(mk unhold preparing '1 minute'); BU=$(q "select business_id from public.billing_checkouts where id = '$CU'")

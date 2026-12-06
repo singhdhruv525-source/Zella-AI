@@ -886,7 +886,7 @@ the From address. Each step needs the owner's approval on its own, with a backup
    is safe: before step 1 their calls to the new functions fail softly and nothing is released.
 
 Rollback: billing-api and the billing worker first, then `sql/rollback/zella_checkout_never_sent_rollback.sql` (drops
-the four functions and the holds table; every checkout, command and audit row stays as it is).
+the five functions and the holds table; every checkout, command and audit row stays as it is).
 
 ## Reminder email retry wait (D-129)
 

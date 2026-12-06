@@ -276,7 +276,9 @@ export async function handle(req: Request): Promise<Response> {
         if (!UUID.test(checkout)) return refuse("ERROR", 500);
         // a checkout refused or stopped before Stripe is released, so it never holds the plan (owner decision D-121): the
         // database releases it only if nothing that could bill reached Stripe, and a failed release changes nothing here
-        const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
+        // the hold now names this checkout, so it keeps only the checkout this request uses (senior review on #604)
+      if (hold) await rpc("zella_billing_checkout_hold_bind", { p_hold: hold, p_checkout_id: checkout }).catch(() => null);
+      const release = (reason: string) => rpc("zella_billing_checkout_release", { p_checkout_id: checkout, p_reason: reason, p_hold: hold }).catch(() => null);
         const publishable = await browserKey();   // after the owner check (review 7)
         if (publishable instanceof Response) {
           if (start.status === "preparing") await release("interrupted");   // no browser key: nothing went to Stripe (CodeAnt on #604)

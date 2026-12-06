@@ -746,6 +746,8 @@ Deno.test("a checkout refused before Stripe is released: consent mismatch and a 
   const order = calls.map((c) => c.fn).filter((f) => f === "zella_billing_checkout_hold" || f === "zella_owner_billing_checkout_start");
   assertEquals(order, ["zella_billing_checkout_hold", "zella_owner_billing_checkout_start"]);
   assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold").map((c) => [c.args, c.as]), [[{ p_business_id: BIZ }, "server"]]);
+  // once the start answers, the hold is bound to that checkout, so it keeps only the checkout this request uses
+  assertEquals(calls.filter((c) => c.fn === "zella_billing_checkout_hold_bind").map((c) => [c.args, c.as]), [[{ p_hold: "hold-token-test", p_checkout_id: CHECKOUT }, "server"]]);
   // the owner check comes first (tenant review on #604): someone who is not the business's owner never takes a hold on it
   db = { checkout: openRow(sess.id), payment: {}, start: { checkout_id: CHECKOUT, status: "preparing", ...START_FIGURES }, notOwner: true };
   calls.length = 0;

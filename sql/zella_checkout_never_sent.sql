@@ -21,8 +21,12 @@
 --   3. Request holds (CodeAnt P2 on #604): the start hands the same preparing checkout to concurrent requests of a
 --      business, so billing-api takes zella_billing_checkout_hold(business) before each start (a random token; only its
 --      sha256 is kept in billing_checkout_holds, for 15 minutes) and zella_billing_checkout_unhold(token) when the
---      request ends. The release (now with the request's hold: release(checkout, reason, hold)) drops its own hold and
---      keeps the checkout while any other live hold of that business is left; the sweep too. Server only; the table has
+--      request ends; once the start answers, zella_billing_checkout_hold_bind(token, checkout) names the checkout. The
+--      release (now with the request's hold: release(checkout, reason, hold)) drops its own hold and keeps the checkout
+--      while a live hold is bound to it, or a hold of the business not bound yet is in its first minute; a hold bound to
+--      another checkout keeps nothing, so a retrying owner never keeps an abandoned checkout alive. The sweep skips
+--      the same checkouts, purges ended holds, and runs each release on its own: one that fails is undone alone with
+--      one urgent platform alert naming the checkout (billing_checkout_release_failed), and the batch goes on. Server only; the table has
 --      row security on, no grant, and only the restrictive two step sign in policy.
 --   Anything that may have reached Stripe keeps the hold (fails closed, SEC-9).
 -- Dependencies: billing_checkouts and billing_outbox (sql/zella_stripe_pipeline.sql, sql/zella_stripe_checkout.sql;
@@ -46,10 +50,11 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));   -- o
 
 do $$
 declare s text;
-  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                            "public.zella_billing_checkout_sweep_preparing(integer)": "ad18113cc55adb116fe168564d032574",
+  owned constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "2e97c894bac4608a804f61b5f730f1e1",
+                            "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                             "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
-                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
+                            "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
+                            "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
   t regclass := to_regclass('public.billing_checkout_holds'); v_path text := current_setting('search_path');
 begin
   if to_regclass('public.billing_checkouts') is null or to_regclass('public.billing_outbox') is null
@@ -70,7 +75,7 @@ begin
            where a.attrelid = t and a.attnum > 0 and not a.attisdropped
           union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
           union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
-          union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) z) is distinct from '65cb5e20fa930acc8a261395e9153994'
+          union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) z) is distinct from '401b9b811aa108422a2948fca3ad6175'
        or not (select relrowsecurity from pg_class where oid = t)
        or exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'billing_checkout_holds'
                     and not (policyname = 'zella_mfa_required' and permissive = 'RESTRICTIVE'))) then
@@ -94,7 +99,9 @@ create table if not exists public.billing_checkout_holds (
   token_hash text not null primary key check (token_hash ~ '^[0-9a-f]{64}$'),
   business_id uuid not null references public.businesses (id) on delete cascade,
   created_at timestamptz not null default now(),
-  expires_at timestamptz not null
+  expires_at timestamptz not null,
+  -- the checkout the request's start answered (zella_billing_checkout_hold_bind); null until then
+  checkout_id uuid references public.billing_checkouts (id) on delete cascade
 );
 create index if not exists billing_checkout_holds_business_idx on public.billing_checkout_holds (business_id, expires_at);
 alter table public.billing_checkout_holds enable row level security;
@@ -115,6 +122,15 @@ begin
   values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), p_business_id, now() + interval '15 minutes');
   return v_token;
 end $$;
+
+-- once the start answers, the request's hold names that checkout, so it keeps only the checkout this request uses (a
+-- checkout of the hold's own business only, TEN-3; anything else changes nothing)
+create or replace function public.zella_billing_checkout_hold_bind(p_hold text, p_checkout_id uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.billing_checkout_holds h set checkout_id = p_checkout_id
+   where p_hold is not null and h.token_hash = encode(sha256(convert_to(p_hold, 'UTF8')), 'hex')
+     and h.business_id = (select k.business_id from public.billing_checkouts k where k.id = p_checkout_id);
+$$;
 
 -- the request's end (billing-api, whatever its answer): its hold is dropped. Only the holder knows the token.
 create or replace function public.zella_billing_checkout_unhold(p_hold text) returns void
@@ -145,8 +161,11 @@ begin
   select * into c from public.billing_checkouts where id = p_checkout_id for update;
   if c.status <> 'preparing' or c.stripe_session_id is not null then return 'kept'; end if;
   -- another request of this business may be continuing this checkout (the start hands it to every concurrent request):
-  -- kept while any live hold of the business is left (CodeAnt P2 on #604)
-  if exists (select 1 from public.billing_checkout_holds h where h.business_id = c.business_id and h.expires_at > now()) then
+  -- kept while a live hold is bound to it, or a hold of the business not bound yet is in its first minute (a request
+  -- between its hold and its start); a hold bound to another checkout keeps nothing here (CodeAnt P2 and senior
+  -- review on #604)
+  if exists (select 1 from public.billing_checkout_holds h where h.business_id = c.business_id and h.expires_at > now()
+               and (h.checkout_id = c.id or (h.checkout_id is null and h.created_at > now() - interval '1 minute'))) then
     return 'kept';
   end if;
   -- a command queued while this waited for the checkout (a continuation holds the checkout while it adds one) is locked
@@ -199,7 +218,8 @@ begin
                                 and (o.kind in ('checkout_session', 'checkout_expire') or o.status in ('sending', 'pending', 'retry_wait')))
               -- a business a live request holds keeps its checkout (the release says kept): never a candidate, so held
               -- checkouts never fill the batch (CodeAnt P3 on #604)
-              and not exists (select 1 from public.billing_checkout_holds h where h.business_id = k.business_id and h.expires_at > now())
+              and not exists (select 1 from public.billing_checkout_holds h where h.business_id = k.business_id and h.expires_at > now()
+                                and (h.checkout_id = k.id or (h.checkout_id is null and h.created_at > now() - interval '1 minute')))
             order by k.updated_at, k.id limit least(greatest(coalesce(p_limit, 50), 1), 200) loop
     -- one checkout whose release fails never stops the sweep (AUT-4, AUT-5): that release alone is undone, one urgent
     -- platform alert names the checkout (deduplicated per checkout), and the rest of the batch goes on
@@ -218,17 +238,20 @@ revoke all on function public.zella_billing_checkout_release(uuid, text, text) f
 revoke all on function public.zella_billing_checkout_sweep_preparing(integer) from public, anon, authenticated;
 revoke all on function public.zella_billing_checkout_hold(uuid) from public, anon, authenticated;
 revoke all on function public.zella_billing_checkout_unhold(text) from public, anon, authenticated;
+revoke all on function public.zella_billing_checkout_hold_bind(text, uuid) from public, anon, authenticated;
 grant execute on function public.zella_billing_checkout_release(uuid, text, text) to service_role;
 grant execute on function public.zella_billing_checkout_hold(uuid) to service_role;
 grant execute on function public.zella_billing_checkout_unhold(text) to service_role;
+grant execute on function public.zella_billing_checkout_hold_bind(text, uuid) to service_role;
 grant execute on function public.zella_billing_checkout_sweep_preparing(integer) to service_role;
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "ad18113cc55adb116fe168564d032574",
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "2e97c894bac4608a804f61b5f730f1e1",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
-                           "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
+                           "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
+                            "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then raise exception 'PATCH_FAILED: % is not this file''s version (md5 %)', s, md5(pg_get_functiondef(s::regprocedure)); end if;

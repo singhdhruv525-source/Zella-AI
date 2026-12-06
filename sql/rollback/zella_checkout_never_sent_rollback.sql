@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_checkout_never_sent.sql: drops zella_billing_checkout_release, zella_billing_checkout_hold,
--- zella_billing_checkout_unhold, zella_billing_checkout_sweep_preparing and the billing_checkout_holds table (short
--- lived request holds, no customer data; an earlier draft's two argument release too, if there). Keeps every checkout,
+-- zella_billing_checkout_unhold, zella_billing_checkout_hold_bind, zella_billing_checkout_sweep_preparing and the
+-- billing_checkout_holds table (short lived request holds, no customer data; an earlier draft's two argument release too, if there). Keeps every checkout,
 -- outbox command and audit row as it is (a checkout the file released stays failed; DB-4). Refuses (ROLLBACK_DRIFT) if
 -- a function is not that file's version. Runs only at read committed (ISOLATION_REQUIRED) and takes the billing chain
 -- lock first. Roll back billing-api and the billing worker first (they call these functions; without them the calls
@@ -15,10 +15,11 @@ select pg_advisory_xact_lock(hashtextextended('zella_billing_chain', 0));
 
 do $$
 declare s text;
-  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "9ee0c0de73e9045ec5325732103d26cf",
-                           "public.zella_billing_checkout_sweep_preparing(integer)": "ad18113cc55adb116fe168564d032574",
+  made constant jsonb := '{"public.zella_billing_checkout_release(uuid,text,text)": "2e97c894bac4608a804f61b5f730f1e1",
+                           "public.zella_billing_checkout_sweep_preparing(integer)": "75828eb907c5da09d752668f063e75fd",
                            "public.zella_billing_checkout_hold(uuid)": "afe01b4c1869ddb4912e9fb9beed62fc",
-                           "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116"}';
+                           "public.zella_billing_checkout_unhold(text)": "a8e876a67d887a0ae51aeee6235c0116",
+                           "public.zella_billing_checkout_hold_bind(text,uuid)": "8a72540e34f2c092270338f71c40b568"}';
 begin
   for s in select jsonb_object_keys(made) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(s::regprocedure)) <> made ->> s then
@@ -31,5 +32,6 @@ drop function if exists public.zella_billing_checkout_release(uuid, text, text);
 drop function if exists public.zella_billing_checkout_release(uuid, text);
 drop function if exists public.zella_billing_checkout_hold(uuid);
 drop function if exists public.zella_billing_checkout_unhold(text);
+drop function if exists public.zella_billing_checkout_hold_bind(text, uuid);
 drop table if exists public.billing_checkout_holds;
 commit;
