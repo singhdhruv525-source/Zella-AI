@@ -153,7 +153,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'ee2c1dea85b285e68d2f00f7461a7dca')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '2dab9895e3f382a7d6f9958c62eb3ffa')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'c149bc42e241fe05d8766c3c4b6cd5b6')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -298,9 +298,10 @@ begin
   v_by := coalesce(new.resolved_by, auth.uid());
   if v_by is not null and not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.user_id = v_by
                                         and m.status = 'active' and m.role in ('owner', 'admin', 'manager', 'staff')) then
-    -- a Zella Voice admin through support (owner D-246; TEN-6): may resolve it, audited, but never records the
-    -- business's opt-in or makes its callback
-    if exists (select 1 from public.platform_admins a where a.user_id = v_by and a.is_active) then
+    -- a Zella Voice admin through support (owner D-246; TEN-6): the signed-in admin themselves, with the support
+    -- permission (a read-only admin is refused), may resolve it, audited, but never records the business's opt-in or
+    -- makes its callback
+    if v_by = auth.uid() and public.zella_admin_can('support.manage') then
       insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
       values (new.business_id, v_by, 'review.resolved_by_admin', 'duplicate_review', new.id,
               jsonb_build_object('decision', new.status, 'lead', v_lead, 'consent_applied', false));

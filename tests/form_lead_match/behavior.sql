@@ -301,14 +301,28 @@ select pg_temp.check(pg_temp.viewer_update() = 'NOT_ALLOWED'
 insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000e9', 'admin@formlead.test', now());
 insert into auth.identities (user_id, provider, email, identity_data) values
   ('0f100000-0000-0000-0000-0000000000e9', 'email', 'admin@formlead.test', '{"email": "admin@formlead.test", "email_verified": true}');
-insert into public.platform_admins (user_id, role, is_active) values ('0f100000-0000-0000-0000-0000000000e9', 'zella_owner', true);
-create function pg_temp.admin_update() returns text language plpgsql as $$
+insert into auth.users (id, email, email_confirmed_at) values ('0f100000-0000-0000-0000-0000000000ea', 'readonly@formlead.test', now());
+insert into auth.identities (user_id, provider, email, identity_data) values
+  ('0f100000-0000-0000-0000-0000000000ea', 'email', 'readonly@formlead.test', '{"email": "readonly@formlead.test", "email_verified": true}');
+insert into public.platform_admins (user_id, role, is_active) values ('0f100000-0000-0000-0000-0000000000e9', 'zella_owner', true),
+  ('0f100000-0000-0000-0000-0000000000ea', 'read_only_admin', true);
+-- the admin is the signed-in session (two step), as the audited admin path runs
+create function pg_temp.admin_update(p_admin uuid default '0f100000-0000-0000-0000-0000000000e9') returns text language plpgsql as $$
 begin
-  update public.duplicate_reviews set status = 'kept_separate', resolved_by = '0f100000-0000-0000-0000-0000000000e9', resolved_at = now()
+  perform set_config('request.jwt.claims', json_build_object('sub', p_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  update public.duplicate_reviews set status = 'kept_separate', resolved_by = p_admin, resolved_at = now()
    where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text;
+  perform set_config('request.jwt.claims', '', true);
   return 'allowed';
-exception when others then return sqlerrm;
+exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  return sqlerrm;
 end $$;
+-- a read-only admin (no support permission) is refused, nothing changes
+insert into got values ('admin_ro', to_jsonb(pg_temp.admin_update('0f100000-0000-0000-0000-0000000000ea')));
+select pg_temp.check((select v #>> '{}' from got where k = 'admin_ro') = 'NOT_ALLOWED'
+                     and (select bool_and(status = 'open') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text),
+                     'a read-only Zella Voice admin can''t resolve a form lead''s review (NOT_ALLOWED), nothing changes');
 insert into got values ('admin', to_jsonb(pg_temp.admin_update()));
 select pg_temp.check((select v #>> '{}' from got where k = 'admin') = 'allowed'
                      and (select bool_and(status = 'kept_separate') from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w2')::text)
