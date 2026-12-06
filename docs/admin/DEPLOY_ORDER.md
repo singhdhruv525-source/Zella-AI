@@ -598,7 +598,9 @@ turns the stop on.
    tables in `payment_stop_tables`. It refuses (`VERSION_MISMATCH`, naming them) when production has a table with
    `business_id` that the list doesn't decide, for example one added by a file applied after this was built: add it to
    the list in a reviewed change first. Verify: `select count(*) from pg_trigger where tgname =
-   'zella_payment_stop_guard';` gives 89.
+   'zella_payment_stop_guard';` gives 89. It also changes `zella_invite_email_gate` (`7bb7a7f7…` to `c39bee09…`,
+   archived first), so no invitation email goes out while the business is stopped: **apply
+   `sql/zella_invite_email_gate.sql` first** (otherwise `VERSION_MISMATCH`, nothing changes).
 3. `sql/zella_payment_stop_calls.sql` (R12c), after step 1. It replaces `zella_call_gate` and `zella_assistant_for_call`
    from production's `sql/zella_call_limits.sql` versions only (`VERSION_MISMATCH` otherwise) and comes before
    `sql/zella_money_dates.sql` (see the billing chain notes). No edge function deploy is needed: voice-rules already

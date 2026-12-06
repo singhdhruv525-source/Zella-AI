@@ -40,7 +40,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 begin
   if to_regprocedure('public.zella_payment_stop(uuid)') is null
-     or md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) <> '4ee94156889eee3793d870e53dcabb94' then
+     or md5(pg_get_functiondef('public.zella_payment_stop(uuid)'::regprocedure)) <> 'adab91fd1a350efda09b86933f21437d' then
     raise exception 'VERSION_MISMATCH: apply sql/zella_payment_stop.sql first (zella_payment_stop is missing or another version)';
   end if;
   if to_regprocedure('public.zella_notify(uuid,text,text,text,text,text,uuid,uuid)') is null then
