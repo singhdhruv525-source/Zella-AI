@@ -64,6 +64,9 @@ v=$(q "select (position('zella_industry_rules_v2' in d) > 0 and position('zella_
 
 "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_brain_safety_rules_rollback.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_brain_safety_rules_rollback.sql" > /dev/null 2>&1 && ok "rollback runs twice" || bad "rollback"
 [ "$(fp)" = "$before" ] && [ "$(prompts)" = "$before_prompts" ] && ok "rollback restores the function, its grants and every prompt exactly" || bad "after rollback: $(fp)"
+# Test Telehealth was added after the industry data file, so it started sensitive; the industry data rollback refuses
+# while it is (the old slug list would open it to staff), so the test clears that flag on purpose first
+q "update public.industries set sensitive = false where slug = 'test-telehealth'" > /dev/null
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1); [ $? -eq 0 ] && ok "then the industry data can be rolled back too" || bad "industry rollback: $out"
 "${P[@]}" -d $DB -f "$REPO/sql/zella_industry_data.sql" > /dev/null 2>&1 && "${P[@]}" -d $DB -f "$REPO/sql/zella_brain_safety_rules.sql" > /dev/null 2>&1 && ok "both apply again after the rollback" || bad "reapply"
 out=$("${P[@]}" -d $DB -f "$REPO/sql/rollback/zella_industry_data_rollback.sql" 2>&1); [[ "$out" == *"roll back zella_brain_safety_rules.sql first"* ]] && ok "the industry data rollback refuses while the prompt reads safety_rules" || bad "order rollback: $out"
