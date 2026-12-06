@@ -825,7 +825,9 @@ it isn't. `sql/zella_admin_staff_invite.sql` and `sql/zella_admin_staff_invite_m
 can't be skipped. staff-invite's admin path asks `zella_payment_stop_note` again right before Auth and sends nothing
 while the stop is enforced or can't be read.
 
-1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_admin_staff_invite.sql`, then
+1. `sql/zella_invite_email_gate.sql` (R6) first, then `sql/zella_resend_lock_order.sql` (#722: the business app's Send
+   again counts hour then day; `sql/zella_admin_staff_invite_manage.sql` stops with `RESEND_ORDER_MISSING` until it is
+   applied), then `sql/zella_admin_staff_invite.sql`, then
    `sql/zella_admin_staff_invite_manage.sql`, then `sql/zella_staff_joined_owners.sql` (changes only who is told
    "joined your team"). Approval needed for each (`NN-4`). The first file stops with
    `OPEN_DUPLICATES` if a business already has two open staff invitations for one email: a person resolves them first.

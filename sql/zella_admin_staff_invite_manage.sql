@@ -28,7 +28,8 @@
 -- Who can do what after it: admins with businesses.manage, through the edge; signed in and signed out callers can't
 -- run either function (SEC-7). The business app is unchanged.
 -- Dependencies: sql/zella_admin_staff_invite.sql (its unique index), sql/zella_number_orders.sql (zella_actor_can),
--- sql/zella_invite_email_gate.sql (the auth_invite_emails_live switch).
+-- sql/zella_invite_email_gate.sql (the auth_invite_emails_live switch), sql/zella_resend_lock_order.sql (#722: the
+-- business app's Send again counts hour then day, as this file's does; the file stops with RESEND_ORDER_MISSING before).
 -- Version guard (DB-3): each function absent or exactly this file's version, otherwise VERSION_MISMATCH and nothing
 -- changes. Nothing existing is replaced. Read committed only, under the zella_schema_change lock. Safe to run twice.
 -- Deploy: after sql/zella_admin_staff_invite.sql, then owner-provision-business and the web build. Verify:
@@ -64,6 +65,15 @@ begin
   end if;
   if not exists (select 1 from public.platform_settings where key = 'auth_invite_emails_live') then
     raise exception 'VERSION_MISMATCH: apply sql/zella_invite_email_gate.sql first';
+  end if;
+  -- the business app's Send again must count the invitation limits hour then day, as this file does
+  -- (sql/zella_resend_lock_order.sql, #722): with opposite orders the two could deadlock (CodeAnt on #705). Checked by
+  -- what the function does, not by a version: its hour counter comes before its day counter
+  if to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)') is null
+     or strpos(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)')), ''':h''') = 0
+     or strpos(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)')), ''':h''')
+        > strpos(pg_get_functiondef(to_regprocedure('public.zella_staff_invite_resend(uuid,uuid,jsonb)')), ''':d''') then
+    raise exception 'RESEND_ORDER_MISSING: apply sql/zella_resend_lock_order.sql (#722) first, so every Send again counts hour then day';
   end if;
   for s in select jsonb_object_keys(owned) loop
     if to_regprocedure(s) is not null and md5(pg_get_functiondef(to_regprocedure(s))) <> owned ->> s then

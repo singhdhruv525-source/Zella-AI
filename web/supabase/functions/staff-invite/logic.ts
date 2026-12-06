@@ -245,6 +245,8 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
   // step above read it under its lock already.
   // The admin Send again reads it again too, without recording anything, so the switch stays in force until Auth has the
   // email (CodeAnt on #705, NN-3): switched off after its step, nothing is emailed and the invitation stays saved.
+  // The step is the dispatch boundary (rulebook Part 12): D-187 (a switch-off changes nothing) holds up to it; after it
+  // the reopening can't be taken back, so a switch-off then stops the email and the invitation shows saved, not emailed.
   let last: { live?: unknown } | null = resend && !platform ? { live: true } : null;
   if (!resend) { try { last = await deps.emailGate(invitation.id, callerId); } catch { last = null; } }
   else if (platform) { try { last = { live: await deps.emailsLive() }; } catch { last = null; } }

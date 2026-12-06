@@ -1335,7 +1335,8 @@ most often needed:
   again by the finalizer and when an admin page invitation is accepted, D-115, D-173); Send again is one staff-invite request (`asPlatformAdmin`, `resend`, a reason): its reopening runs in
   `zella_admin_staff_invite_resend` right before the email, so a switch turned off before it changes nothing (D-199 and
   D-187 on the admin path; `INVITE_EMAILS_OFF`, no dry run recorded); the switch is read once more, recording nothing,
-  right before Auth, so an email never goes out while it is off; the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
+  right before Auth, so an email never goes out while it is off (the step is the dispatch boundary: a switch-off before
+  it changes nothing, D-187; after it the reopening stays and the invitation shows saved, not emailed); the business app's limits (the plan's seats checked again when a failed or expired invitation is sent again, and
   Cancel refuses a canceled business like Send again); the unique index `business_invitations_one_open_staff` (one
   open staff invitation per business and email, for the business app's writes too); staff-invite's
   `asPlatformAdmin` mode sends only through `zella_invite_email_gate`, and never an Admin invitation the business app made

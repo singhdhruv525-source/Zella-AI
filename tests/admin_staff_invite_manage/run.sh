@@ -41,6 +41,10 @@ emails() { q "update public.platform_settings set value = '$1'::jsonb where key 
 emails true
 [[ "$("${P[@]}" -c "set default_transaction_isolation = 'repeatable read'" -f "$F" 2>&1)" == *ISOLATION_REQUIRED* ]] && [ "$(fns)" = 0 ] \
   && ok "refuses to run at repeatable read, changing nothing" || bad "isolation"
+# the business app's Send again must count hour then day, as this file does (#722, sql/zella_resend_lock_order.sql):
+# the file refuses until it does, so the two can never run with opposite counter orders (CodeAnt on #705)
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *"RESEND_ORDER_MISSING"* ]] && [ "$(fns)" = 0 ] && ok "refuses until the business app's Send again counts hour then day (#722), changing nothing" || bad "order dependency: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
+"${P[@]}" -f "$REPO/sql/zella_resend_lock_order.sql" > /dev/null 2>&1 || { bad "#722 file"; finish; exit 1; }
 # a leftover 4 argument zella_admin_staff_invite_resend (an earlier draft) would be a second callable overload: the
 # file refuses it, changing nothing (tenant isolation review on #705)
 q "create function public.zella_admin_staff_invite_resend(p_actor uuid, p_business uuid, p_invitation uuid, p_reason text) returns jsonb language sql as \$\$ select null::jsonb \$\$" > /dev/null
@@ -222,22 +226,17 @@ HB=$(q "select coalesce(sum(hits), 0) from public.rate_limits where key like 'in
 
 # against the business app's own Send again as #722 leaves it (sql/zella_resend_lock_order.sql): while another request
 # holds the hour counter, both Send agains wait for it and neither holds the day counter, so the two can't deadlock.
-# Runs when #722's file is in this checkout (it merges together with #705); otherwise said and skipped.
-if [ -f "$REPO/sql/zella_resend_lock_order.sql" ] && "${P[@]}" -f "$REPO/sql/zella_resend_lock_order.sql" > /dev/null 2>&1; then
-  AI=$(mk "$A" order.admin@staffmanage.test failed staff); BI=$(mk "$A" order.app@staffmanage.test failed staff "now() - interval '1 hour'" app)
-  "${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 1000, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
-  H0=$!; sleep 1
-  "${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$BI', '$O', '[]'::jsonb)" > /dev/null 2>&1 &
-  H1=$!
-  "${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$AI', '$REASON')" > /dev/null 2>&1 &
-  H2=$!; sleep 1
-  [[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
-    && ok "with #722, the business app's Send again and the admin one both take the hour before the day (no deadlock)" || bad "cross path order: a Send again holds the day counter while waiting for the hour"
-  wait "$H0" "$H1" "$H2"
-  [ "$(st "$AI")/$(st "$BI")" = "pending/pending" ] && ok "both Send agains then finish" || bad "cross path finish: $(st "$AI")/$(st "$BI")"
-else
-  echo "NOTE the cross path lock order test needs #722's sql/zella_resend_lock_order.sql; not in this checkout, not run"
-fi
+AI=$(mk "$A" order.admin@staffmanage.test failed staff); BI=$(mk "$A" order.app@staffmanage.test failed staff "now() - interval '1 hour'" app)
+"${P[@]}" -c "begin" -c "select public.zella_rate_limit('invite:business:$A:h', 1000, 3600)" -c "select pg_sleep(4)" -c "commit" > /dev/null 2>&1 &
+H0=$!; sleep 1
+"${P[@]}" -c "set role service_role" -c "select public.zella_staff_invite_resend('$BI', '$O', '[]'::jsonb)" > /dev/null 2>&1 &
+H1=$!
+"${P[@]}" -c "set role service_role" -c "select public.zella_admin_staff_invite_resend('${U}3', '$A', '$AI', '$REASON')" > /dev/null 2>&1 &
+H2=$!; sleep 1
+[[ "$("${P[@]}" -c "set lock_timeout = '1s'" -c "select public.zella_rate_limit('invite:business:$A:d', 1000, 86400)" 2>&1)" != *"lock timeout"* ]] \
+  && ok "with #722, the business app's Send again and the admin one both take the hour before the day (no deadlock)" || bad "cross path order: a Send again holds the day counter while waiting for the hour"
+wait "$H0" "$H1" "$H2"
+[ "$(st "$AI")/$(st "$BI")" = "pending/pending" ] && ok "both Send agains then finish" || bad "cross path finish: $(st "$AI")/$(st "$BI")"
 
 # D-150 once more after the locks (CodeAnt on #705): a payment stop that begins while Send again waits for the business row
 # is honored under the lock; nothing is saved or counted
