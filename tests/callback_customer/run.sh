@@ -129,12 +129,15 @@ before_rows=$(q "$DB" "$rows_hash"); before_flags=$(q "$DB" "$flags")
   && [ "$(q "$DB" "$flags")" = "$before_flags" ] && ok "the backfill refuses outside read committed, changing nothing" || bad "backfill isolation"
 [ "$(err "$DB" "$BF")" = "" ] && [ "$(err "$DB" "$BF")" = "" ] && ok "the backfill applies, and again (DB-2)" || bad "backfill apply"
 [ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=true,f6=true,f7=true" ] \
-  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1,f5,f6,f7" ] \
+  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f5@a1,f6@a2,f7@a1" ] \
   && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number, no call, or another business's call), and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
 [ "$(q "$DB" "$rows_hash")" = "$before_rows" ] && ok "it changes nothing else on any callback" || bad "backfill changed other columns"
 [ "$(q "$DB" "select has_table_privilege('service_role', 'public.zella_callback_unverified_backfill', 'select') or has_table_privilege('authenticated', 'public.zella_callback_unverified_backfill', 'select')
         or not (select relrowsecurity from pg_class where oid = 'public.zella_callback_unverified_backfill'::regclass)")" = f ] \
-  && ok "its record table is server only (row security on, no grants)" || bad "backfill record table grants"
+  && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill_business_idx') is not null")" = t ] \
+  && ok "its record table is tenant owned (each row's business, indexed) and server only (row security on, no grants)" || bad "backfill record table"
+[ "$(q "$DB" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = "false:Zella Voice platform record" ] \
+  && ok "the record table is listed in the failed payment stop's list as not guarded (D-124)" || bad "payment_stop_tables row"
 q "$DB" "$owner_call" > /dev/null
 [ "$(q "$DB" "select count(*) || ':' || bool_and(summary <> 'The number''s real owner' or not contact_unverified) from public.callbacks where business_id = '${X}a1' and contact_number = '+15555550681' and status = 'scheduled'")" = "2:true" ] \
   && [ "$(q "$DB" "select summary from public.callbacks where id = '${X}f1'")" = "A stranger said this number" ] \
@@ -145,10 +148,30 @@ q "$DB" "$owner_call" > /dev/null
 q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '${X}a1' and summary = 'The number''s real owner'" > /dev/null
 [ "$(err "$DB" "$BR")" = "" ] && [ "$(err "$DB" "$BR")" = "" ] && [ "$(q "$DB" "$flags" | sed -E 's/,?[0-9a-f]{2}=false$//')" != "" ] \
   && [ "$(q "$DB" "select string_agg(right(id::text, 2) || '=' || contact_unverified, ',' order by id) from public.callbacks where id::text like '${X}f%'")" = "f1=false,f2=false,f3=false,f4=false,f5=false,f6=false,f7=false" ] \
-  && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null")" = t ] \
-  && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record" || bad "backfill rollback: $(q "$DB" "$flags")"
+  && [ "$(q "$DB" "select to_regclass('public.zella_callback_unverified_backfill') is null and to_regclass('public.payment_stop_tables') is null")" = t ] \
+  && ok "the backfill rollback, run twice, turns back exactly the rows it marked and drops its record (and the payment stop list it made)" || bad "backfill rollback: $(q "$DB" "$flags")"
 q "$DB" "delete from public.callbacks where business_id in ('${X}a1', '${X}a2'); delete from public.calls where business_id in ('${X}a1', '${X}a2');
   delete from public.customers where business_id in ('${X}a1', '${X}a2'); delete from public.businesses where id in ('${X}a1', '${X}a2')" > /dev/null
+
+chain() {   # $1 database, then file paths in order; echoes the first failing file and its error code
+  local d=$1; shift; for f in "$@"; do e=$(err "$d" "$f"); [ -z "$e" ] || { echo "$(basename "$f"):$e"; return; }; done; }
+# the failed payment stop (#676, sql/zella_payment_stop_writes.sql) in either order with the backfill: its list keeps
+# #676's rows and this table's row; the backfill's rollback removes only its own row
+PSPRE="zella_admin_access_safety zella_live_switches zella_platform_approvers zella_invite_email_gate zella_payment_stop"
+for order in "payment stop first" "backfill first"; do
+  V="${DB}_ps$( [ "$order" = "payment stop first" ] && echo 1 || echo 2)"; fresh "$V" || continue
+  ps=(); for f in $PSPRE zella_payment_stop_writes; do ps+=("$REPO/sql/$f.sql"); done
+  if [ "$order" = "payment stop first" ]; then r=$(chain "$V" "${ps[@]}" "$M" "$BF"); else r=$(chain "$V" "$M" "$BF" "${ps[@]}"); fi
+  again=$(err "$V" "$REPO/sql/zella_payment_stop_writes.sql")
+  row=$(q "$V" "select guarded::text || ':' || why from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")
+  others=$(q "$V" "select count(*) from public.payment_stop_tables where table_name <> 'zella_callback_unverified_backfill'")
+  [ -z "$r$again" ] && [ "$row" = "false:Zella Voice platform record" ] && [ "${others:-0}" -gt 10 ] \
+    && ok "$order: both apply, the payment stop's file runs again, and its list holds #676's rows and this table's" || bad "$order: chain [$r] again [$again] row [$row] others [$others]"
+  [ "$(err "$V" "$BR")" = "" ] && [ "$(q "$V" "select count(*) from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'")" = 0 ] \
+    && [ "$(q "$V" "select count(*) from public.payment_stop_tables")" = "$others" ] \
+    && ok "$order: the backfill rollback removes only its own row; #676's list stays" || bad "$order: backfill rollback with the payment stop"
+  "${P[@]}" -d postgres -c "drop database if exists \"$V\" with (force)" > /dev/null
+done
 
 # every version the file accepts (main's only, conduct 20), and the files it must come after refusing when they come later
 CWPRE="zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches"

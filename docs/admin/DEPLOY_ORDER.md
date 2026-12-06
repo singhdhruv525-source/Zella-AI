@@ -1094,8 +1094,10 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
    right after step 2, and after a backup of the rows it touches (the read-only query in the file's header).
    Apply `sql/zella_callback_customer_backfill.sql` (read committed; the schema change lock; it holds callback writes
    while it marks). It marks `contact_unverified` on live callbacks with no customer whose number isn't their own call's
-   caller ID (a number the caller only said, no call, or another business's call; made before the fix), and records each one in
-   `zella_callback_unverified_backfill`. Nothing else changes. Verify: `select count(*) from
+   caller ID (a number the caller only said, no call, or another business's call; made before the fix), and records each one
+   (with its business) in
+   `zella_callback_unverified_backfill`, which it lists in the failed payment stop's `payment_stop_tables` as not guarded
+   (it applies before or after #676's `sql/zella_payment_stop_writes.sql`; tested both ways). Nothing else changes. Verify: `select count(*) from
    public.zella_callback_unverified_backfill;` equals the backup's row count. Rollback: run
    `sql/rollback/zella_callback_customer_backfill_rollback.sql` before step 3's rollback (that one refuses while the
    record exists); it turns back exactly the recorded rows, and refuses with `BACKFILL_CONFLICT` if one would then share

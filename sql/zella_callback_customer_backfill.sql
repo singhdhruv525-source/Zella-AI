@@ -8,9 +8,12 @@
 --   customer whose number is not their own call's caller ID: a number the caller only said, no call at all (staff,
 --   system or text callbacks), or a call of another business. That is the rule sql/zella_callback_customer.sql applies
 --   to new callbacks. Nothing else changes: no other column, no other row.
---   Each row it marks is recorded in zella_callback_unverified_backfill (callback, when), which is what the rollback
---   turns back. Platform owned (TEN-10, like zella_function_archive; the business is the callback's): row security on,
---   no policies, no grants. No business_id column, so the payment stop's per-business table list doesn't need it.
+--   Each row it marks is recorded in zella_callback_unverified_backfill (callback, its business, when), which is what
+--   the rollback turns back. A child of callbacks, so tenant owned (TEN-1, TEN-10): business_id not null, indexed
+--   (DB-15), and the row goes with its callback (on delete cascade). Server only: row security on, no policies, no
+--   grants. It is listed in the failed payment stop's payment_stop_tables (#676, D-124) as not guarded,
+--   ('zella_callback_unverified_backfill', false, 'Zella Voice platform record'); the list is made, empty and in #676's
+--   shape, if #676 isn't applied yet, so the two files apply in either order (the pattern of #705).
 -- DEPENDS ON: sql/zella_callback_customer.sql applied (the column and its index).
 -- SAFE TO RUN TWICE (DB-2): a second run marks only rows not marked yet (none, unless new ones appeared) and records
 --   each row once.
@@ -42,19 +45,66 @@ do $$ begin
   end if;
   if to_regclass('public.zella_callback_unverified_backfill') is not null and (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum)
        from pg_attribute a where a.attrelid = to_regclass('public.zella_callback_unverified_backfill') and a.attnum > 0 and not a.attisdropped)
-     <> 'callback_id:uuid,marked_at:timestamp with time zone' then
+     <> 'callback_id:uuid,business_id:uuid,marked_at:timestamp with time zone' then
     raise exception 'VERSION_MISMATCH: zella_callback_unverified_backfill is not this file''s table';
   end if;
 end $$;
 
 create table if not exists public.zella_callback_unverified_backfill (
   callback_id uuid primary key references public.callbacks(id) on delete cascade,
+  business_id uuid not null,
   marked_at timestamptz not null default now()
 );
+create index if not exists zella_callback_unverified_backfill_business_idx on public.zella_callback_unverified_backfill (business_id);
 comment on table public.zella_callback_unverified_backfill is
   'Zella Voice: callbacks sql/zella_callback_customer_backfill.sql marked contact_unverified (the rollback turns exactly these back). Server only.';
 alter table public.zella_callback_unverified_backfill enable row level security;
 revoke all on public.zella_callback_unverified_backfill from public, anon, authenticated, service_role;
+
+-- the failed payment stop's list (#676, D-124): this table is not guarded. An existing list must be #676's exactly
+-- (columns, constraints, indexes, triggers; owner, grants, row security, comment, policies), as #705 checks it; any
+-- other is refused (VERSION_MISMATCH), never adopted, and nothing changes.
+do $$
+declare t regclass := to_regclass('public.payment_stop_tables'); v_shape text; v_sec text; v_path text := current_setting('search_path');
+begin
+  if t is not null then
+    perform set_config('search_path', 'public', true);   -- the definitions below print names the same way wherever it runs
+    select md5(string_agg(x, ',' order by x)) into v_shape from (
+      select a.attname || format_type(a.atttypid, a.atttypmod) || a.attnotnull || coalesce(pg_get_expr(d.adbin, d.adrelid), '') x
+        from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       where a.attrelid = t and a.attnum > 0 and not a.attisdropped
+      union all select pg_get_constraintdef(c.oid) from pg_constraint c where c.conrelid = t
+      union all select pg_get_indexdef(i.indexrelid) from pg_index i where i.indrelid = t
+      union all select g.tgname::text from pg_trigger g where g.tgrelid = t and not g.tgisinternal) s;
+    select md5((c.relowner = (select oid from pg_roles where rolname = current_user))::text || '|'
+               || coalesce((select string_agg(case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end || ':'
+                                              || a.privilege_type || ':' || a.is_grantable, ','
+                                              order by case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end, a.privilege_type)
+                              from aclexplode(c.relacl) a where a.grantee <> c.relowner), '') || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|'
+               || coalesce(obj_description(c.oid, 'pg_class'), '') || '|'
+               || coalesce((select string_agg(p.polname || p.polpermissive::text || p.polcmd::text || coalesce(pg_get_expr(p.polqual, p.polrelid), '')
+                                              || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), ''), ',' order by p.polname)
+                              from pg_policy p where p.polrelid = c.oid), ''))
+      into v_sec from pg_class c where c.oid = t;
+    perform set_config('search_path', v_path, true);
+    if v_shape is distinct from 'fea36dd1f7392465ef280286c2881aa3' or v_sec is distinct from 'a8887abf4ccbe74989681db0e78ede79' then
+      raise exception 'VERSION_MISMATCH: a different payment_stop_tables already exists';
+    end if;
+  end if;
+end $$;
+create table if not exists public.payment_stop_tables (
+  table_name text primary key,
+  guarded boolean not null,
+  why text not null
+);
+comment on table public.payment_stop_tables is
+  'Zella Voice failed payment stop: every table with a business''s rows, guarded or not and why (sql/zella_payment_stop_writes.sql)';
+alter table public.payment_stop_tables enable row level security;
+revoke all on table public.payment_stop_tables from public, anon, authenticated, service_role;
+grant select on table public.payment_stop_tables to service_role;
+insert into public.payment_stop_tables (table_name, guarded, why)
+values ('zella_callback_unverified_backfill', false, 'Zella Voice platform record')
+on conflict (table_name) do nothing;
 
 lock table public.callbacks in share row exclusive mode;
 with marked as (
@@ -65,7 +115,7 @@ with marked as (
       where c2.customer_id is null and not c2.contact_unverified and c2.contact_number is not null
         and c2.status not in ('completed', 'cancelled', 'needs_review')
         and (k.id is null or public.zella_digits(k.from_number) is distinct from public.zella_digits(c2.contact_number)))
-  returning c.id)
-insert into public.zella_callback_unverified_backfill (callback_id)
-select id from marked on conflict (callback_id) do nothing;
+  returning c.id, c.business_id)
+insert into public.zella_callback_unverified_backfill (callback_id, business_id)
+select id, business_id from marked on conflict (callback_id) do nothing;
 commit;

@@ -1,5 +1,7 @@
 -- Rollback of sql/zella_callback_customer_backfill.sql: exact. Turns contact_unverified back to false on exactly the
--- callbacks that file marked (its record table), then drops the record table. No other row or column changes.
+-- callbacks that file marked (its record table), then drops the record table and its row in the failed payment stop's
+-- payment_stop_tables (the list itself only when that file made it: empty, and #676 not applied). No other row or
+-- column changes.
 -- Refuses (BACKFILL_CONFLICT) if a recorded callback, turned back, would share its business, number and reason with
 -- another live callback of an unknown caller whose number is verified (the index would refuse it); a person closes or
 -- merges one first. A recorded callback that was since completed, cancelled or deleted is turned back too, or skipped
@@ -32,5 +34,14 @@ begin
   end if;
   execute 'update public.callbacks c set contact_unverified = false from public.zella_callback_unverified_backfill b where b.callback_id = c.id and c.contact_unverified';
   execute 'drop table public.zella_callback_unverified_backfill';
+  -- the failed payment stop's list: this table's row goes with the table, and the list itself only when it was made
+  -- here: empty and #676's guard not there (#676 keeps it otherwise; the pattern of #705)
+  if to_regclass('public.payment_stop_tables') is not null then
+    execute 'delete from public.payment_stop_tables where table_name = ''zella_callback_unverified_backfill''';
+    execute 'select not exists (select 1 from public.payment_stop_tables)' into v_conflict;
+    if to_regprocedure('public.zella_payment_stop_guard()') is null and v_conflict then
+      execute 'drop table public.payment_stop_tables';
+    end if;
+  end if;
 end $$;
 commit;
