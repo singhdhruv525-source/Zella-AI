@@ -129,7 +129,9 @@ One row per business and setting that has its own choice.
 
 **Phone calls are one choice.** `voice_llm_provider` and `voice_llm_model` are written together, in one transaction,
 as two rows, or not at all (check function `zella_business_voice_pair_ok`). The resolver never mixes a business
-provider with a platform model.
+provider with a platform model. The pair also changes state together: clearing either key clears both rows in one
+transaction ("Platform default" for phone calls), a pause of either row (plan or evaluation) pauses both with the
+same reason, and resume re-checks and resumes both or neither.
 
 ### 4.2 `business_ai_model_history` (tenant-owned, append-only)
 
@@ -194,8 +196,8 @@ follows the existing rule: both owners (one asks, the other approves). Either ow
 |---|---|---|
 | `zella_ai_model_for(business, key)` | server only | the resolver in §3 |
 | `zella_business_model_choices(actor, search, plan, state, limit, offset)` | the two owners (`zella_platform_is_approver`), else `APPROVER_REQUIRED` | one page (at most 50, server paginated, SCL-1) of businesses on Nova and above, each with: industry, plan, each setting's current value and source, state and reason, the options with their evaluation state **for this industry**, the recommendation, the estimated cost this month, and a pending plan change that drops below Nova (with its date). Exact totals. |
-| `zella_business_model_set(actor, business, key, value, provider, reason)` | the two owners, a fresh authenticator code (edge `mfa_gate.ts`) | refuses with a stable code (DB-12): `APPROVER_REQUIRED`, `UNKNOWN_SETTING`, `NOT_IN_ALLOWED_LIST`, `PLAN_BELOW_MIN`, `NEEDS_PASSING_EVAL` (none or latest failed for this industry; for `voice_llm_model`, the latest run must also have the same `provider` as the pair being set), `PROVIDER_NOT_CHECKED`, `PAIR_REQUIRED`, `BUSINESS_NOT_ACTIVE`, `UNCHANGED`. Locks the business's row first, writes the choice and history, the audit record (§8) and one platform alert for the other owner. Idempotent: the same value again answers `UNCHANGED` and changes nothing. |
-| `zella_business_model_clear(actor, business, key, reason)` | the two owners, fresh code | back to the platform setting; history and audit |
+| `zella_business_model_set(actor, business, key, value, provider, reason)` | the two owners, a fresh authenticator code (edge `mfa_gate.ts`) | refuses with a stable code (DB-12): `ONE_BUSINESS_FIRST` (while `business_model_choice_live` has never been on, a choice may be saved for one pilot business only; a second business is refused, so the first switch-on activates exactly one business), `APPROVER_REQUIRED`, `UNKNOWN_SETTING`, `NOT_IN_ALLOWED_LIST`, `PLAN_BELOW_MIN`, `NEEDS_PASSING_EVAL` (none or latest failed for this industry; for `voice_llm_model`, the latest run must also have the same `provider` as the pair being set), `PROVIDER_NOT_CHECKED`, `PAIR_REQUIRED`, `BUSINESS_NOT_ACTIVE`, `UNCHANGED`. Locks the business's row first, writes the choice and history, the audit record (§8) and one platform alert for the other owner. Idempotent: the same value again answers `UNCHANGED` and changes nothing. |
+| `zella_business_model_clear(actor, business, key, reason)` | the two owners, fresh code | back to the platform setting; history and audit. For `voice_llm_provider` or `voice_llm_model` it clears both rows of the pair in one transaction |
 | `zella_business_model_resume(actor, business, key, reason)` | the two owners, fresh code | re-checks every rule, then makes a paused choice active again (decision D3) |
 | `zella_industry_model_recommend_set(actor, industry, key, value, reason)` / `_clear` | the two owners, fresh code | needs a passing run for that industry (`NEEDS_PASSING_EVAL`) |
 | `zella_business_models_check()` | server only, timed job `zella_business_models_check`, hourly, **created off** | pauses choices that stopped being valid (plan, evaluation), one alert per business, setting and reason; never deletes |
@@ -356,8 +358,9 @@ Every case is written first and seen failing (QA-3).
 | Wrong plan | Core, `base`, `pro`, no plan, shared subscription only: `PLAN_BELOW_MIN`; Nova, Apex, Custom: allowed; a downgrade saved for next period: still used until then, paused after; upgrade again: stays paused until resumed |
 | Not on the list | `NOT_IN_ALLOWED_LIST`; removing a value in use is refused by the foreign key, and `paused_reason` accepts no `not_on_list` value |
 | No passing evaluation | no run: `NEEDS_PASSING_EVAL`; latest run failed after an earlier pass: refused; a pass for another industry only: refused; a pass with no industry: refused (decision D1 A); evaluation fails later: the hourly check pauses it and jobs fall back |
-| Phone calls pair | provider without model, or model without provider: `PAIR_REQUIRED`; a model whose passing run was made with another provider: `NEEDS_PASSING_EVAL` on set and on resume, and the hourly check pauses it (`eval_not_passing`); a provider the assistant check doesn't know: `PROVIDER_NOT_CHECKED`; the resolver never mixes sources |
+| Phone calls pair | clearing either key clears both rows; a model whose evaluation stops passing pauses both rows with the same reason, and the job falls back to the platform pair; resume restores both or neither; provider without model, or model without provider: `PAIR_REQUIRED`; a model whose passing run was made with another provider: `NEEDS_PASSING_EVAL` on set and on resume, and the hourly check pauses it (`eval_not_passing`); a provider the assistant check doesn't know: `PROVIDER_NOT_CHECKED`; the resolver never mixes sources |
 | Resolver | kill switch off: platform for everyone; every pause reason: platform plus reason; no platform value and no business value: no work claimed, as today |
+| Pilot first | while the switch has never been on: a choice for business A saves, a choice for business B is refused (`ONE_BUSINESS_FIRST`) and changes nothing; after the first switch-on, B saves; switching off and on again keeps every saved choice |
 | Idempotency and races | same value twice: `UNCHANGED`, one history row; two owners saving the same row at once: one wins, the other gets the new state; a retried usage report: one ledger row |
 | Rollouts | a pinned business can't be a pilot; the 5% group skips it |
 | Cost | no rate: "No rate entered", never 0; rate change mid-month: each use priced at its own rate; other admins get no cost keys |
@@ -399,7 +402,10 @@ accept the partner too (D-80; until it runs, only the owner role can add a value
 `sql/zella_pricing_v11.sql` and `sql/zella_ai_rollouts.sql`; then PR 1, PR 2, PR 3, PR 4, PR 5 (PR 3's call usage reads the model columns PR 2 adds to
 `assistant_deliveries`, so PR 2 comes first; PR 2 changes nothing while the kill switch is off);
 then the owners enter rates, the evaluation runner records results, owners set recommendations, and both owners turn
-on the switch for **one business first** (rulebook Part 3).
+on the switch for **one business first** (rulebook Part 3). This is enforced, not only a procedure: until the switch
+has been on once, `zella_business_model_set` saves choices for one pilot business only (`ONE_BUSINESS_FIRST`), so the
+first switch-on activates that business alone. After the pilot, further businesses get choices one at a time while
+the switch is on. Turning the switch off and on again later restores the choices that were already live.
 
 **Blocker to say plainly:** no evaluation runner exists and no per-industry evaluation set exists
 (`ai_eval_cases` holds per-business knowledge questions only). Until both exist, the screen can be built and tested,
