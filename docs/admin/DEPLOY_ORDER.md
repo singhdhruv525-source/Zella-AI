@@ -1169,7 +1169,7 @@ and in a business whose only active member is the owner a confirmed merge makes 
    may come before or after it (tested). A later file that changes either function must accept this file's version.
 2. Apply: `psql ... -f sql/zella_form_lead_match.sql` at read committed. Verify: a test submission is not needed;
    `select md5(pg_get_functiondef('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)'::regprocedure))`
-   gives 753d43344da217e0002518fc2746604d and the Meta one 40363b85ade7156dd69517d96dd77887.
+   gives 753d43344da217e0002518fc2746604d and the Meta one e617c7fe063e8129de214d7d3f7a5943.
 3. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_form_lead_match_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` if a function changed since). Leads and reviews made meanwhile stay; a lead's pending form consent
    stays as evidence on it.

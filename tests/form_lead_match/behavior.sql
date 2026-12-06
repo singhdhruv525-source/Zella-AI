@@ -164,6 +164,47 @@ select pg_temp.check((select v ->> 'called' from got where k = 'm2') = 'true'
                      and exists (select 1 from public.contact_consents where phone_digits = public.zella_digits('+15555550709') and status = 'opted_in'),
                      'a Meta lead that matches nobody is called and its consent recorded, as before');
 
+-- 6b. the same Meta event processed twice: one lead, one accepted submission, one duplicate (CodeAnt P2 on #726)
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000cd', '0f100000-0000-0000-0000-0000000000a1', 'Lu', 'Fenn', '+15555550751');
+create temp table ev as select gen_random_uuid() id;
+insert into public.meta_events (id, event_key, kind, page_id, business_id, payload)
+select id, 'lead:91000003', 'lead', 'pg-formlead-a', '0f100000-0000-0000-0000-0000000000a1', '{"leadgen_id": "91000003", "form_id": "991"}' from ev;
+create temp table evr as select n, public.zella_meta_capture_lead((select id from ev), jsonb_build_array(
+    jsonb_build_object('name', 'full_name', 'values', jsonb_build_array('Kit Lane')), jsonb_build_object('name', 'phone_number', 'values', jsonb_build_array('+15555550751')),
+    jsonb_build_object('name', 'consent_to_contact', 'values', jsonb_build_array('yes'))), 'Spring') r from generate_series(1, 1) n;
+insert into evr select 2, public.zella_meta_capture_lead((select id from ev), jsonb_build_array(
+    jsonb_build_object('name', 'full_name', 'values', jsonb_build_array('Kit Lane')), jsonb_build_object('name', 'phone_number', 'values', jsonb_build_array('+15555550751')),
+    jsonb_build_object('name', 'consent_to_contact', 'values', jsonb_build_array('yes'))), 'Spring');
+select pg_temp.check((select count(distinct r ->> 'customer_id') = 1 from evr)
+                     and (select count(*) filter (where status = 'accepted') = 1 and count(*) filter (where status = 'duplicate') = 1
+                            from public.lead_submissions where customer_id = (select (r ->> 'customer_id')::uuid from evr where n = 1))
+                     and (select status = 'done' from public.meta_events where id = (select id from ev)),
+                     'the same Meta event twice: one lead, one accepted submission, one duplicate, the event done');
+
+-- 6c. archived customers are not matched (staff can't merge into them; CodeAnt P2 on #726). A number on an archived
+--     customer only: the form works as for a new person. But if that archived record opted out or asked not to be
+--     contacted, the form can't contact past it (NN-8): a held lead with no phone or email, no review, no contact
+insert into public.customers (id, business_id, first_name, last_name, phone, status) values
+  ('0f100000-0000-0000-0000-0000000000ca', '0f100000-0000-0000-0000-0000000000a1', 'Old', 'One', '+15555550741', 'archived'),
+  ('0f100000-0000-0000-0000-0000000000cc', '0f100000-0000-0000-0000-0000000000a1', 'Old', 'Two', '+15555550742', 'archived');
+-- the archived Old Two said don't call, recorded on its row only (no number on the consent)
+insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at) values
+  ('0f100000-0000-0000-0000-0000000000a1', '0f100000-0000-0000-0000-0000000000cc', 'call', 'transactional', 'opted_out', 'staff', now() - interval '1 day');
+insert into got values ('w7', pg_temp.web('w7', 'New Person', '+15555550741', null, false, 'callback_request'));
+select pg_temp.check(not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000ca')
+                     and exists (select 1 from public.customers where business_id = '0f100000-0000-0000-0000-0000000000a1' and phone = '+15555550741' and status = 'active')
+                     and exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550741')),
+                     'a number on an archived customer only: no review against it, the form works as for a new person');
+insert into got values ('w8', pg_temp.web('w8', 'Someone Else', '+15555550742', null, true, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'w8';
+select pg_temp.check((select c.phone is null and c.email is null and c.notes like '%555%0742%' from public.customers c where c.id = pg_temp.lead_of('w8'))
+                     and not exists (select 1 from public.duplicate_reviews where customer_id = '0f100000-0000-0000-0000-0000000000cc' or incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w8')::text)
+                     and not exists (select 1 from public.callbacks where public.zella_digits(contact_number) = public.zella_digits('+15555550742'))
+                     and not exists (select 1 from public.contact_consents where status = 'opted_in' and (phone_digits = public.zella_digits('+15555550742') or customer_id = pg_temp.lead_of('w8')))
+                     and exists (select 1 from public.crm_tasks where customer_id = pg_temp.lead_of('w8') and status = 'open'),
+                     'a number whose archived record opted out: a held lead with no phone, no review, no callback, no opt-in; staff get a task');
+
 -- 7. staff confirm: the consent takes effect only then
 --    merge (the lead is Ana): the email consent now counts for Ana; the sms one doesn't (Ana said STOP; opt-out wins)
 select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w1')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');

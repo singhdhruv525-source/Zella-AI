@@ -91,7 +91,7 @@ begin$x0$),
        where id = v_cust and business_id = f.business_id;
     end if;$x5$))),
   ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-   array['aaa1ee963b439f35899042b924081109'], array['40363b85ade7156dd69517d96dd77887'],
+   array['aaa1ee963b439f35899042b924081109'], array['e617c7fe063e8129de214d7d3f7a5943'],
    jsonb_build_array(
      jsonb_build_array($m0$  v_digits text; v_cust uuid;$m0$, $y0$  v_digits text; v_cust uuid; v_review jsonb;$y0$),
      jsonb_build_array($m1$  select m.customer_id into v_cust from public.zella_match_customer(e.business_id, v_phone, v_email) m where m.certainty = 'exact' limit 1;
@@ -106,6 +106,11 @@ begin$x0$),
     jsonb_build_object('meta_lead', e.payload ->> 'leadgen_id', 'form_id', e.payload ->> 'form_id', 'at', now()));
   if v_review is not null then
     v_cust := (v_review ->> 'customer_id')::uuid;
+    if (v_review ->> 'duplicate')::boolean then   -- the same details again: recorded as a duplicate, the event done
+      insert into public.lead_submissions (business_id, kind, channel, status, customer_id, source) values (e.business_id, 'social_lead', v_platform, 'duplicate', v_cust, v_src);
+      update public.meta_events set status = 'done', last_error = null where id = p_event_id;
+      return jsonb_build_object('result', 'duplicate', 'customer_id', v_cust, 'called', false);
+    end if;
   else$y1$),
      jsonb_build_array($m4$    returning id into v_cust;
   else
@@ -146,7 +151,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd3471b0be56cd044c5b31de17fb0b1d')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '223b12908a8da39dcd26ba0305e98cd1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd221c99ab6ddd6fa4c667e7261f2eb37')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
@@ -163,11 +168,26 @@ language plpgsql volatile security definer set search_path = '' as $f$
 declare
   v_digits text := public.zella_digits(p_phone);
   v_email text := lower(nullif(btrim(coalesce(p_email, '')), ''));
-  v_new uuid; v_first text; v_last text; v_given text;
+  v_new uuid; v_first text; v_last text; v_given text; v_held boolean := false;
 begin
-  if not exists (select 1 from public.customers c where c.business_id = p_business_id
+  -- a customer on file (not archived: staff can't merge into an archived record) with the typed phone or email
+  if not exists (select 1 from public.customers c where c.business_id = p_business_id and c.status is distinct from 'archived'
                    and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))) then
-    return null;   -- nobody has them: the form works as before
+    -- nobody current has them. Opt-out still wins (NN-8): if a former (archived) customer with them asked not to be
+    -- contacted, or the latest consent on file for them (on that archived record, the number or the email) is an
+    -- opt-out, the form must not contact past it: a held lead, as below but with no review; otherwise the form works as
+    -- before
+    v_held := exists (select 1 from public.customers c where c.business_id = p_business_id and c.status = 'archived'
+                        and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))
+                        and (coalesce(c.do_not_contact, false) or coalesce(c.do_not_sms, false) or coalesce(c.do_not_call, false) or coalesce(c.do_not_email, false)))
+           or exists (select 1 from (
+                        select distinct on (k.channel, k.purpose) k.status from public.contact_consents k
+                         where k.business_id = p_business_id
+                           and ((v_digits is not null and k.phone_digits = v_digits) or (v_email is not null and k.email_lower = v_email)
+                                or k.customer_id in (select c.id from public.customers c where c.business_id = p_business_id and c.status = 'archived'
+                                                       and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))))
+                         order by k.channel, k.purpose, k.recorded_at desc) x where x.status = 'opted_out');
+    if not v_held then return null; end if;
   end if;
   -- one submission at a time for the same details, so a repeat sees the lead the first one made
   perform pg_advisory_xact_lock(hashtextextended('zella_form_lead:' || p_business_id::text || ':' || coalesce(v_digits, '') || ':' || coalesce(v_email, ''), 0));
@@ -175,8 +195,9 @@ begin
    where c.business_id = p_business_id and c.created_at > now() - interval '10 minutes'
      and c.metadata -> 'form_lead' ->> 'phone_digits' is not distinct from v_digits
      and c.metadata -> 'form_lead' ->> 'email' is not distinct from v_email
-     and exists (select 1 from public.duplicate_reviews r where r.business_id = p_business_id and r.status = 'open'
-                   and r.incoming ->> 'duplicate_customer_id' = c.id::text)
+     and (c.metadata -> 'form_lead' ->> 'held' = 'true'
+          or exists (select 1 from public.duplicate_reviews r where r.business_id = p_business_id and r.status = 'open'
+                       and r.incoming ->> 'duplicate_customer_id' = c.id::text))
    order by c.created_at desc limit 1;
   if v_new is not null then return jsonb_build_object('customer_id', v_new, 'duplicate', true); end if;
 
@@ -188,19 +209,31 @@ begin
   -- customer whose they are still matches alone and is never contacted because of this form
   insert into public.customers (business_id, first_name, last_name, status, source, lead_stage, notes, metadata)
   values (p_business_id, left(coalesce(v_first, p_default_name), 80), left(v_last, 80), 'active', p_source, 'new',
-          p_label || '. ' || v_given || '. Possibly the same person as a customer on file; check the duplicate review.',
-          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now()))
+          p_label || '. ' || v_given || case when v_held
+            then '. This phone or email asked not to be contacted before (a former customer, or a stop on file), so nobody was contacted. Check before contacting.'
+            else '. Possibly the same person as a customer on file; check the duplicate review.' end,
+          jsonb_build_object('form_lead', jsonb_build_object('phone_digits', v_digits, 'email', v_email, 'at', now(), 'held', v_held))
           || case when jsonb_array_length(coalesce(p_consent, '[]'::jsonb)) > 0 then
                jsonb_build_object('form_consent', jsonb_build_object('status', 'pending', 'channels', p_consent, 'phone', left(btrim(p_phone), 40),
                                   'email', v_email, 'evidence', coalesce(p_evidence, '{}'::jsonb)))
              else '{}'::jsonb end)
   returning id into v_new;
-  -- one review against each customer who has the phone or email (at most 10, oldest first); the lead is its duplicate
+  -- held: no review (the record that asked not to be contacted is archived), a task for staff
+  if v_held then
+    perform public.zella_create_task(p_business_id, v_new, 'follow_up', 'Check before contacting: ' || coalesce(nullif(btrim(p_name), ''), 'a form lead'),
+      'A form gave a phone or email that asked not to be contacted before, so it was saved without them and nobody was contacted. Check before contacting.',
+      'normal', now() + interval '1 day', null, 'automation');
+    perform public.zella_notify(p_business_id, 'form_lead_review', 'New lead to check',
+      p_label || ' gave a phone or email that asked not to be contacted before. Nobody was contacted.', 'info', 'customers', v_new);
+    return jsonb_build_object('customer_id', v_new, 'duplicate', false, 'held', true);
+  end if;
+  -- one review against each current customer who has the phone or email (at most 10, oldest first; never an archived
+  -- record); the lead is its duplicate
   insert into public.duplicate_reviews (business_id, customer_id, incoming)
   select p_business_id, c.id, jsonb_build_object('duplicate_customer_id', v_new, 'first_name', v_first, 'last_name', v_last,
          'phone', left(btrim(p_phone), 40), 'email', v_email, 'source', p_label)
     from public.customers c
-   where c.business_id = p_business_id and c.id <> v_new
+   where c.business_id = p_business_id and c.id <> v_new and c.status is distinct from 'archived'
      and ((v_digits is not null and public.zella_digits(c.phone) = v_digits) or (v_email is not null and lower(c.email) = v_email))
    order by c.created_at, c.id limit 10;
   perform public.zella_create_task(p_business_id, v_new, 'duplicate_review',

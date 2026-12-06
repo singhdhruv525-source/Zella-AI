@@ -21,7 +21,7 @@ begin
       ('public.zella_capture_web_lead(text,text,text,text,text,text,jsonb,boolean,text,text,text,text)',
        array['9135680d4ed9bf46b4651320caf7b106'], array['753d43344da217e0002518fc2746604d']),
       ('public.zella_meta_capture_lead(uuid,jsonb,text)',
-       array['aaa1ee963b439f35899042b924081109'], array['40363b85ade7156dd69517d96dd77887'])
+       array['aaa1ee963b439f35899042b924081109'], array['e617c7fe063e8129de214d7d3f7a5943'])
   ) x(sig, froms, tos)
   loop
     cur := md5(pg_get_functiondef(r.sig::regprocedure));
@@ -33,7 +33,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd3471b0be56cd044c5b31de17fb0b1d')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> '223b12908a8da39dcd26ba0305e98cd1')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd221c99ab6ddd6fa4c667e7261f2eb37')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
