@@ -4,7 +4,7 @@
 -- (zella_message_courtesy.sql), which sent every after-visit check-in. And with 'one', the check counted one check-in
 -- per customer inside check_in_hours (12 to 168), so a visit's feedback request and its post-visit follow-up 72 hours
 -- later both went when the window was shorter: two check-ins for one visit.
--- WHAT CHANGES (four functions, by exact text replacement, each guarded by md5):
+-- WHAT CHANGES (five functions, by exact text replacement, each guarded by md5, and one new trigger):
 --   zella_set_message_policy  after_visit accepts only 'one'; 'all' is refused with BAD_POLICY: after_visit (the
 --                             choice that allows more is removed; no screen offers it today).
 --   zella_message_policy_for  the business's policy always reads after_visit = 'one' (the ceiling is applied last, so
@@ -20,6 +20,10 @@
 --                             a booking of the same customer in the same business (TEN-5); before, it had none, so a later check-in for
 --                             that visit passed once the window ended (CodeAnt P1 on #285). Other automations are
 --                             unchanged (their entity is a record, never a booking).
+--   zella_decide_draft        the same automation in draft mode: the approved draft is queued with that visit and the
+--                             same "your visit" title, so it counts as the visit's check-in (CodeAnt P1 on #285).
+--   zella_checkin_retry (new trigger, BEFORE UPDATE of status on followup_tasks, failed to pending): a retried check-in
+--                             whose visit had another check-in since is refused (NOT_RETRYABLE, nothing changes).
 -- DATA: none rewritten (DB-5). A business that saved 'all' keeps that value in businesses.setup_data.message_policy;
 --   it no longer has any effect. The read only count is in docs/admin/DEPLOY_ORDER.md ("Contact ceiling").
 -- WHO CAN DO WHAT AFTER: unchanged. Owners and admins of the business change its message policy (without 'all');
@@ -80,7 +84,18 @@ begin
      $n$make_interval(mins => greatest(1, coalesce((p_rule ->> 'delay_minutes')::int, 1))),
           (select ap.id from public.appointments ap where ap.id = p_entity and ap.business_id = p_biz and ap.customer_id = p_cust),   /* zella_checkins_one_per_visit: the visit, when the entity is this customer's booking in this business (COM-4, TEN-5) */
           interval '0');$n$,
-     null, null)
+     null, null),
+    ('public.zella_decide_draft(uuid,boolean,text)', '7b92fc3ca810755ab48ffe626cbaf2e2', '61d986701c23dd0d24014371202c63f8',
+     $o$declare d public.message_drafts; v_body text; v_id uuid;$o$,
+     $n$declare d public.message_drafts; v_body text; v_id uuid; v_visit uuid;$n$,
+     $o$    v_id := public.zella_queue_customer_message(d.business_id, d.customer_id, 'record_status_update',
+              jsonb_build_object('status_line', v_body, 'status', 'draft', 'record_title', ''), interval '0', null, interval '0');
+$o$,
+     $n$    -- zella_checkins_one_per_visit (COM-4): an after-visit draft, whose entity is this customer's booking, is that visit's check-in
+    v_visit := (select ap.id from public.appointments ap where ap.id = d.entity_id and ap.business_id = d.business_id and ap.customer_id = d.customer_id);
+    v_id := public.zella_queue_customer_message(d.business_id, d.customer_id, 'record_status_update',
+              jsonb_build_object('status_line', v_body, 'status', 'draft', 'record_title', case when v_visit is not null then 'your visit' else '' end), interval '0', v_visit, interval '0');
+$n$)
   ) v(sig, source_md5, target_md5, old_text, new_text, old_text2, new_text2)
   loop
     if to_regprocedure(r.sig) is null then raise exception 'VERSION_MISMATCH: % is missing', r.sig; end if;
@@ -96,4 +111,36 @@ begin
     execute n;
   end loop;
 end $$;
+-- A failed check-in put back to pending (zella_admin_message_retry) passes no insert trigger, so it is checked here: when
+-- its visit has had another check-in since (pending, in progress or done), the retry is refused and nothing changes
+-- (CodeAnt P1 on #285). The same customer lock as the insert path, so the two are decided one at a time.
+do $$
+declare f regprocedure := to_regprocedure('public.zella_checkin_retry_trg()');
+begin
+  if f is not null and md5(pg_get_functiondef(f)) <> 'db50b52e5c825d5a7a986c1e0f60b9dd' then
+    raise exception 'VERSION_MISMATCH: zella_checkin_retry_trg exists and is not this file''s version';
+  end if;
+end $$;
+create or replace function public.zella_checkin_retry_trg() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.appointment_id is null or new.customer_id is null then return new; end if;
+  if not (new.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed')
+          or (new.kind = 'record_status_update' and coalesce(new.vars ->> 'record_title', '') = 'your visit' and not coalesce((new.vars ->> 'review')::boolean, false))) then
+    return new;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('zella_checkin:' || new.business_id::text || ':' || new.customer_id::text, 0));
+  if exists (select 1 from public.followup_tasks f
+              where f.business_id = new.business_id and f.customer_id = new.customer_id and f.appointment_id = new.appointment_id
+                and f.id <> new.id and f.status in ('pending', 'in_progress', 'done')
+                and (f.kind in ('feedback_request', 'post_appointment_follow_up', 'service_completed')
+                     or (f.kind = 'record_status_update' and coalesce(f.vars ->> 'record_title', '') = 'your visit' and not coalesce((f.vars ->> 'review')::boolean, false)))) then
+    raise exception 'NOT_RETRYABLE: They already had a check in after their visit.';
+  end if;
+  return new;
+end $$;
+revoke all on function public.zella_checkin_retry_trg() from public, anon, authenticated;
+drop trigger if exists zella_checkin_retry on public.followup_tasks;
+create trigger zella_checkin_retry before update of status on public.followup_tasks
+  for each row when (old.status = 'failed' and new.status = 'pending') execute function public.zella_checkin_retry_trg();
 commit;

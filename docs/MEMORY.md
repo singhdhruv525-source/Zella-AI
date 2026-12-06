@@ -691,7 +691,7 @@ most often needed:
 - **Check-ins: at most 1 per visit (owner, 5 Dec 2026, PL7, D-104):** the message policy's "after every visit" choice
   (`after_visit` = `all`) is removed and every business gets at most one after-visit check-in per visit, also when the
   visit's check-ins are further apart than its `check_in_hours`, or written at the same moment (a lock per
-  customer, `DB-8`). An industry "after a visit" automation's check-in now carries its visit, so it counts too.
+  customer, `DB-8`). An industry "after a visit" automation's check-in now carries its visit, so it counts too, also when a person approves it as a draft; a failed check-in can't be retried once its visit had another one.
   Saved values are not rewritten (`DB-5`); they have no
   effect. Built in `sql/zella_checkins_one_per_visit.sql` (branch `claude/checkins-at-most-1-per-visit`), not applied;
   the read only count of businesses that saved "all" is in `docs/admin/DEPLOY_ORDER.md`.

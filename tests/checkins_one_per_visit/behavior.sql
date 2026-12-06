@@ -144,4 +144,50 @@ do $$ begin
     'a second check-in for a visit the automation already checked in on is held back, outside the window';
 end $$;
 select 'PASS the automation''s check-in names its visit, so a later check-in for that visit is held back; another business''s booking is never the visit';
+
+-- 8. the same automation in draft mode (CodeAnt P1 on #285): a person approves the draft, and the message it queues is
+-- that visit's check-in, so it is held back when the visit already had one
+insert into public.customers (id, business_id, first_name, phone) values
+  ('c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000010', 'Flo', '+15555550106');
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-000000000019', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000018', 'Visit',
+   now() - interval '4 days', now() - interval '4 days' + interval '1 hour', 'completed');
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at, created_at)
+values ('c1000000-0000-0000-0000-000000000038', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000018',
+        'c1000000-0000-0000-0000-000000000019', 'feedback_request', 'sms', now() - interval '3 days', now() - interval '3 days');
+update public.followup_tasks set status = 'done' where id = 'c1000000-0000-0000-0000-000000000038';
+select public.zella_industry_act('c1000000-0000-0000-0000-000000000010', '{"message":"Thanks for {title}.","mode":"draft"}',
+  'c1000000-0000-0000-0000-000000000018', 'c1000000-0000-0000-0000-000000000019', 'your visit', 'completed', null);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select public.zella_decide_draft((select id from public.message_drafts where customer_id = 'c1000000-0000-0000-0000-000000000018'), true, null);
+reset role;
+do $$ begin
+  assert (select appointment_id || '/' || status || '/' || outcome from public.followup_tasks
+           where customer_id = 'c1000000-0000-0000-0000-000000000018' and kind = 'record_status_update')
+         = 'c1000000-0000-0000-0000-000000000019/skipped/policy',
+    'an approved after-visit draft is that visit''s check-in, held back when the visit already had one';
+end $$;
+select 'PASS an approved after-visit draft names its visit and is held back when the visit already had a check-in';
+
+-- 9. a failed check-in retried by Zella Voice (CodeAnt P1 on #285): when the visit has had another check-in since, the
+-- retry is refused and nothing changes
+insert into public.appointments (id, business_id, customer_id, title, start_time, end_time, status) values
+  ('c1000000-0000-0000-0000-00000000001a', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000018', 'Visit',
+   now() - interval '2 hours', now() - interval '1 hour', 'completed');
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-000000000039', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000018',
+        'c1000000-0000-0000-0000-00000000001a', 'feedback_request', 'sms', now());
+update public.followup_tasks set status = 'failed' where id = 'c1000000-0000-0000-0000-000000000039';
+insert into public.followup_tasks (id, business_id, customer_id, appointment_id, kind, channel, due_at)
+values ('c1000000-0000-0000-0000-00000000003a', 'c1000000-0000-0000-0000-000000000010', 'c1000000-0000-0000-0000-000000000018',
+        'c1000000-0000-0000-0000-00000000001a', 'post_appointment_follow_up', 'sms', now());
+do $$ begin
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-00000000003a') = 'pending', 'the next check-in went (the failed one counts for nothing)';
+  assert pg_temp.refused($q$update public.followup_tasks set status = 'pending' where id = 'c1000000-0000-0000-0000-000000000039'$q$, 'NOT_RETRYABLE'),
+    'a failed check-in can''t be put back when the visit had another check-in since';
+  assert (select status from public.followup_tasks where id = 'c1000000-0000-0000-0000-000000000039') = 'failed', 'the refused retry changed nothing';
+  update public.followup_tasks set status = 'pending' where id = 'c1000000-0000-0000-0000-000000000038' and false;   -- no-op
+end $$;
+select 'PASS a failed check-in can''t be retried once the visit had another check-in';
 rollback;
