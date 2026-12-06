@@ -747,7 +747,8 @@ most often needed:
   in sensitive industries: call summaries and call notes always, and transcripts and call recordings only if its plan
   includes transcripts and call recording (left out when it does not). Zella Voice staff can never open or see that
   content. Every export is recorded in the audit log (`PRV-3`). Replaces the earlier rule that sensitive industries'
-  exports leave out transcripts and summaries. The export worker is not changed yet. Recorded in `docs/ARCHITECTURE.md`
+  exports leave out transcripts and summaries. The export worker is not changed yet: it still leaves out sensitive
+  industries' transcripts and call summaries, and recording links (`sql/zella_business_export.sql`). Recorded in `docs/ARCHITECTURE.md`
   (D-84, §23.1f) and `docs/PRODUCT.md` (Settings, Data lifecycle).
 - **D-85, plan costs in admin (owner, 4 Dec 2026):** plan-save records that hold prices and Zella Voice costs are
   visible on the Zella Voice admin side only to the two Zella Voice owners. Extends D-72. Recorded in
