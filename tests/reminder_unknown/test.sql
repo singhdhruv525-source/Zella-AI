@@ -159,6 +159,40 @@ do $$ begin
   end if;
   raise notice 'PASS not sent after the appointment started: the claim skips it, never sends it';
 end $$;
+-- a replan never schedules a second reminder beside an unknown one (CodeAnt P2 on #677): the moved booking's replace
+-- and the settings resync skip the slot an unknown reminder holds (appointment_reminders_one_live_idx covers
+-- 'unknown'), so nothing is sent for it until a person reconciles the lost attempt; the other slots are planned. "Not
+-- sent" then puts the same reminder back to pending, with no second row in its way
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-000000000003', 'Test Unknown C');
+insert into public.appointments (id, business_id, title, status, start_time, end_time)
+  values ('d6770000-0000-0000-0000-0000000000c1', 'd6770000-0000-0000-0000-000000000003', 'Visit', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour');
+delete from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1';
+insert into public.appointment_reminders (id, business_id, appointment_id, kind, channel, hours_before, due_at, status)
+  values ('d6770000-0000-0000-0000-0000000001c1', 'd6770000-0000-0000-0000-000000000003', 'd6770000-0000-0000-0000-0000000000c1', 'reminder', 'sms', 24, now() - interval '1 hour', 'unknown');
+-- the reminder settings (saving them resyncs the business's reminders too)
+insert into public.automations (business_id, name, trigger_type, status, trigger_config)
+  values ('d6770000-0000-0000-0000-000000000003', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24, 2]}');
+select public.zella_replace_reminders('d6770000-0000-0000-0000-0000000000c1', false, 'moved');
+select public.zella_resync_reminders('d6770000-0000-0000-0000-000000000003');
+do $$ begin
+  if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 24 and status <> 'unknown') <> 0
+     or (select status from public.appointment_reminders where id = 'd6770000-0000-0000-0000-0000000001c1') <> 'unknown' then
+    raise exception 'FAIL a replan scheduled a second 24 hour reminder beside the unknown one';
+  end if;
+  if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 2 and status = 'pending') <> 1 then
+    raise exception 'FAIL the replan test is not a real test (the 2 hour reminder was not planned)';
+  end if;
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d6770000-0000-0000-0000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select public.zella_reminder_reconcile('d6770000-0000-0000-0000-0000000001c1', false, null);
+reset role;
+do $$ begin
+  if (select count(*) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000c1' and kind = 'reminder' and hours_before = 24 and status = 'pending') <> 1 then
+    raise exception 'FAIL not sent did not put the one 24 hour reminder back to pending';
+  end if;
+  raise notice 'PASS a replan (moved booking, settings resync) never adds a reminder beside an unknown one; not sent then makes it the one pending';
+end $$;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';

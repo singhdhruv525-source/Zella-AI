@@ -2,7 +2,7 @@
 # sql/zella_reminder_unknown.sql (ARC-4; CodeAnt on #677) on an isolated copy of production's structure
 # (tests/lib/build_live.sh), after sql/zella_envelope_reminders.sql; never production. Test data only; nothing is sent.
 # Checks: test.sql fails without the file; another constraint or function by these names stops the file
-# (VERSION_MISMATCH, nothing changes); applies twice; test.sql passes (hold, alert naming the reminder, envelope checks,
+# (VERSION_MISMATCH, nothing changes), and so does another live index; applies twice; test.sql passes (hold, alert naming the reminder, envelope checks,
 # the stuck-work sweep and the claim leave it alone, grants); the rollback refuses while a reminder is unknown and changes
 # nothing; the rollback (twice) restores the structure exactly; the file applies again.
 #   tests/reminder_unknown/run.sh      (env ZPG_HOST ZPG_PORT DB)
@@ -30,6 +30,14 @@ echo "$out" | grep -q VERSION_MISMATCH && ok "another status constraint stops th
 "${P[@]}" -c "alter table public.appointment_reminders drop constraint appointment_reminders_status_check" -c "alter table public.appointment_reminders add constraint appointment_reminders_status_check check ($(echo "$before_con" | sed -E 's/^CHECK \((.*)\)$/\1/'))" > /dev/null
 [ "$(fp)" = "$before" ] || bad "could not restore the constraint"
 
+# a live index by that name that is neither production's nor this file's: the file stops, nothing changes (CodeAnt P2
+# on #677: the file widens it to 'unknown' only from production's definition)
+IDX="create unique index appointment_reminders_one_live_idx on public.appointment_reminders (appointment_id, kind, coalesce(hours_before, 0))"
+"${P[@]}" -c "drop index public.appointment_reminders_one_live_idx" -c "$IDX where status = 'pending'" > /dev/null
+od=$(fp); out=$("${P[@]}" -f "$F" 2>&1)
+echo "$out" | grep -q "VERSION_MISMATCH: appointment_reminders_one_live_idx" && [ "$(fp)" = "$od" ] && ok "another live index stops the file (VERSION_MISMATCH), nothing changes" || bad "index guard: $out"
+"${P[@]}" -c "drop index public.appointment_reminders_one_live_idx" -c "$IDX where status in ('pending', 'sending')" > /dev/null
+[ "$(fp)" = "$before" ] || bad "could not restore the live index"
 # a messaging overview that is neither production's nor this file's, though it has the line this file edits: refused
 OV="public.zella_admin_messaging_overview(timestamptz,timestamptz)"
 ovdef=$("${P[@]}" -c "select pg_get_functiondef('$OV'::regprocedure)")
@@ -39,7 +47,7 @@ echo "$out" | grep -q VERSION_MISMATCH && [ "$(fp)" = "$od" ] && ok "a messaging
 printf '%s;\n' "$ovdef" | "${P[@]}" -f - > /dev/null; [ "$(fp)" = "$before" ] || bad "could not restore the overview"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 12 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 12 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment skipped, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+[ "$n" = 13 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 13 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment skipped, replan beside an unknown reminder, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
 "${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');

@@ -923,7 +923,11 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    committed, schema change lock). Verify: `select md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure));`
    is `4e79415c5342acb84ab4b112f45b7a6d`, `zella_reminder_reconcile(uuid,boolean,text)`'s is `e26c1ed3caa3cf84fb9e2338f01cb74b`,
    `zella_admin_messaging_overview(timestamptz,timestamptz)`'s is `b9f11dc598915131f450eaaa2fc7a02a` (from production's
-   `c845850aab5be0ca467bfb44a9a1eb76`), and `appointment_reminders_status_check` lists `'unknown'`.
+   `c845850aab5be0ca467bfb44a9a1eb76`), `appointment_reminders_status_check` lists `'unknown'`, and
+   `select pg_get_indexdef('public.appointment_reminders_one_live_idx'::regclass);` ends with
+   `ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))` (an unknown reminder keeps its slot, so no replan adds a
+   second reminder beside it). Rebuilding that index blocks reminder writes for the moment it takes (the table is
+   small); apply outside the reminder burst.
 5. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
    node's error output (now on), the new node `Provider answered` and the `Finish reminder` node (it now also passes
    the envelope to `zella_hold_reminder`) (credentials, webhook ids and published state kept, `AUT-7`). From then on a

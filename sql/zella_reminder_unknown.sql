@@ -3,7 +3,7 @@
 -- WHY: when Telnyx gives no answer the text may have gone out. The SMS Sender held the reminder by not finishing it,
 -- but zella_check_engine_health frees reminders stuck in 'sending' for over an hour back to 'pending', so a held reminder
 -- was claimed again and finished as skipped (or, without the message log's dedupe, sent twice).
--- WHAT IT ADDS (expand only; nothing existing changes):
+-- WHAT IT ADDS (expand only; one index is widened):
 --   1. appointment_reminders.status accepts 'unknown' (appointment_reminders_status_check, production's list plus
 --      'unknown'). The claim takes only 'pending' and the stuck-work sweep frees only 'sending', so an unknown reminder
 --      stays as it is until a person resolves it (checks Telnyx, then marks it sent or cancelled). No screen for that yet
@@ -23,9 +23,16 @@
 --      note's words stay out of a row every member reads, TEN-9).
 --   4. zella_admin_messaging_overview: its "waiting" counts gain reminders_unknown (OBS-4), by exact text replacement
 --      of production's version (md5 guarded, archived in zella_function_archive).
+--   5. appointment_reminders_one_live_idx (one live reminder per booking, kind and hours) covers 'unknown' too, beside
+--      'pending' and 'sending' (CodeAnt P2 on #677). The replans (zella_replace_reminders for a moved booking,
+--      zella_resync_reminders for changed settings) insert with "on conflict do nothing" and cancel only pending rows,
+--      so a replan now skips the slot an unknown reminder holds instead of adding a second reminder (another id and
+--      dedupe key) that would be sent before anyone resolves the lost attempt; and "not sent" can always put the
+--      reminder back to pending. Same name and columns; rebuilt in this transaction (no row can be unknown before this
+--      file, so the build never refuses a row). It blocks reminder writes while it builds; the table is small.
 -- DEPENDS ON: sql/zella_envelope_reminders.sql (claim_token_hash); zella_platform_alert, zella_admin_can,
 --   zella_mfa_satisfied, zella_function_archive (production).
--- VERSION GUARD (DB-3): the status constraint must be production's or this file's; the function absent or this file's
+-- VERSION GUARD (DB-3): the status constraint and the live index must be production's or this file's; the function absent or this file's
 --   (md5). Otherwise VERSION_MISMATCH and nothing changes. Read committed only, under the schema change lock. Safe to run
 --   twice (DB-2).
 -- WHO CAN DO WHAT AFTER: only the service role (the SMS Sender) holds a reminder; only a Zella Voice admin with
@@ -33,7 +40,7 @@
 -- TESTS: tests/reminder_unknown/run.sh (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_reminder_unknown_rollback.sql: refuses (UNKNOWN_REMINDERS) while any reminder is unknown
 --   (a person resolves them first; nothing recorded is deleted, DB-4); otherwise drops the function and restores
---   production's constraint exactly.
+--   production's constraint and live index exactly.
 -- DEPLOY: database only, with the owner's approval (NN-4), before the SMS Sender workflow that calls it.
 -- Rules: ARC-4, TEN-13, AUT-4, NN-11, DB-1 to DB-4, SEC-7.
 begin;
@@ -57,6 +64,12 @@ begin
      and v_con is distinct from 'CHECK ((status = ANY (ARRAY[''pending''::text, ''sending''::text, ''sent''::text, ''failed''::text, ''cancelled''::text, ''skipped''::text, ''unknown''::text])))' then
     raise exception 'VERSION_MISMATCH: appointment_reminders_status_check is not production''s or this file''s (%)', v_con;
   end if;
+  if pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
+       $i$CREATE UNIQUE INDEX appointment_reminders_one_live_idx ON public.appointment_reminders USING btree (appointment_id, kind, COALESCE(hours_before, (0)::numeric)) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text]))$i$
+     and pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) is distinct from
+       $i$CREATE UNIQUE INDEX appointment_reminders_one_live_idx ON public.appointment_reminders USING btree (appointment_id, kind, COALESCE(hours_before, (0)::numeric)) WHERE (status = ANY (ARRAY['pending'::text, 'sending'::text, 'unknown'::text]))$i$ then
+    raise exception 'VERSION_MISMATCH: appointment_reminders_one_live_idx is not production''s or this file''s';
+  end if;
   if f is not null and md5(pg_get_functiondef(f)) <> '4e79415c5342acb84ab4b112f45b7a6d' then
     raise exception 'VERSION_MISMATCH: a different zella_hold_reminder already exists';
   end if;
@@ -78,6 +91,15 @@ end $$;
 alter table public.appointment_reminders drop constraint if exists appointment_reminders_status_check;
 alter table public.appointment_reminders add constraint appointment_reminders_status_check
   check (status = any (array['pending', 'sending', 'sent', 'failed', 'cancelled', 'skipped', 'unknown']));
+-- an unknown reminder keeps its slot: no replan adds a second reminder beside it (CodeAnt P2 on #677). Rebuilt only
+-- from production's definition (the guard above refuses any other), so a second run changes nothing
+do $$ begin
+  if pg_get_indexdef(to_regclass('public.appointment_reminders_one_live_idx')) not like '%''unknown''%' then
+    drop index public.appointment_reminders_one_live_idx;
+    create unique index appointment_reminders_one_live_idx on public.appointment_reminders
+      (appointment_id, kind, coalesce(hours_before, 0)) where status in ('pending', 'sending', 'unknown');
+  end if;
+end $$;
 
 create or replace function public.zella_hold_reminder(p_reminder_id uuid, p_business_id uuid, p_claim_token text, p_reason text)
 returns text language plpgsql security definer set search_path = public as $function$
