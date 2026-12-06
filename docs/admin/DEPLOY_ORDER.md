@@ -1291,7 +1291,7 @@ functions' definitions before (the archive keeps them too) and proof after.
 2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
    (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
    apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
-   ce689d0d569ab7b7a3f57bf45b56ac05. Its rollback comes before contact window's (which refuses while it is applied).
+   63d1ee356a546ba21f50aa6f40ea25f1. Its rollback comes before contact window's (which refuses while it is applied).
 3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
    `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
 4. #726's form lead functions carry the same rule in their own file; its confirm trigger keeps its own copy of `zella_consent_latest`'s customer reading. Whichever of #726 and #728 merges second replaces that copy with `zella_consent_latest` in a follow-up file (ARC-7). Postgres 17: apply once on an isolated 17 copy

@@ -104,6 +104,11 @@ early=$(q "$DB2" "select coalesce(string_agg(p.proname, ' ' order by p.proname),
     and (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'recorded_at desc', 'g'))
       > (select count(*) from regexp_matches(pg_get_functiondef(p.oid), 'status = ''opted_out'' or (\\w+\\.)?recorded_at <= clock_timestamp\\(\\)', 'g'))")
 [ -z "$early" ] && ok "no latest-consent lookup lets a future-dated opt-in count early (every one carries the date rule)" || bad "lookups without the date rule: $early"
+# and none mixes purposes (CodeAnt P1 on #728): every statement that picks a latest consent names the purpose it reads
+mixed=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p
+  cross join lateral regexp_matches(pg_get_functiondef(p.oid), '(from (?:public\\.)?contact_consents[^;]*?recorded_at desc)', 'g') as m(c)
+  where p.pronamespace = 'public'::regnamespace and m.c[1] !~ 'purpose'")
+[ -z "$mixed" ] && ok "no latest-consent lookup mixes purposes (every one names the purpose it reads)" || bad "lookups that mix purposes: $mixed"
 for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
 "${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
