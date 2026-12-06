@@ -25,7 +25,7 @@ Scope: the platform admin app (`OwnerDashboard.jsx` and the pages it opens, `set
 | Security, privacy, legal, analytics, profile | Settings categories | Works, with honest "not built" notes |
 
 Security check: platform admins have no broad table access in the database; every admin read and write goes
-through the admin function, which checks sign-in, two-step sign-in where enrolled, the admin's role and the
+through the admin function, which checks sign-in, two step sign in where enrolled, the admin's role and the
 action's permission. Admin call lists never include recordings or transcripts.
 
 ## Defects found (fixed)

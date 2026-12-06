@@ -299,7 +299,7 @@ n8n instance in staging; the workflows point at production), so no claim is made
 | 3 | search_knowledge logs an unanswered question, report_unanswered_question logs it again | one question counted twice per call | repeats within a call don't count |
 | 4 | owners only heard about unanswered questions in the weekly report | slow follow-up | one notice for a new question (at most one an hour per business), pointing to Knowledge > Questions to review |
 | 5 | prompt lacked rules for result wording, dates, read-backs, injection, disclosure, the transfer hand-off | room for invented success and confusion | added (see below) |
-| 6 | `zella_assistant_config` produced a config Vapi rejects: tools at the top level, no server, no credential, no transfer tool, no call_rules, no server messages, model `claude-sonnet-5-5` not in Vapi's list | unusable | rebuilt; returns `{ assistant, ready_to_send, problems }`; `assistant` type-checks as Vapi's `CreateAssistantDto` |
+| 6 | `zella_assistant_config` produced a config Vapi rejects: tools at the top level, no server, no credential, no transfer tool, no call_rules, no server messages, the configured model not in Vapi's list | unusable | rebuilt; returns `{ assistant, ready_to_send, problems }`; `assistant` type-checks as Vapi's `CreateAssistantDto` |
 | 7 | automatic callbacks checked only `do_not_contact` | a do-not-call or opted-out caller could be called back automatically | claim uses `zella_can_contact`; unknown callers checked against opt-outs for their number |
 
 ### The generated assistant (per business)
@@ -396,7 +396,8 @@ HTTP 36 and Brain tools 40 on both. n8n 386, voice-rules unit 19, lint, build: p
 
 ### Before the first controlled real call (each needs approval)
 
-1. Decide the LLM model: `claude-sonnet-5-5` is not offered by Vapi; `claude-sonnet-5` is the closest listed id.
+1. Decide the LLM model: the configured `voice_llm_model` was not offered by Vapi; a listed one was chosen on 2026-10-28
+   (`sql/zella_voice_assistant.sql`), kept in `platform_settings`.
 2. Choose voice, transcriber and max call length in Vapi (Vapi defaults otherwise).
 3. Apply, in order, after a backup: `zella_voice_reliability.sql`, `zella_vapi_auth.sql`, `zella_voice_assistant.sql`,
    then `zella_dispatcher.sql`. Check `zella_voice_reliability_status()` (12 true) and `zella_voice_assistant_status()` (7 true).
