@@ -36,12 +36,17 @@ ok "with sql/zella_export_owner_delivery.sql applied, the same 35 probes still r
 SEC=$(awk '/^## /{s = ($0 ~ /^## Business exports: Zella Voice staff/)} s' "${DOC:-$REPO/docs/admin/DEPLOY_ORDER.md}" | tr '\n' ' ' | sed 's/  */ /g')
 CQ=$(grep -o '`select count(\*), max(expires_at) from public.business_export_jobs [^`]*`' <<< "$SEC" | sed -e 's/^`//' -e 's/`$//' -e 's/;$//') || true
 [ -n "$CQ" ] || fail "no read-only count of exports with live links in docs/admin/DEPLOY_ORDER.md"
-c=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_name, status, requested_by, request_reason, expires_at) values
-  ('Live', 'ready', gen_random_uuid(), 'test only', now() + interval '6 days'), ('Old', 'ready', gen_random_uuid(), 'test only', now() - interval '1 day'),
-  ('Asked', 'requested', gen_random_uuid(), 'test only', null), ('Gone', 'expired', gen_random_uuid(), 'test only', now() - interval '1 day')" \
+# CodeAnt P2 (#258, 6 Dec): only exports already ready at step 1 can hold an old link, so the count is bounded by the
+# step 1 cutoff (psql variable :'cutoff', recorded at step 1); an export that became ready after it is not counted
+[[ "$CQ" == *":'cutoff'"* ]] || fail "the count is not bounded by the step 1 cutoff"
+CQ=$(sed "s/:'cutoff'/(now() - interval '1 hour')::text/" <<< "$CQ")
+c=$("${P[@]}" -c "begin" -c "insert into public.business_export_jobs (business_name, status, requested_by, request_reason, finished_at, expires_at) values
+  ('Live', 'ready', gen_random_uuid(), 'test only', now() - interval '1 day', now() + interval '6 days'), ('Old', 'ready', gen_random_uuid(), 'test only', now() - interval '8 days', now() - interval '1 day'),
+  ('Asked', 'requested', gen_random_uuid(), 'test only', null, null), ('Gone', 'expired', gen_random_uuid(), 'test only', now() - interval '8 days', now() - interval '1 day'),
+  ('After', 'ready', gen_random_uuid(), 'test only', now() - interval '10 minutes', now() + interval '7 days')" \
   -c "select n = 1 and (last - now()) between interval '5 days 23 hours' and interval '6 days' from ($CQ) x(n, last)" -c "rollback" 2>&1) || fail "the deploy order's count fails: $c"
 [ "$(tail -n1 <<< "$c")" = "t" ] || fail "the deploy order's count is not 1 live ready export ending in 6 days: $c"
-ok "the deploy order's count of exports with links still live and their last end run as written (1 of 4: ready and not expired)"
+ok "the deploy order's count of exports with links still live and their last end run as written (1 of 5: ready at the step 1 cutoff and not expired)"
 # CodeAnt P1 (#258, 6 Dec): the old function could sign new links while a deploy waited for that count, so link
 # signing closes first: step 1 deploys owner-provision-business, and the count comes after it, never as a wait before it
 s1=$(grep -o '1\. Deploy `owner-provision-business` first' <<< "$SEC") || true
