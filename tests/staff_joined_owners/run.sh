@@ -101,6 +101,18 @@ accept "$p"
 [ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "admin/active/sent/" ] \
   && ok "an admin page invitation to an active Admin isn't accepted: their role stays, no one is told they joined" || bad "active admin: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
 clear
+# made an owner while the acceptance runs (CodeAnt on #705): checked again after the membership write, which waits for
+# the other change; the invitation stays open and no one is told
+p=$(invite "${U}3" staff)
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   select '$A', '${U}3', 'staff_invited', 'business_invitation', id, '{\"role\": \"staff\", \"by\": \"platform_admin\"}'::jsonb
+     from public.business_invitations where auth_user_id = '$p'" > /dev/null
+"${P[@]}" -c "begin" -c "insert into public.business_members (business_id, user_id, role, status) values ('$A', '$p', 'owner', 'active')" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 &
+HOLDER=$!; sleep 1
+accept "$p"; wait "$HOLDER"
+[ "$(q "select role || '/' || status from public.business_members where business_id = '$A' and user_id = '$p'")/$(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)" = "owner/active/sent/" ] \
+  && ok "someone made an owner while the acceptance runs: the invitation stays open and no one is told" || bad "accept race: $(q "select status from public.business_invitations where auth_user_id = '$p'")/$(told)"
+q "delete from public.business_members where business_id = '$A' and user_id = '$p'" > /dev/null; clear
 q "update public.business_members set status = 'suspended' where business_id = '$A' and user_id = '$TA'" > /dev/null
 p=$(invite "$TA" staff); accept "$p"
 [ "$(told)" = "O1:1,O2:1" ] && ok "an inviter who has left the team: the owners are told instead" || bad "left inviter: $(told)"

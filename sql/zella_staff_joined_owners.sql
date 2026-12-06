@@ -27,7 +27,7 @@ select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
 do $$
 declare v text := md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure));
 begin
-  if v not in ('3f72c3b4acbe1033233f804cdf380285', '9274c4fa68d59aff72bf026fe3b00c8e') then
+  if v not in ('3f72c3b4acbe1033233f804cdf380285', 'ba30cc355ea5335b80b8a70f6284baba') then
     raise exception 'VERSION_MISMATCH: zella_accept_staff_invitations_v2 is not the version this file was written against (%)', v;
   end if;
 end $$;
@@ -73,9 +73,22 @@ begin
     end if;
 
     begin
+      -- the person's membership row is held, so a role or status change to it waits; checked again under it (CodeAnt on
+      -- #705)
+      perform 1 from public.business_members m where m.business_id = i.business_id and m.user_id = v_user for update;
+      if v_admin_page and exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = v_user
+                                    and m.role in ('owner', 'admin')) then
+        raise exception 'MEMBER_ROLE_PROTECTED';
+      end if;
       insert into public.business_members (business_id, user_id, role, status) values (i.business_id, v_user, i.role, 'active')
       on conflict (business_id, user_id) do update set status = 'active', role = excluded.role
         where public.business_members.status <> 'active';   -- a removed member comes back with the invited role
+      -- and after the write, which waits for a membership made at the same moment: an owner or Admin made meanwhile
+      -- undoes this acceptance (the invitation stays open, no one is told)
+      if v_admin_page and exists (select 1 from public.business_members m where m.business_id = i.business_id and m.user_id = v_user
+                                    and m.role in ('owner', 'admin')) then
+        raise exception 'MEMBER_ROLE_PROTECTED';
+      end if;
       update public.business_invitations set status = 'accepted', accepted_at = now(), updated_at = now() where id = i.id;
       insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
       values (i.business_id, v_user, 'invitation.accepted', 'business_invitation', i.id, jsonb_build_object('email', i.email, 'role', i.role));
@@ -106,7 +119,7 @@ begin
 end $$;
 
 do $$ begin
-  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> '9274c4fa68d59aff72bf026fe3b00c8e' then
+  if md5(pg_get_functiondef('public.zella_accept_staff_invitations_v2()'::regprocedure)) <> 'ba30cc355ea5335b80b8a70f6284baba' then
     raise exception 'VERSION_MISMATCH: the function after the change is not this file''s version';
   end if;
 end $$;
