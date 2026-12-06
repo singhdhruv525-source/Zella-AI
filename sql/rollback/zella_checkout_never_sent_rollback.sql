@@ -35,9 +35,11 @@ drop function if exists public.zella_billing_checkout_unhold(text);
 drop function if exists public.zella_billing_checkout_hold_bind(text, uuid);
 drop table if exists public.billing_checkout_holds;
 -- the composite key's index goes only when this file made it (its mark); the same index made before it is kept
--- (CodeAnt P3 on #604, DB-4)
+-- (CodeAnt P3 on #604, DB-4), and so is this file's while a later key still uses it (the holds' own key is gone by now;
+-- senior review on #604), so the rollback completes
 do $$ begin
-  if obj_description(to_regclass('public.billing_checkouts_business_id_id_key'), 'pg_class') = 'made by sql/zella_checkout_never_sent.sql' then
+  if obj_description(to_regclass('public.billing_checkouts_business_id_id_key'), 'pg_class') = 'made by sql/zella_checkout_never_sent.sql'
+     and not exists (select 1 from pg_constraint c where c.conindid = to_regclass('public.billing_checkouts_business_id_id_key')) then
     drop index public.billing_checkouts_business_id_id_key;
   end if;
 end $$;

@@ -54,6 +54,14 @@ q "drop index public.billing_checkouts_business_id_id_key" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] && [ "$(idx)" = "made by sql/zella_checkout_never_sent.sql" ] \
   && "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = absent ] \
   && ok "the index this file made carries its marker, and its rollback drops it" || bad "own index: $(idx)"
+# senior review on #604: a later file's key that uses this index (a stand-in here) keeps it; the rollback completes, and
+# drops it once nothing uses it
+"${P[@]}" -f "$F" > /dev/null 2>&1
+q "create table public.zcs_later_link (business_id uuid, checkout_id uuid, foreign key (business_id, checkout_id) references public.billing_checkouts (business_id, id))" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fnsum)" = "$B0" ] && [ -z "$(q "select to_regclass('public.billing_checkout_holds')")" ] && [ "$(idx)" = "made by sql/zella_checkout_never_sent.sql" ] \
+  && ok "the rollback completes and keeps its index while another key still uses it" || bad "rollback with the index in use: $(idx) $("${P[@]}" -f "$RB" 2>&1 | grep -m1 ERROR)"
+q "drop table public.zcs_later_link" > /dev/null
+"${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(idx)" = absent ] && ok "once nothing uses it, the rollback drops it" || bad "index left after its user went: $(idx)"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fnsum)" = "$A" ] || bad "re-apply after the index guard test"
 # a different function by the same name: apply refuses, rollback refuses, nothing changed
 q "create or replace function public.zella_billing_checkout_sweep_preparing(p_limit integer default 50) returns integer language sql as \$\$ select 0 \$\$" > /dev/null
