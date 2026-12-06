@@ -69,6 +69,7 @@
     "billing.card_reminder_queued": "Queued a card reminder email to the business owner",
     "billing.checkout_addons_granted": "Added the add ons paid with the first payment",
     "billing.checkout_started": "Started plan checkout",
+    "billing.concurrent_calls_set": "Set a Custom business's calls at the same time",
     "billing.custom_plan_decided": "Approved or declined a Custom plan price",
     "billing.custom_plan_requested": "Asked for a Custom plan price",
     "billing.custom_plan_withdrawn": "Withdrew a Custom plan price that was waiting (a standard plan was saved, or a new one replaced it)",

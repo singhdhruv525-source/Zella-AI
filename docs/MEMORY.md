@@ -680,6 +680,12 @@ most often needed:
   React Native, one shared codebase; the look (D-58) is decided with the owner before app work starts (closes D-59).
   Plan payment failure: the owner said "immediately", which conflicts with `BIL-6` (published grace: warnings, read
   only, suspension) and P1; still open (D-63), being clarified.
+- **Calls at the same time from the plan (owner, 5 Dec 2026, PL3, D-105):** Core 2, Nova 5, Apex 10 from the price
+  list; Custom set per business by either Zella Voice owner (`zella_admin_set_concurrent_calls`, two step sign in, a
+  reason, audited; the business's audit row says only that a reason was given, TEN-9; the reason is in
+  `concurrent_call_limit_reasons`, read only by Zella Voice owners), else the price list's 20. Businesses on other tiers (production's base and pro) keep today's rule
+  (the platform's 10) until the price list v11 is applied. Extra call lines are not counted. Built in
+  `sql/zella_calls_at_same_time.sql` (branch `claude/calls-at-same-time-from-plan`), not applied; no admin screen yet.
 - **Final, 4 Dec 2026 (owner):** D-63 closed: when a business's plan payment fails, everything stops immediately, the AI
   answering calls included; service resumes as soon as the current period's invoice is paid; data is never deleted for non-payment inside
   the export window. The owner chose this knowing it changes `BIL-6` and affects P1; `BIL-6` is changed in PR #214, and
