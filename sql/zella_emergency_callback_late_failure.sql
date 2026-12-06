@@ -15,7 +15,9 @@
 --      both reasons, the same as D-95's other paths), and no callback is cancelled for it any more.
 --   2. zella_create_callback's merge: when the new words are an emergency's ("EMERGENCY - ") and the kept callback's are
 --      not, the emergency's words become its summary and the earlier words go to the note ("Also: ..."). Priority stays
---      the higher one (urgent). Nothing else of the merge changes; a different call or business is never merged.
+--      the higher one (urgent). The same happens when the call's open callback has the same reason as the emergency
+--      (a person was asked for, then the emergency): it is merged the same way, not overwritten by the plain upsert.
+--      Nothing else of the merge changes; a different call or business is never merged.
 -- No row is deleted or rewritten; callbacks cancelled before this file stay as they are.
 -- VERSION GUARD (DB-3): zella_calls_to_callbacks must be production's d806852d3bbdfa0a6e8e99e80ac7f370 (new
 -- 0c55bd05c3063df786fc7606814b6faa), zella_create_callback must be
@@ -44,7 +46,7 @@ declare
   s constant text := 'public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)';
   t_old constant text := 'd806852d3bbdfa0a6e8e99e80ac7f370';
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
-  s_map constant jsonb := '{"ec3f0e9970104a025bacea3aef99770f": "e78a800fec56aca3a06f17948a86c40b", "2b572c080084f3d1a6e3b9a9bd7e8084": "d5b00833d3d27f8ff09826915814bd4b"}';
+  s_map constant jsonb := '{"ec3f0e9970104a025bacea3aef99770f": "390f79e37a3b67eeda87d2761b2a8904", "2b572c080084f3d1a6e3b9a9bd7e8084": "123b04a2f90762fc4b2af5ba5f0806b4"}';
   t1 constant text := $o$  -- connected: a person took the call; failed: the urgent transfer_failed callback below replaces this one
   if coalesce(v_row ->> 'transfer_status', '') in ('connected', 'failed') and coalesce(v_old ->> 'transfer_status', '') not in ('connected', 'failed') then$o$;
   t1n constant text := $n$  -- connected: a person took the call. A failed transfer no longer cancels it (zella_emergency_callback_late_failure,
@@ -67,6 +69,13 @@ $o$;
   s3n constant text := $n$                            then 'Number given: ' || left(trim(p_contact_number), 30) || '.' end), '') as also,
                      coalesce(p_summary, '') like 'EMERGENCY - %' and coalesce(b.summary, '') not like 'EMERGENCY - %' as emergency
 $n$;
+  -- the same reason too (CodeAnt on #292): an emergency's words for a call whose open callback of the same reason has
+  -- other words land on that callback through the same merge, so the earlier words go to the note
+  s4 constant text := $o$     where c.business_id = p_business_id and c.call_id = p_call_id and c.reason in ('needs_human', 'transfer_failed') and c.reason <> v_reason
+$o$;
+  s4n constant text := $n$     where c.business_id = p_business_id and c.call_id = p_call_id and c.reason in ('needs_human', 'transfer_failed')
+       and (c.reason <> v_reason or (coalesce(p_summary, '') like 'EMERGENCY - %' and coalesce(c.summary, '') not like 'EMERGENCY - %'))
+$n$;
   td text; th text; sd text; sh text;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure(t) is null or to_regprocedure(s) is null then
@@ -81,14 +90,15 @@ begin
   if (length(td) - length(replace(td, t1, ''))) / length(t1) <> 1
      or (length(sd) - length(replace(sd, s1, ''))) / length(s1) <> 1
      or (length(sd) - length(replace(sd, s2, ''))) / length(s2) <> 1
-     or (length(sd) - length(replace(sd, s3, ''))) / length(s3) <> 1 then
+     or (length(sd) - length(replace(sd, s3, ''))) / length(s3) <> 1
+     or (length(sd) - length(replace(sd, s4, ''))) / length(s4) <> 1 then
     raise exception 'VERSION_MISMATCH: the parts this file changes are not there exactly once';
   end if;
   insert into public.zella_function_archive (migration, signature, definition, definition_md5) values
     ('zella_emergency_callback_late_failure', t, td, th), ('zella_emergency_callback_late_failure', s, sd, sh)
   on conflict (migration, signature) do nothing;
   execute replace(td, t1, t1n);
-  execute replace(replace(replace(sd, s1, s1n), s2, s2n), s3, s3n);
+  execute replace(replace(replace(replace(sd, s1, s1n), s2, s2n), s3, s3n), s4, s4n);
   if md5(pg_get_functiondef(t::regprocedure)) <> t_new or md5(pg_get_functiondef(s::regprocedure)) <> s_map ->> sh then
     raise exception 'PATCH_FAILED: the patched functions are not this file''s versions (%, %)',
       md5(pg_get_functiondef(t::regprocedure)), md5(pg_get_functiondef(s::regprocedure));

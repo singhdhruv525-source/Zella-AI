@@ -572,7 +572,7 @@ version (`VERSION_MISMATCH`). Each step needs the owner's approval (`NN-4`).
    version (`VERSION_MISMATCH`). From then on an emergency call's one callback keeps its "EMERGENCY - " words and
    urgency when the transfer failure is reported late, and a failed transfer no longer cancels a callback.
    Verify: `zella_calls_to_callbacks()` md5 `0c55bd05c3063df786fc7606814b6faa`, `zella_create_callback` md5
-   `e78a800fec56aca3a06f17948a86c40b` (or `d5b00833d3d27f8ff09826915814bd4b` on contact window's version).
+   `390f79e37a3b67eeda87d2761b2a8904` (or `123b04a2f90762fc4b2af5ba5f0806b4` on contact window's version).
    Rollback: `sql/rollback/zella_emergency_callback_late_failure_rollback.sql`, **before** step 2 (step 2 refuses with
    `ROLLBACK_DRIFT` while this file is applied). No callback row changes either way.
 

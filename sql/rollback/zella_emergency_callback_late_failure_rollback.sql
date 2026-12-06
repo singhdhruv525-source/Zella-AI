@@ -18,7 +18,7 @@ declare
   t_old constant text := 'd806852d3bbdfa0a6e8e99e80ac7f370';
   t_new constant text := '0c55bd05c3063df786fc7606814b6faa';
   -- this file's writer version -> the one it replaced
-  s_back constant jsonb := '{"e78a800fec56aca3a06f17948a86c40b": "ec3f0e9970104a025bacea3aef99770f", "d5b00833d3d27f8ff09826915814bd4b": "2b572c080084f3d1a6e3b9a9bd7e8084"}';
+  s_back constant jsonb := '{"390f79e37a3b67eeda87d2761b2a8904": "ec3f0e9970104a025bacea3aef99770f", "123b04a2f90762fc4b2af5ba5f0806b4": "2b572c080084f3d1a6e3b9a9bd7e8084"}';
   th text := md5(pg_get_functiondef(t::regprocedure));
   sh text := md5(pg_get_functiondef(s::regprocedure));
   ta text; sa text;

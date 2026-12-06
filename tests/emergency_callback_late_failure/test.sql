@@ -68,6 +68,16 @@ begin
   perform pg_temp.zt_check('writer: the transfer words are in the note once',
     (select count(*) = 0 from zt_open where external_call_id = 'zt-em-4' and note like '%transfer did not connect.%transfer did not connect.%'), pg_temp.zt_seen('zt-em-4'));
 
+  -- 4b. the same reason: an open generic needs_human callback of the call, then the emergency (also needs_human). The
+  --     emergency's words become the summary and the earlier words go to the note, as with the other reason (CodeAnt
+  --     on #292)
+  insert into public.calls (business_id, direction, status, external_call_id, from_number)
+  values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-4b', '+15555550184') returning id into v_call;
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550184', 'needs_human', 'high', 'The caller asked for a person.', null, null, v_call, null, 'system', null);
+  perform public.zella_create_callback('f4000000-0000-0000-0000-0000000000ea', '+15555550184', 'needs_human', 'urgent', 'EMERGENCY - Sparks from the socket', null, null, v_call, null, 'system', null);
+  perform pg_temp.zt_emergency_kept('same reason: a person asked for, then the emergency: the emergency words win, the earlier ones in the note',
+    'zt-em-4b', 'Sparks from the socket', 'The caller asked for a person.');
+
   -- 5. not an emergency: a person was asked for (system needs_human), then the provider reports the transfer failed.
   --    One urgent callback with both reasons' words, as for no one available (D-95), none cancelled
   insert into public.calls (business_id, direction, status, external_call_id, from_number, escalation_reason, transfer_status)
@@ -94,7 +104,10 @@ begin
   values ('f4000000-0000-0000-0000-0000000000ea', 'inbound', 'answered', 'zt-em-7b', '+15555550177', 'attempted');
   update public.calls set transfer_status = 'failed' where external_call_id = 'zt-em-7b';
   perform pg_temp.zt_check('same caller, other call: the emergency callback of the first call is untouched',
-    (select count(*) = 1 and bool_and(priority = 'urgent' and summary like 'EMERGENCY - Window smashed%' and note is null) from zt_open where external_call_id = 'zt-em-7a'),
+    -- nothing of call 7b reaches it; its own earlier words (the call's escalation reason) are kept in its note since the
+    -- same-reason merge (CodeAnt on #292)
+    (select count(*) = 1 and bool_and(priority = 'urgent' and summary like 'EMERGENCY - Window smashed%' and coalesce(note, '') not like '%transfer%'
+                                      and coalesce(note, '') not like '%Number given%') from zt_open where external_call_id = 'zt-em-7a'),
     pg_temp.zt_seen('zt-em-7a'));
   perform pg_temp.zt_check('same caller, other call: its own urgent transfer_failed callback',
     (select count(*) = 1 and bool_and(reason = 'transfer_failed' and priority = 'urgent' and summary like '%transfer did not connect%') from zt_open where external_call_id = 'zt-em-7b'),

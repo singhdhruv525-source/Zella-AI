@@ -20,7 +20,7 @@ S="public.zella_create_callback(uuid,text,text,text,text,timestamp with time zon
 md() { "${P[@]}" -c "select md5(pg_get_functiondef('$T'::regprocedure)) || ' ' || md5(pg_get_functiondef('$S'::regprocedure))"; }
 fp() { "${P[@]}" -f "$REPO/sql/live/fingerprint.sql" | md5sum | cut -c1-32; }
 rb() { "$REPO/sql/rollback/run.sh" "$RB" -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -d "$DB" -q > /dev/null; }
-BASE="d806852d3bbdfa0a6e8e99e80ac7f370 ec3f0e9970104a025bacea3aef99770f"; MINE="0c55bd05c3063df786fc7606814b6faa e78a800fec56aca3a06f17948a86c40b"
+BASE="d806852d3bbdfa0a6e8e99e80ac7f370 ec3f0e9970104a025bacea3aef99770f"; MINE="0c55bd05c3063df786fc7606814b6faa 390f79e37a3b67eeda87d2761b2a8904"
 
 # the state this file is written for: production plus #235 plus #278
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null
@@ -76,7 +76,18 @@ awk '/^-- ---- replaced: public.zella_create_callback/,/^end \$function\$;/' "$R
 "${P[@]}" -f "$REPO/sql/zella_tool_policy_shared.sql" > /dev/null; "${P[@]}" -f "$REPO/sql/zella_one_callback_per_transfer.sql" > /dev/null
 [ "$(md)" = "d806852d3bbdfa0a6e8e99e80ac7f370 2b572c080084f3d1a6e3b9a9bd7e8084" ] || { echo "FAIL #278 on contact_window's version is not the expected one: $(md)"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null; "${P[@]}" -f "$F" > /dev/null
-[ "$(md)" = "0c55bd05c3063df786fc7606814b6faa d5b00833d3d27f8ff09826915814bd4b" ] || { echo "FAIL contact_window's version was not patched as expected: $(md)"; exit 1; }
+[ "$(md)" = "0c55bd05c3063df786fc7606814b6faa 123b04a2f90762fc4b2af5ba5f0806b4" ] || { echo "FAIL contact_window's version was not patched as expected: $(md)"; exit 1; }
 rb; rb
 [ "$(md)" = "d806852d3bbdfa0a6e8e99e80ac7f370 2b572c080084f3d1a6e3b9a9bd7e8084" ] || { echo "FAIL the rollback did not give contact_window's version back: $(md)"; exit 1; }
 echo "PASS patches sql/zella_contact_window.sql's version (after #235 and #278) too (the cases need the rest of that file, which is not applied here), and rolls back to it exactly"
+
+# finally, on this file applied again (production plus #235 and #278 on contact window's writer):
+"${P[@]}" -f "$F" > /dev/null; MINE="0c55bd05c3063df786fc7606814b6faa 123b04a2f90762fc4b2af5ba5f0806b4"
+# zella_voice_assistant.sql (applied, safe to run again) re-patches zella_calls_to_callbacks only when its marker is
+# missing: this file keeps the marker, so running it again changes nothing and never brings back the failed-transfer
+# cancellation (CodeAnt threads on #292)
+[ "$("${P[@]}" -c "select pg_get_functiondef('$T'::regprocedure) like '%zella_transfer_connected_closes_callback%'")" = t ] \
+  || { echo "FAIL the voice assistant marker is gone"; exit 1; }
+"${P[@]}" -f "$REPO/sql/zella_voice_assistant.sql" > /dev/null 2>&1 || { echo "FAIL zella_voice_assistant.sql did not run again"; exit 1; }
+[ "$(md)" = "$MINE" ] || { echo "FAIL running zella_voice_assistant.sql again changed the functions: $(md)"; exit 1; }
+echo "PASS the voice assistant marker stays; running zella_voice_assistant.sql again changes nothing"
