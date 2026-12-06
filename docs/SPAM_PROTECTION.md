@@ -28,7 +28,7 @@ CRM inbox, admin view.
   phrases, AI manipulation phrases, booking limits, withheld caller ID. Levels: low < 40 <= medium < 70 <= high.
 - **No permanent block from one uncertain signal.** Only an explicit list entry blocks. Automatic restriction is
   temporary (24 h), needs two or more distinct signals and a high score, and is reversible.
-- **Lists**: business lists (its own, owner/admin/manager) and platform rules (Zella admins only). Channel-specific;
+- **Lists**: business lists (its own, owner/admin/manager) and platform rules (Zella Voice admins only). Channel-specific;
   `all` only when chosen. Platform blocks win; a business allow wins over its own heuristics only.
 - **Caller ID and sender addresses can be spoofed**: they are signals, never proof on their own.
 - **Content minimisation**: incidents keep reasons, sender and a link to the source record; never message bodies,
@@ -46,7 +46,7 @@ CRM inbox, admin view.
 | Email | `email_messages` insert (inbound) | Same, plus the provider's own spam verdict when it sends one |
 
 Not claimed: carrier-level call rejection (Vapi's pre-connect `assistant-request` is not configured, so a blocked
-caller is answered and the call ended by the AI), email gateway filtering (Zella only sees mail forwarded to it).
+caller is answered and the call ended by the AI), email gateway filtering (Zella Voice only sees mail forwarded to it).
 
 ## Where it shows up
 
@@ -116,7 +116,7 @@ alerts written immediately). Alerts are emailed by the existing **Owner Emails**
 ## Deployment (needs approval)
 
 1. Take a backup, then apply `sql/zella_spam_protection.sql` (safe to run more than once; undo steps at the top), then
-   re-run `sql/zella_dispatcher.sql` (adds the `spam-response` lane; it also re-schedules the Zella timers, as at go-live).
+   re-run `sql/zella_dispatcher.sql` (adds the `spam-response` lane; it also re-schedules the Zella Voice timers, as at go-live).
 2. Deploy edge functions `owner-provision-business` and `reschedule-appointment`. `voice-rules` is deployed with the voice
    reliability steps (`n8n/GO-LIVE.md`), which set up its Vapi HMAC credential.
 3. Test with one call from a blocked number once `voice-rules` is the assistant server URL. Since voice reliability phase 2
@@ -135,7 +135,7 @@ saves everything except spam settings (reported, not faked).
   callbacks are refused by the database regardless, but a misbehaving assistant could still talk to the caller.
 - The n8n "Voice Rules" workflow in the instance still has the old reply (drops the screening note); the repo copy is
   fixed. Moving Vapi to `voice-rules` makes that moot.
-- Email checks only cover mail forwarded to Zella; there is no gateway filtering.
+- Email checks only cover mail forwarded to Zella Voice; there is no gateway filtering.
 - Sign-up and login rate limits are Supabase Auth settings, not part of this change.
 - A held booking is kept as a request; the AI may still tell the caller it's booked. Staff confirm it in the calendar.
 - Under many truly simultaneous contacts from one sender, early contacts in the burst can be undercounted (parallel
