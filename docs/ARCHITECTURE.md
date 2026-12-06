@@ -588,7 +588,9 @@ only on a task that holds a claim hash. A move to `cancelled` is always allowed 
 change wins at once). So is a reaper's takeover, and nothing else: only once the claim is past the reapers' own
 threshold (`claimed_at` more than 30 minutes ago, the test `zella_check_engine_health` and `zella_recover_orphaned_work`
 use), only their own moves (back to `pending` with the result fields unchanged, or `failed` once the attempts are used
-up). An expired `claim_expires_at` alone never lets a finish by ID through. Both clear the hash, so the late worker gets
+up), or, only while the business's texting pause is open, the pause's hold at the dispatch boundary. An expired
+`claim_expires_at` alone never lets a finish by ID through, and the claim fields themselves (hash, expiry, claim time)
+change only through the claim's own functions: a direct write by the service role is refused. Both clear the hash, so the late worker gets
 `CLAIM_LOST`.
 Deleting a row is never blocked.
 

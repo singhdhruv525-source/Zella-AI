@@ -67,4 +67,50 @@ for order in "envelope first" "contact window first"; do
   case "$(behavior "$CW")" in PASS*) ok "$order: behavior";; *) bad "$order: behavior: $(behavior "$CW")";; esac
   "${P[@]}" -d postgres -c "drop database if exists \"$CW\"" > /dev/null
 done
+# the texting pause hold (sql/zella_texting_pause.sql, not applied yet) at the dispatch boundary: a paused business's
+# enveloped text goes back to the queue for 15 minutes, its claim cleared, and the worker's late finish is CLAIM_LOST;
+# without a pause the same move written directly is refused (CodeAnt, PR #716)
+TP="${DB}_tp"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$TP" || exit 1
+"$REPO/tests/lib/build_live.sh" "$TP" > /dev/null || bad "build $TP"
+pre=""; for f in zella_admin_access_safety zella_live_switches zella_platform_approvers zella_texting_registration zella_texting_pause; do
+  [ "$(err "$TP" "$REPO/sql/$f.sql")" = "" ] || pre="$pre $f"; done
+[ -z "$pre$(err "$TP" "$M")" ] || bad "pause chain: prerequisites [$pre]"
+held=$({ echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/tenant_isolation/suite/fixture.sql"; cat <<'SQL'
+update public.followup_tasks set status = 'cancelled' where status in ('pending', 'in_progress');
+insert into public.followup_tasks (id, business_id, customer_id, kind, channel, due_at, max_attempts)
+select ('7e000000-0000-4000-8000-0000000006e' || b)::uuid, ('7e000000-0000-4000-8000-00000000000' || b)::uuid,
+       ('7e000000-0000-4000-8000-0000000000c' || b)::uuid, 'reply_help', 'sms', now() - interval '1 minute', 2 from unnest(array['a', 'b']) b;
+do $$
+declare j jsonb; x jsonb; tok jsonb := '{}'; ta uuid := '7e000000-0000-4000-8000-0000000006ea'; tb uuid := '7e000000-0000-4000-8000-0000000006eb';
+  ba uuid := '7e000000-0000-4000-8000-00000000000a'; r jsonb; s text;
+begin
+  execute 'set local role service_role';
+  j := public.zella_claim_followup_texts_enveloped(20, null);
+  for x in select value from jsonb_array_elements(j) loop tok := tok || jsonb_build_object(x ->> 'task_id', x #>> '{envelope,claim_token}'); end loop;
+  assert tok ? ta::text and tok ? tb::text, 'both texts claimed with an envelope';
+  -- no pause for B: the hold's move, written directly, is refused
+  begin
+    update public.followup_tasks set status = 'pending', due_at = now() + interval '15 minutes', attempts = greatest(attempts - 1, 0),
+           outcome = 'held: texting_paused', claimed_at = null, updated_at = now() where id = tb;
+    raise exception 'a hold without a pause went through';
+  exception when others then if sqlerrm not like 'CLAIM_TOKEN_REQUIRED%' then raise; end if; end;
+  execute 'reset role';
+  insert into public.business_texting_pauses (business_id, note) values (ba, 'Carrier flagged the texts as spam');
+  execute 'set local role service_role';
+  r := public.zella_log_outbound_sms(ba, null, '+15555550150', '+15555550199', 'Hello', 'env-pause-1', 'queued', jsonb_build_object('task_id', ta));
+  assert r ->> 'duplicate' = 'true', 'a paused business''s text is not logged: ' || r::text;
+  execute 'reset role';
+  select status || ':' || coalesce(outcome, '') || ':' || (claim_token_hash is null) || ':' || attempts into s from public.followup_tasks where id = ta;
+  assert s = 'pending:held: texting_paused:true:0', 'the enveloped text is held, its claim cleared: ' || s;
+  execute 'set local role service_role';
+  assert public.zella_complete_followup_task(ta, ba, tok ->> ta::text, 'sms_sent') = 'CLAIM_LOST', 'the worker''s late finish is CLAIM_LOST';
+  execute 'reset role';
+end $$;
+select 'HELD';
+rollback;
+SQL
+} | "${P[@]}" -d "$TP" -f - 2>&1 | grep -E '^HELD$|ERROR' | head -1)
+[ "$held" = "HELD" ] && ok "a texting pause holds an enveloped text (claim cleared, late finish CLAIM_LOST); without a pause that move is refused" || bad "texting pause hold: $held"
+"${P[@]}" -d postgres -c "drop database if exists \"$TP\"" > /dev/null
+
 echo "$passes passed, $fails failed"; [ $fails = 0 ]

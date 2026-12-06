@@ -117,6 +117,17 @@ reset role;
 do $$ begin
   assert pg_temp.zt4_refused('update public.followup_tasks set status = ''pending'' where id = ''7e000000-0000-4000-8000-0000000006ca''', 'CLAIM_TOKEN_REQUIRED%'), 'unexpired claim';
 end $$;
+-- the claim fields of a held claim can't be written directly either: clearing the hash, moving the expiry or backdating
+-- the claim time (to fake a reaper's takeover) is refused, so an ID-only finish can't follow (CodeAnt, PR #716)
+set local role service_role;
+do $$ declare a uuid := '7e000000-0000-4000-8000-0000000006ca'; begin
+  assert pg_temp.zt4_refused(format('update public.followup_tasks set claim_token_hash = null where id = %L', a), 'CLAIM_TOKEN_REQUIRED%'), 'hash cleared directly';
+  assert pg_temp.zt4_refused(format('update public.followup_tasks set claim_expires_at = now() - interval ''1 hour'' where id = %L', a), 'CLAIM_TOKEN_REQUIRED%'), 'expiry moved directly';
+  assert pg_temp.zt4_refused(format('update public.followup_tasks set claimed_at = now() - interval ''2 hours'' where id = %L', a), 'CLAIM_TOKEN_REQUIRED%'), 'claim time backdated directly';
+  assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L, %L)', a, 'sms_sent'), 'CLAIM_TOKEN_REQUIRED%'), 'still no ID-only finish';
+  assert pg_temp.zt4_task(a) = 'in_progress/hash', 'held claim untouched: ' || pg_temp.zt4_task(a);
+end $$;
+reset role;
 -- an expired claim that no reaper has taken over yet (15 to 30 minutes after the claim): still finished only with the
 -- envelope. Only the reapers' own moves (back to pending with the result untouched, or failed as 'stuck') take it over.
 update public.followup_tasks set claimed_at = now() - interval '20 minutes', claim_expires_at = now() - interval '5 minutes' where id = '7e000000-0000-4000-8000-0000000006ca';

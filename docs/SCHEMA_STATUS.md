@@ -12,7 +12,7 @@ longer granted to the service role. Rollback: `sql/rollback/zella_envelope_remin
 adds `claim_token_hash` and `claim_expires_at` to `followup_tasks`, the claim
 `zella_claim_followup_texts_enveloped(integer,text[])`, the completions
 `zella_complete_followup_task(uuid,uuid,text,text,text,integer)` and `zella_skip_followup_task(uuid,uuid,text,text)`, and
-the trigger `zella_followup_envelope_guard` (BEFORE UPDATE OF status). No existing function body changes;
+the trigger `zella_followup_envelope_guard` (BEFORE UPDATE OF status and the claim fields; a direct write can't clear or move a held claim, and a texting pause's hold is allowed only while the pause is open). No existing function body changes;
 `zella_claim_followup_texts(integer,text[])`, `zella_claim_followup_texts_base(integer,text[])` and
 `zella_claim_followup_tasks(integer,text[])` are no longer granted to the service role (no text is claimed without an envelope). Rollback:
 `sql/rollback/zella_envelope_followup_texts_rollback.sql`.

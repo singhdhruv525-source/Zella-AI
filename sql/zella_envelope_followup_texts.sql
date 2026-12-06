@@ -30,7 +30,11 @@
 --          returned, and if it raises (BAD_OUTCOME), everything rolls back and the claim stays.
 --      A completion with the CURRENT token is accepted after claim_expires_at while no newer claim or reclaim replaced
 --      it, so a real send is never lost (BIZ-5, NN-11).
---   4. Trigger zella_followup_envelope_guard (BEFORE UPDATE OF status, only for a row that holds a claim hash):
+--   4. Trigger zella_followup_envelope_guard (BEFORE UPDATE OF status, claim_token_hash, claim_expires_at, claimed_at,
+--      only for a row that holds a claim hash):
+--        - the claim fields (hash, expiry, claim time) change without a status change only through the claim's own
+--          functions, which run as the table's owner; a direct write by the service role is refused, so the hash can't
+--          be cleared, nor the claim backdated, ahead of a finish by ID alone;
 --        - a move to 'cancelled' is always allowed (an opt-out, an erasure or a booking change wins at once, NN-8, COM-6);
 --        - a reaper's takeover is allowed, and nothing else: the claim is older than the reapers' own threshold
 --          (claimed_at more than 30 minutes ago, the test both zella_check_engine_health and zella_recover_orphaned_work
@@ -38,7 +42,10 @@
 --          outcome and outcome_notes unchanged, or to 'failed' with outcome 'stuck' or 'failed' once the attempts are
 --          used up. claim_expires_at (15 minutes) alone never opens the row: between 15 and 30 minutes only the token
 --          or a cancellation moves it. A token-less write after 30 minutes can do only what the reaper itself would do;
---        - both clear the hash, so the worker's later finish answers CLAIM_LOST;
+--        - a texting pause's hold at the dispatch boundary (zella_texting_pause_guard, sql/zella_texting_pause.sql:
+--          back to 'pending', its attempt given back, outcome 'held: texting_paused', claim time cleared) is allowed only
+--          while that business's pause is open;
+--        - all of these clear the hash, so the worker's later finish answers CLAIM_LOST;
 --        - any other status change without the envelope raises CLAIM_TOKEN_REQUIRED (the old completions and skip, by
 --          ID alone, at any age of the claim; a call path such as zella_release_call used on a text task).
 --      A later change to either reaper must keep these moves, or the guard refuses that reaper's update.
@@ -94,11 +101,15 @@ begin
       ('public.zella_claim_followup_texts_enveloped(integer,text[])', '3227385def10607255ccc8a2a83595fd'),
       ('public.zella_complete_followup_task(uuid,uuid,text,text,text,integer)', '2ca4ed3a95f8c300a05778e5a9fadfdd'),
       ('public.zella_skip_followup_task(uuid,uuid,text,text)', '61bca7c575f0d209e932fabb94d6f034'),
-      ('public.zella_followup_envelope_guard()', 'af71c3dacb436f9ee83a6de00b011678')) v(sig, mine) loop
+      ('public.zella_followup_envelope_guard()', 'd84173174a385b16ec578cab707d1043')) v(sig, mine) loop
     if to_regprocedure(f.sig) is not null and md5(pg_get_functiondef(to_regprocedure(f.sig))) <> f.mine then
       raise exception 'VERSION_MISMATCH: % is not the version this file was written against', f.sig;
     end if;
   end loop;
+  if exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard' and tgrelid = 'public.followup_tasks'::regclass
+               and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_followup_envelope_guard BEFORE UPDATE OF status, claim_token_hash, claim_expires_at, claimed_at ON public.followup_tasks FOR EACH ROW WHEN (((old.claim_token_hash IS NOT NULL) AND ((new.status IS DISTINCT FROM old.status) OR (new.claim_token_hash IS DISTINCT FROM old.claim_token_hash) OR (new.claim_expires_at IS DISTINCT FROM old.claim_expires_at) OR (new.claimed_at IS DISTINCT FROM old.claimed_at)))) EXECUTE FUNCTION zella_followup_envelope_guard()') then
+    raise exception 'VERSION_MISMATCH: trigger zella_followup_envelope_guard is not the version this file was written against';
+  end if;
 end $$;
 
 -- 1. the claim on the task
@@ -172,7 +183,16 @@ end $function$;
 -- 4. a task claimed with an envelope is finished only with it
 create or replace function public.zella_followup_envelope_guard()
 returns trigger language plpgsql set search_path = '' as $function$
+declare v_paused boolean := false;
 begin
+  -- the claim fields of a held claim (hash, expiry, claim time) change only through the claim's own functions, which run
+  -- as the table's owner; a direct write by the service role or anyone else can't clear or move them (CodeAnt, PR #716)
+  if new.status is not distinct from old.status then
+    if current_user = (select pg_catalog.pg_get_userbyid(c.relowner) from pg_catalog.pg_class c where c.oid = tg_relid) then
+      return new;
+    end if;
+    raise exception 'CLAIM_TOKEN_REQUIRED: the claim of this follow-up text changes only with its work envelope';
+  end if;
   if new.status = 'cancelled'
      -- a reaper's takeover: only once the claim is past the reapers' own 30 minute threshold, and only their own moves,
      -- so a write without the token can never do more than the reaper would do at that moment
@@ -187,12 +207,28 @@ begin
     new.claim_expires_at := null;
     return new;
   end if;
+  -- held at the dispatch boundary because the business's texting is paused (zella_texting_pause_guard,
+  -- sql/zella_texting_pause.sql): exactly that move, and only while the pause is open (CodeAnt, PR #716)
+  if new.status = 'pending' and new.outcome = 'held: texting_paused' and new.claimed_at is null
+     and new.attempts = greatest(old.attempts - 1, 0)
+     and new.call_id is not distinct from old.call_id and new.provider_call_id is not distinct from old.provider_call_id
+     and pg_catalog.to_regclass('public.business_texting_pauses') is not null then
+    execute 'select exists (select 1 from public.business_texting_pauses where business_id = $1 and status = ''paused'')'
+      into v_paused using old.business_id;
+    if v_paused then
+      new.claim_token_hash := null;   -- the worker's later finish is CLAIM_LOST; the text goes again after the pause
+      new.claim_expires_at := null;
+      return new;
+    end if;
+  end if;
   raise exception 'CLAIM_TOKEN_REQUIRED: this follow-up text is finished with its work envelope (business and claim token)';
 end $function$;
 do $$ begin
   if not exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard' and tgrelid = 'public.followup_tasks'::regclass) then
-    create trigger zella_followup_envelope_guard before update of status on public.followup_tasks
-      for each row when (old.claim_token_hash is not null and new.status is distinct from old.status)
+    create trigger zella_followup_envelope_guard before update of status, claim_token_hash, claim_expires_at, claimed_at on public.followup_tasks
+      for each row when (old.claim_token_hash is not null and (new.status is distinct from old.status
+        or new.claim_token_hash is distinct from old.claim_token_hash or new.claim_expires_at is distinct from old.claim_expires_at
+        or new.claimed_at is distinct from old.claimed_at))
       execute function public.zella_followup_envelope_guard();
   end if;
 end $$;
