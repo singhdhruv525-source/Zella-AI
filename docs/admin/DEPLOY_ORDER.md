@@ -576,12 +576,12 @@ customer erasure, and every erasure request, fails with a not-null violation and
    happens with production's erasure today).
 
 7. `sql/zella_erase_customer_export_copies.sql` (D-139 follow-up 2), right after step 6: for exports of the business
-   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 7 days, unless `sql/zella_export_file_purge.sql` deletes the files) and an export being made drops its
-   copies of the tables and starts again from the erased data. Both are audited, without personal data.
+   made after the customer existed, a ready export ends now (no new download link; a link issued before works until its own expiry, at most 7 days, unless `sql/zella_export_file_purge.sql` deletes the files) ; an export being made finishes, and is
+   ended the moment it finishes instead of becoming ready (owner, 6 Dec 2026). Both are audited, without personal data.
 
 Not erased by steps 5 to 7 (follow-ups for the owner):
 
-- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7, except the files already in the `business-exports` bucket. No clean up deletes that bucket's files, even after an export expires (true today for every export); it needs a small worker step, for the owner to approve.
+- Stored files: the customer's record files are marked removed, and the existing clean up (`zella_record_file_cleanup`, the record-files bucket) deletes the objects when it runs. Business exports: handled by step 7; the files in the `business-exports` bucket are deleted by `sql/zella_export_file_purge.sql` (PR #700) once its switch is on.
 - Provider copies: Vapi call recordings and transcripts are queued in `provider_deletions` (sent only while `vapi_deletion_live` is on). Not covered: Telnyx (text messages, call records), the email provider (sent emails and their events), Meta (Messenger, Instagram and WhatsApp threads), Google and Microsoft calendar events (the title change is queued for calendar sync; nothing else there is cleared), n8n run data, and database backups (they expire on rotation, PRV-5).
 - `calls.metadata`: cleared by step 6 except the keys the call triggers read.
 - Not linked to the customer row by a key, so not cleared: `audit_logs.old_data` and `new_data`, `notifications` and `staff_notifications` text, `automation_events`, `meta_events` and `workflow_executions` payloads, `usage_processing_issues.detail`, and `reviews` (public reviews).

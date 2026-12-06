@@ -26,10 +26,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 aaf1742af60473a1890c423ce71e1cb8"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 aaf1742af60473a1890c423ce71e1cb8"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b aaf1742af60473a1890c423ce71e1cb8"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 aaf1742af60473a1890c423ce71e1cb8"
+  "production||704a152750ececb04364918742c95251 3e222e558324d337909cfc60a65c0e00"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 3e222e558324d337909cfc60a65c0e00"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 3e222e558324d337909cfc60a65c0e00"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 3e222e558324d337909cfc60a65c0e00"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
@@ -40,16 +40,18 @@ for c in "${cases[@]}"; do
   [[ $? -ne 0 && "$out" == *'TEST_FAIL'* ]] && ok "$label: without the file the flow fails" || bad "$label: flow before the file: $out"
   q -f "$MIG" > /dev/null && q -f "$MIG" > /dev/null && ok "$label: applies, and again" || bad "$label: apply"
   [ "$(md5s)" = "$want" ] && ok "$label: new versions $want" || bad "$label: md5 $(md5s)"
-  out=$(q -f "$FLOW" 2>&1) && ok "$label: ready exports holding the customer end, exports being made start again from the erased data, audited; older exports and other businesses untouched; staff refused" || bad "$label: flow: $out"
+  out=$(q -f "$FLOW" 2>&1) && ok "$label: ready exports holding the customer end, exports being made finish and are ended instead of ready, audited; older exports and other businesses untouched; staff refused" || bad "$label: flow: $out"
   out=$(q -f "$EVERYTHING" 2>&1) && ok "$label: #686's erasure flow still passes" || bad "$label: #686 flow: $out"
   q -f "$RB" > /dev/null && q -f "$RB" > /dev/null && ok "$label: rolls back, and again" || bad "$label: rollback"
   [ "$(snapshot)" = "$before" ] && ok "$label: rollback restores definitions, owner and grants exactly" || bad "$label: rollback drift"
+  [ "$(q -c "select (to_regprocedure('public.zella_export_erasure_end()') is null and not exists (select 1 from pg_trigger where tgname = 'zella_export_erasure_end'))::text")" = true ] \
+    && ok "$label: rollback drops the trigger zella_export_erasure_end and its function" || bad "$label: trigger left after rollback"
   q -f "$MIG" > /dev/null && [ "$(md5s)" = "$want" ] && ok "$label: applies again after the rollback" || bad "$label: reapply"
 done
 
 # a table copied by the worker while the erasure runs never keeps the old data (race.sh)
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null && for f in $STACK; do q -f "$REPO/$f" > /dev/null; done && q -f "$MIG" > /dev/null || bad "build for the race"
-out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "a table copied during the erasure is dropped and the export restarts (the jobs are locked first)" || bad "race: $out"
+out=$(bash "$REPO/tests/erase_customer_export_copies/race.sh" "$DB" 2>&1); [ "$out" = RACE_OK ] && ok "an export copying or finishing during the erasure goes on and is ended, never ready (the jobs are locked first)" || bad "race: $out"
 
 # guards: without the files it stacks on, on an unknown version and outside read committed, nothing changes
 bash "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || bad "build for the order check"
