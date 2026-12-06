@@ -1,6 +1,6 @@
 -- Rollback of sql/zella_envelope_followup_texts.sql. Exact: drops only what that file added (the trigger, its function,
--- the enveloped claim, the two new completion signatures, the two columns and their check) and gives the old text claim
--- back to the service role. No existing function body was changed by that file, so none is restored. Refuses
+-- the enveloped claim, the two new completion signatures, the two columns and their check) and gives the old text claim,
+-- its base and the generic follow-up claim back to the service role. No existing function body was changed by that file, so none is restored. Refuses
 -- (ROLLBACK_DRIFT) if any of its functions differs from that file's version, and (ROWS_CLAIMED) while any follow-up
 -- task is in_progress with a claim token hash, so a rollback can never strand a live claim. Switch the Follow-up Texts
 -- workflow off first and import its previous version after it (docs/admin/DEPLOY_ORDER.md). Safe to run twice.
@@ -37,6 +37,8 @@ drop function if exists public.zella_complete_followup_task(uuid,uuid,text,text,
 drop function if exists public.zella_skip_followup_task(uuid,uuid,text,text);
 
 grant execute on function public.zella_claim_followup_texts(integer,text[]) to service_role;
+grant execute on function public.zella_claim_followup_texts_base(integer,text[]) to service_role;
+grant execute on function public.zella_claim_followup_tasks(integer,text[]) to service_role;
 
 alter table public.followup_tasks drop constraint if exists followup_tasks_claim_token_hash_check;
 alter table public.followup_tasks drop column if exists claim_expires_at;

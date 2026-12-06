@@ -19,13 +19,16 @@ err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p
 fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
 q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
 behavior() { { echo '\set ON_ERROR_STOP on'; echo 'begin;'; cat "$REPO/tests/tenant_isolation/suite/fixture.sql" "$REPO/tests/tenant_isolation/suite/work_envelope_followup_texts_test.sql"; echo 'rollback;'; } | "${P[@]}" -d "$1" -f - 2>&1 | grep -E '^PASS|ERROR' | head -1; }
-grants="select has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute')"
+# the service role's execute on the three claims that hand out a text without an envelope: the old text claim, its inner
+# base and the generic claim of every channel ("fff" after the file, "ttt" after its rollback)
+grants="select string_agg(left(has_function_privilege('service_role', f, 'execute')::text, 1), '' order by f) from unnest(array[
+  'public.zella_claim_followup_tasks(integer,text[])', 'public.zella_claim_followup_texts(integer,text[])', 'public.zella_claim_followup_texts_base(integer,text[])']) f"
 
 "$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
 before=$(fp "$DB")
 [ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies twice (DB-2)" || bad "second apply"
-[ "$(q "$DB" "$grants")" = "f" ] && ok "old claim closed to the service role" || bad "old claim still granted"
+[ "$(q "$DB" "$grants")" = "fff" ] && ok "old claim, its base and the generic claim closed to the service role" || bad "a claim without an envelope still granted: $(q "$DB" "$grants")"
 case "$(behavior "$DB")" in PASS*) ok "behavior (suite file)";; *) bad "behavior: $(behavior "$DB")";; esac
 # isolation level guard
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
@@ -45,7 +48,7 @@ Z=7e000000-0000-4000-8000-0000000009
 "${P[@]}" -d "$DB" -c "drop function public.zella_skip_followup_task(uuid,uuid,text,text)" > /dev/null && "${P[@]}" -d "$DB" -f "$M" > /dev/null 2>&1
 [ "$(err "$DB" "$R")" = "" ] && ok "rolls back" || bad "rollback"
 [ "$(fp "$DB")" = "$before" ] && ok "rollback is exact: production's fingerprint is back" || bad "rollback left a difference"
-[ "$(q "$DB" "$grants")" = "t" ] && ok "old claim granted again" || bad "old claim grant not restored"
+[ "$(q "$DB" "$grants")" = "ttt" ] && ok "the three claims granted again" || bad "claim grants not restored: $(q "$DB" "$grants")"
 [ "$(err "$DB" "$R")" = "" ] && ok "rolls back twice" || bad "second rollback"
 [ "$(err "$DB" "$M")" = "" ] && ok "applies again after rollback" || bad "reapply"
 case "$(behavior "$DB")" in PASS*) ok "behavior after reapply";; *) bad "behavior after reapply";; esac
@@ -60,7 +63,7 @@ for order in "envelope first" "contact window first"; do
   if [ "$order" = "envelope first" ]; then a=$(err "$CW" "$M"); b=$(err "$CW" "$REPO/sql/zella_contact_window.sql")
   else a=$(err "$CW" "$REPO/sql/zella_contact_window.sql"); b=$(err "$CW" "$M"); fi
   [ -z "$pre$a$b" ] && ok "$order: both apply" || bad "$order: prerequisites [$pre] first [$a] second [$b]"
-  [ "$(q "$CW" "$grants")" = "f" ] && ok "$order: old claim stays closed" || bad "$order: old claim open"
+  [ "$(q "$CW" "$grants")" = "fff" ] && ok "$order: old claim stays closed" || bad "$order: old claim open"
   case "$(behavior "$CW")" in PASS*) ok "$order: behavior";; *) bad "$order: behavior: $(behavior "$CW")";; esac
   "${P[@]}" -d postgres -c "drop database if exists \"$CW\"" > /dev/null
 done

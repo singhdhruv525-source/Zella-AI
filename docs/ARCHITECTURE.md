@@ -581,7 +581,9 @@ dropped once every queue has moved. Queue status:
 | Follow-up emails and calls (same `followup_tasks` table), callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
 
 A shared table moves one worker at a time: `followup_tasks` also feeds the follow-up emails and calls, so the old
-completions stay granted, and the trigger `zella_followup_envelope_guard` refuses a status change without the envelope
+completions stay granted. Every claim that could hand out a text without an envelope is closed to the service role: the
+old text claim, its inner base `zella_claim_followup_texts_base` and the generic `zella_claim_followup_tasks` (no worker
+calls the last two), and the trigger `zella_followup_envelope_guard` refuses a status change without the envelope
 only on a task that holds a claim hash. A move to `cancelled` is always allowed (an opt-out, an erasure or a booking
 change wins at once). So is a reaper's takeover, and nothing else: only once the claim is past the reapers' own
 threshold (`claimed_at` more than 30 minutes ago, the test `zella_check_engine_health` and `zella_recover_orphaned_work`

@@ -15,8 +15,10 @@
 --   2. zella_claim_followup_texts_enveloped(p_limit, p_kinds): runs zella_claim_followup_texts, then gives each claimed
 --      text task a new token (32 random bytes, stored only as its sha256) and adds an "envelope" to its row:
 --      business_id, work_item_id, kind 'followup_text', subject_id (the customer), idempotency_key ('task:' || id, the
---      key the message log already uses), claim_token, claim_expires_at. The old text claim is closed to the service
---      role (the enveloped claim still runs it as its owner).
+--      key the message log already uses), claim_token, claim_expires_at. The old text claim, its inner base
+--      (zella_claim_followup_texts_base) and the generic claim of every channel (zella_claim_followup_tasks, which no
+--      worker calls) are closed to the service role, so no text task is claimed without an envelope (the enveloped claim
+--      still runs the old claim as its owner).
 --   3. New completion signatures, which take the envelope:
 --        zella_complete_followup_task(p_task_id, p_business_id, p_claim_token, p_outcome, p_notes, p_retry_in_minutes)
 --        zella_skip_followup_task(p_task_id, p_business_id, p_claim_token, p_reason)
@@ -61,7 +63,9 @@
 -- WHO CAN DO WHAT AFTER: only the service role claims and completes follow-up texts, and only with the envelope; signed
 --   in people and anon can do none of it. Members still read their own business's tasks (unchanged policy).
 -- VERIFY: select to_regprocedure('public.zella_claim_followup_texts_enveloped(integer,text[])') is not null,
---   has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute');  -- t, f
+--   has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute'),
+--   has_function_privilege('service_role', 'public.zella_claim_followup_texts_base(integer,text[])', 'execute'),
+--   has_function_privilege('service_role', 'public.zella_claim_followup_tasks(integer,text[])', 'execute');  -- t, f, f, f
 -- TESTS: tests/envelope_followup_texts/run.sh and tests/tenant_isolation/suite/work_envelope_followup_texts_test.sql
 --   (isolated Postgres only).
 -- ROLLBACK: sql/rollback/zella_envelope_followup_texts_rollback.sql (refuses ROWS_CLAIMED while a task holds a claim).
@@ -194,6 +198,11 @@ do $$ begin
 end $$;
 
 revoke all on function public.zella_claim_followup_texts(integer,text[]) from public, anon, authenticated, service_role;
+-- the other two ways to claim a text task without an envelope (a task they claimed holds no claim hash, so the guard
+-- below never sees it): the text claim's inner base, and the generic claim of every channel, which no worker calls.
+-- The text claim still runs its base as the function owner.
+revoke all on function public.zella_claim_followup_texts_base(integer,text[]) from public, anon, authenticated, service_role;
+revoke all on function public.zella_claim_followup_tasks(integer,text[]) from public, anon, authenticated, service_role;
 revoke all on function public.zella_followup_envelope_guard() from public, anon, authenticated, service_role;
 revoke all on function public.zella_claim_followup_texts_enveloped(integer,text[]) from public, anon, authenticated;
 revoke all on function public.zella_complete_followup_task(uuid,uuid,text,text,text,integer) from public, anon, authenticated;

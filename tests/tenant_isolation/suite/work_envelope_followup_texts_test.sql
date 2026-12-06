@@ -53,6 +53,10 @@ set local role service_role;
 -- the old text claim is closed, and the old completions are refused on a claimed text task
 do $$ declare b uuid := '7e000000-0000-4000-8000-0000000006cb'; begin
   assert pg_temp.zt4_refused('select public.zella_claim_followup_texts(20, null)', '%permission denied%'), 'old text claim is not callable by the service role';
+  -- every other way to claim a text without an envelope is closed too: the text claim's inner base and the generic
+  -- claim of every channel (CodeAnt, PR #716); a task they claimed would hold no claim hash, so the guard couldn't help
+  assert pg_temp.zt4_refused('select public.zella_claim_followup_texts_base(20, null)', '%permission denied%'), 'text claim base is not callable by the service role';
+  assert pg_temp.zt4_refused('select public.zella_claim_followup_tasks(20, null)', '%permission denied%'), 'generic follow-up claim is not callable by the service role';
   assert pg_temp.zt4_refused(format('select public.zella_complete_followup_task(%L, %L)', b, 'sms_sent'), 'CLAIM_TOKEN_REQUIRED%'), 'old complete refused';
   assert pg_temp.zt4_refused(format('select public.zella_skip_followup_task(%L, %L)', b, 'x'), 'CLAIM_TOKEN_REQUIRED%'), 'old skip refused';
   assert pg_temp.zt4_task(b) = 'in_progress/hash', 'untouched';

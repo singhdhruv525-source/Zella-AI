@@ -848,7 +848,10 @@ after the file, the old Follow-up Texts workflow can no longer claim. Each step 
 3. Apply `sql/zella_envelope_followup_texts.sql` (read committed; it takes the schema change lock). Verify:
    `select to_regprocedure('public.zella_claim_followup_texts_enveloped(integer,text[])') is not null,
    has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute'),
-   exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard');` returns `t`, `f`, `t`.
+   has_function_privilege('service_role', 'public.zella_claim_followup_texts_base(integer,text[])', 'execute'),
+   has_function_privilege('service_role', 'public.zella_claim_followup_tasks(integer,text[])', 'execute'),
+   exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard');` returns `t`, `f`, `f`, `f`, `t`.
+   No workflow calls the last two (the generic follow-up claim and the text claim's inner base).
 4. Import the rebuilt `n8n/workflows/zella-followup-texts.json`, keeping its credentials and webhook IDs (`AUT-7`), and
    switch it on. Also import the rebuilt SMS Sender and Email Sender (their Check finish box only changed its wording).
    Verify with one dry run (`sms_live` off): Check finish reports `outcome: ok`.
