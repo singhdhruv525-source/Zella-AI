@@ -2111,7 +2111,11 @@ test('reviews: the AI gets the review as data, with the privacy rules, and its r
   assert.equal(read('{"reply":"x"}', 500).p_draft, '');
 });
 test('reviews: only the approved reply is posted, on that exact review', () => {
-  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!' } }).json;
+  const CLAIM = '2026-12-06T10:40:50.123456+00:00';
+  const ok = runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'AbC_1-x', reply: 'Thank you!', claim: CLAIM } }).json;
+  // the claim this worker holds goes to the final check, so a worker whose claim was taken again never posts (CodeAnt on #267)
+  assert.equal(ok.claim, CLAIM);
+  assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', business_id: 'b1', account_id: '1', location_id: '2', external_id: 'a', reply: 'Hi' } }).json.skip, true, 'no claim, no post');
   assert.equal(ok.url, 'https://mybusiness.googleapis.com/v4/accounts/1/locations/2/reviews/AbC_1-x/reply'); assert.deepEqual(ok.body, { comment: 'Thank you!' });
   assert.equal(ok.business_id, 'b1', 'the business, for its own Google token (TEN-13)');
   assert.equal(runCode('review-post-plan.js', { json: { review_id: 'r1', account_id: '1', location_id: '2', external_id: 'a', reply: 'Hi' } }).json.skip, true, 'no business, no post');
@@ -2180,7 +2184,7 @@ test('reviews: every Google call uses the business\'s own token; no shared Googl
   // the dispatch boundary (ARC-4, D-90): the database's last word just before Google; only its go posts, anything else
   // stops (a refused check has already put the reply back to approved; a failed one times out as an unsent claim)
   assert.ok(n('Final check').parameters.url.endsWith('/rpc/zella_review_post_begin'));
-  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id }) }}");
+  assert.equal(n('Final check').parameters.jsonBody, "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}");
   assert.equal(n('Final check').parameters.options.response.response.neverError, true);
   assert.equal(n('Final check ok').parameters.conditions.conditions[0].leftValue, '={{ $json.statusCode === 200 && $json.body?.go === true }}');
   assert.deepEqual(next('Final check'), ['Final check ok']);

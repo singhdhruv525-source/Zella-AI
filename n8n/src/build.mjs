@@ -1160,7 +1160,7 @@ const reviewReplies = wf('Zella Voice - Review Replies', [
   rpcNode('Release reply', [1920, 720], 'zella_review_post_result', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_status_code: null }) }}", { full: true }),
   // the dispatch boundary (ARC-4, D-90): the database's last word just before Google. Only its go posts; a refused check
   // has already put the reply back to approved, and a failed one leaves an unsent claim that times out
-  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id }) }}", { full: true }),
+  rpcNode('Final check', [1560, 480], 'zella_review_post_begin', "={{ JSON.stringify({ p_review_id: $('Plan post').item.json.review_id, p_claim: $('Plan post').item.json.claim }) }}", { full: true }),
   ifBool('Final check ok', [1620, 540], '={{ $json.statusCode === 200 && $json.body?.go === true }}'),
   googleBox('Post reply on Google', [1680, 600], 'PUT', "={{ $('Plan post').item.json.url }}",
     { sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Plan post').item.json.body) }}",
