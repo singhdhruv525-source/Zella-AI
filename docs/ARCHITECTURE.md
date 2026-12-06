@@ -1789,6 +1789,12 @@ flowchart TD
   Resend. The From address is the mailbox's own account (from the ID token). Secrets: `GOOGLE_MAIL_CLIENT_ID`,
   `GOOGLE_MAIL_CLIENT_SECRET`, `MICROSOFT_MAIL_CLIENT_ID`, `MICROSOFT_MAIL_CLIENT_SECRET`, optional
   `MAILBOX_REDIRECT_URL`.
+- **Provider refusals** (n8n Email Sender and Follow up Emails, D-129): a 429 is recorded as a rate limit and waits 30
+  minutes before the next try (`zella_complete_reminder`'s and `zella_complete_followup_task`'s `p_retry_in_minutes`;
+  `sql/zella_reminder_retry_wait.sql`, built, not applied); no answer is recorded as a timeout; any other refusal waits
+  the usual time (10 minutes for reminders, 15 for follow ups). This is the platform email provider's 429. A business's
+  own Gmail or Outlook mailbox answering 429 has reached its daily sending limit: that goes to
+  `zella_business_email_mailbox_refused`, and the email goes out at once through the fallback, without a wait.
 - **Sending through a mailbox** (n8n Email Sender and Follow up Emails): an email logged with transport `gmail` or
   `outlook` goes `Is mailbox` → `Get mailbox key` (`zella_business_email_mailbox_credentials`, this queued email only)
   → the provider's token box (Custom Auth credentials `Zella Google mail client`, `Zella Microsoft mail client`) →
