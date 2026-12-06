@@ -1,12 +1,12 @@
 -- Rollback of sql/zella_sms_stop_line.sql: exact. zella_save_template, zella_admin_template_save,
 -- zella_admin_template_create, zella_inbox_reply, zella_resolve_template, zella_log_outbound_sms and zella_prepare_sms go back to the definitions that file found
--- (from zella_function_archive); zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
+-- (from zella_function_archive); zella_sms_stop_at, zella_sms_has_stop_line, zella_sms_stop_line, zella_sms_fit and the table zella_sms_stop_line_days
 -- (only the days a reply carried the line) are dropped, and the table's row in payment_stop_tables is removed (the
 -- list itself only when that file made it: empty, and #676's guard not there). Templates saved meanwhile stay.
 -- After it, a text template can be saved without a stop line again, and texts are sent as stored (the gap that file
 -- closed).
 -- Refuses (ROLLBACK_DRIFT), changing nothing, unless every object it restores or drops is exactly that file's version
--- (applied) or exactly what it found (already rolled back): the six functions and their archived originals, the two
+-- (applied) or exactly what it found (already rolled back): the six functions and their archived originals, the four
 -- new functions (definition, no grant beyond their owner), the table (columns with their defaults, constraints,
 -- indexes, owner, row security on and not forced, no policy, no grant, no trigger, its comment) and its payment stop row. A missing, drifted or mixed state is drift. After restoring it checks the
 -- result. Read committed only (ISOLATION_REQUIRED), under the zella_schema_change lock. Safe to run twice. Run with
@@ -35,9 +35,10 @@ declare
       jsonb_build_array('cd8574c3645cfd3137b0641806a3ae2c', 'd4822732a8572cb7b921278f3398c90f', '38ed4d6c3e7392c555172d4cfcc7f5e0'),
       jsonb_build_array('cd0826be40caab9fc95fd0d771192d62', 'f79b54803f6a28815348031fd0bcba7b', '9245c92d01f7e471148271f40e67877a')));
   news constant jsonb := jsonb_build_array(
-    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '1ac8dadca9b6a0d776df20bb456304a0'),
+    jsonb_build_array('public.zella_sms_stop_at(text,boolean)', '260ccf13a481559910ea8bec263188c7'),
+    jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '2ad445bc32e808bbe671a6d1d7baee38'),
     jsonb_build_array('public.zella_sms_stop_line(text)', '9c6de7c9ba3f4b088729f0fa3eb4455d'),
-    jsonb_build_array('public.zella_sms_fit(text)', 'f2537ef34c55620a25b440bd8547a694'));
+    jsonb_build_array('public.zella_sms_fit(text)', 'b5c2a2fd2098f9e4c9cbe44dc2d30543'));
   f jsonb; cur text; a record; st text[] := '{}'; t regclass := to_regclass('public.zella_sms_stop_line_days'); v_row text := 'original'; v_empty boolean;
   v_path text := current_setting('search_path');
 begin
@@ -102,6 +103,7 @@ begin
   execute 'drop function public.zella_sms_has_stop_line(text, text)';
   execute 'drop function public.zella_sms_stop_line(text)';
   execute 'drop function public.zella_sms_fit(text)';
+  execute 'drop function public.zella_sms_stop_at(text, boolean)';
   -- the result must be exactly what the file found; anything else undoes this whole rollback
   for f in select * from jsonb_array_elements(fns) loop
     if not exists (select 1 from jsonb_array_elements_text(f -> 1) fr(v) where fr.v = md5(pg_get_functiondef((f ->> 0)::regprocedure))) then

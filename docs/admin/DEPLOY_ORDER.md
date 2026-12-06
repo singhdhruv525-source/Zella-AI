@@ -1294,8 +1294,9 @@ the Spanish line) added, and a typed inbox reply carries the line once a day per
 4. Rollback if needed: `sql/rollback/run.sh sql/rollback/zella_sms_stop_line_rollback.sql ...` (exact; refuses
    `ROLLBACK_DRIFT` on any drift). Templates saved meanwhile stay.
 5. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
-   window (never production). `zella_sms_fit` uses `regexp_count`, `regexp_instr` and `regexp_substr` (Postgres 15 or
-   later): check there that `tests/sms_stop_line/behavior.sql` passes too.
+   window (never production). `zella_sms_stop_at` (which `zella_sms_has_stop_line` and `zella_sms_fit` use) needs `regexp_count`
+   and `regexp_instr` (Postgres 15 or later); it uses no lookbehind. Check there that `tests/sms_stop_line/behavior.sql`
+   passes too, including the negated and footer cases.
 
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 

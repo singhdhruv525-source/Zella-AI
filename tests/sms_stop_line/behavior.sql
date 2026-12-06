@@ -54,6 +54,8 @@ select pg_temp.check(not public.zella_sms_has_stop_line('Don''t reply STOP; cont
                      and not public.zella_sms_has_stop_line('Never text STOP here.', 'en-US')
                      and not public.zella_sms_has_stop_line('No need to reply STOP.', 'en-US')
                      and not public.zella_sms_has_stop_line('No responda STOP, llámenos.', 'es-US')
+                     and not public.zella_sms_has_stop_line('(don''t reply STOP)', 'en-US')
+                     and public.zella_sms_has_stop_line('Whenever you like, reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('Don''t worry. Reply STOP to opt out.', 'en-US')
                      and public.zella_sms_has_stop_line('No hay problema. Responda STOP para cancelar.', 'es-US'),
                      'a negated stop instruction is not one; a real one after an unrelated "don''t" or "no" still is');

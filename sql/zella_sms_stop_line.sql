@@ -132,10 +132,11 @@ begin
       raise exception 'VERSION_MISMATCH: % or its archived original is not a state this file was written for (%)', r.sig, d;
     end if;
   end loop;
-  if (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '1ac8dadca9b6a0d776df20bb456304a0')
+  if (to_regprocedure('public.zella_sms_stop_at(text,boolean)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_at(text,boolean)'))) <> '260ccf13a481559910ea8bec263188c7')
+     or (to_regprocedure('public.zella_sms_has_stop_line(text,text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_has_stop_line(text,text)'))) <> '2ad445bc32e808bbe671a6d1d7baee38')
      or (to_regprocedure('public.zella_sms_stop_line(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_stop_line(text)'))) <> '9c6de7c9ba3f4b088729f0fa3eb4455d')
-     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> 'f2537ef34c55620a25b440bd8547a694') then
-    raise exception 'VERSION_MISMATCH: zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
+     or (to_regprocedure('public.zella_sms_fit(text)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_sms_fit(text)'))) <> 'b5c2a2fd2098f9e4c9cbe44dc2d30543') then
+    raise exception 'VERSION_MISMATCH: zella_sms_stop_at, zella_sms_has_stop_line, zella_sms_stop_line or zella_sms_fit is not this file''s';
   end if;
   -- the day table, when there, must be exactly this file's: columns (types, not null, defaults), constraints, indexes, no
   -- trigger, no policy, owned by the role running this, row security on and not forced, no grant, its comment (CodeAnt P2
@@ -162,42 +163,62 @@ begin
 end $$;
 
 -- 1. the one rule and the one wording
+-- where a text holds a stop instruction: the position of each "reply|text|send STOP" (with p_spanish, "responda|
+-- responde|envíe|envía|mande STOP") that is not negated. Negation is checked on the words just before each match, in
+-- plain SQL (CodeAnt on #727): "don't", "dont", "do not", "never", "no need to", and Spanish "no", each a whole word,
+-- with only spaces between it and the instruction. No lookbehind: the same on every PostgreSQL version from 15 on
+create or replace function public.zella_sms_stop_at(p_body text, p_spanish boolean) returns setof integer
+language sql immutable set search_path = '' as $f$
+  select m.pos
+    from (select case when p_spanish then '\m(responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'
+                      else '\m(reply|text|send)\s+["“'']?stop\M' end as re) r,
+         generate_series(1, coalesce(regexp_count(p_body, r.re, 1, 'i'), 0)) n,
+         lateral (select regexp_instr(p_body, r.re, 1, n, 0, 'i') as pos) m,
+         lateral (select lower(rtrim(left(p_body, m.pos - 1))) as pre) b
+   where not exists (
+     select 1 from unnest(case when p_spanish then array['no'] else array['don''t', 'don’t', 'dont', 'do not', 'never', 'no need to'] end) w
+      where right(b.pre, length(w)) = w
+        and (length(b.pre) = length(w) or substr(b.pre, length(b.pre) - length(w), 1) !~ '[[:alpha:]’'']'))
+   order by m.pos
+$f$;
 create or replace function public.zella_sms_has_stop_line(p_body text, p_locale text) returns boolean
 language sql immutable set search_path = '' as $f$
-  -- a negated instruction ("Don't reply STOP", "do not", "never", "no need to", Spanish "No responda STOP") is not one
-  -- (CodeAnt P2 on #727): the word just before it is checked, and a real instruction elsewhere in the text still counts
-  select coalesce(p_body ~* '(?<!\m(don''t|don’t|dont|do not|never|no need to)\s{1,3})\m(reply|text|send)\s+["“'']?stop\M'
-      or (lower(coalesce(p_locale, '')) like 'es%' and p_body ~* '(?<!\mno\s{1,3})\m(responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'), false)
+  -- a real, not negated stop instruction (CodeAnt P2 on #727): English always; Spanish too for a Spanish text
+  select coalesce(exists (select 1 from public.zella_sms_stop_at(p_body, false))
+      or (lower(coalesce(p_locale, '')) like 'es%' and exists (select 1 from public.zella_sms_stop_at(p_body, true))), false)
 $f$;
 create or replace function public.zella_sms_stop_line(p_locale text) returns text
 language sql immutable set search_path = '' as $f$
   select case when lower(coalesce(p_locale, '')) like 'es%' then ' Responda STOP para cancelar.' else ' Reply STOP to opt out.' end
 $f$;
--- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727). A longer text keeps its last stop
--- instruction (any wording zella_sms_has_stop_line accepts, English or Spanish, up to the end of its sentence), wherever
--- it sits: before a footer line, mid line or mid text. The instruction is moved to the end and the rest is shortened
--- before it, marked with three dots (plain "...", never the one character ellipsis, which is outside the GSM alphabet and
--- would make the whole text the costlier encoding, CST-1). A booking's confirmation code sentence just before it
--- (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the code is how a caller proves the booking
--- (zella_caller_verification). A longer text without an instruction is cut at 1600 as before
--- The pattern finds the instruction sentence anywhere in the text, whatever follows it (no end anchor; CodeAnt P1 on #727),
--- and never a negated one (the same negations zella_sms_has_stop_line skips)
+-- a text at most 1600 characters, its stop line never cut (CodeAnt P2 on #727). A longer text keeps its last real stop
+-- instruction (zella_sms_stop_at, English or Spanish, never a negated one), from its first word to the end of its
+-- sentence, wherever it sits: before a footer line, mid line or mid text. The instruction is moved to the end and the
+-- rest is shortened before it, marked with three dots (plain "...", never the one character ellipsis, which is outside
+-- the GSM alphabet and would make the whole text the costlier encoding, CST-1). A booking's confirmation code sentence
+-- just before it (zella_code_sentence, placed there by zella_prepare_sms) moves with it: the code is how a caller proves
+-- the booking (zella_caller_verification). A longer text without an instruction is cut at 1600 as before
 create or replace function public.zella_sms_fit(p_body text) returns text
-language sql immutable set search_path = '' as $f$
-  select case when p_body is null or length(p_body) <= 1600 then p_body
-              when m.n > 0 and length(m.keep) <= 300
-                then left(overlay(p_body placing '' from m.pos for length(m.raw)), 1597 - length(m.keep)) || '...' || m.keep
-              else left(p_body, 1600) end
-    from (select k.n, k.pos, k.raw, ' ' || btrim(k.raw, E' \t\r\n') as keep
-            from (select c.n,
-                         case when c.n > 0 then regexp_instr(p_body, c.re, 1, c.n, 0, 'i') end as pos,
-                         case when c.n > 0 then regexp_substr(p_body, c.re, 1, c.n, 'i') end as raw
-                    from (select r.re, regexp_count(p_body, r.re, 1, 'i') as n
-                            from (select '(\s*Your confirmation code is [A-HJKMNP-Z2-9]{6}\.)?\s*'
-                                         || '(?<!\m(don''t|don’t|dont|do not|never|no need to|no)\s{1,3})'
-                                         || '\m(reply|text|send|responda|responde|env[ií]e|env[ií]a|mande)\s+["“'']?stop\M'
-                                         || '[^\n.!?]{0,160}[.!?]?' as re) r) c) k) m
-$f$;
+language plpgsql immutable set search_path = '' as $f$
+declare
+  v_pos integer; v_instr text; v_before text; v_code text := ''; v_keep text;
+begin
+  if p_body is null or length(p_body) <= 1600 then return p_body; end if;
+  select max(x) into v_pos from (select public.zella_sms_stop_at(p_body, false) as x
+                                 union all select public.zella_sms_stop_at(p_body, true)) s;
+  if v_pos is null then return left(p_body, 1600); end if;
+  -- the instruction from its first word to the end of its sentence (at most 160 more characters, never past a line end)
+  v_instr := substring(substr(p_body, v_pos) from '(?i)^\S+\s+["“'']?stop[^\n.!?]{0,160}[.!?]?');
+  v_before := rtrim(left(p_body, v_pos - 1));
+  if right(v_before, 33) ~* '^Your confirmation code is [A-HJKMNP-Z2-9]{6}\.' then
+    v_code := right(v_before, 33) || ' ';
+    v_before := rtrim(left(v_before, length(v_before) - 33));
+  end if;
+  v_keep := ' ' || v_code || v_instr;
+  if length(v_keep) > 300 then return left(p_body, 1600); end if;
+  return left(v_before || substr(p_body, v_pos + length(v_instr)), 1597 - length(v_keep)) || '...' || v_keep;
+end $f$;
+revoke all on function public.zella_sms_stop_at(text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_fit(text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_has_stop_line(text, text) from public, anon, authenticated, service_role;
 revoke all on function public.zella_sms_stop_line(text) from public, anon, authenticated, service_role;
