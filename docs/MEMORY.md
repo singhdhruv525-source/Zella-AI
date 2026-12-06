@@ -788,7 +788,7 @@ most often needed:
   email-promised actions: end a Zella Voice support access grant; stop a phone number move any time until Zella Voice
   completes it (trying again needs the business's new consent); ask Zella Voice to resubmit a failed texting
   registration (the team resubmits by hand). Impersonation is not built now. Recorded in `docs/ARCHITECTURE.md`
-  (D-93, §23.1f).
+  (D-93, §23.1f, §27) by #273, the plan for these actions.
 - **D-94, costs hidden from businesses (owner, 5 Dec 2026):** business owners never see Zella Voice's costs or
   profit. Plan-save records holding them are hidden from every member of the business, owners included. Owners see
   their own plan and price in Billing. Extends D-72 and D-85. Recorded in `docs/ARCHITECTURE.md` (D-94, §23.1f).
