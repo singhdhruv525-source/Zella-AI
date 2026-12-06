@@ -24,7 +24,7 @@ declare
     jsonb_build_array('public.zella_meta_capture_lead(uuid,jsonb,text)', 'aaa1ee963b439f35899042b924081109', 'e6110b3dec494b12cc9cdb74d82e4001'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)', 'ee2c1dea85b285e68d2f00f7461a7dca'),
-    jsonb_build_array('public.zella_form_consent_confirm_trg()', '37879594e9568acc1adb51b5418b810b'),
+    jsonb_build_array('public.zella_form_consent_confirm_trg()', 'ba7c1cb1ed228eaabc98a14625455cf4'),
     jsonb_build_array('public.zella_form_detail_blocked(uuid,text,text,text,text)', 'b5a8d0dc0894b0c50069cb1a4586aa8e'));
   keyidx constant text := 'CREATE UNIQUE INDEX customers_form_lead_key_idx ON public.customers USING btree (business_id, (((metadata -> ''form_lead''::text) ->> ''key''::text))) WHERE ((metadata -> ''form_lead''::text) ? ''key''::text)';
   f jsonb; cur text; a record; st text[] := '{}';

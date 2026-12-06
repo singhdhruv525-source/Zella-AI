@@ -22,7 +22,10 @@
 --      file, though an opt-out on the typed phone or email still blocks it); dismissed, nothing. Opt-out, the latest STOP
 --      and do-not-contact still win (NN-8), and an opt-out wins a tie at the same moment (D-247). Everything within the
 --      review's business. The consent's evidence and an audit record name who confirmed it, the review and the decision,
---      never the typed phone or email. No callback follows (owner, D-244: staff call).
+--      never the typed phone or email. The call the form asked for (D-244 amended): a system callback only after a
+--      merge in an owner-only business; otherwise one staff task with a notification; nothing when an opt-out blocks it
+--      (reason audited). A customer archived or gone since the match gets nothing (audited); a merge into an archived
+--      candidate is refused (KEEP_ARCHIVED).
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): zella_capture_web_lead production's (9135680d), zella_meta_
 --   capture_lead production's (aaa1ee96), each edited by exact text and checked against its result; the new function and
 --   trigger absent or this file's. Anything else: VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
@@ -154,7 +157,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'ee2c1dea85b285e68d2f00f7461a7dca')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '37879594e9568acc1adb51b5418b810b')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'ba7c1cb1ed228eaabc98a14625455cf4')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -334,7 +337,7 @@ begin
     else 'dismissed' end;
   if v_final = 'dismissed' then return null; end if;
   v_consent := l.metadata -> 'form_consent' ->> 'status' = 'pending';
-  v_hold := case when v_final = 'merged' and not (l.metadata -> 'form_lead' ? 'callback_done') then l.metadata -> 'form_lead' -> 'callback' end;
+  v_hold := case when not (l.metadata -> 'form_lead' ? 'callback_done') then l.metadata -> 'form_lead' -> 'callback' end;
   if not coalesce(v_consent, false) and v_hold is null then return null; end if;
   -- merged: the customer it now is (the one it was merged into, or itself if the other was merged into it), with the
   -- typed phone and email; kept separate: the lead alone, with no phone or email
@@ -345,7 +348,16 @@ begin
   else
     t := l;
   end if;
-  if t.id is null then return null; end if;
+  -- the customer it now is must still be current and in this business: one archived (or gone) since the match gets no
+  -- consent, callback or task, and the reason is audited (CodeAnt P2 on #726; a merge INTO an archived candidate is
+  -- refused before this, KEEP_ARCHIVED)
+  if t.id is null or t.status = 'archived' then
+    insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+    values (new.business_id, v_by, 'consent.form_confirmed', 'customer', l.id,
+            jsonb_build_object('review', new.id, 'decision', v_final, 'lead', l.id, 'recorded', '[]'::jsonb,
+                               'target_skipped', case when t.id is null then 'target_missing' else 'target_archived' end));
+    return null;
+  end if;
   if coalesce(v_consent, false) then
     for ch in select * from jsonb_array_elements(l.metadata -> 'form_consent' -> 'channels') loop
       v_why := null;
@@ -384,23 +396,33 @@ begin
              || jsonb_build_object('status', 'applied', 'applied_at', now(), 'review', new.id, 'as', v_final, 'confirmed_by', v_by))
      where id = l.id;
   end if;
-  -- the follow-up (owner, D-244 amended): on a confirmed merge, the system callback the form would have made, only when the
-  -- owner is the business's only active member (from memberships now, never input), and only if every rule allows it:
-  -- the business active, the customer callable (do-not-contact, do-not-call, a latest opt-out on their number or the
-  -- typed one), then zella_create_callback's own rules (calling hours, its one live callback per customer and number).
-  -- A business whose payment stop is on still gets the callback row, but the stop acts where calls are claimed: it is
-  -- never dialed and goes to review. Anything else: no callback, staff call. Once per lead
+  -- the follow-up (owner, D-244 amended): the call the form asked for, once per lead, only if every rule allows it: the
+  -- business active, the person callable (do-not-contact, do-not-call, a latest opt-out on their number or the typed
+  -- one; otherwise no call and no task, the reason audited). Then, on a confirmed merge when the owner is the business's
+  -- only active member (from memberships now, never input), the system callback, under zella_create_callback's own
+  -- rules (calling hours, its one live callback per customer and number); a business whose payment stop is on still gets
+  -- the callback row, but the stop acts where calls are claimed. Otherwise (several members, or kept separate) staff
+  -- call: one task on the customer or lead, with a notification, so the request never goes nowhere (AUT-4; CodeAnt P2
+  -- on #726)
   if v_hold is not null then
-    if (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1
-       or not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.status = 'active' and m.role = 'owner') then
-      v_cb_why := 'staff_follow_up';
-    elsif not exists (select 1 from public.businesses b where b.id = new.business_id and b.is_active and b.suspended_at is null and b.cancelled_at is null) then
+    if not exists (select 1 from public.businesses b where b.id = new.business_id and b.is_active and b.suspended_at is null and b.cancelled_at is null) then
       v_cb_why := 'business_inactive';
     elsif not public.zella_can_contact(new.business_id, t.id, 'call', 'transactional')
        or public.zella_form_detail_blocked(new.business_id, 'call', 'transactional', public.zella_digits(v_hold ->> 'phone'), null)
        or coalesce((select k.status = 'opted_out' from public.contact_consents k where k.business_id = new.business_id and k.channel = 'call'
                       and k.phone_digits = public.zella_digits(v_hold ->> 'phone') order by k.recorded_at desc, (k.status = 'opted_out') desc limit 1), false) then
       v_cb_why := 'do_not_contact';
+    elsif v_final = 'kept_separate'
+       or (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1
+       or not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.status = 'active' and m.role = 'owner') then
+      v_cb_why := 'staff_follow_up';
+      perform public.zella_create_task(new.business_id, t.id, 'follow_up',
+        'Call back: ' || coalesce(nullif(btrim(concat_ws(' ', t.first_name, t.last_name)), ''), 'a form lead'),
+        'A form asked for a call. Nobody was called automatically, so please call them'
+          || case when v_final = 'kept_separate' then ' (the number they gave is in the notes).' else '.' end,
+        case when v_hold ->> 'priority' = 'high' then 'high' else 'normal' end, now(), null, 'automation', t.id);
+      perform public.zella_notify(new.business_id, 'form_lead_call', 'A lead to call',
+        'A form asked for a call. Nobody was called automatically; a task is waiting.', 'info', 'customers', t.id);
     else
       begin
         v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',

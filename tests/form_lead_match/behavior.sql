@@ -523,5 +523,71 @@ select pg_temp.check(not exists (select 1 from public.contact_consents where cha
                                    and (customer_id in (pg_temp.lead_of('w13'), pg_temp.lead_of('w14'), '0f100000-0000-0000-0000-0000000000d5', '0f100000-0000-0000-0000-0000000000d6')
                                         or phone_digits in (public.zella_digits('+15555550795'), public.zella_digits('+15555550796')))),
                      'a tie between an opt-in and an opt-out reads as opted out, whichever was written first: on the typed number, and on the merged customer''s own rows');
+-- a call the form asked for, deferred to staff, becomes one staff task (owner D-244, AUT-4; CodeAnt P2 on #726): merged
+-- in a business with more than one member, or kept separate; never when an opt-out blocks the call (an audited reason
+-- instead); once per lead
+insert into public.customers (id, business_id, first_name, last_name, phone, do_not_call) values
+  ('0f100000-0000-0000-0000-0000000000d7', '0f100000-0000-0000-0000-0000000000a1', 'Mo', 'Two', '+15555550797', false),
+  ('0f100000-0000-0000-0000-0000000000d8', '0f100000-0000-0000-0000-0000000000a1', 'Lu', 'Kept', '+15555550798', false),
+  ('0f100000-0000-0000-0000-0000000000da', '0f100000-0000-0000-0000-0000000000a1', 'No', 'Calls', '+15555550799', true);
+insert into got values ('w17', pg_temp.web('w17', 'Mo Two', '+15555550797', null, false, 'callback_request')),
+                       ('w18', pg_temp.web('w18', 'Someone Else', '+15555550798', null, false, 'callback_request')),
+                       ('w19', pg_temp.web('w19', 'No Calls', '+15555550799', null, false, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('w17', 'w18', 'w19');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w17')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w18')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w19')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+create function pg_temp.calltasks(p_cust uuid) returns bigint language sql as $$
+  select count(*) from public.crm_tasks where business_id = '0f100000-0000-0000-0000-0000000000a1' and customer_id = p_cust and kind = 'follow_up' and title like 'Call back:%';
+$$;
+select pg_temp.check(pg_temp.calltasks('0f100000-0000-0000-0000-0000000000d7') = 1
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000d7')
+                     and exists (select 1 from public.staff_notifications where business_id = '0f100000-0000-0000-0000-0000000000a1' and kind = 'form_lead_call' and entity_id = '0f100000-0000-0000-0000-0000000000d7')
+                     and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'staff_follow_up' from public.customers where id = pg_temp.lead_of('w17')),
+                     'merged in a business with more than one member: no automatic callback, one staff task to call, with a notification');
+select pg_temp.check(pg_temp.calltasks(pg_temp.lead_of('w18')) = 1
+                     and not exists (select 1 from public.callbacks where customer_id in (pg_temp.lead_of('w18'), '0f100000-0000-0000-0000-0000000000d8')),
+                     'kept separate with a call request: one staff task on the lead, no automatic callback');
+select pg_temp.check(pg_temp.calltasks('0f100000-0000-0000-0000-0000000000da') = 0 and pg_temp.calltasks(pg_temp.lead_of('w19')) = 0
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000da')
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w19')::text
+                                   and new_data ->> 'callback_skipped' = 'do_not_contact'),
+                     'a call the customer said no to: no task and no callback, the reason audited');
+select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w18')::text), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1') <> 'allowed'
+                     and pg_temp.calltasks(pg_temp.lead_of('w18')) = 1
+                     and pg_temp.calltasks('0f100000-0000-0000-0000-0000000000cf') = 1,
+                     'resolving again, or a lead with two reviews (kept separate from one, merged with the other), makes one task, not two');
+-- a review whose candidate was archived since the match (CodeAnt P2 on #726): a merge into it is refused, nothing
+-- changes; and a lead merged into a customer archived since is not opted in or called when its last review resolves
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000db', '0f100000-0000-0000-0000-0000000000a1', 'Pat', 'Gone', '+15555550802'),
+  ('0f100000-0000-0000-0000-0000000000dc', '0f100000-0000-0000-0000-0000000000a1', 'Ray', 'First', '+15555550803'),
+  ('0f100000-0000-0000-0000-0000000000dd', '0f100000-0000-0000-0000-0000000000a1', 'Ray', 'Second', '+15555550803');
+insert into got values ('w20', pg_temp.web('w20', 'Pat Gone', '+15555550802', null, true, 'callback_request')),
+                       ('w21', pg_temp.web('w21', 'Ray First', '+15555550803', null, true, 'callback_request'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k in ('w20', 'w21');
+update public.customers set status = 'archived' where id = '0f100000-0000-0000-0000-0000000000db';
+select pg_temp.check(pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w20')::text), 'merge', '0f100000-0000-0000-0000-0000000000e1') = 'KEEP_ARCHIVED'
+                     and (select status = 'open' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w20')::text)
+                     and not exists (select 1 from public.contact_consents where customer_id in ('0f100000-0000-0000-0000-0000000000db', pg_temp.lead_of('w20')))
+                     and not exists (select 1 from public.callbacks where customer_id in ('0f100000-0000-0000-0000-0000000000db', pg_temp.lead_of('w20')))
+                     and pg_temp.calltasks('0f100000-0000-0000-0000-0000000000db') = 0,
+                     'a merge into a candidate archived since the match is refused (KEEP_ARCHIVED): the review stays open, no consent, callback or task');
+select pg_temp.resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w21')::text and customer_id = '0f100000-0000-0000-0000-0000000000dc'), 'merge', '0f100000-0000-0000-0000-0000000000e1');
+create temp table before_arch as select (select count(*) from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000dc') c,
+  (select count(*) from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000dc') b, pg_temp.calltasks('0f100000-0000-0000-0000-0000000000dc') t,
+  exists (select 1 from public.duplicate_reviews where status = 'open' and incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w21')::text) still_open;
+update public.customers set status = 'archived' where id = '0f100000-0000-0000-0000-0000000000dc';
+-- without #678 the other review is still open; resolving it now must not act on the archived customer (with #678 the
+-- merge closed it already, so there is nothing left to resolve)
+select pg_temp.try_resolve((select id from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('w21')::text and status = 'open'), 'keep_separate', '0f100000-0000-0000-0000-0000000000e1')
+  from before_arch where still_open;
+select pg_temp.check((select c from before_arch) = (select count(*) from public.contact_consents where customer_id = '0f100000-0000-0000-0000-0000000000dc')
+                     and (select b from before_arch) = (select count(*) from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000dc')
+                     and (select t from before_arch) = pg_temp.calltasks('0f100000-0000-0000-0000-0000000000dc')
+                     and (not (select still_open from before_arch)
+                          or exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'lead' = pg_temp.lead_of('w21')::text
+                                       and new_data ->> 'target_skipped' = 'target_archived')),
+                     'the last review of a lead merged into a customer archived since: no consent, callback or task on the archived customer, the reason audited');
 select 'ALL PASSED';
 rollback;
