@@ -25,10 +25,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production|                                                                                      |704a152750ececb04364918742c95251 4e2b72fb2e4109e37d42954571595e7f"
-  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |811c8de1ef96c7b01077a48a82045509 4e2b72fb2e4109e37d42954571595e7f"
-  "with #223|sql/zella_customer_erasure_hold.sql                                                    |9e8a9bd6c1bb548f0859724a1db4df6b 4e2b72fb2e4109e37d42954571595e7f"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 4e2b72fb2e4109e37d42954571595e7f"
+  "production|                                                                                      |704a152750ececb04364918742c95251 e00ea63e9b0ed089e33fbcd36a6f7ab9"
+  "with #215|sql/zella_erase_customer_resolution_note.sql                                           |811c8de1ef96c7b01077a48a82045509 e00ea63e9b0ed089e33fbcd36a6f7ab9"
+  "with #223|sql/zella_customer_erasure_hold.sql                                                    |9e8a9bd6c1bb548f0859724a1db4df6b e00ea63e9b0ed089e33fbcd36a6f7ab9"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 e00ea63e9b0ed089e33fbcd36a6f7ab9"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
