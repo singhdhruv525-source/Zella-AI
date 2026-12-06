@@ -165,6 +165,13 @@ async function emails(admin: SupabaseClient, ids: string[]) {
 
 const since = (days: number) => new Date(Date.now() - days * 86400000).toISOString();
 
+// Settings > Business onboarding, the owner's invitation: sent (or accepted), or saved but not emailed (still pending:
+// invitation emails were off, R6 D-145), told apart from one that is missing or failed (UX-1)
+export function ownerInviteChecks(invites: { status: string }[]) {
+  const owner_invited = invites.some((i) => ["sent", "accepted"].includes(i.status));
+  return { owner_invited, owner_invite_saved: !owner_invited && invites.some((i) => i.status === "pending") };
+}
+
 export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { userId: string; role: string; platformOwner: boolean; aal: string; mfa: boolean }, k: Kit) {
   // either Zella Voice owner (the owner role or the partner, D-80): index.ts asks the database once (owner_flag.ts)
   const isOwner = ctx.platformOwner === true;
@@ -366,7 +373,7 @@ export function settingsHandlers(admin: SupabaseClient, fields: Json, ctx: { use
             industry: Boolean(b.industry_id),
             receptionist: of<{ business_id: string; status: string }>(agents.data, id).length > 0,
             phone: of<{ business_id: string; status: string }>(numbers.data, id).some((n) => n.status === "active"),
-            owner_invited: of<{ business_id: string; status: string }>(invites.data, id).some((i) => ["sent", "accepted"].includes(i.status)),
+            ...ownerInviteChecks(of<{ business_id: string; status: string }>(invites.data, id)),
             billing: of<{ business_id: string; status: string }>(subs.data, id).length > 0,
           };
           return { id, name: b.name, onboarding_status: b.onboarding_status, created_at: b.created_at, checks,
