@@ -70,7 +70,8 @@ reset() { q "update public.subscriptions set status = 'active', past_due_since =
 fp() { q "select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(array_to_string(p.proacl, ','), ''), '|' order by p.oid::regprocedure::text))
           || (select count(*) from public.zella_function_archive where migration = 'zella_billing_stop_words')
           from pg_proc p where p.oid in (to_regprocedure('public.zella_billing_nonpayment_sweep()'), to_regprocedure('public.zella_billing_email_subscription_trg()'),
-                                         to_regprocedure('public.zella_stripe_payment_problem(billing_events,jsonb,text)'))"; }
+                                         to_regprocedure('public.zella_stripe_payment_problem(billing_events,jsonb,text)'),
+                                         to_regprocedure('public.zella_admin_platform_email_release(uuid,text)'))"; }
 
 # ---- before: the defects
 pd "$BA" past_due '6 days'
@@ -107,6 +108,16 @@ PST() { q "select status || '/' || coalesce(last_error, '') from public.platform
   && ok "a D5 already in the platform outbox (queued or sending) is held; other codes and sent ones untouched (CodeAnt on #699)" || bad "outbox D5 $(PST email:D5:pe1:20261201:u1)|$(PST email:D5:pe2:20261201:u1)|$(PST email:D6:pe3:20261201:u1)|$(PST email:D5:pe4:20261201:u1)"
 [ "$(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)" = "held/RETIRED:D5|RETRY: timeout|held/RETIRED:D5 was sending|provider timeout" ] \
   && ok "a held D5 keeps its earlier error inside the marker (DB-4)" || bad "marker keeps error $(IST email:D5:old4:20261201)|$(PST email:D5:pe5:20261201:u1)"
+# CodeAnt on #699 (P2): a held D5 can't be released by a messaging admin (zella_admin_platform_email_release), so its
+# old "service is paused" words are never sent; a held email of another code still can be
+PE1=$(q "select id from public.platform_emails where dedupe_key = 'email:D5:pe1:20261201:u1'")
+[ "$(as "${U}07" "select public.zella_admin_platform_email_release('$PE1', 'Checked, send it')" aal2)" = RETIRED_EMAIL ] && [ "$(PST email:D5:pe1:20261201:u1)" = "held/RETIRED:D5 was queued" ] \
+  && ok "a held D5 can't be released: refused RETIRED_EMAIL, it stays held (CodeAnt on #699)" || bad "D5 released: $(PST email:D5:pe1:20261201:u1)"
+PE D6 email:D6:pe6:20261201:u1 held
+PE6=$(q "select id from public.platform_emails where dedupe_key = 'email:D6:pe6:20261201:u1'")
+[[ "$(as "${U}07" "select public.zella_admin_platform_email_release('$PE6', 'Checked, send it')" aal2)" == *queued* ]] && [ "$(PST email:D6:pe6:20261201:u1)" = "queued/" ] \
+  && ok "a held email of another code is still released as before" || bad "D6 release: $(PST email:D6:pe6:20261201:u1)"
+q "delete from public.platform_emails where dedupe_key = 'email:D6:pe6:20261201:u1'" > /dev/null
 q "delete from public.billing_email_intents where dedupe_key in ('email:D5:old1:20261201', 'email:D5:old2:20261201', 'email:D5:old5:20261201', 'email:D6:keep1:20261201', 'email:D5:old4:20261201')" > /dev/null
 
 # ---- the sweep (G-07)

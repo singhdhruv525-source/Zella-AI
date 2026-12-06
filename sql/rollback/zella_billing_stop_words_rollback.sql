@@ -1,5 +1,6 @@
 -- Rollback of sql/zella_billing_stop_words.sql: zella_billing_nonpayment_sweep (with its 5-day pause),
--- zella_billing_email_subscription_trg (with D5) and zella_stripe_payment_problem (with the old notice) go back exactly
+-- zella_billing_email_subscription_trg (with D5), zella_stripe_payment_problem (with the old notice) and
+-- zella_admin_platform_email_release (releasing any held email again) go back exactly
 -- to the versions before it, from the archive. No subscription or notice row is touched. The D5 intents the file held
 -- (error RETIRED:D5) go back to pending with their earlier error: a pending one exactly as before; a claimed one comes
 -- back as pending with no claim, which the worker claims again the same way; the
@@ -19,7 +20,8 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"],
+    "public.zella_admin_platform_email_release(uuid,text)": ["c0fe74e7fde7d1f56e97991dc7022b74", "14adb301abe8139b655aecccd26ef63f"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop

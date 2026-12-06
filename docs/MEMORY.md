@@ -585,7 +585,8 @@ most often needed:
   `docs/ARCHITECTURE.md` §39. The entries below that name CodeRabbit describe how reviews worked before 5 Dec 2026.
 
 - **The stop at once, in the billing steps and words (D-63, D-142; G-05, G-07; built, not applied):**
-  `sql/zella_billing_stop_words.sql` retires the 5-day pause and D5 (D5 follows from D-63; lead, 5 Dec 2026), keeps the
+  `sql/zella_billing_stop_words.sql` retires the 5-day pause and D5 (D5 follows from D-63; lead, 5 Dec 2026; a held D5
+  can't be released by an admin, CodeAnt on #699), keeps the
   30-day alert, and makes the failed payment notice, D1 and D2 say service stopped only for an actual, enforced stop,
   with a card retry only when automatic payment is known to be on (D1, D3) and "forwarded" only when the call gate
   forwards (CodeAnt on #699). D4 (final notice, and its SMS) only with automatic payment on (owner decision D-197, 5 Dec

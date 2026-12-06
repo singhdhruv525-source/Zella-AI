@@ -14,7 +14,9 @@
 --      status kept in last_error (CodeAnt on #699). Any earlier error is kept inside the marker after a "|"
 --      ("RETIRED:D5|<error>", "RETIRED:D5 was sending|<error>") so the rollback restores it exactly (DB-4). A copy
 --      held from "sending" may already have reached the provider before this file ran (ARC-4): held means we never
---      send it again, not that it was not sent (NN-11).
+--      send it again, not that it was not sent (NN-11). zella_admin_platform_email_release (sql/zella_platform_email_actions.sql,
+--      applied; archived first, one exact text change) refuses a held D5 with RETIRED_EMAIL, so a messaging admin can't
+--      put it back in the queue (CodeAnt on #699).
 --   3. zella_stripe_payment_problem (email fixes' version, archived first): the owner's in-app notice no longer says "so
 --      your receptionist is not paused" or "Your service stays on meanwhile". It says service is stopped until the bill
 --      is paid (or the payment confirmed) only while the one check really enforces the stop (payment_stop_live on;
@@ -29,7 +31,8 @@
 -- The notice for automatic payment off at the renewal date (renewal_unpaid, D-137) is the payment stop notice of #691
 -- (one notice per stop); no D1 is added for it.
 -- Who can do what after it: unchanged; server only (create or replace keeps the grants).
--- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1); sql/zella_stripe_renewals.sql (live).
+-- Dependencies: sql/zella_billing_email_fixes.sql (billing chain step 1); sql/zella_stripe_renewals.sql and
+-- sql/zella_platform_email_actions.sql (live).
 -- Version guard (DB-3): each function is the version above (archived first) or this file's, otherwise VERSION_MISMATCH
 -- and nothing changes. Read committed only, under the billing chain lock. Safe to run twice.
 -- Verify: tests/billing_stop_words/run.sh, _shared/billingEmails_test.ts.
@@ -50,11 +53,12 @@ declare s text; d text;
   known constant jsonb := '{
     "public.zella_billing_nonpayment_sweep()": ["3c0ff3871fd640b0a5751034a1cc7473", "07c64fb3e43fe988346276e5890cc8e8"],
     "public.zella_billing_email_subscription_trg()": ["8130723234b64a042764106d636eb830", "f0b564280b22650010200165e000446c"],
-    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"]
+    "public.zella_stripe_payment_problem(billing_events,jsonb,text)": ["27fa5c9cc7756be6c83a823ddb5a1865", "ae26a8ce00155c570a96807135454804"],
+    "public.zella_admin_platform_email_release(uuid,text)": ["c0fe74e7fde7d1f56e97991dc7022b74", "14adb301abe8139b655aecccd26ef63f"]
   }';
 begin
   for s in select jsonb_object_keys(known) loop
-    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_billing_email_fixes.sql first)', s; end if;
+    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing (apply sql/zella_billing_email_fixes.sql and sql/zella_platform_email_actions.sql first)', s; end if;
     d := pg_get_functiondef(s::regprocedure);
     if md5(d) = known -> s ->> 0 then
       insert into public.zella_function_archive (migration, signature, definition, definition_md5) values ('zella_billing_stop_words', s, d, md5(d))
@@ -172,4 +176,27 @@ update public.billing_email_intents set status = 'held', error = 'RETIRED:D5' ||
 -- copy may already have reached the provider (ARC-4): held only means it is never sent again (NN-11).
 update public.platform_emails set status = 'held', last_error = 'RETIRED:D5 was ' || status || coalesce('|' || last_error, '')
  where code = 'D5' and status in ('queued', 'sending');
+
+-- A held D5 is never released back to the queue: zella_admin_platform_email_release (sql/zella_platform_email_actions.sql,
+-- applied; archived above) refuses it with RETIRED_EMAIL, so a messaging admin can't send the old "service is paused"
+-- words (CodeAnt on #699). Discarding it stays allowed. One exact text change; the result is checked.
+do $x$
+declare d text;
+  o0 constant text := $q$  if e.status <> 'held' then raise exception 'NOT_HELD'; end if;
+  -- back to the queue as new$q$;
+  n0 constant text := $q$  if e.status <> 'held' then raise exception 'NOT_HELD'; end if;
+  -- zella_billing_stop_words (D-63, G-07): D5 is retired; a held D5 is never sent again (CodeAnt on #699)
+  if e.code = 'D5' then raise exception 'RETIRED_EMAIL'; end if;
+  -- back to the queue as new$q$;
+begin
+  d := pg_get_functiondef('public.zella_admin_platform_email_release(uuid,text)'::regprocedure);
+  if md5(d) = '14adb301abe8139b655aecccd26ef63f' then return; end if;
+  if (length(d) - length(replace(d, o0, ''))) / length(o0) <> 1 then
+    raise exception 'VERSION_MISMATCH: public.zella_admin_platform_email_release(uuid,text) has no single anchor';
+  end if;
+  execute replace(d, o0, n0);
+  if md5(pg_get_functiondef('public.zella_admin_platform_email_release(uuid,text)'::regprocedure)) <> '14adb301abe8139b655aecccd26ef63f' then
+    raise exception 'VERSION_MISMATCH: public.zella_admin_platform_email_release(uuid,text) did not come out as this file''s version';
+  end if;
+end $x$;
 commit;
