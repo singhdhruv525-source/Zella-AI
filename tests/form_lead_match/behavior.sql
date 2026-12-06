@@ -273,5 +273,42 @@ select pg_temp.check(not exists (select 1 from public.callbacks c where c.busine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0f100000-0000-0000-0000-0000000000a2')
                      and (select h from snap where id = '0f100000-0000-0000-0000-0000000000c9') = (select md5(c::text) from public.customers c where id = '0f100000-0000-0000-0000-0000000000c9'),
                      'another business is untouched');
+-- a refused callback (here zella_create_callback made to refuse, in this rolled-back transaction only) leaves the review
+-- resolved, no callback, and its error code on the lead and in the audit (OBS-1)
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000c7', '0f100000-0000-0000-0000-0000000000a3', 'Rex', 'Ray', '+15555550723');
+insert into got values ('o3', pg_temp.webo('o3', 'Rex Ray', '+15555550723'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o3';
+create temp table real_cc as select pg_get_functiondef('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)'::regprocedure) d;
+create or replace function public.zella_create_callback(p_business_id uuid, p_contact_number text, p_reason text DEFAULT 'other'::text, p_priority text DEFAULT 'normal'::text,
+  p_summary text DEFAULT NULL::text, p_preferred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_customer_id uuid DEFAULT NULL::uuid,
+  p_call_id uuid DEFAULT NULL::uuid, p_appointment_id uuid DEFAULT NULL::uuid, p_created_by text DEFAULT 'ai'::text, p_automation text DEFAULT 'missed_call_follow_up'::text)
+returns uuid language plpgsql as $f$ begin raise exception using errcode = '23514', message = 'TEST_REFUSED'; end $f$;
+insert into got values ('o3r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o3'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'o3r') = 'ok'
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000c7')
+                     and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'refused:23514' from public.customers where id = pg_temp.lead_of('o3'))
+                     and exists (select 1 from public.audit_logs where action = 'consent.form_confirmed' and new_data ->> 'callback_skipped' = 'refused:23514'),
+                     'a refused callback: the review is resolved, no callback, and the error code is kept with the reason');
+-- a fault that is not a rule (here a division by zero): the review still resolves, no callback, the code is kept as
+-- an error and the platform is alerted
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0f100000-0000-0000-0000-0000000000c8', '0f100000-0000-0000-0000-0000000000a3', 'Sol', 'Ray', '+15555550724');
+insert into got values ('o4', pg_temp.webo('o4', 'Sol Ray', '+15555550724'));
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k = 'o4';
+create or replace function public.zella_create_callback(p_business_id uuid, p_contact_number text, p_reason text DEFAULT 'other'::text, p_priority text DEFAULT 'normal'::text,
+  p_summary text DEFAULT NULL::text, p_preferred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_customer_id uuid DEFAULT NULL::uuid,
+  p_call_id uuid DEFAULT NULL::uuid, p_appointment_id uuid DEFAULT NULL::uuid, p_created_by text DEFAULT 'ai'::text, p_automation text DEFAULT 'missed_call_follow_up'::text)
+returns uuid language plpgsql as $f$ begin return (1 / 0)::text::uuid; end $f$;
+insert into got values ('o4r', to_jsonb(pg_temp.resolve_o(pg_temp.lead_of('o4'), 'merge')));
+select pg_temp.check((select v #>> '{}' from got where k = 'o4r') = 'ok'
+                     and (select status = 'merged' from public.duplicate_reviews where incoming ->> 'duplicate_customer_id' = pg_temp.lead_of('o4')::text)
+                     and not exists (select 1 from public.callbacks where customer_id = '0f100000-0000-0000-0000-0000000000c8')
+                     and (select metadata -> 'form_lead' -> 'callback_done' ->> 'skipped' = 'error:22012' from public.customers where id = pg_temp.lead_of('o4'))
+                     and exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and business_id = '0f100000-0000-0000-0000-0000000000a3'),
+                     'a fault that is not a rule: the staff''s decision stands, no callback, the error code kept and the platform alerted');
+select pg_temp.check(not exists (select 1 from public.platform_alerts where kind = 'form_lead_callback_failed' and detail like '%23514%'),
+                     'a rule''s refusal raises no platform alert');
+do $$ begin execute (select d from real_cc); end $$;
 select 'ALL PASSED';
 rollback;

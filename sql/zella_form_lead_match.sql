@@ -148,7 +148,7 @@ begin
   if (to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)') is not null
       and md5(pg_get_functiondef(to_regprocedure('public.zella_form_lead_review(uuid,text,text,text,text,text,text,jsonb,jsonb)'))) <> 'bd3471b0be56cd044c5b31de17fb0b1d')
      or (to_regprocedure('public.zella_form_consent_confirm_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> '45e5feb7f48772f4d18d5494c764b6ac')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_form_consent_confirm_trg()'))) <> 'd221c99ab6ddd6fa4c667e7261f2eb37')
      or exists (select 1 from pg_trigger where tgrelid = 'public.duplicate_reviews'::regclass and tgname = 'zella_form_consent_confirm'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_form_consent_confirm AFTER UPDATE OF status ON public.duplicate_reviews FOR EACH ROW EXECUTE FUNCTION zella_form_consent_confirm_trg()') then
     raise exception 'VERSION_MISMATCH: zella_form_lead_review or zella_form_consent_confirm is not this file''s';
@@ -281,8 +281,9 @@ begin
   -- the follow-up (owner, D-244 amended): on a confirmed merge, the system callback the form would have made, only when the
   -- owner is the business's only active member (from memberships now, never input), and only if every rule allows it:
   -- the business active, the customer callable (do-not-contact, do-not-call, a latest opt-out on their number or the
-  -- typed one), then zella_create_callback's own rules (calling hours, its one live callback per customer and number,
-  -- the payment stop). Anything else: no callback, staff call. Once per lead
+  -- typed one), then zella_create_callback's own rules (calling hours, its one live callback per customer and number).
+  -- A business whose payment stop is on still gets the callback row, but the stop acts where calls are claimed: it is
+  -- never dialed and goes to review. Anything else: no callback, staff call. Once per lead
   if v_hold is not null then
     if (select count(*) from public.business_members m where m.business_id = new.business_id and m.status = 'active') <> 1
        or not exists (select 1 from public.business_members m where m.business_id = new.business_id and m.status = 'active' and m.role = 'owner') then
@@ -297,8 +298,24 @@ begin
       begin
         v_cb := public.zella_create_callback(new.business_id, v_hold ->> 'phone', v_hold ->> 'reason', v_hold ->> 'priority', v_hold ->> 'summary',
                                              null, t.id, null, null, 'system', v_hold ->> 'automation');
-      exception when others then
-        v_cb_why := 'refused';   -- a rule said no (the payment stop, for one): no callback, staff call
+      exception
+        -- a rule said no (zella_create_callback's own refusals): no callback, staff call; the code is kept (OBS-1)
+        when check_violation or raise_exception then
+          if sqlstate = '23514' or sqlerrm in ('NO_CONTACT', 'BUSINESS_NOT_FOUND') then
+            v_cb_why := 'refused:' || sqlstate;
+          else
+            v_cb_why := 'error:' || sqlstate;
+            perform public.zella_platform_alert('form_lead_callback_failed', 'A confirmed lead''s callback could not be made',
+              'Unexpected error ' || sqlstate || ' making the callback for a confirmed form lead; staff were left to call.', 'warning',
+              new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id));
+          end if;
+        -- anything else is a fault, not a rule: the staff's decision stands (the review stays resolved), no callback, and
+        -- the platform is alerted with the code, never the typed details
+        when others then
+          v_cb_why := 'error:' || sqlstate;
+          perform public.zella_platform_alert('form_lead_callback_failed', 'A confirmed lead''s callback could not be made',
+            'Unexpected error ' || sqlstate || ' making the callback for a confirmed form lead; staff were left to call.', 'warning',
+            new.business_id, 'form_lead_callback_failed:' || new.id::text, jsonb_build_object('review', new.id));
       end;
     end if;
     update public.customers set metadata = jsonb_set(metadata, '{form_lead,callback_done}',
