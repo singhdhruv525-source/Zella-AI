@@ -127,6 +127,17 @@ if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 1): 
   ok "security: a suite that stops before any test fails the rehearsal, with its first line"
 else bad "security: a suite with no result was not reported (exit $CODE)"; show security_refused; fi
 cleaned "security"
+# a failure of the suite itself (its cleanup, a second run of its own migrations) always fails the rehearsal, even when
+# it happens on the base and the result alike: it is never a test name compared as "already fails on production"
+# (CodeAnt P2 on #284)
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=1 \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_cleanup_failed/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: the suite itself failed: cleanup: zsfixture_left could not be dropped" \
+   && has "FAIL security suite on the result: the suite itself failed: cleanup: zsfixture_left could not be dropped" \
+   && has "FAIL security suite on the base: the suite itself failed: second run of zz_fixture.sql" && ! has "already fail on production's own state, before any pending file: cleanup"; then
+  ok "security: the suite's own failures (cleanup, a second run) fail the rehearsal on every run, never read as already failing"
+else bad "security: a runner failure was not reported, or was read as a test (exit $CODE)"; show security_cleanup_failed; fi
+cleaned "security runner"
 
 # 12. a test whose database copy fails runs neither on the base nor after: never read as "already fails on production"
 ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=1 \
@@ -360,6 +371,15 @@ if [ "$CODE" = 1 ] && has "FAIL zrrfx_burn: second run (DB-2) changed the rows" 
   ok "rows: a second run that takes a sequence value is reported, naming the sequence"
 else bad "rows: a sequence moved by a second run passed (exit $CODE)"; show seq_burn; fi
 cleaned "sequence burn"
+# the sequence's whole state (CodeAnt P2 on #284): is_called, and the value a not yet called sequence hands out next
+# (pg_sequences shows null for both while is_called is false). A file flipping setval(s, 1, true) and setval(s, 1, false),
+# and one moving setval(s, n + 1, false), are each reported by their second run
+rehearse seq_called --keep-going
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_seq_toggle: second run (DB-2) changed the rows" && has "FAIL zrrfx_seq_pending: second run (DB-2) changed the rows" \
+   && has "seq:public.zrrfx_seq_pending"; then
+  ok "rows: a second run that changes only a sequence's is_called, or its next value while not called, is reported"
+else bad "rows: a sequence's is_called or pending value change passed (exit $CODE)"; show seq_called; fi
+cleaned "sequence is_called"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

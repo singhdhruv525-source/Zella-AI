@@ -228,11 +228,17 @@ rows() {
     select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
       from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
     union all
-    -- each sequence's state (CodeAnt P2 on #284): its last value, null until first used. A run that takes a value moves
-    -- it, so a file that uses up a sequence value on every run is not safe to run twice (DB-2). The same line form as a
-    -- table's: seq:<name>|<last value>|<md5 of it>
-    select 'seq:' || schemaname || '.' || sequencename || '|' || coalesce(last_value::text, 'unused') || '|' || md5(coalesce(last_value::text, 'unused'))
-      from pg_sequences where schemaname !~ '^pg_' and schemaname <> 'information_schema'
+    -- each sequence's whole state (CodeAnt P2s on #284), read from the sequence itself: its last value and is_called. A
+    -- run that takes a value moves it, so a file that uses up a sequence value on every run is not safe to run twice
+    -- (DB-2); so is one that changes only is_called (setval(s, 1, true) against setval(s, 1, false)) or the value a not
+    -- yet called sequence hands out next (pg_sequences shows null for both while is_called is false). The same line
+    -- form as a table's, so the row count comparisons read it too: seq:<name>|<position>|<last value>:<is_called>, the
+    -- position being how far it has moved (its last value, less one step while it hasn't handed that value out yet)
+    select 'seq:' || s.schemaname || '.' || s.sequencename || '|' || (v.lv - case when v.called then 0 else s.increment_by end)::text || '|' || v.lv || ':' || v.called
+      from pg_sequences s,
+           lateral (select (xpath('/row/lv/text()', x))[1]::text::bigint as lv, (xpath('/row/called/text()', x))[1]::text::boolean as called
+                      from query_to_xml(format('select last_value as lv, is_called as called from %I.%I', s.schemaname, s.sequencename), false, true, '') x) v
+     where s.schemaname !~ '^pg_' and s.schemaname <> 'information_schema'
      order by 1" > "$1" 2> "$1.err" \
     || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
 }
@@ -270,8 +276,19 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   # of its own, never an empty list that would let the rehearsal pass (out.noresult)
   local rc
   ZSEC_FROM="$WORK" ZSEC_PREFIX="$SPREFIX" "$SUITE" > "$1" 2>&1; rc=$?
-  grep -E '^FAIL ' "$1" | sed -E 's/^FAIL (restore for |copy [^ ]+ for )?([a-z0-9_]+).*/\2/' | sort -u > "$1.failed"
+  # a test's failure is "FAIL <test>: ..." or "FAIL <test> concurrency"; any other FAIL line is the suite itself failing
+  # (its cleanup, a second run of its own migrations, ...): a failure of its own on every run, never a test name to
+  # compare with the base, where failing on both runs would read as "already fails on production" (CodeAnt P2 on #284).
+  # Copy and restore lines are handled below
+  grep -E '^FAIL [a-z0-9_]+(: | concurrency$)' "$1" | grep -vE '^FAIL cleanup: ' | sed -E 's/^FAIL ([a-z0-9_]+).*/\1/' | sort -u > "$1.failed"
   rm -f "$1.noresult"
+  local runner
+  runner=$(grep -E '^FAIL ' "$1" | grep -vE '^FAIL (restore for |copy [^ ]+ for )' | grep -E '^FAIL cleanup: |^FAIL ' \
+           | while IFS= read -r l; do
+               if [[ "$l" =~ ^FAIL\ cleanup:\  ]] || ! [[ "$l" =~ ^FAIL\ [a-z0-9_]+(:\ |\ concurrency$) ]]; then echo "$l"; fi
+             done)
+  printf '%s' "$runner" > "$1.runner"
+  while IFS= read -r l; do [ -n "$l" ] && fail "security suite on $2: the suite itself failed: ${l#FAIL }"; done <<< "$runner"
   # a test whose database could not be copied or restored never ran: a failure of its own on every run, never a name in
   # the failed list (failing on the base too, it would read as "already fails on production" and be ignored)
   local nr
@@ -283,7 +300,7 @@ security() { # out [where]: the suite on copies of $WORK; the failing test names
   if grep -q '^REFUSED' "$1" && grep -q -E '^(PASS|FAIL) ' "$1"; then
     echo "refused part way: $(grep -m1 '^REFUSED' "$1"); the tests after it never ran" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
-  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ]; then
+  elif [ $rc -ne 0 ] && [ ! -s "$1.failed" ] && [ -z "$nr" ] && [ -z "$runner" ]; then
     echo "no result (exit $rc): $(grep -m1 -E 'REFUSED|ERROR|FATAL|could not' "$1" || head -1 "$1")" > "$1.noresult"
     fail "security suite on $2: $(cat "$1.noresult")"
   fi
@@ -360,7 +377,7 @@ else
   done
   fixed=$(comm -23 "$TMP/security_base.failed" "$TMP/security_after.failed" | tr '\n' ' ')
   [ -n "$fixed" ] && echo "NOTE security suite: these tests fail on production and pass after the pending files: $fixed"
-  [ -z "$new" ] && [ ! -f "$TMP/security_after.noresult" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
+  [ -z "$new" ] && [ ! -f "$TMP/security_after.noresult" ] && [ ! -s "$TMP/security_after.runner" ] && pass "security suite on the result: $sec_pass checks passed, no test fails that passes on production"
 fi
 
 # ---- one fake owner admin, in this run's own copy only --------------------------------------------------------------
