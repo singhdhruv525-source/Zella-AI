@@ -215,6 +215,9 @@ export async function sendInvitation(deps: Deps, callerId: string, invitationId:
       return err(...FINALIZE_MESSAGES.MEMBER_ROLE_PROTECTED, "MEMBER_ROLE_PROTECTED");
     }
   } catch (e) {
+    // the admin Send again writes nothing before its step (D-187; CodeAnt on #705): a lookup that fails here leaves the
+    // invitation as it is, with no failure recorded
+    if (platform && resend) return err(503, "Zella Voice couldn't look up this person, so nothing was sent and nothing changed. Try again in a few minutes.", "LOOKUP_FAILED");
     return await sendFailed(deps, invitation.id, e);
   }
   // D-150 again right before the email (and before Send again's step), read without recording: a stop that began since

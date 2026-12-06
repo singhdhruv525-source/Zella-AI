@@ -511,3 +511,15 @@ Deno.test("platform first send: the owner or Admin check is asked again right be
   const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true });
   assertEquals([r.body.code, calls.filter((c) => /^(invite|link|admin-finalize|fail):/.test(c))], ["MEMBER_ROLE_PROTECTED", []]);
 });
+
+// CodeAnt on #705, D-187: before the admin Send again's step nothing is written, so a lookup that fails there leaves
+// the invitation as it is (no "failed" recorded); the step decides, under the switch's lock
+Deno.test("platform Send again: a lookup that fails before the step changes nothing (no failure recorded)", async () => {
+  for (const over of [{ findUser: async () => { throw new Error("auth down"); } },
+    { isActiveMember: async () => { throw new Error("db down"); } },
+    { protectedMember: async () => { throw new Error("db down"); } }]) {
+    const { deps, calls } = fake({ findUser: async () => ({ id: "u-old", email: "person@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" }), ...over }, { role: "staff", status: "sent" });
+    const r = await sendInvitation(deps, PLATFORM, "i1", { asPlatformAdmin: true, resend: true, reason: "The owner asked us again" });
+    assertEquals([r.status, r.body.code, calls.filter((c) => /^(fail|admin-resend|invite|link|admin-finalize):/.test(c))], [503, "LOOKUP_FAILED", []]);
+  }
+});
