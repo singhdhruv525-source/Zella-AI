@@ -852,5 +852,39 @@ select pg_temp.check((select v #>> '{}' from got where k = 'o10r') = 'ok'
                                    and new_data ->> 'callback_skipped' = 'do_not_contact')
                      and coalesce((select h = 'opted_out' from gate_helper), true),
                      'an earlier call opt-out with a future-dated call opt-in on the merge target: no callback, no task, the reason audited (and zella_consent_latest agrees)');
+-- the callback gate's reading of the target, case by case (ARC-7; the second copy pinned to the rule too). Owner-only
+-- business, each target matched by email with another typed phone, call and service rows on its own record or phone.
+-- A callback is made exactly when the rule doesn't read the target as opted out (and, with #728's file applied,
+-- exactly when zella_consent_latest doesn't)
+create temp table gx (k text, cust uuid, phone text, mail text, rows jsonb, expect boolean);
+insert into gx values
+  ('y1', '0f100000-0000-0000-0000-0000000001c1', '+15555550851', 'y1@gate.test', '[["c", "opted_out", "-1 day"], ["c", "opted_in", "-1 day"]]', false),
+  ('y2', '0f100000-0000-0000-0000-0000000001c2', '+15555550852', 'y2@gate.test', '[["c", "opted_in", "-1 day"], ["c", "opted_out", "-1 day"]]', false),
+  ('y3', '0f100000-0000-0000-0000-0000000001c3', '+15555550853', 'y3@gate.test', '[["p", "opted_out", "-1 day"]]', false),
+  ('y4', '0f100000-0000-0000-0000-0000000001c4', '+15555550854', 'y4@gate.test', '[["c", "opted_out", "-1 day"]]', false),
+  ('y5', '0f100000-0000-0000-0000-0000000001c5', '+15555550855', 'y5@gate.test', '[["c", "opted_out", "-2 days"], ["c", "opted_in", "30 days"]]', false),
+  ('y6', '0f100000-0000-0000-0000-0000000001c6', '+15555550856', 'y6@gate.test', '[["c", "opted_in", "-2 days"], ["c", "opted_out", "30 days"]]', false),
+  ('y7', '0f100000-0000-0000-0000-0000000001c7', '+15555550857', 'y7@gate.test', '[["c", "opted_out", "-3 days"], ["c", "opted_in", "-1 day"]]', true),
+  ('y8', '0f100000-0000-0000-0000-0000000001c8', '+15555550858', 'y8@gate.test', '[]', true);
+insert into public.customers (id, business_id, first_name, last_name, phone, email)
+select cust, '0f100000-0000-0000-0000-0000000000a3', 'Gate', k, phone, mail from gx;
+insert into public.contact_consents (business_id, customer_id, phone_digits, channel, purpose, status, source, recorded_at)
+select '0f100000-0000-0000-0000-0000000000a3', case when r ->> 0 = 'c' then gx.cust end, case when r ->> 0 = 'p' then public.zella_digits(gx.phone) end,
+       'call', 'transactional', r ->> 1, 'staff', '2026-12-06 12:00:00+00'::timestamptz + (r ->> 2)::interval
+  from gx, jsonb_array_elements(gx.rows) with ordinality as e(r, n) order by gx.k, e.n;
+insert into got select k, pg_temp.webo2(k, 'Gate ' || k, '+1555555' || (8870 + row_number() over (order by k))::text, mail) from gx;
+update got set v = v || jsonb_build_object('lead', (select s.customer_id from public.lead_submissions s where s.id = (v ->> 'submission_id')::uuid)) where k like 'y_';
+create temp table gx_r as select k, pg_temp.resolve_o(pg_temp.lead_of(k), 'merge') r from gx;
+create temp table gx_out as
+select gx.k, gx.expect, exists (select 1 from public.callbacks c where c.customer_id = gx.cust) called, null::text helper from gx;
+do $$ begin
+  if to_regprocedure('public.zella_consent_latest(uuid,uuid,text,text,text,text)') is not null then
+    execute $q$update gx_out o set helper = public.zella_consent_latest('0f100000-0000-0000-0000-0000000000a3', gx.cust, public.zella_digits(gx.phone), gx.mail, 'call', 'transactional')
+               from gx where gx.k = o.k$q$;
+  end if;
+end $$;
+select pg_temp.check((select bool_and(r = 'ok') from gx_r)
+                     and (select bool_and(called = expect and (helper is null or called = (helper is distinct from 'opted_out'))) from gx_out),
+                     'the callback gate''s reading agrees with the rule (ties both ways, number only, customer only, future-dated rows) and with zella_consent_latest (ARC-7)');
 select 'ALL PASSED';
 rollback;
