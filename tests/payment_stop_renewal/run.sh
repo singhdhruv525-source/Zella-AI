@@ -200,6 +200,13 @@ q "update public.audit_logs set created_at = now() where business_id = '$BE' and
 q "update public.subscriptions set current_period_start = current_period_end, current_period_end = current_period_end + interval '30 days' where business_id = '$BE'" > /dev/null
 [ "$(stop "$BE" stopped)" = false ] && ok "the renewal paid: the stop ends at once, auto pay now on" || bad "paid after autopay on"
 q "update public.platform_settings set value = 'false'::jsonb where key = 'payments_live'" > /dev/null
+# tenant specialist (6 Dec 2026): another business's audit row naming this subscription never counts. Auto pay on, in
+# Stripe's charge window, its own audit clean: not stopped, even with B's row that names its subscription
+BX=ca000000-0000-0000-0000-0000000000fa; mk $BX 'Test Window Salon' 0196
+sub "$BX" active stripe charge_automatically '-10 minutes'
+q "insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, new_data)
+   select '$B', null, 'billing.autopay_changed', 'subscription', s.id, '{\"autopay\": true}'::jsonb from public.subscriptions s where s.business_id = '$BX'" > /dev/null || bad "foreign audit seed"
+[ "$(stop "$BX" stopped)" = false ] && ok "another business's audit row naming this subscription changes nothing (TEN-3): charge window, not stopped" || bad "foreign audit: $(stop "$BX" reason)"
 # CodeAnt on #671 (P1): the daily zella_apply_payment_policy job (production) moves a past_due subscription to
 # grace_period after 7 days, still unpaid. It stays stopped (reason past_due, since it went past due), and the notice
 # job finds it
