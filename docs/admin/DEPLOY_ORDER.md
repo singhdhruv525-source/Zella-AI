@@ -1091,7 +1091,9 @@ Tests: `tests/callback_call_tenant_fk/run.sh`, `tests/security/callback_call_lin
    `CALLBACKS_SPLIT` while two customers have live callbacks on one number and reason (the old index can't hold them):
    a person closes or merges one first. It refuses with `ROLLBACK_DRIFT` if either function changed since.
 4. The one-time backfill (owner decision, 6 Dec 2026; a data change, `DB-5`): only with the owner's approval at deploy,
-   right after step 2, and after a backup of the rows it touches (the read-only query in the file's header).
+   right after step 2 in the same quiet-hour window (it builds a unique index on callbacks (business_id, id), which
+   blocks callback writes until it finishes), and after a backup of the rows it touches (the read-only query in the
+   file's header).
    Apply `sql/zella_callback_customer_backfill.sql` (read committed; the schema change lock; it holds callback writes
    while it marks). It marks `contact_unverified` on live callbacks with no customer whose number isn't their own call's
    caller ID (a number the caller only said, no call, or another business's call; made before the fix), and records each one
