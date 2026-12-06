@@ -19,8 +19,9 @@
 --      number digits, reason, customer, and the row's own id when contact_unverified). Owner answers, 6 Dec 2026:
 --      - two customers on one phone each get their own callback; a second request from the same customer merges into
 --        theirs as before;
---      - an unknown caller's requests combine only when the same caller ID shows them; a number that was only said, or a
---        request with no call, stays a callback of its own.
+--      - an unknown caller's requests combine only when the same caller ID shows them, or the number is one staff typed
+--        in (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request
+--        with no call that staff didn't enter, stays a callback of its own.
 --      The old index is dropped in the same transaction (the conflict target must name the new one).
 --   3. zella_create_callback, exact text edits:
 --      - a given customer, or appointment, must be one of this business's (TENANT_MISMATCH, errcode 23514, otherwise);
@@ -53,7 +54,8 @@
 --      customer merge, the end-of-call link): the trigger zella_callback_combine combines the two instead of a unique
 --      error, which made zella_merge_customers skip every callback and left them on the archived customer, and would
 --      have failed the end-of-call report (CodeAnt on #725). The kept callback takes the more urgent priority and the
---      other request in its note; the other is closed as 'combined'. Same business only; unverified callbacks never
+--      other request in its note; the other is closed as 'combined' (a callback being dialed is never the one closed;
+--      if both are being dialed, nothing combines). Same business only; unverified callbacks never
 --      combine. Whole class: with the finer index, only a change of customer can newly collide (an insert, a reopen or a
 --      number change collided under the old index too; the contact_unverified flag changes only in the backfill and its
 --      rollback, which check for it).
@@ -73,7 +75,7 @@ create temp table zella_callback_customer_versions (sig text primary key, froms 
 insert into zella_callback_customer_versions values
   ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
    array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-   array['48b3c5241d1e718a3f8ad2094c471b46', 'cb26c7329f534790709a33acaf6fbd11', '0d533f5bc6c26087de1e2b72ad15ac93', 'fce0ad01da64954521297f9d4146e708'],
+   array['b9fb53436cbf7427dfafff81c66bc85c', 'fdd264bce582856deed525cbb882fea9', 'cea91d4a867b34ba2f627b2e79142507', 'cf0c3c21c48c754546eb613e3bd46e18'],
    jsonb_build_array(
      jsonb_build_array(
 $o0$  v_max integer; v_delay integer; v_first integer;$o0$,
@@ -97,9 +99,9 @@ $n1$  -- zella_callback_customer: a given customer or appointment must be this b
   if v_cust is null and (case when p_call_id is not null then not v_unverified else p_created_by in ('staff', 'system', 'customer_reply') end) then
     select m.customer_id into v_cust from public.zella_match_customer(p_business_id, p_contact_number, null) m where m.certainty = 'exact';
   end if;
-  -- an unknown caller's callbacks combine only when the same caller ID shows them (owner, 6 Dec 2026): with no customer
-  -- and no verified caller ID, the callback stands alone
-  v_unverified := v_cust is null and v_unverified;$n1$),
+  -- an unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
+  -- (owner, 6 Dec 2026): with no customer, no verified caller ID and not staff's, the callback stands alone
+  v_unverified := v_cust is null and v_unverified and p_created_by is distinct from 'staff';$n1$),
      jsonb_build_array(
 $o2$  insert into public.callbacks (business_id, customer_id, call_id, appointment_id, reason, priority, status, contact_number, summary,$o2$,
 $n2$  insert into public.callbacks (business_id, customer_id, contact_unverified, call_id, appointment_id, reason, priority, status, contact_number, summary,$n2$),
@@ -189,7 +191,7 @@ begin
   end if;
   -- the combine trigger (item 6): absent, or this file's
   if (to_regprocedure('public.zella_callback_combine_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> '64241ecfe25e6fd97cad83684d521ba3')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> 'f2d123cc4df1caff0c95c940ffe415c7')
      or exists (select 1 from pg_trigger where tgrelid = 'public.callbacks'::regclass and tgname = 'zella_callback_combine'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_callback_combine BEFORE UPDATE OF customer_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_combine_trg()') then
     raise exception 'VERSION_MISMATCH: zella_callback_combine is not the trigger this file adds';
@@ -254,6 +256,22 @@ begin
      and c.status not in ('completed', 'cancelled', 'needs_review') and not c.contact_unverified
    for update;
   if k.id is null then return new; end if;
+  -- a callback being dialed (in progress, or claimed by the outbound worker within its 15 minute claim) is never
+  -- cancelled: if the moving one is, it is kept and the other closes; if both are, nothing combines (the unique error
+  -- stands, and a customer merge reports callbacks as skipped until a call ends)
+  if new.status = 'in_progress' or new.locked_at >= now() - interval '15 minutes' then
+    if k.status = 'in_progress' or k.locked_at >= now() - interval '15 minutes' then return new; end if;
+    update public.callbacks set status = 'cancelled', outcome = 'combined', auto_call = false, locked_at = null,
+        completed_at = now(), updated_at = now(),
+        note = concat_ws(E'\n', nullif(note, ''), 'Combined with another open callback for the same customer, number and reason.')
+     where id = k.id;
+    new.priority := case when 'urgent' in (k.priority, new.priority) then 'urgent' when 'high' in (k.priority, new.priority) then 'high' else 'normal' end;
+    new.call_id := coalesce(new.call_id, k.call_id);
+    new.note := concat_ws(E'\n', nullif(new.note, ''),
+                          case when nullif(k.summary, '') is not null and k.summary is distinct from new.summary then 'Also asked: ' || k.summary end);
+    new.updated_at := now();
+    return new;
+  end if;
   update public.callbacks set
       priority = case when 'urgent' in (k.priority, new.priority) then 'urgent' when 'high' in (k.priority, new.priority) then 'high' else 'normal' end,
       call_id = coalesce(k.call_id, new.call_id),

@@ -26,7 +26,7 @@
 -- BEFORE (DEPLOY_ORDER): back up the rows it will touch, read only:
 --   select c.* from public.callbacks c left join public.calls k on k.id = c.call_id and k.business_id = c.business_id
 --    where c.customer_id is null and not c.contact_unverified and c.contact_number is not null
---      and c.status not in ('completed', 'cancelled', 'needs_review')
+--      and c.status not in ('completed', 'cancelled', 'needs_review') and c.created_by is distinct from 'staff'
 --      and (k.id is null or public.zella_digits(k.from_number) is distinct from public.zella_digits(c.contact_number));
 -- VERIFY: select count(*) from public.zella_callback_unverified_backfill;  -- the number of rows marked
 -- ROLLBACK: sql/rollback/zella_callback_customer_backfill_rollback.sql (exact: turns back exactly the recorded rows,
@@ -141,6 +141,7 @@ with marked as (
        left join public.calls k on k.id = c2.call_id and k.business_id = c2.business_id
       where c2.customer_id is null and not c2.contact_unverified and c2.contact_number is not null
         and c2.status not in ('completed', 'cancelled', 'needs_review')
+        and c2.created_by is distinct from 'staff'   -- a number staff typed in is trusted (owner, 6 Dec 2026)
         and (k.id is null or public.zella_digits(k.from_number) is distinct from public.zella_digits(c2.contact_number)))
   returning c.id, c.business_id)
 insert into public.zella_callback_unverified_backfill (callback_id, business_id)

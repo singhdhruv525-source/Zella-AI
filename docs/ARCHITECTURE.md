@@ -471,8 +471,10 @@ missed call, failed transfer, needs a person, new lead, text reschedule and the 
 - One live callback per business, number, reason **and customer** (index `callbacks_one_live_customer_idx`). A second
   request from the same customer merges into their callback; another customer on the same number (a family phone) gets
   their own, so a request never rewrites or re-points someone else's (owner, 6 Dec 2026).
-- An unknown caller's callbacks combine only when the same caller ID shows them; a number that was only said, or a
-  request with no call, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026).
+- An unknown caller's callbacks combine only when the same caller ID shows them, or the number is one staff typed in
+  (trusted: a later call from it combines into the staff's callback); a number that was only said, or a request with no
+  call that staff didn't enter, stays a callback of its own (`callbacks.contact_unverified`; owner, 6 Dec 2026).
+- A callback being dialed (in progress, or claimed by the outbound worker) is never the one a combine closes.
 - A customer is linked from a number only when the number is trusted: on a call, the call's verified caller ID; without
   a call, a number the business entered or verified itself (staff, system, the customer's own text). A number a caller
   only says to the receptionist never picks a customer. The emergency path takes its customer from caller ID too.

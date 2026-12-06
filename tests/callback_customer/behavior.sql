@@ -112,11 +112,22 @@ insert into said values ('two-ids-1', pg_temp.voice('cbcust-unknown', 'transfer'
                         ('two-ids-2', pg_temp.voice('cbcust-unknown3', 'transfer', '{"phone": "+15555550693", "reason": "Caller two"}'));
 select pg_temp.check((select count(*) = 2 and count(distinct summary) = 2 from pg_temp.live('+15555550693', 'needs_human')),
                      'two callers saying the same unknown number get a callback each');
---     an unknown number with no call (staff typing it twice): never merged
+--     a number staff typed in is trusted (owner, 6 Dec 2026): staff adding it twice is one callback, and a later call
+--     from that number by an unknown caller combines into it
 select pg_temp.staff_add('+15555550692', 'Unknown number, first note', null);
 select pg_temp.staff_add('+15555550692', 'Unknown number, second note', null);
-select pg_temp.check((select count(*) = 2 from pg_temp.live('+15555550692', 'requested')),
-                     'an unknown number with no call is never merged into another callback');
+select pg_temp.check((select count(*) = 1 from pg_temp.live('+15555550692', 'requested')),
+                     'a number staff typed in twice is one callback');
+insert into public.calls (id, business_id, direction, status, from_number, external_call_id) values
+  ('0c500000-0000-0000-0000-0000000000d7', '0c500000-0000-0000-0000-0000000000a1', 'inbound', 'answered', '+15555550692', 'cbcust-staffnumber');
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550692', 'requested', 'normal', 'Called from that number', null, null, '0c500000-0000-0000-0000-0000000000d7', null, 'phone_assistant', null);
+select pg_temp.check((select count(*) = 1 and bool_and(summary = 'Called from that number' and call_id = '0c500000-0000-0000-0000-0000000000d7') from pg_temp.live('+15555550692', 'requested')),
+                     'a later call from a number staff typed in combines into the staff''s callback');
+--     a number with no call that nobody at the business entered (the receptionist's, with no call) stays apart
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550689', 'after_hours', 'normal', 'Said, no call, first', null, null, null, null, 'ai', null);
+select public.zella_create_callback('0c500000-0000-0000-0000-0000000000a1', '+15555550689', 'after_hours', 'normal', 'Said, no call, second', null, null, null, null, 'ai', null);
+select pg_temp.check((select count(*) = 2 from pg_temp.live('+15555550689', 'after_hours')),
+                     'a number with no call from the receptionist is never merged into another callback');
 
 -- 3c. Add callback is for owners, admins, managers and staff; a viewer is refused and nothing is written (TEN-9)
 select pg_temp.check(pg_temp.refused($q$select pg_temp.staff_add('+15555550691', 'Viewer tries', null, 'normal', '0c500000-0000-0000-0000-0000000000e2')$q$) like '%NOT_ALLOWED%'
@@ -237,6 +248,29 @@ select pg_temp.check((select count(*) = 1 and bool_and(customer_id = '0c500000-0
                      and exists (select 1 from public.callbacks where call_id = '0c500000-0000-0000-0000-0000000000d6' and status = 'cancelled' and outcome = 'combined'
                                    and customer_id = '0c500000-0000-0000-0000-0000000000c7'),
                      'linking a callback to a customer who already has a live one on that number and reason combines them instead of failing');
+-- a callback being dialed (in progress, or claimed by the outbound worker in the last 15 minutes) is never cancelled:
+-- if the moving one is being dialed, it is kept and the other is closed as combined; if both are, nothing is combined
+-- and the merge reports callbacks as skipped (a re-run completes once a call ends)
+insert into public.customers (id, business_id, first_name, last_name, phone) values
+  ('0c500000-0000-0000-0000-0000000000c8', '0c500000-0000-0000-0000-0000000000a1', 'Ivy', 'Cole', '+15555550609'),
+  ('0c500000-0000-0000-0000-0000000000ca', '0c500000-0000-0000-0000-0000000000a1', 'Jon', 'Cole', '+15555550609'),
+  ('0c500000-0000-0000-0000-0000000000cb', '0c500000-0000-0000-0000-0000000000a1', 'Kai', 'Wu', '+15555550610'),
+  ('0c500000-0000-0000-0000-0000000000cc', '0c500000-0000-0000-0000-0000000000a1', 'Lu', 'Wu', '+15555550610');
+insert into said values ('ivy', to_jsonb(pg_temp.staff_add('+15555550609', 'Ivy: quote', '0c500000-0000-0000-0000-0000000000c8')));
+insert into said values ('jon', to_jsonb(pg_temp.staff_add('+15555550609', 'Jon: being dialed', '0c500000-0000-0000-0000-0000000000ca')));
+update public.callbacks set status = 'in_progress', locked_at = now() where id = (select (v #>> '{}')::uuid from said where k = 'jon');
+insert into said values ('merge2', pg_temp.merge('0c500000-0000-0000-0000-0000000000c8', '0c500000-0000-0000-0000-0000000000ca'));
+select pg_temp.check((select status = 'in_progress' and locked_at is not null and customer_id = '0c500000-0000-0000-0000-0000000000c8' and note like '%Ivy: quote%'
+                        from public.callbacks where id = (select (v #>> '{}')::uuid from said where k = 'jon'))
+                     and (select status = 'cancelled' and outcome = 'combined' from public.callbacks where id = (select (v #>> '{}')::uuid from said where k = 'ivy')),
+                     'a callback being dialed is kept when combining (the other is closed as combined), never cancelled mid-call');
+insert into said values ('kai', to_jsonb(pg_temp.staff_add('+15555550610', 'Kai: dialing', '0c500000-0000-0000-0000-0000000000cb')));
+insert into said values ('lu', to_jsonb(pg_temp.staff_add('+15555550610', 'Lu: dialing', '0c500000-0000-0000-0000-0000000000cc')));
+update public.callbacks set status = 'scheduled', locked_at = now() where id in (select (v #>> '{}')::uuid from said where k in ('kai', 'lu'));
+insert into said values ('merge3', pg_temp.merge('0c500000-0000-0000-0000-0000000000cb', '0c500000-0000-0000-0000-0000000000cc'));
+select pg_temp.check((select v -> 'tables_skipped' from said where k = 'merge3') ? 'callbacks'
+                     and (select count(*) = 2 and bool_and(status = 'scheduled') from public.callbacks where id in (select (v #>> '{}')::uuid from said where k in ('kai', 'lu'))),
+                     'when both are being dialed, nothing is combined or cancelled, and the merge reports callbacks as skipped');
 -- another business is never touched by a combine
 select pg_temp.check(not exists (select 1 from public.callbacks where business_id = '0c500000-0000-0000-0000-0000000000a2'),
                      'combining never touches another business''s callbacks');

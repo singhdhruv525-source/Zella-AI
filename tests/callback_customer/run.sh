@@ -161,9 +161,9 @@ before_rows=$(q "$DB" "$rows_hash"); before_flags=$(q "$DB" "$flags")
 [ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$BF" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
   && [ "$(q "$DB" "$flags")" = "$before_flags" ] && ok "the backfill refuses outside read committed, changing nothing" || bad "backfill isolation"
 [ "$(err "$DB" "$BF")" = "" ] && [ "$(err "$DB" "$BF")" = "" ] && ok "the backfill applies, and again (DB-2)" || bad "backfill apply"
-[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=true,f6=true,f7=true" ] \
-  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f5@a1,f6@a2,f7@a1" ] \
-  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number, no call, or another business's call), and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
+[ "$(q "$DB" "$flags")" = "f1=true,f2=false,f3=false,f4=false,f5=false,f6=true,f7=true" ] \
+  && [ "$(q "$DB" "select string_agg(right(callback_id::text, 2) || '@' || right(business_id::text, 2), ',' order by callback_id) from public.zella_callback_unverified_backfill")" = "f1@a1,f6@a2,f7@a1" ] \
+  && ok "it marks only live callbacks with no customer whose number isn't their own call's caller ID (a said number, no call, or another business's call), never a number staff typed in, and records each once" || bad "backfill marks: $(q "$DB" "$flags")"
 [ "$(q "$DB" "$rows_hash")" = "$before_rows" ] && ok "it changes nothing else on any callback" || bad "backfill changed other columns"
 [ "$(q "$DB" "select has_table_privilege('service_role', 'public.zella_callback_unverified_backfill', 'select') or has_table_privilege('authenticated', 'public.zella_callback_unverified_backfill', 'select')
         or not (select relrowsecurity from pg_class where oid = 'public.zella_callback_unverified_backfill'::regclass)")" = f ] \

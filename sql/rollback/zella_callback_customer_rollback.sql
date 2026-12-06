@@ -28,7 +28,7 @@ begin
   for r in select * from (values
       ('public.zella_create_callback(uuid,text,text,text,text,timestamp with time zone,uuid,uuid,uuid,text,text)',
        array['f9221c13455723bc762b3f20587c5f17', 'd64861c5e50e9318f02336baebd4c7e8', '0e45263acc10c0b8fbbee012f15d9f5f', 'dc595ffe39f620c988125a160e835403'],
-       array['48b3c5241d1e718a3f8ad2094c471b46', 'cb26c7329f534790709a33acaf6fbd11', '0d533f5bc6c26087de1e2b72ad15ac93', 'fce0ad01da64954521297f9d4146e708']),
+       array['b9fb53436cbf7427dfafff81c66bc85c', 'fdd264bce582856deed525cbb882fea9', 'cea91d4a867b34ba2f627b2e79142507', 'cf0c3c21c48c754546eb613e3bd46e18']),
       ('public.zella_ai_voice(text,uuid,text,jsonb)',
        array['923639e65151324cdeb431e26367fea1', 'd1b0fa83bce646e586692ad4d95a442b', '1e2176ba3a7f0d4f1b6fcadeba49e341',
              'fa8c14221eccf54a589ad2b1e43dce8f', '6a0e0618bb735d5b4645b212e7261f1f', 'b91f68de5f1669bb2678902c9db448a3'],
@@ -48,7 +48,7 @@ begin
     end if;
   end loop;
   if (to_regprocedure('public.zella_callback_combine_trg()') is not null
-      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> '64241ecfe25e6fd97cad83684d521ba3')
+      and md5(pg_get_functiondef(to_regprocedure('public.zella_callback_combine_trg()'))) <> 'f2d123cc4df1caff0c95c940ffe415c7')
      or exists (select 1 from pg_trigger where tgrelid = 'public.callbacks'::regclass and tgname = 'zella_callback_combine'
                   and pg_get_triggerdef(oid) <> 'CREATE TRIGGER zella_callback_combine BEFORE UPDATE OF customer_id ON public.callbacks FOR EACH ROW EXECUTE FUNCTION zella_callback_combine_trg()') then
     raise exception 'ROLLBACK_DRIFT: zella_callback_combine is not the trigger zella_callback_customer.sql made';
