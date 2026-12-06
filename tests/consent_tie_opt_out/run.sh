@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# An opt-out wins a tie in every latest-consent lookup (owner decision D-247; NN-8): sql/zella_consent_tie_opt_out.sql
+# on production's state, and sql/zella_consent_tie_callbacks.sql on top of the messaging safety order, on ISOLATED
+# copies of production's database (tests/lib/build_live.sh), never production (QA-1). Made up data (SEC-4). Checks for
+# each file: the behavior fails before it and passes after; read committed only; applies twice; grants and owners
+# unchanged; drift stops the file and the rollback; the rollback refuses a missing archived original; the rollback is
+# exact, twice; the finding is back; the file applies again. Then, with sql/zella_merge_keeps_opt_out.sql too, every
+# function that reads contact_consents orders an opt-out first at the same recorded_at (one rule, ARC-7).
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/consent_tie_opt_out"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zcto_$$}; DB2="${DB}_cw"
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB2" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+M="$REPO/sql/zella_consent_tie_opt_out.sql"; R="$REPO/sql/rollback/zella_consent_tie_opt_out_rollback.sql"
+MC="$REPO/sql/zella_consent_tie_callbacks.sql"; RC="$REPO/sql/rollback/zella_consent_tie_callbacks_rollback.sql"
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+cleanup() { for d in "$DB" "$DB2"; do "${P[@]}" -d postgres -c "drop database if exists \"$d\" with (force)" > /dev/null 2>&1; done; }
+trap cleanup EXIT
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+msg() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +//p' | head -1; }
+q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
+fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+behavior() { "${P[@]}" -d "$1" -f "$HERE/$2" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
+acl() { q "$1" "select string_agg(p.oid::regprocedure::text || '=' || coalesce(proacl::text, '') || ':' || proowner::regrole::text, ',' order by p.oid::regprocedure::text) from pg_proc p where p.oid = any (array[$2])"; }
+F3="'public.zella_can_contact(uuid,uuid,text,text)'::regprocedure, 'public.zella_unsubscribe_email(text)'::regprocedure, 'public.zella_admin_contact_lookup(uuid,text,text)'::regprocedure"
+FC="'public.zella_claim_callbacks(integer)'::regprocedure"
+
+# --- sql/zella_consent_tie_opt_out.sql on production's state
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+before=$(fp "$DB"); before_acl=$(acl "$DB" "$F3")
+case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "the behavior fails on production as it is (a tie is left to chance)";; *) bad "the behavior didn't fail without the file";; esac
+[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+  && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+[ "$(msg "$DB" "$MC")" = "VERSION_MISMATCH: apply sql/zella_live_switches.sql, then sql/zella_contact_window.sql first" ] && [ "$(fp "$DB")" = "$before" ] \
+  && ok "the callbacks file refuses on production's zella_claim_callbacks, naming the files to apply first, changing nothing" || bad "callbacks file on production: $(msg "$DB" "$MC")"
+[ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply: $(msg "$DB" "$M")"
+after=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(acl "$DB" "$F3")" = "$before_acl" ] && ok "grants and owners of the three functions unchanged" || bad "grants changed"
+case "$(behavior "$DB" behavior.sql)" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB" behavior.sql)";; esac
+F="'public.zella_unsubscribe_email(text)'::regprocedure"
+def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($F)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($F), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] \
+  && ok "one changed function stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drift"
+printf '%s;\n' "$def" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift check"
+q "$DB" "create table public.zz_cto as select * from public.zella_function_archive where migration = 'zella_consent_tie_opt_out' and signature like '%can_contact%'; delete from public.zella_function_archive where migration = 'zella_consent_tie_opt_out' and signature like '%can_contact%'" > /dev/null
+d=$(fp "$DB")
+[ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a missing archived original (ROLLBACK_DRIFT), changing nothing" || bad "missing archive"
+q "$DB" "insert into public.zella_function_archive select * from public.zz_cto; drop table public.zz_cto" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not undo the archive case"
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(acl "$DB" "$F3")" = "$before_acl" ] \
+  && ok "the rollback, run twice, restores production's structure exactly" || bad "rollback not exact"
+case "$(behavior "$DB" behavior.sql)" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB" behavior.sql)";; esac
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+
+# --- sql/zella_consent_tie_callbacks.sql after the messaging safety order (docs/admin/DEPLOY_ORDER.md steps 1 to 3)
+"$REPO/tests/lib/build_live.sh" "$DB2" > /dev/null || { echo "FAIL build"; exit 1; }
+for f in zella_customer_timezone zella_reminder_times zella_usage_month zella_admin_access_safety zella_live_switches; do
+  [ "$(err "$DB2" "$REPO/sql/$f.sql")" = "" ] || bad "apply sql/$f.sql"
+done
+[ "$(msg "$DB2" "$MC")" = "VERSION_MISMATCH: apply sql/zella_contact_window.sql first" ] && ok "on live switches' zella_claim_callbacks it refuses, naming contact window" || bad "callbacks file before contact window: $(msg "$DB2" "$MC")"
+[ "$(err "$DB2" "$REPO/sql/zella_contact_window.sql")" = "" ] || bad "apply sql/zella_contact_window.sql"
+cbefore=$(fp "$DB2"); cacl=$(acl "$DB2" "$FC")
+case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "the callbacks behavior fails on contact window's version";; *) bad "the callbacks behavior didn't fail without the file";; esac
+[ "$(err "$DB2" "$MC")" = "" ] && ok "the callbacks file applies after contact window" || bad "callbacks apply: $(msg "$DB2" "$MC")"
+cafter=$(fp "$DB2")
+[ "$(err "$DB2" "$MC")" = "" ] && [ "$(fp "$DB2")" = "$cafter" ] && [ "$(acl "$DB2" "$FC")" = "$cacl" ] && ok "applies twice, changing nothing; grants and owner unchanged" || bad "callbacks second apply"
+case "$(behavior "$DB2" callbacks.sql)" in "ALL PASSED") ok "callbacks behavior passes";; *) bad "callbacks behavior: $(behavior "$DB2" callbacks.sql)";; esac
+[ "$(err "$DB2" "$REPO/sql/rollback/zella_contact_window_rollback.sql")" != "" ] && [ "$(fp "$DB2")" = "$cafter" ] \
+  && ok "contact window's rollback refuses while this file is applied, changing nothing (roll this back first)" || bad "contact window rollback order"
+def=$("${P[@]}" -d "$DB2" -c "select pg_get_functiondef($FC)")
+q "$DB2" "do \$\$ begin execute regexp_replace(pg_get_functiondef($FC), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB2")
+[ "$(err "$DB2" "$MC")" = "VERSION_MISMATCH" ] && [ "$(err "$DB2" "$RC")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB2")" = "$drift" ] \
+  && ok "a changed zella_claim_callbacks stops the callbacks file and its rollback, changing nothing" || bad "callbacks drift"
+printf '%s;\n' "$def" | "${P[@]}" -d "$DB2" -f - > /dev/null
+[ "$(fp "$DB2")" = "$cafter" ] || bad "could not restore after the callbacks drift check"
+q "$DB2" "create table public.zz_ctc as select * from public.zella_function_archive where migration = 'zella_consent_tie_callbacks'; delete from public.zella_function_archive where migration = 'zella_consent_tie_callbacks'" > /dev/null
+d=$(fp "$DB2")
+[ "$(err "$DB2" "$RC")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB2")" = "$d" ] && ok "the callbacks rollback refuses a missing archived original, changing nothing" || bad "callbacks missing archive"
+q "$DB2" "insert into public.zella_function_archive select * from public.zz_ctc; drop table public.zz_ctc" > /dev/null
+[ "$(err "$DB2" "$RC")" = "" ] && [ "$(err "$DB2" "$RC")" = "" ] && [ "$(fp "$DB2")" = "$cbefore" ] && [ "$(acl "$DB2" "$FC")" = "$cacl" ] \
+  && ok "the callbacks rollback, run twice, restores contact window's version exactly" || bad "callbacks rollback not exact"
+case "$(behavior "$DB2" callbacks.sql)" in *FAILED*) ok "after the callbacks rollback the finding is back";; *) bad "after callbacks rollback: $(behavior "$DB2" callbacks.sql)";; esac
+[ "$(err "$DB2" "$MC")" = "" ] && [ "$(fp "$DB2")" = "$cafter" ] && ok "the callbacks file applies again" || bad "callbacks reapply"
+
+# --- one rule (ARC-7): with all three D-247 files applied, every recorded_at ordering in a function that reads
+# contact_consents puts an opt-out first at the same moment
+for f in "$M" "$REPO/sql/zella_merge_keeps_opt_out.sql"; do [ "$(err "$DB2" "$f")" = "" ] || bad "apply $(basename "$f") on the messaging safety state"; done
+loose=$(q "$DB2" "select coalesce(string_agg(distinct p.proname, ' '), '') from pg_proc p, regexp_matches(pg_get_functiondef(p.oid), '(\\w+\\.)?recorded_at desc(,\\s*\\((\\w+\\.)?status = ''opted_out''\\) desc)?', 'g') m
+  where p.pronamespace = 'public'::regnamespace and p.prosrc ilike '%contact_consents%' and m[2] is null")
+[ -z "$loose" ] && ok "every latest-consent lookup orders an opt-out first at the same moment (zella_can_contact, the claim, unsubscribe, admin lookup, merge)" || bad "lookups without the tie rule: $loose"
+for f in behavior.sql callbacks.sql; do case "$(behavior "$DB2" $f)" in "ALL PASSED") ;; *) bad "$f with every file: $(behavior "$DB2" $f)";; esac; done
+"${P[@]}" -d "$DB2" -f "$REPO/tests/merge_keeps_opt_out/behavior.sql" 2>&1 | grep -q '^ALL PASSED$' && ok "with every file applied, the tie, callback and merge behaviors all pass" || bad "merge behavior with every file"
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

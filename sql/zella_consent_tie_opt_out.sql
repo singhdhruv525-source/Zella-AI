@@ -1,0 +1,68 @@
+-- Zella Voice: an opt-out wins a tie in every latest-consent lookup (owner decision D-247, 6 Dec 2026; NN-8, ARC-7).
+-- WHY: zella_can_contact, zella_unsubscribe_email and zella_admin_contact_lookup take the latest contact_consents row
+--   for a channel and purpose by recorded_at alone. An opt-in and an opt-out at the same moment (an import, a merge, two
+--   writes in one transaction) left it to chance which one counted, so a person who opted out could be contacted.
+-- WHAT (exact text edits, one rule): each of those lookups orders `recorded_at desc, (status = 'opted_out') desc`, so
+--   at the same moment the opt-out is the latest state. Nothing else changes. The same rule is in zella_merge_customers
+--   (sql/zella_merge_keeps_opt_out.sql), zella_claim_callbacks (sql/zella_consent_tie_callbacks.sql, after the
+--   messaging safety order) and #726's form lead functions; tests/consent_tie_opt_out/run.sh checks every function.
+-- VERSION GUARD (DB-3; main's versions only, conduct 20): production's zella_can_contact (db66f83d),
+--   zella_unsubscribe_email (90e42430) and zella_admin_contact_lookup (35ca7417), each edited by exact text and checked
+--   against its result; anything else VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
+-- LOCK: read committed only (ISOLATION_REQUIRED), then the zella_schema_change lock. Safe to run twice (DB-2).
+-- WHO CAN DO WHAT AFTER: unchanged (grants and owners kept).
+-- VERIFY: tests/consent_tie_opt_out/run.sh (isolated Postgres only).
+-- ROLLBACK: sql/rollback/zella_consent_tie_opt_out_rollback.sql (exact).
+begin;
+do $$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED: run this file at read committed, not %', current_setting('transaction_isolation');
+  end if;
+end $$;
+select pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0));
+
+do $$
+declare
+  v constant jsonb := jsonb_build_array(
+    jsonb_build_object('sig', 'public.zella_can_contact(uuid,uuid,text,text)', 'from', 'db66f83dd854c97d30c5ee08b6b310db', 'to', '2ed90b212ea053bbec9776f2c007df7f',
+      'edits', jsonb_build_array(jsonb_build_array($o$   order by recorded_at desc limit 1;$o$,
+        $n$   order by recorded_at desc, (status = 'opted_out') desc limit 1;   -- zella_consent_tie_opt_out (D-247): an opt-out wins a tie$n$, 1))),
+    jsonb_build_object('sig', 'public.zella_unsubscribe_email(text)', 'from', '90e424307e1e33acfe9b83c478531325', 'to', '2c85c0694e159bd68235a7a902b721d6',
+      'edits', jsonb_build_array(jsonb_build_array($o$order by c.recorded_at desc limit 1$o$,
+        $n$order by c.recorded_at desc, (c.status = 'opted_out') desc limit 1$n$, 2))),
+    jsonb_build_object('sig', 'public.zella_admin_contact_lookup(uuid,text,text)', 'from', '35ca7417017d5cc8cd74761ebe7ad328', 'to', 'da9871d630419b90c817b0e32d3550cc',
+      'edits', jsonb_build_array(jsonb_build_array($o$     order by a.ident, a.channel, a.purpose, a.recorded_at desc),$o$,
+        $n$     order by a.ident, a.channel, a.purpose, a.recorded_at desc, (a.status = 'opted_out') desc),   -- an opt-out wins a tie (D-247)$n$, 1))));
+  r jsonb; e jsonb; s text; d text; v_new text; n integer;
+begin
+  if to_regclass('public.zella_function_archive') is null then raise exception 'VERSION_MISMATCH: zella_function_archive is missing'; end if;
+  -- check everything first, change nothing until every function is a version this file knows
+  for r in select * from jsonb_array_elements(v) loop
+    s := r ->> 'sig';
+    if to_regprocedure(s) is null then raise exception 'VERSION_MISMATCH: % is missing', s; end if;
+    d := md5(pg_get_functiondef(s::regprocedure));
+    if d = r ->> 'to' then
+      if not exists (select 1 from public.zella_function_archive a where a.migration = 'zella_consent_tie_opt_out' and a.signature = s
+                       and md5(a.definition) = a.definition_md5 and a.definition_md5 = r ->> 'from') then
+        raise exception 'VERSION_MISMATCH: % is this file''s version but its original is not archived', s;
+      end if;
+    elsif d <> r ->> 'from' then
+      raise exception 'VERSION_MISMATCH: % is not a version this file was written for (%)', s, d;
+    end if;
+  end loop;
+  for r in select * from jsonb_array_elements(v) loop
+    s := r ->> 'sig'; d := pg_get_functiondef(s::regprocedure);
+    if md5(d) = r ->> 'to' then continue; end if;
+    v_new := d;
+    for e in select * from jsonb_array_elements(r -> 'edits') loop
+      n := (length(v_new) - length(replace(v_new, e ->> 0, ''))) / length(e ->> 0);
+      if n <> (e ->> 2)::integer then raise exception 'VERSION_MISMATCH: % does not hold the text this file edits % time(s)', s, e ->> 2; end if;
+      v_new := replace(v_new, e ->> 0, e ->> 1);
+    end loop;
+    if md5(v_new) <> r ->> 'to' then raise exception 'VERSION_MISMATCH: % did not edit to this file''s version (%)', s, md5(v_new); end if;
+    insert into public.zella_function_archive (migration, signature, definition, definition_md5)
+    values ('zella_consent_tie_opt_out', s, d, md5(d)) on conflict (migration, signature) do nothing;
+    execute v_new;
+  end loop;
+end $$;
+commit;

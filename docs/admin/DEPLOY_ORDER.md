@@ -1271,6 +1271,25 @@ an opt-out on either record as the kept record's latest state. It needs the owne
 4. Postgres 17: the md5s were built on the isolated Postgres 16; apply once on an isolated 17 copy before the deploy
    window (never production).
 
+### An opt-out wins a tie (D-247, same decision)
+
+`sql/zella_consent_tie_opt_out.sql` and `sql/zella_consent_tie_callbacks.sql` are built, not applied. They change no row.
+After them every latest-consent lookup reads an opt-out first when an opt-in and an opt-out carry the same
+`recorded_at` (one rule, `ARC-7`). Each needs the owner's approval (`NN-4`), one at a time, with a backup of the
+functions' definitions before (the archive keeps them too) and proof after.
+
+1. `sql/zella_consent_tie_opt_out.sql`: `zella_can_contact`, `zella_unsubscribe_email` and `zella_admin_contact_lookup`,
+   production's versions only (db66f83d, 90e42430, 35ca7417); no other built file changes them. Verify the md5s:
+   2ed90b212ea053bbec9776f2c007df7f, 2c85c0694e159bd68235a7a902b721d6, da9871d630419b90c817b0e32d3550cc.
+2. `sql/zella_consent_tie_callbacks.sql`: `zella_claim_callbacks`, only after the messaging safety order's step 3
+   (`sql/zella_contact_window.sql`, version a02b3cdd). Before that it refuses (`VERSION_MISMATCH`, naming the file to
+   apply first) and changes nothing, so live switches and contact window still meet production's version. Verify:
+   d3fbcfc9eb8144eaafc00b455681d0c1. Its rollback comes before contact window's (which refuses while it is applied).
+3. Rollbacks: `sql/rollback/zella_consent_tie_callbacks_rollback.sql` and
+   `sql/rollback/zella_consent_tie_opt_out_rollback.sql` (exact; refuse `ROLLBACK_DRIFT` on change).
+4. #726's form lead functions carry the same rule in their own file. Postgres 17: apply once on an isolated 17 copy
+   before the deploy window (never production).
+
 ## Dispatch destination (tenant isolation finding F-05; owner, 5 Dec 2026)
 
 `sql/zella_dispatch_destination.sql` is built, not applied. An outgoing text or email goes only to the verified
