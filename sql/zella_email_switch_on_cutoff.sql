@@ -15,7 +15,10 @@
 --      the reason "Queued before email was switched on" and is never handed out. Rows created after the moment are
 --      claimed as before. Before this file, or while email was never switched on, nothing changes.
 --   3. Installed while email_live is already true: the moment is seeded from when the email_live row was last written
---      (its updated_at), so emails queued before that switch are never sent (CodeAnt P2 on #288).
+--      (its updated_at), so emails queued before that switch are never sent (CodeAnt P2 on #288). If that time is not
+--      known (no updated_at), the moment is the install itself: emails queued between the real switch-on and the
+--      install then finish as dry runs ("Queued before email was switched on") and are never sent. That is intended
+--      (never an old email, NN-3, P4), recorded on each row, not a fault (senior review on #288).
 -- Takes the zella_schema_change lock before its version check (it shares zella_claim_platform_emails with
 --   sql/zella_email_emergency_ack.sql, which takes it too).
 -- Who can do what after it: unchanged. The claim and the trigger are server only; signed in people can't write
