@@ -1,5 +1,5 @@
 -- Exact rollback of sql/zella_texting_registration_send_again.sql: drops zella_texting_registration_send_again and the
--- fix_requested_at, fix_requested_by and fix_note columns with their check. Refuses (ROLLBACK_BLOCKED) once a business
+-- fix_requested_at, fix_requested_by, fix_requested_for and fix_note columns with their check. Refuses (ROLLBACK_BLOCKED) once a business
 -- has asked: those columns are the business's record; roll forward instead. Refuses (ROLLBACK_DRIFT) a function it
 -- didn't make. Safe to run twice.
 begin;
@@ -22,7 +22,7 @@ begin
   end if;
   if asked then raise exception 'ROLLBACK_BLOCKED: a business has asked to send its registration again; roll forward instead'; end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'd8fbc9ecb04a9723a88c4cddb33d2630' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'bf08360bad8d393c3a6a08ec07459154' then
     raise exception 'ROLLBACK_DRIFT: public.zella_texting_registration_send_again(uuid,text) is not the version this file made';
   end if;
 end $$;
@@ -31,4 +31,5 @@ alter table if exists public.texting_registrations drop constraint if exists tex
 alter table if exists public.texting_registrations drop column if exists fix_note;
 alter table if exists public.texting_registrations drop column if exists fix_requested_by;
 alter table if exists public.texting_registrations drop column if exists fix_requested_at;
+alter table if exists public.texting_registrations drop column if exists fix_requested_for;
 commit;

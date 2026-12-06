@@ -77,8 +77,16 @@ REQ=$!
 sleep 0.2
 "${P[@]}" -c "begin; select 1 from public.texting_registrations where business_id = '$BC' for update; select pg_sleep(1); update public.texting_registrations set status = 'rejected', rejected_at = now(), rejection_reason = 'Late rejection in the race test' where business_id = '$BC'; commit;" > /dev/null 2>&1
 wait $REQ
-[ "$(grep -cx 'true' "$ZLOG/race_req")/$(q "select (fix_requested_at >= rejected_at)::text from public.texting_registrations where business_id = '$BC'")" = "1/true" ] \
+[ "$(grep -cx 'true' "$ZLOG/race_req")/$(q "select (fix_requested_at >= rejected_at and fix_requested_for = rejected_at)::text from public.texting_registrations where business_id = '$BC'")" = "1/true" ] \
   && ok "a request that waited behind the rejection is recorded after it, so it is open" || bad "race: $(tr '\n' ' ' < "$ZLOG/race_req") / $(q "select fix_requested_at, rejected_at from public.texting_registrations where business_id = '$BC'")"
+
+# ---- a rejection recorded by an admin whose transaction started before a request (its rejected_at, now(), is older
+# than the request) still allows a new request: the request names the rejection it answers, never an order of times
+# (CodeAnt P2 on #276)
+q "update public.texting_registrations set rejected_at = fix_requested_at - interval '1 second', rejection_reason = 'Rejected again, recorded late'
+    where business_id = '$BC'" > /dev/null
+[ "$(again "${U}12" "$BC")" = true ] && ok "a later rejection with an older time still allows a new request" || bad "late older rejection: $(again "${U}12" "$BC")"
+[ "$(again "${U}12" "$BC")" = false ] && ok "and asking again for that same rejection changes nothing" || bad "second ask"
 
 # ---- the rollback keeps the record
 rollback $M; [ "$(rollback_err $M)" = ROLLBACK_BLOCKED ] && ok "the rollback refuses once a request is recorded (roll forward)" || bad "rollback blocked: $(rollback_err $M)"

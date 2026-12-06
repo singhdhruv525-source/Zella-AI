@@ -4,14 +4,15 @@
 --   what they said and taps "Send it again"; the Zella Voice team then resubmits by hand. No provider integration
 --   (D-93): nothing here calls a provider, and nothing says the registration was resubmitted until an admin records
 --   'submitted' with the existing audited admin function.
---   1. texting_registrations gets fix_requested_at, fix_requested_by and fix_note (up to 300 characters). Members of
+--   1. texting_registrations gets fix_requested_at, fix_requested_by, fix_requested_for and fix_note (up to 300 characters). Members of
 --      the business already read their own row (row security from sql/zella_texting_registration.sql).
 --   2. zella_texting_registration_send_again(p_business, p_note): an active owner or admin of that business (two step
 --      sign in once set up); only while its registration is rejected (else NOT_REJECTED); one open request per
---      rejection: asking again before Zella Voice records a new submission changes nothing (changed false). Audited
+--      rejection: asking again before Zella Voice records a new submission changes nothing (changed false). The
+--      request names the rejection it answers (fix_requested_for = its rejected_at). Audited
 --      (comms.texting_registration_send_again, with the role); a platform alert (texting_registration_send_again) asks
---      the Zella Voice team to resubmit. A request is open while the status is rejected and it is newer than the
---      rejection; a new submission closes it, a later rejection allows a new one.
+--      the Zella Voice team to resubmit. A request is open while the status is rejected and it names that rejection;
+--      a new submission closes it, a later rejection (whatever its time) allows a new one.
 -- Dependencies: sql/zella_texting_registration.sql (built, not applied). Absent: VERSION_MISMATCH, nothing changes.
 -- Who can do what after it: owners and admins of the business ask; managers, staff, viewers and other businesses get
 --   NOT_ALLOWED. Every member of the business reads the request on its own row. Zella Voice's rights are unchanged.
@@ -36,7 +37,7 @@ begin
     raise exception 'VERSION_MISMATCH: texting_registrations is missing: apply sql/zella_texting_registration.sql first';
   end if;
   if to_regprocedure('public.zella_texting_registration_send_again(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'd8fbc9ecb04a9723a88c4cddb33d2630' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_texting_registration_send_again(uuid,text)'))) <> 'bf08360bad8d393c3a6a08ec07459154' then
     raise exception 'VERSION_MISMATCH: public.zella_texting_registration_send_again(uuid,text) exists and is not this file''s version';
   end if;
 end $$;
@@ -44,6 +45,7 @@ end $$;
 alter table public.texting_registrations add column if not exists fix_requested_at timestamptz;
 alter table public.texting_registrations add column if not exists fix_requested_by uuid;
 alter table public.texting_registrations add column if not exists fix_note text;
+alter table public.texting_registrations add column if not exists fix_requested_for timestamptz;
 do $$ begin
   if not exists (select 1 from pg_constraint where conrelid = 'public.texting_registrations'::regclass and conname = 'texting_registrations_fix_note') then
     alter table public.texting_registrations add constraint texting_registrations_fix_note check (fix_note is null or length(fix_note) <= 300);
@@ -51,6 +53,7 @@ do $$ begin
 end $$;
 comment on column public.texting_registrations.fix_requested_at is 'When an owner or admin last asked Zella Voice to send the registration again (D-93)';
 comment on column public.texting_registrations.fix_requested_by is 'The owner or admin who asked (D-93)';
+comment on column public.texting_registrations.fix_requested_for is 'The rejection the request answers (its rejected_at): a request is open only for that same rejection (D-93)';
 comment on column public.texting_registrations.fix_note is 'What the business says it changed, up to 300 characters (D-93)';
 
 create or replace function public.zella_texting_registration_send_again(p_business uuid, p_note text default null) returns jsonb
@@ -65,12 +68,15 @@ begin
   if not public.zella_mfa_satisfied() then raise exception 'MFA_REQUIRED'; end if;
   select * into r from public.texting_registrations where business_id = p_business for update;
   if r.business_id is null or r.status <> 'rejected' then raise exception 'NOT_REJECTED'; end if;
-  if r.fix_requested_at is not null and r.fix_requested_at >= r.rejected_at then
+  -- open for the rejection it names, never by comparing times: an admin transaction that started before this request
+  -- records its rejection with an older time, and that is still a new rejection (CodeAnt on #276)
+  if r.fix_requested_at is not null and r.fix_requested_for is not distinct from r.rejected_at then
     return jsonb_build_object('status', r.status, 'fix_requested_at', r.fix_requested_at, 'changed', false);
   end if;
   -- the time once the row lock is held (clock_timestamp, not the transaction's start), so a request that waited behind a
   -- rejection is recorded after it and stays open
-  update public.texting_registrations set fix_requested_at = clock_timestamp(), fix_requested_by = v_uid, fix_note = v_note
+  update public.texting_registrations set fix_requested_at = clock_timestamp(), fix_requested_by = v_uid, fix_note = v_note,
+         fix_requested_for = r.rejected_at
    where business_id = p_business returning * into r;
   insert into public.audit_logs (business_id, user_id, action, entity_type, entity_id, old_data, new_data)
   values (p_business, v_uid, 'comms.texting_registration_send_again', 'texting_registration', p_business, null,

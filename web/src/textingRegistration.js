@@ -20,8 +20,10 @@ export function registrationView(row) {
   const status = row?.status ?? "not_started";
   const label = LABELS[status] ?? "Unknown";
   if (status !== "rejected") return { status, label, carriersSaid: null, requestOpen: false };
-  const fix = micros(row.fix_requested_at), rejected = micros(row.rejected_at);
-  const requestOpen = fix !== null && rejected !== null && fix >= rejected;
+  // open only for the rejection the request names (fix_requested_for), as the database decides; never by comparing
+  // times (a rejection recorded late can carry an older time, CodeAnt on #276)
+  const fix = micros(row.fix_requested_at), rejected = micros(row.rejected_at), answered = micros(row.fix_requested_for);
+  const requestOpen = fix !== null && rejected !== null && answered !== null && answered === rejected;
   return { status, label, carriersSaid: row.rejection_reason ?? null, requestOpen };
 }
 

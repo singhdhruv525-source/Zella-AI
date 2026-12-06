@@ -17,9 +17,9 @@ test("every state has words; no row means not started", () => {
   assert.equal(registrationView({ status: "weird" }).label, "Unknown");
 });
 test("needs a change: the carriers' words, and whether a request is already with Zella Voice", () => {
-  const open = registrationView({ status: "rejected", rejected_at: "2026-12-03T10:00:00Z", rejection_reason: "Add opt out wording", fix_requested_at: "2026-12-04T10:00:00Z" });
+  const open = registrationView({ status: "rejected", rejected_at: "2026-12-03T10:00:00Z", rejection_reason: "Add opt out wording", fix_requested_at: "2026-12-04T10:00:00Z", fix_requested_for: "2026-12-03T10:00:00Z" });
   assert.deepEqual([open.label, open.carriersSaid, open.requestOpen], ["Needs a change", "Add opt out wording", true]);
-  const older = registrationView({ status: "rejected", rejected_at: "2026-12-05T10:00:00Z", rejection_reason: "Still missing", fix_requested_at: "2026-12-04T10:00:00Z" });
+  const older = registrationView({ status: "rejected", rejected_at: "2026-12-05T10:00:00Z", rejection_reason: "Still missing", fix_requested_at: "2026-12-04T10:00:00Z", fix_requested_for: "2026-12-03T10:00:00Z" });
   assert.equal(older.requestOpen, false);
   assert.equal(registrationView({ status: "rejected", rejected_at: "2026-12-05T10:00:00Z", rejection_reason: "x" }).requestOpen, false);
 });
@@ -43,13 +43,22 @@ test("a failed load is never 'not started'", () => {
   assert.match(registrationLoadProblem({ message: "boom" }).text, /can't say where your texting registration is/);
 });
 
-// CodeAnt (PR #276): the database keeps microseconds; JavaScript dates keep milliseconds. A request a few microseconds
-// before the rejection, in the same millisecond, is not an answer to it, so Send it again stays offered.
-test("a request is open only when it is at or after the rejection, to the microsecond", () => {
-  const view = (fix, rej) => registrationView({ status: "rejected", rejection_reason: "x", rejected_at: rej, fix_requested_at: fix }).requestOpen;
+// CodeAnt (PR #276): the database keeps microseconds; JavaScript dates keep milliseconds. The rejection a request names
+// must be the very same instant, to the microsecond, so a newer rejection in the same millisecond is not answered.
+test("a request answers its rejection only when the two are the same instant, to the microsecond", () => {
+  const view = (forTs, rej) => registrationView({ status: "rejected", rejection_reason: "x", rejected_at: rej, fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: forTs }).requestOpen;
   assert.equal(view("2026-12-05T10:00:00.123400+00:00", "2026-12-05T10:00:00.123456+00:00"), false);
   assert.equal(view("2026-12-05T10:00:00.123456+00:00", "2026-12-05T10:00:00.123456+00:00"), true);
-  assert.equal(view("2026-12-05T10:00:00.1235+00:00", "2026-12-05T10:00:00.123456+00:00"), true);
-  assert.equal(view("2026-12-05T11:00:00+01:00", "2026-12-05T10:00:00.000001+00:00"), false, "time zones are compared as instants");
+  assert.equal(view("2026-12-05T11:00:00.123456+01:00", "2026-12-05T10:00:00.123456+00:00"), true, "time zones are compared as instants");
   assert.equal(view(null, "2026-12-05T10:00:00Z"), false);
+});
+
+// CodeAnt (PR #276): an admin's rejection can carry a time older than the request it follows (its transaction started
+// first); the request names the rejection it answers (fix_requested_for), so only that same rejection counts as answered.
+test("a request is open only for the rejection it names, whatever the times", () => {
+  const view = (row) => registrationView({ status: "rejected", rejection_reason: "x", ...row }).requestOpen;
+  assert.equal(view({ rejected_at: "2026-12-05T10:00:00.123456+00:00", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T10:00:00.123456+00:00" }), true);
+  assert.equal(view({ rejected_at: "2026-12-05T10:00:00.5+00:00", fix_requested_at: "2026-12-05T10:00:01Z", fix_requested_for: "2026-12-05T09:00:00Z" }), false,
+    "a newer rejection, even with an older time than the request, is not answered");
+  assert.equal(view({ rejected_at: "2026-12-05T10:00:00Z", fix_requested_at: null, fix_requested_for: null }), false);
 });
