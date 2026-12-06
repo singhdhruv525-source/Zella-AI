@@ -109,6 +109,10 @@ if mode == '--lock':
         if re.fullmatch(r'(?is)' + lock, f): return True
         if re.match(r'(?is)do\s', f):
             body = re.search(r'(?s)\$[A-Za-z_0-9]*\$(.*)\$[A-Za-z_0-9]*\$', f)
+            # a DECLARE section may name variables, but an initializer (:=, = or DEFAULT; a CONSTANT always has one)
+            # runs before the first statement, so before the lock (CodeAnt P2 on #284): refused
+            decl = re.match(r'(?is)^\s*declare\b(.*?)\bbegin\b', body.group(1)) if body else None
+            if decl and re.search(r'(?is):=|=|\bdefault\b|\bconstant\b', re.sub(r'--[^\n]*', ' ', decl.group(1))): return False
             first = re.sub(r'(?is)^\s*(declare\b.*?\bbegin\b|begin\b)\s*', '', body.group(1)) if body else ''
             return re.match(r'(?is)perform\s+' + lock[len('select\\s+'):] + r'\s*;', first) is not None
         return False
