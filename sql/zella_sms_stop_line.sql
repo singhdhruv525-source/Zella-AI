@@ -15,8 +15,10 @@
 --      language. The stored templates are never rewritten.
 --   4. Typed inbox replies (zella_inbox_reply; owner D-245 (b)): the line is added at most once per business, customer
 --      number and the business's local day (DB-10), in the business's language, and only when the reply lacks it.
---      zella_sms_stop_line_days (one row per business, number and day, its primary key) decides it race-free
---      (INSERT ... ON CONFLICT DO NOTHING; DB-8). Member alert texts (zella_claim_staff_sms) are exempt (owner).
+--      zella_sms_stop_line_days (one row per business, hashed number and day, its primary key) decides it race-free
+--      (INSERT ... ON CONFLICT DO NOTHING; DB-8). It keeps only what's needed (PRV-4, PRV-5, SCL-3): a sha256 of the
+--      business id and the number, never the number, and the business's days older than two are purged on its next
+--      write, so a customer erasure has nothing lasting to miss. Member alert texts (zella_claim_staff_sms) are exempt.
 -- VERSION GUARD (DB-3; main's versions only, conduct 20): production's versions of the five functions, each edited by
 --   exact text and checked against its result; the new functions and table absent or this file's. Anything else:
 --   VERSION_MISMATCH, nothing changes. Originals in zella_function_archive.
@@ -46,7 +48,7 @@ insert into zella_sms_stop_versions values
   ('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', array['f28fd02113f908cd6f5fee54f274ca19'], array['acc0febe6783488d8c1c98f7cda8efde'],
    jsonb_build_array(jsonb_build_array($o3$  if p_channel = 'sms' and base.purpose = 'marketing' and v_body !~* 'stop' then raise exception 'SMS_NEEDS_STOP'; end if;$o3$,
      $n3$  if p_channel = 'sms' and not public.zella_sms_has_stop_line(v_body, v_locale) then raise exception 'SMS_NEEDS_STOP'; end if;   -- every purpose (D-245)$n3$))),
-  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['69a1fc7f79536b349490ab0a7814c412'],
+  ('public.zella_inbox_reply(uuid,text,text)', array['8b59e8f3657afdc7097cffd4a2bd5932'], array['2c5cf705b0d265ee4583e4c5773ed7f1'],
    jsonb_build_array(
      jsonb_build_array($o4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid;$o4$,
        $n4$declare c public.conversations; p public.customers; v_biz public.businesses; v_msg uuid; v_text text; v_lang text; v_add boolean;$n4$),
@@ -59,8 +61,13 @@ insert into zella_sms_stop_versions values
     v_text := trim(p_body);
     v_lang := coalesce((select l.primary_language from public.business_languages l where l.business_id = c.business_id), 'en-US');
     if not public.zella_sms_has_stop_line(v_text, v_lang) then
-      insert into public.zella_sms_stop_line_days (business_id, phone_digits, local_day)
-      values (c.business_id, coalesce(public.zella_digits(p.phone), trim(p.phone)), (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
+      -- only what's needed (PRV-4, PRV-5, SCL-3): a hash of the number salted with the business, never the number, and
+      -- this business's days older than two are purged here
+      delete from public.zella_sms_stop_line_days
+       where business_id = c.business_id and local_day < (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date - 2;
+      insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day)
+      values (c.business_id, encode(sha256(convert_to(c.business_id::text || ':' || coalesce(public.zella_digits(p.phone), trim(p.phone)), 'UTF8')), 'hex'),
+              (now() at time zone coalesce(v_biz.timezone, 'America/New_York'))::date)
       on conflict do nothing returning true into v_add;
       if coalesce(v_add, false) then v_text := v_text || public.zella_sms_stop_line(v_lang); end if;
     end if;
@@ -97,10 +104,10 @@ begin
   end if;
   if to_regclass('public.zella_sms_stop_line_days') is not null and (
        (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c where c.conrelid = to_regclass('public.zella_sms_stop_line_days'))
-         is distinct from 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, phone_digits, local_day)'
+         is distinct from 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, number_hash, local_day)'
        or (select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' order by a.attnum) from pg_attribute a
             where a.attrelid = to_regclass('public.zella_sms_stop_line_days') and a.attnum > 0 and not a.attisdropped)
-         is distinct from 'business_id:uuid,phone_digits:text,local_day:date,created_at:timestamp with time zone') then
+         is distinct from 'business_id:uuid,number_hash:text,local_day:date,created_at:timestamp with time zone') then
     raise exception 'VERSION_MISMATCH: zella_sms_stop_line_days is not this file''s table';
   end if;
 end $$;
@@ -121,14 +128,14 @@ revoke all on function public.zella_sms_stop_line(text) from public, anon, authe
 -- 4. the inbox's once-a-day record: one row per business, customer number and the business's local day
 create table if not exists public.zella_sms_stop_line_days (
   business_id uuid not null,
-  phone_digits text not null,
+  number_hash text not null,   -- sha256 of the business id and the number: never the number itself
   local_day date not null,
   created_at timestamptz not null default now(),
-  constraint zella_sms_stop_line_days_pkey primary key (business_id, phone_digits, local_day),
+  constraint zella_sms_stop_line_days_pkey primary key (business_id, number_hash, local_day),
   constraint zella_sms_stop_line_days_business_fkey foreign key (business_id) references public.businesses (id) on delete cascade
 );
 comment on table public.zella_sms_stop_line_days is
-  'Zella Voice: the days a typed inbox reply carried the stop line, per business and number (D-245); decides "once a day". Server only.';
+  'Zella Voice: the days a typed inbox reply carried the stop line, per business and hashed number (D-245); decides "once a day"; days older than two are purged on the next write. Server only.';
 alter table public.zella_sms_stop_line_days enable row level security;
 revoke all on public.zella_sms_stop_line_days from public, anon, authenticated, service_role;
 

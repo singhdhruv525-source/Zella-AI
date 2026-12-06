@@ -25,7 +25,7 @@ declare
     jsonb_build_array('public.zella_save_template(uuid,text,text,text,text,text)', 'b837a4c4bc85e55aeb32c5bb5430fb40', 'aef865b544e1e6d01b380d26574cebc9'),
     jsonb_build_array('public.zella_admin_template_save(uuid,text,text,text)', 'f450f6f47333d8198151ae5c5d33523c', '4b8771914922984390a78d65d5cef8fb'),
     jsonb_build_array('public.zella_admin_template_create(text,text,uuid,text,text,text,text)', 'f28fd02113f908cd6f5fee54f274ca19', 'acc0febe6783488d8c1c98f7cda8efde'),
-    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', '8b59e8f3657afdc7097cffd4a2bd5932', '69a1fc7f79536b349490ab0a7814c412'),
+    jsonb_build_array('public.zella_inbox_reply(uuid,text,text)', '8b59e8f3657afdc7097cffd4a2bd5932', '2c5cf705b0d265ee4583e4c5773ed7f1'),
     jsonb_build_array('public.zella_resolve_template(uuid,text,text,text)', '952a14d561fc8abcb068140a24730370', 'd3120ca02a7305307c5427b1ec278b34'));
   news constant jsonb := jsonb_build_array(
     jsonb_build_array('public.zella_sms_has_stop_line(text,text)', '2501e2370c1c3d123bc18be9cd1cf682'),
@@ -50,11 +50,11 @@ begin
   end loop;
   st := st || case when t is null then 'original:table'
     when (select string_agg(c.conname || ':' || pg_get_constraintdef(c.oid), ',' order by c.conname) from pg_constraint c where c.conrelid = t)
-           = 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, phone_digits, local_day)'
+           = 'zella_sms_stop_line_days_business_fkey:FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,zella_sms_stop_line_days_pkey:PRIMARY KEY (business_id, number_hash, local_day)'
      and (select string_agg(x.attname || ':' || format_type(x.atttypid, x.atttypmod), ',' order by x.attnum) from pg_attribute x
-           where x.attrelid = t and x.attnum > 0 and not x.attisdropped) = 'business_id:uuid,phone_digits:text,local_day:date,created_at:timestamp with time zone'
+           where x.attrelid = t and x.attnum > 0 and not x.attisdropped) = 'business_id:uuid,number_hash:text,local_day:date,created_at:timestamp with time zone'
      and (select string_agg(pg_get_indexdef(i.indexrelid), ',') from pg_index i where i.indrelid = t)
-           = 'CREATE UNIQUE INDEX zella_sms_stop_line_days_pkey ON public.zella_sms_stop_line_days USING btree (business_id, phone_digits, local_day)'
+           = 'CREATE UNIQUE INDEX zella_sms_stop_line_days_pkey ON public.zella_sms_stop_line_days USING btree (business_id, number_hash, local_day)'
      and (select c.relrowsecurity and coalesce((select string_agg(x.privilege_type, ',') from aclexplode(c.relacl) x where x.grantee <> c.relowner), '') = '' from pg_class c where c.oid = t)
      and not exists (select 1 from pg_trigger g where g.tgrelid = t and not g.tgisinternal)
     then 'applied:table' else 'drift:table' end;

@@ -144,6 +144,19 @@ update public.zella_sms_stop_line_days set local_day = local_day - 1 where busin
 select pg_temp.reply('Hola.');
 select pg_temp.check((select pg_temp.sent()) @> array['Hola. Responda STOP para cancelar.'],
                      'in the business''s language');
+-- only what's needed is kept (PRV-4, PRV-5, SCL-3): no phone number, only a hash salted with the business; and days older
+-- than two are purged when the business next writes
+select pg_temp.check(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'zella_sms_stop_line_days'
+                                   and column_name ~ 'phone|digits|number' and column_name <> 'number_hash')
+                     and not exists (select 1 from public.zella_sms_stop_line_days where number_hash like '%5555550791%')
+                     and (select bool_and(length(number_hash) = 64) from public.zella_sms_stop_line_days),
+                     'no phone number is stored, only a hash salted with the business');
+insert into public.zella_sms_stop_line_days (business_id, number_hash, local_day) values
+  ('05700000-0000-0000-0000-0000000000a1', 'zz-old', current_date - 5);
+update public.zella_sms_stop_line_days set local_day = local_day - 1 where business_id = '05700000-0000-0000-0000-0000000000a1' and number_hash <> 'zz-old';
+select pg_temp.reply('One more.');
+select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a1' and local_day < current_date - 2),
+                     'days older than two are gone after the business''s next reply');
 select pg_temp.check(not exists (select 1 from public.zella_sms_stop_line_days where business_id = '05700000-0000-0000-0000-0000000000a2'),
                      'one business''s replies never count for another''s');
 select 'ALL PASSED';
