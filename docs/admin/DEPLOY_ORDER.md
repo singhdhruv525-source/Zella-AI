@@ -945,7 +945,7 @@ a backup before and proof after (`NN-4`, `DEC-1`):
    second reminder beside it). `zella_claim_reminders` (production's `dc0b1d2d...` or `sql/zella_reminder_times.sql`'s
    `cbe05693...`, archived first) gains one check: a reminder on a channel its automation no longer sends with is skipped
    (`channel_changed`), through the new server-only `zella_reminder_channel_stale(uuid)` (md5
-   `dbfb0a183c79ad7ff6f9b0cd1f7be8b8`). Rebuilding that index blocks reminder writes for the moment it takes (the table is
+   `8095280e7ac228c5bd82bc62aa09a3c1`). Rebuilding that index blocks reminder writes for the moment it takes (the table is
    small); apply outside the reminder burst.
 5. Then, as its own step, the SMS Sender workflow from the repository: its `After send` node, the `Send via Telnyx`
    node's error output (now on), the new node `Provider answered` and the `Finish reminder` node (it now also passes

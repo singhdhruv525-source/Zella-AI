@@ -104,7 +104,7 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '87d1fed406bbe36449f643aa1652fef5' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_reconcile already exists';
   end if;
-  if to_regprocedure('public.zella_reminder_channel_stale(uuid)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_channel_stale(uuid)'))) <> 'dbfb0a183c79ad7ff6f9b0cd1f7be8b8' then
+  if to_regprocedure('public.zella_reminder_channel_stale(uuid)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_channel_stale(uuid)'))) <> '8095280e7ac228c5bd82bc62aa09a3c1' then
     raise exception 'VERSION_MISMATCH: a different zella_reminder_channel_stale already exists';
   end if;
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_admin_can(text)') is null
@@ -259,7 +259,8 @@ begin
      and x.trigger_type = case when r.kind = 'reminder' then 'appointment_reminder' else 'appointment_confirmation' end
    limit 1;
   if v_auto is null or v_auto = r.channel then return false; end if;   -- no automation: the claim's automation_off check
-  select * into c from public.customers where id = r.customer_id;
+  -- the customer of the reminder's own business only (TEN-3): a row linked to another business's customer reads nothing
+  select * into c from public.customers where id = r.customer_id and business_id = r.business_id;
   v_phone_ok := public.zella_digits(c.phone) is not null and not coalesce(c.do_not_sms, false);
   v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
   return not ((v_auto = 'sms' and r.channel = 'email' and not v_phone_ok and v_email_ok)
@@ -267,12 +268,14 @@ begin
 end $function$;
 revoke all on function public.zella_reminder_channel_stale(uuid) from public, anon, authenticated, service_role;
 
--- 7. the claim (zella_claim_reminders: production's, or sql/zella_reminder_times.sql's) skips a stale-channel reminder:
+-- 7. the claim (zella_claim_reminders: production's, sql/zella_reminder_times.sql's or sql/zella_contact_window.sql's) skips a stale-channel reminder:
 --    one exact edit after the reachability check, the version it replaces archived first; the result must be exactly
 --    that version with the edit (nothing else in it changes)
 do $$
 declare s constant text := 'public.zella_claim_reminders(integer,text)'; d text := pg_get_functiondef(s::regprocedure);
-  bases constant text[] := array['dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2'];
+  -- production's; sql/zella_reminder_times.sql's; sql/zella_contact_window.sql's (on reminder_times', earlier in
+  -- docs/admin/deploy-order.txt, so the claim this file meets in that order)
+  bases constant text[] := array['dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2', 'f43db5aebd8b19abd1189a7423478cab'];
   o constant text := $o$    v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
 $o$;
   n constant text := $n$    v_email_ok := public.zella_valid_email(c.email) and not coalesce(c.do_not_email, false);
@@ -287,7 +290,7 @@ begin
   select * into a from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
   if found and a.definition_md5 = any (bases) and md5(d) = md5(replace(a.definition, o, n)) then return; end if;   -- already this file's
   if not (md5(d) = any (bases)) then
-    raise exception 'VERSION_MISMATCH: % is not production''s or sql/zella_reminder_times.sql''s version (md5 %)', s, md5(d);
+    raise exception 'VERSION_MISMATCH: % is not production''s, sql/zella_reminder_times.sql''s or sql/zella_contact_window.sql''s version (md5 %)', s, md5(d);
   end if;
   if (length(d) - length(replace(d, o, ''))) / length(o) <> 1 then raise exception 'VERSION_MISMATCH: % reachability check not found once', s; end if;
   delete from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = s;
@@ -325,7 +328,7 @@ do $$ begin
   if md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure)) <> 'b9f11dc598915131f450eaaa2fc7a02a' then
     raise exception 'PATCH_FAILED: zella_admin_messaging_overview is not this file''s version (md5 %)', md5(pg_get_functiondef('public.zella_admin_messaging_overview(timestamptz,timestamptz)'::regprocedure));
   end if;
-  if md5(pg_get_functiondef('public.zella_reminder_channel_stale(uuid)'::regprocedure)) <> 'dbfb0a183c79ad7ff6f9b0cd1f7be8b8' then
+  if md5(pg_get_functiondef('public.zella_reminder_channel_stale(uuid)'::regprocedure)) <> '8095280e7ac228c5bd82bc62aa09a3c1' then
     raise exception 'PATCH_FAILED: zella_reminder_channel_stale is not this file''s version';
   end if;
   if md5(pg_get_functiondef('public.zella_hold_reminder(uuid,uuid,text,text)'::regprocedure)) <> '4e79415c5342acb84ab4b112f45b7a6d' then

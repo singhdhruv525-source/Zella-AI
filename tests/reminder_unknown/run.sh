@@ -71,7 +71,7 @@ for o in con idx ov claim; do missing_case apply $o VERSION_MISMATCH; done
 [ "$(fp)" = "$before" ] || bad "could not restore production's objects after the missing cases"
 "${P[@]}" -f "$F" > /dev/null && "${P[@]}" -f "$F" > /dev/null && ok "applies twice" || bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR)"
 out=$("${P[@]}" -f "$HERE/test.sql" 2>&1); n=$(echo "$out" | grep -c 'NOTICE:  PASS')
-[ "$n" = 17 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 17 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, a reminder on a changed channel is never sent, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
+[ "$n" = 19 ] && ! echo "$out" | grep -q FAIL && ok "test.sql: 19 checks pass (hold and alert, second hold, envelope, sweep, claim, reconcile access and not sent, resend, sent, email refused, started appointment never queued again, replan beside an unknown reminder, reconcile replans for the current time, catch-up reads only its business's templates, a reminder in flight blocks the catch-up, a reminder on a changed channel is never sent, a channel switch replans, the stale check reads only its business's customer, overview, grants)" || bad "test.sql: $(echo "$out" | grep -m1 -E 'FAIL|ERROR')"
 
 # the rollback refuses while a reminder is unknown (staff resolve it first; nothing recorded is deleted, DB-4)
 "${P[@]}" -c "insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-0000000000f1', 'Test Unknown Keep');

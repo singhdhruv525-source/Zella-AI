@@ -42,7 +42,7 @@ begin
      and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_reconcile(uuid,boolean,text)'))) <> '87d1fed406bbe36449f643aa1652fef5' then
     raise exception 'ROLLBACK_DRIFT: zella_reminder_reconcile has changed since zella_reminder_unknown.sql';
   end if;
-  if to_regprocedure('public.zella_reminder_channel_stale(uuid)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_channel_stale(uuid)'))) <> 'dbfb0a183c79ad7ff6f9b0cd1f7be8b8' then
+  if to_regprocedure('public.zella_reminder_channel_stale(uuid)') is not null and md5(pg_get_functiondef(to_regprocedure('public.zella_reminder_channel_stale(uuid)'))) <> '8095280e7ac228c5bd82bc62aa09a3c1' then
     raise exception 'ROLLBACK_DRIFT: zella_reminder_channel_stale has changed since zella_reminder_unknown.sql';
   end if;
   -- the overview: this file's version (to put production's back from the archive) or production's (already back). While
@@ -63,7 +63,7 @@ begin
              and definition_md5 = 'c845850aab5be0ca467bfb44a9a1eb76' and md5(definition) = definition_md5) <> 1 then
     raise exception 'ROLLBACK_DRIFT: the archived production zella_admin_messaging_overview is missing or altered; nothing changed';
   end if;
-  -- the claim, the same way: this file's edit of an archived version (production's or sql/zella_reminder_times.sql's)
+  -- the claim, the same way: this file's edit of an archived version (production's, sql/zella_reminder_times.sql's or sql/zella_contact_window.sql's)
   -- needs that archive row, unaltered; without a row it must already be one of those versions (a second run)
   declare
     a record; d text := pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure);
@@ -79,13 +79,13 @@ $n$;
   begin
     select * into a from public.zella_function_archive where migration = 'zella_reminder_unknown' and signature = 'public.zella_claim_reminders(integer,text)';
     if found then
-      if a.definition_md5 not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2') or md5(a.definition) <> a.definition_md5 then
+      if a.definition_md5 not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2', 'f43db5aebd8b19abd1189a7423478cab') or md5(a.definition) <> a.definition_md5 then
         raise exception 'ROLLBACK_DRIFT: the archived zella_claim_reminders is altered; nothing changed';
       end if;
       if md5(d) <> md5(replace(a.definition, o, n)) and md5(d) <> a.definition_md5 then
         raise exception 'ROLLBACK_DRIFT: zella_claim_reminders has changed since zella_reminder_unknown.sql';
       end if;
-    elsif md5(d) not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2') then
+    elsif md5(d) not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2', 'f43db5aebd8b19abd1189a7423478cab') then
       raise exception 'ROLLBACK_DRIFT: zella_claim_reminders is not a version this rollback can leave, and its archived version is missing; nothing changed';
     end if;
   end;
@@ -115,7 +115,7 @@ begin
             where migration = 'zella_reminder_unknown' and signature in ('public.zella_admin_messaging_overview(timestamptz,timestamptz)', 'public.zella_claim_reminders(integer,text)') loop
     execute a.definition;
   end loop;
-  if md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure)) not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2') then
+  if md5(pg_get_functiondef('public.zella_claim_reminders(integer,text)'::regprocedure)) not in ('dc0b1d2db6e560936555f28172dabab7', 'cbe05693c4237422400b37b7abe4dff2', 'f43db5aebd8b19abd1189a7423478cab') then
     raise exception 'RESTORE_FAILED: zella_claim_reminders is not the archived version after the restore; nothing changed';
   end if;
   -- what it put back is production's, exactly (or it already was)

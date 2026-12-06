@@ -402,6 +402,48 @@ do $$ begin
   end if;
   raise notice 'PASS a reminder on a channel its automation no longer uses is never sent: the claim skips it (channel_changed), the reconcile never requeues it; the claim''s own fallback still goes';
 end $$;
+-- the skip only ever meets a row a replan already replaced (senior review on #677): switching a business's reminders
+-- from texts to email resyncs its bookings, the waiting text reminder is cancelled and an email reminder is planned,
+-- so channel_changed never leaves a customer without the reminder
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000e', 'Test Unknown N');
+insert into public.customers (id, business_id, first_name, phone, email) values ('d6770000-0000-0000-0000-0000000003e1', 'd6770000-0000-0000-0000-00000000000e', 'Both', '+15555550164', 'both3@example.com');
+insert into public.automations (id, business_id, name, trigger_type, status, trigger_config) values
+  ('d6770000-0000-0000-0000-0000000005e1', 'd6770000-0000-0000-0000-00000000000e', 'Reminders', 'appointment_reminder', 'active', '{"channel": "sms", "hours_before": [24]}');
+insert into public.appointments (id, business_id, customer_id, title, status, start_time, end_time) values
+  ('d6770000-0000-0000-0000-0000000000f4', 'd6770000-0000-0000-0000-00000000000e', 'd6770000-0000-0000-0000-0000000003e1', 'N1', 'confirmed', now() + interval '3 days', now() + interval '3 days 1 hour');
+select public.zella_replace_reminders('d6770000-0000-0000-0000-0000000000f4', false, 'booked');
+update public.automations set trigger_config = '{"channel": "email", "hours_before": [24]}' where id = 'd6770000-0000-0000-0000-0000000005e1';
+do $$ begin
+  if (select string_agg(channel || ':' || status, ',' order by channel) from public.appointment_reminders
+       where appointment_id = 'd6770000-0000-0000-0000-0000000000f4' and kind = 'reminder' and status in ('pending', 'sending')) <> 'email:pending'
+     or not exists (select 1 from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000f4'
+                     and channel = 'sms' and status = 'cancelled' and error = 'settings_changed') then
+    raise exception 'FAIL switching to email did not replan the reminders: %', (select string_agg(channel || ':' || status, ',' order by channel) from public.appointment_reminders where appointment_id = 'd6770000-0000-0000-0000-0000000000f4');
+  end if;
+  raise notice 'PASS switching the reminders to email cancels the waiting text reminder and plans an email one';
+end $$;
+-- the stale check reads the customer of the reminder's own business only (TEN-3; tenant review on #677): a reminder
+-- whose customer id points at another business's customer reads nothing of that customer (as if it had no contact):
+-- here business P's text reminder points at business O's customer, who has a phone but no email; read, those flags
+-- would let the claim's fallback keep the text; unread, the reminder is stale
+insert into public.businesses (id, name) values ('d6770000-0000-0000-0000-00000000000f', 'Test Unknown O'), ('d6770000-0000-0000-0000-000000000010', 'Test Unknown P');
+insert into public.customers (id, business_id, first_name, phone, email) values ('d6770000-0000-0000-0000-0000000003f1', 'd6770000-0000-0000-0000-00000000000f', 'Other business', '+15555550165', null);
+insert into public.automations (business_id, name, trigger_type, status, trigger_config) values
+  ('d6770000-0000-0000-0000-000000000010', 'Reminders', 'appointment_reminder', 'active', '{"channel": "email", "hours_before": [24]}');
+insert into public.appointments (id, business_id, title, status, start_time, end_time) values
+  ('d6770000-0000-0000-0000-0000000000f5', 'd6770000-0000-0000-0000-000000000010', 'P1', 'confirmed', now() + interval '4 days', now() + interval '4 days 1 hour');
+-- the write guard (zz_tenant_links) refuses such a link today; it is set aside inside this test's own transaction (rolled
+-- back) to stand for a row that got past it, which is the case this defense is for
+alter table public.appointment_reminders disable trigger zz_tenant_links;
+insert into public.appointment_reminders (id, business_id, appointment_id, customer_id, kind, channel, hours_before, due_at, status) values
+  ('d6770000-0000-0000-0000-0000000004f5', 'd6770000-0000-0000-0000-000000000010', 'd6770000-0000-0000-0000-0000000000f5', 'd6770000-0000-0000-0000-0000000003f1', 'reminder', 'sms', 95, now() + interval '1 day', 'cancelled');
+do $$ begin
+  if not public.zella_reminder_channel_stale('d6770000-0000-0000-0000-0000000004f5') then
+    raise exception 'FAIL the stale check read another business''s customer (its phone kept a text reminder that should have stopped)';
+  end if;
+  raise notice 'PASS the stale check never reads another business''s customer';
+end $$;
+alter table public.appointment_reminders enable trigger zz_tenant_links;
 -- the operations overview counts unknown reminders, so they are seen (OBS-4)
 do $$ begin
   update public.appointment_reminders set status = 'unknown' where id = 'd6770000-0000-0000-0000-000000000102';
