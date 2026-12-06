@@ -71,7 +71,7 @@ begin
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['26d8f9711f20f6cef0b889c5848cac16', '3c293bb1bf7ccf7dcd378e079467d1f0', '7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197']),
       ('public.zella_review_claim_fetch(integer)',          array['dacc5e7c8b016b864e17ebbb33099704', 'ad4e1564a9ed6456ff9b929ca7a58037']),
-      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', '59b390ecb5d43481bbb28947bef846f6']),
+      ('public.zella_review_claim_posts(integer)',          array['80818e861c1ade88bfd03d448946d2bd', 'ff5aa09d82018fcd86c660480a75c64e']),
       ('public.zella_review_work_waiting()',                array['2324e46734388b42d264c2b15b7d6478', '25117bfa52396f0ef0e3e67eebc2de77']),
       ('public.zella_reviews_list(uuid,text)',              array['e2786339cb0558569995b908ed0984e8', '9ffb157a6e96d5fd06d5764af51ada1f']),
       ('public.zella_review_decide(uuid,text,text)',        array['3abc7388988bc67c6cec125d4bee4d86', '98977cad95f940dd14dac9499efbff34']),
@@ -257,6 +257,17 @@ language sql stable security definer set search_path = public as $fn$
   select coalesce(auth.uid() is not null and public.zella_mfa_satisfied()
     and public.zella_google_profile_owner_ok(auth.uid(), p_business_id)
     and exists (select 1 from public.businesses b where b.id = p_business_id and b.suspended_at is null and b.cancelled_at is null), false)
+$fn$;
+
+-- why a signed-in person may not connect, for google-profile's answer (CodeAnt on #268): the two-step sign-in is named
+-- only to the active owner of an active business, never to someone who can't connect anyway
+create or replace function public.zella_google_profile_connect_check(p_business_id uuid) returns text
+language sql stable security definer set search_path = public as $fn$
+  select case when auth.uid() is null or not public.zella_google_profile_owner_ok(auth.uid(), p_business_id) then 'not_allowed'
+              when not exists (select 1 from public.businesses b where b.id = p_business_id and b.suspended_at is null and b.cancelled_at is null)
+                then 'business_not_active'
+              when not public.zella_mfa_satisfied() then 'two_step_required'
+              else 'ok' end
 $fn$;
 
 -- server only (google-profile edge function, after zella_oauth_state_consume): store the token in Vault.
@@ -487,17 +498,19 @@ end $fn$;
 -- a disconnect either comes first (the claim is void: no go) or waits for this answer (the request may then be sent;
 -- its result is recorded as it is). Go only while the claim is current and the review's own location is the verified,
 -- connected link (D-90.3, TEN-13). A claim that can no longer go goes back to approved, its attempt given back.
-create or replace function public.zella_review_post_begin(p_review_id uuid) returns jsonb
+-- p_claim: the claim the worker holds (zella_review_claim_posts' "claim"), so a worker whose claim timed out and was
+-- taken again never goes (CodeAnt on #267)
+create or replace function public.zella_review_post_begin(p_review_id uuid, p_claim timestamptz) returns jsonb
 language plpgsql security definer set search_path = public as $fn$
 declare v_biz uuid; v_conn public.google_profile_connections; v_rev public.reviews;
 begin
-  if p_review_id is null then raise exception 'BAD_REQUEST'; end if;
+  if p_review_id is null or p_claim is null then raise exception 'BAD_REQUEST'; end if;
   select x.business_id into v_biz from public.reviews x where x.id = p_review_id;
   if v_biz is null then return jsonb_build_object('go', false, 'reason', 'not_claimed'); end if;
   select * into v_conn from public.google_profile_connections where business_id = v_biz for share;
   select * into v_rev from public.reviews r where r.id = p_review_id for update;
   if v_rev.provider is distinct from 'google' or v_rev.status is distinct from 'posting' or v_rev.post_claimed_at is null
-     or v_rev.post_claimed_at <= now() - interval '15 minutes' then
+     or v_rev.post_claimed_at is distinct from p_claim or v_rev.post_claimed_at <= now() - interval '15 minutes' then
     return jsonb_build_object('go', false, 'reason', 'not_claimed');
   end if;
   if not (coalesce(public.zella_setting('reviews_live', 'false'::jsonb) = 'true'::jsonb, false)
@@ -651,13 +664,14 @@ revoke all on function public.zella_google_profile_mask_email(text), public.zell
   public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
   public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text, uuid),
   public.zella_google_profile_expire_waiting(), public.zella_google_profile_status(uuid),
-  public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid) from public, anon, authenticated;
-grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_candidates(uuid),
+  public.zella_admin_google_profile_unlink(uuid, text), public.zella_review_post_begin(uuid, timestamptz),
+  public.zella_google_profile_connect_check(uuid) from public, anon, authenticated;
+grant execute on function public.zella_google_profile_can_connect(uuid), public.zella_google_profile_connect_check(uuid), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_link(uuid), public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text) to authenticated;
 grant execute on function public.zella_google_profile_connection_save(uuid, uuid, text, text, text, text, text), public.zella_google_profile_candidates(uuid),
   public.zella_google_profile_candidates_save(uuid, uuid, jsonb, text), public.zella_google_profile_disconnect(uuid, uuid),
   public.zella_google_profile_revoke_result(uuid, boolean), public.zella_google_profile_credentials(uuid),
-  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid) to service_role;
+  public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(), public.zella_review_post_begin(uuid, timestamptz) to service_role;
 
 -- ---------------------------------------------------------------- 5. the review functions (archived, then replaced)
 do $m$
@@ -688,7 +702,7 @@ begin
   return v;
 end $function$
 $d$),
-  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', '59b390ecb5d43481bbb28947bef846f6', $d$
+  ('public.zella_review_claim_posts(integer)', '80818e861c1ade88bfd03d448946d2bd', 'ff5aa09d82018fcd86c660480a75c64e', $d$
 CREATE OR REPLACE FUNCTION public.zella_review_claim_posts(p_limit integer DEFAULT 10)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -707,8 +721,8 @@ begin
                      join public.google_profile_connections g on g.business_id = s.business_id and g.id = s.connection_id and g.status = 'connected'
                      where x.provider = 'google' and ((x.status = 'approved' and x.post_attempts < 5) or (x.status = 'posting' and x.post_claimed_at < now() - interval '15 minutes'))
                      order by x.decided_at limit least(greatest(coalesce(p_limit, 10), 1), 25) for update of x skip locked)
-    returning r.id, r.business_id, r.external_id, r.reply)
-  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'business_id', c.business_id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply)), '[]'::jsonb) into v
+    returning r.id, r.business_id, r.external_id, r.reply, r.post_claimed_at)
+  select coalesce(jsonb_agg(jsonb_build_object('review_id', c.id, 'business_id', c.business_id, 'account_id', s.account_id, 'location_id', s.location_id, 'external_id', c.external_id, 'reply', c.reply, 'claim', c.post_claimed_at)), '[]'::jsonb) into v
     from c join public.review_sources s on s.business_id = c.business_id;
   return v;
 end $function$

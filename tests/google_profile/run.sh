@@ -60,7 +60,7 @@ md5s() { "${PS[@]}" -d "$1" -c "select string_agg(regexp_replace(s, '^public\.',
 NEW_FNS="zella_google_profile_can_connect zella_google_profile_owner_ok zella_google_profile_connection_save zella_google_profile_candidates_save
 zella_google_profile_candidates zella_google_profile_link zella_google_profile_disconnect zella_google_profile_revoke_result
 zella_google_profile_credentials zella_google_profile_refused zella_google_profile_expire_waiting zella_google_profile_status
-zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin"
+zella_admin_google_profile_unlink zella_google_profile_mask_email zella_google_profile_usable zella_review_post_begin zella_google_profile_connect_check"
 
 # ------------------------------------------------------------------ the file's own guards (copies of production)
 build $MM
@@ -139,7 +139,16 @@ check "the owner needs the two-step sign-in" "$(AAL=aal1 as $OA "select public.z
 has "anonymous callers can't ask" "$(anon "select public.zella_google_profile_can_connect('$A')::text")" "permission denied"
 q "update public.businesses set suspended_at = now() where id = '$A'" > /dev/null
 check "a suspended business can't connect" "$(as $OA "select public.zella_google_profile_can_connect('$A')::text")" "false"
+# why not, for google-profile's answer: the two-step sign-in is named only to the owner of an active business
+# (CodeAnt P2 on #268)
+check "why: a suspended business" "$(AAL=aal1 as $OA "select public.zella_google_profile_connect_check('$A')")" "business_not_active"
 q "update public.businesses set suspended_at = null where id = '$A'" > /dev/null
+check "why: the owner without the two-step sign-in they set up" "$(AAL=aal1 as $OA "select public.zella_google_profile_connect_check('$A')")" "two_step_required"
+check "why: the owner with it may go on" "$(as $OA "select public.zella_google_profile_connect_check('$A')")" "ok"
+for who in $AA $OB $PA; do
+  check "why: not the owner ($who), with or without the two-step sign-in" "$(as $who "select public.zella_google_profile_connect_check('$A')")/$(AAL=aal1 as $who "select public.zella_google_profile_connect_check('$A')")" "not_allowed/not_allowed"
+done
+has "anonymous callers can't ask why" "$(anon "select public.zella_google_profile_connect_check('$A')")" "permission denied"
 
 # ------------------------------------------------------------------ the sign-in state
 H1=$(printf 'a%.0s' $(seq 64)); H2=$(printf 'b%.0s' $(seq 64)); H3=$(printf 'c%.0s' $(seq 64))
@@ -321,13 +330,21 @@ SIA=$(q "select sign_in_id from public.google_profile_connections where business
 check "the same profile again: the waiting replies post" \
   "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga2,ga3"
 # the final check just before the worker calls Google (the dispatch boundary, ARC-4)
-check "the final check lets a claimed reply go to Google" "$(svc "select public.zella_review_post_begin('$GA2') ->> 'go'")" "true"
-check "and the other one" "$(svc "select public.zella_review_post_begin('$GA3') ->> 'go'")" "true"
-has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2')::text")" "permission denied"
-check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4')::text")" '{"go": false, "reason": "not_claimed"}'
+# the worker names the claim it holds (CodeAnt P2 on #267): a worker with an earlier claim of a reclaimed reply never goes
+claim() { q "select post_claimed_at from public.reviews where id = '$1'"; }
+pb() { svc "select public.zella_review_post_begin('$1', '${2:-$(claim $1)}')${3:-::text}"; }
+OLD=$(q "update public.reviews set post_claimed_at = now() - interval '16 minutes' where id = '$GA2' returning post_claimed_at")
+R2=$(svc "select e ->> 'claim' from jsonb_array_elements(public.zella_review_claim_posts(10)) e where e ->> 'external_id' = 'ga2'")
+check "a claim the worker lost is taken again, and comes with its claim" "$(q "select coalesce(nullif('$R2', '')::timestamptz = post_claimed_at, false) from public.reviews where id = '$GA2'")" "t"
+check "the worker with the earlier claim never passes the final check" "$(pb $GA2 "$OLD")" '{"go": false, "reason": "not_claimed"}'
+check "and the reply stays claimed by the newer worker" "$(q "select status || ':' || (post_claimed_at > '$OLD'::timestamptz) from public.reviews where id = '$GA2'")" "posting:true"
+check "the final check lets a claimed reply go to Google" "$(pb $GA2 '' " ->> 'go'")" "true"
+check "and the other one" "$(pb $GA3 '' " ->> 'go'")" "true"
+has "never for signed-in people" "$(as $OA "select public.zella_review_post_begin('$GA2', now())::text")" "permission denied"
+check "a review that is not claimed never goes" "$(svc "select public.zella_review_post_begin('$GA4', now())::text")" '{"go": false, "reason": "not_claimed"}'
 check "the final check takes the connection row before the review, as disconnect does, so the two never deadlock" \
   "$(q "select (strpos(d, 'from public.google_profile_connections') between 1 and strpos(d, 'from public.reviews r where r.id = p_review_id for update'))::text
-        from pg_get_functiondef('public.zella_review_post_begin(uuid)'::regprocedure) d")" "true"
+        from pg_get_functiondef('public.zella_review_post_begin(uuid,timestamptz)'::regprocedure) d")" "true"
 svc "select public.zella_review_post_result('$GA2', 200)" > /dev/null; svc "select public.zella_review_post_result('$GA3', 200)" > /dev/null
 # two more approved replies for the disconnect below: one past the final check, one not yet
 q "insert into public.reviews (business_id, provider, external_id, rating, body, status, reply, decided_at, google_location_id) values
@@ -335,7 +352,8 @@ q "insert into public.reviews (business_id, provider, external_id, rating, body,
 GA5=$(q "select id from public.reviews where external_id = 'ga5'"); GA6=$(q "select id from public.reviews where external_id = 'ga6'")
 ATT6=$(q "select post_attempts from public.reviews where id = '$GA6'")   # before the claim
 check "the worker claims both" "$(svc "select string_agg(e ->> 'external_id', ',' order by e ->> 'external_id') from jsonb_array_elements(public.zella_review_claim_posts(10)) e")" "ga5,ga6"
-check "one passes the final check before the owner disconnects" "$(svc "select public.zella_review_post_begin('$GA5') ->> 'go'")" "true"
+C6=$(claim $GA6)
+check "one passes the final check before the owner disconnects" "$(pb $GA5 '' " ->> 'go'")" "true"
 # a refused token for another reply of the business (CodeAnt on #270) never voids a reply already past the final check:
 # it may be at Google, so it keeps its claim and its result is recorded (ARC-4); the one not yet past it goes back.
 # Tried inside a transaction that is undone, so the disconnect below starts from the same state.
@@ -352,6 +370,12 @@ has "the owner of B can't disconnect A" "$(dis $OB $A)" "NOT_ALLOWED"
 HD=$(printf 'd%.0s' $(seq 64))
 check "a sign-in started before the disconnect" "$(svc "select public.zella_oauth_state_issue('$HD', '$OA', '$A', 'google_profile', 300)::text")" "true"
 HP=$(signin $OA $A)   # another one whose state was used up just before the disconnect, its token exchange still running
+# one being issued while the disconnect runs, not yet committed (CodeAnt P1 on #267): its insert holds a key share lock
+# on the business row (oauth_states' foreign key), which the disconnect's row lock waits for, so the disconnect sees it
+# and uses it up; one issued after the disconnect took that lock waits for it and starts after it
+HI=$(nh "inflight-$R")
+q "do \$\$ begin perform public.zella_oauth_state_issue('$HI', '$OA', '$A', 'google_profile', 300); perform pg_sleep(2); end \$\$" > /dev/null 2>&1 &
+BGI=$!; sleep 0.7
 check "disconnect hands the token back once, for revoking at Google" "$(svc "select public.zella_google_profile_disconnect('$OA', '$A') ->> 'token'")" "test-refresh-token-a2"
 # one lock order with connecting, so a disconnect and a reconnect never deadlock (connecting locks the business row, then
 # the Vault secret, then the connection; disconnect took the connection, then the Vault secret): disconnect now takes the
@@ -360,6 +384,9 @@ check "disconnect locks the business row before the connection and the Vault sec
   "$(q "select (strpos(d, 'from public.businesses where id = p_business_id for update') between 1 and strpos(d, 'from public.google_profile_connections where business_id = p_business_id for update'))::text
         from pg_get_functiondef('public.zella_google_profile_disconnect(uuid,uuid)'::regprocedure) d")" "true"
 check "can't be finished after it" "$(svc "select public.zella_oauth_state_consume('$HD', '$OA', '$A', 'google_profile')::text")" "false"
+wait $BGI
+check "a state being issued when the disconnect ran is used up by it" "$(svc "select public.zella_oauth_state_consume('$HI', '$OA', '$A', 'google_profile')::text")" "false"
+has "and never saves a token" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-late $HI)" "STALE_SIGN_IN"
 # one whose state was used up before the disconnect never saves its token afterwards: the owner's disconnect wins
 # (CodeAnt P1 on #267)
 has "a sign-in in flight at the disconnect can't connect again afterwards" "$(save $OA $A sub-a owner.a@example.com "$SCOPE" test-refresh-token-late $HP)" "STALE_SIGN_IN"
@@ -372,7 +399,7 @@ check "the connection is disconnected and the link unverified, waiting from now"
 check "reviews are kept" "$(q "select count(*) from public.reviews where business_id = '$A'")" "7"
 check "disconnect voids a claim that has not passed the final check: back to approved, its attempt given back (D-90.3)" \
   "$(q "select status || ':' || (post_attempts = $ATT6) || ':' || (post_claimed_at is null) from public.reviews where id = '$GA6'")" "approved:true:true"
-check "so the worker holding it never calls Google" "$(svc "select public.zella_review_post_begin('$GA6')::text")" '{"go": false, "reason": "not_claimed"}'
+check "so the worker holding it never calls Google" "$(pb $GA6 "$C6")" '{"go": false, "reason": "not_claimed"}'
 check "a request already sent to Google keeps its claim" "$(q "select status from public.reviews where id = '$GA5'")" "posting"
 check "and its result is recorded as it is (ARC-4, NN-11)" "$(svc "select public.zella_review_post_result('$GA5', 200)")" "posted"
 check "a second disconnect has nothing to hand back" "$(svc "select coalesce(public.zella_google_profile_disconnect('$OA', '$A') ->> 'token', 'none')")" "none"
@@ -451,7 +478,7 @@ check "anonymous callers can run none of them" \
   "$(q "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('anon', oid, 'execute')")" "0"
 check "signed-in people can run only the five page functions" \
   "$(q "select string_agg(proname, ',' order by proname) from pg_proc where pronamespace = 'public'::regnamespace and proname = any (string_to_array('$(echo $NEW_FNS | tr ' ' ',')', ',')) and has_function_privilege('authenticated', oid, 'execute')")" \
-  "zella_admin_google_profile_unlink,zella_google_profile_can_connect,zella_google_profile_candidates,zella_google_profile_link,zella_google_profile_status"
+  "zella_admin_google_profile_unlink,zella_google_profile_can_connect,zella_google_profile_candidates,zella_google_profile_connect_check,zella_google_profile_link,zella_google_profile_status"
 check "both new tables have row security on and no browser access" \
   "$(q "select string_agg(relname || ':' || relrowsecurity || ':' || has_table_privilege('authenticated', oid, 'select') || ':' || has_table_privilege('anon', oid, 'select'), ',' order by relname) from pg_class where relname in ('google_profile_connections', 'google_profile_candidates') and relnamespace = 'public'::regnamespace")" \
   "google_profile_candidates:true:false:false,google_profile_connections:true:false:false"

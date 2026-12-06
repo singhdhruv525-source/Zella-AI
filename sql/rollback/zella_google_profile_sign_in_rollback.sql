@@ -33,7 +33,7 @@ begin
   for r in select * from (values
       ('public.zella_oauth_state_issue(text,uuid,uuid,text,integer)', array['7e97f7aa8692087f41a58189db1b1801', '9383a831f71d847afa51975aeebde197'], ''::text),
       ('public.zella_review_claim_fetch(integer)',          array['ad4e1564a9ed6456ff9b929ca7a58037'], ''),
-      ('public.zella_review_claim_posts(integer)',          array['59b390ecb5d43481bbb28947bef846f6'], ''),
+      ('public.zella_review_claim_posts(integer)',          array['ff5aa09d82018fcd86c660480a75c64e'], ''),
       ('public.zella_review_work_waiting()',                array['25117bfa52396f0ef0e3e67eebc2de77'], ''),
       ('public.zella_reviews_list(uuid,text)',              array['9ffb157a6e96d5fd06d5764af51ada1f'], ''),
       ('public.zella_review_decide(uuid,text,text)',        array['98977cad95f940dd14dac9499efbff34'], ''),
@@ -86,7 +86,7 @@ begin
     public.zella_google_profile_disconnect(uuid, uuid), public.zella_google_profile_revoke_result(uuid, boolean),
     public.zella_google_profile_credentials(uuid), public.zella_google_profile_refused(uuid, text, uuid), public.zella_google_profile_expire_waiting(),
     public.zella_google_profile_status(uuid), public.zella_admin_google_profile_unlink(uuid, text), public.zella_google_profile_usable(uuid),
-    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid);
+    public.zella_google_profile_owner_ok(uuid, uuid), public.zella_google_profile_mask_email(text), public.zella_review_post_begin(uuid, timestamptz), public.zella_google_profile_connect_check(uuid);
 
   -- data: removed only when nobody ever connected
   v_used := to_regclass('public.google_profile_connections') is not null and exists (select 1 from public.google_profile_connections);
