@@ -34,9 +34,11 @@ begin
 
   set local role authenticated;
   foreach who in array array[owner_id, staff_id] loop
-    perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    perform set_config('request.jwt.claims', json_build_object('sub', who, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    if auth.uid() is distinct from who then raise exception 'TEST_FAIL: the loop did not act as %', who; end if;
     begin
       perform public.zella_set_lead_stage(target, 'lost', 'Moved away after the divorce');
+      raise exception 'TEST_FAIL: % marked the erased customer lost', who;
     exception when others then
       if sqlerrm <> 'CUSTOMER_ERASED' then raise exception 'TEST_FAIL: expected CUSTOMER_ERASED, got %', sqlerrm; end if;
     end;
