@@ -290,6 +290,8 @@ GA1=$(q "select id from public.reviews where external_id = 'ga1'")
 check "the list says which reviews came from the profile linked now" \
   "$(as $OA "select string_agg((e ->> 'id' = '$GA2')::text || ':' || (e ->> 'origin_linked'), ',' order by e ->> 'id' = '$GA2') from jsonb_array_elements(public.zella_reviews_list('$A') -> 'reviews') e where e ->> 'id' in ('$GA1', '$GA2')")" \
   "false:false,true:true"
+check "a review of unknown origin is never said to be from another profile" \
+  "$(as $OA "select e ->> 'origin_other_profile' from jsonb_array_elements(public.zella_reviews_list('$A') -> 'reviews') e where e ->> 'id' = '$GA1'")" "false"
 
 # ------------------------------------------------------------------ a refused token
 ATT=$(q "select post_attempts from public.reviews where id = '$GA2'")
@@ -397,6 +399,9 @@ check "Not posted: Google was disconnected, for the reply of unknown origin (D-9
 save $OA $A sub-a2 owner.a@example.com "$SCOPE" test-refresh-token-a3 > /dev/null
 cands $OA $A "$ITEMS" sub-a2 > /dev/null
 has "the owner links a different profile" "$(link $OA "$(cid $A 503)")" '"not_posted": 2'
+# the page tells a reply for another profile (it won't post) from one waiting for Google (CodeAnt P2 on #271)
+check "the list says which reviews came from another profile than the one linked and connected now" \
+  "$(as $OA "select string_agg((e ->> 'origin_other_profile') || ':' || (e ->> 'origin_linked'), ',') from jsonb_array_elements(public.zella_reviews_list('$A') -> 'reviews') e where e ->> 'id' = '$GA4'")" "true:false"
 check "the waiting reply is never posted to it" \
   "$(q "select status || ':' || post_error || ':' || reply from public.reviews where id = '$GA4'")" "failed:other_profile:Sorry to hear that"
 check "nor the one disconnect sent back to wait" "$(q "select status || ':' || post_error from public.reviews where id = '$GA6'")" "failed:other_profile"
