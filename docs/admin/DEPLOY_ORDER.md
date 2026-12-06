@@ -608,7 +608,14 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   (133 applied, 124 before the baseline, 380 files). Merging main 812766f6 added `zella_plan_step_guard` (#227, step
   9a of Plans and offers, right after `zella_pricing_versions`) and `zella_legal_hold_deletions` (#232; it needs only
   production's retention and legal hold functions), before `zella_money_dates`: 125 pending (133 applied, 124 before
-  the baseline, 382 files).
+  the baseline, 382 files). Merging main 59e971bb (6 Dec 2026) added 13: `zella_shared_number_stop` right before `zella_texting_inbound`
+  (that file calls it); `zella_caller_lead_match_guard` and `zella_callback_call_tenant_fk` right after
+  `zella_tool_policy_shared` (both accept its version); `zella_check_renewals_stripe` after `zella_business_clock`'s
+  group; `zella_business_number_moves` after `zella_email_number_moves` and `zella_invite_email_gate` after
+  `zella_invitation_resend_authorization` (each file says apply those first); and `zella_admin_member_role`,
+  `zella_tenant_mismatch_log`, `zella_record_suggestion_tenant`, `zella_voice_model_list`, `zella_call_attempts_cap`,
+  `zella_envelope_reminders` and `zella_dispatch_destination` before `zella_money_dates` (each depends only on
+  production or on files before it): 138 pending.
 - `tests/release_rehearsal/run.sh` first checks that the order lists every pending file exactly once, and no applied,
   unknown or before-baseline file, each with its rollback. Then, on its own isolated databases (QA-1; dropped on exit),
   it builds production (baseline plus `sql/MANIFEST`, fingerprint checked), applies each file in order in its own
@@ -620,10 +627,11 @@ can't be parsed reliably; the text file is the one the rehearsal reads.
   `keeps: <tables>; <reason>` (what its rollback keeps on purpose, DB-4; only what the rollback leaves of those objects
   is left out of the exact comparison, never a change to them, and they are printed). Eleven rollbacks keep a table or
   a column with its rows; each says so in its header.
-- What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants) and,
-  for each file's second run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
+- What it compares (CodeAnt review of #284): the schema item by item (functions with their md5, owner and grants;
+  tables, views, sequences and schemas with their owner) and, for each file's second run and each rollback's second
+  run, every table's number of rows (DB-2: a second run adds or removes no row). The copy holds
   no customer rows, so whether a rollback keeps customer data (DB-4) is tested by each file's own suite, not here. A
-  security suite that exits without running any test is a failure of its own, and so is a test whose database copy
+  security suite that exits without running any test (with an error, or with exit 0 and no PASS line) is a failure of its own, and so is a test whose database copy
   failed (it ran nowhere, so it is never read as failing on production). The suite copies only under the run's own
   prefix (`ZSEC_FROM` without `ZSEC_PREFIX` is refused).
 - The texting files follow the order above: registration, sender, range guard, inbound (the sender after contact

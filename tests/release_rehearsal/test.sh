@@ -142,6 +142,28 @@ if [ "$CODE" != 0 ] && grep -q "REFUSED: ZSEC_FROM needs its own ZSEC_PREFIX" <<
   ok "security suite: copying without its own prefix is refused before any database is dropped or copied"
 else bad "security suite: ZSEC_FROM ran with the shared prefix (exit $CODE)"; echo "$OUT2" | head -5; fi
 
+# 14. a rollback that gives a table another owner is not exact (CodeAnt on #284: relation ownership)
+rehearse table_owner
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_tbl2: rollback not exact" && has "owner=authenticated"; then
+  ok "owners: a rollback that changes a table's owner is reported"
+else bad "owners: a changed table owner passed (exit $CODE)"; show table_owner; fi
+cleaned "table owner"
+
+# 15. a second run of a rollback must change nothing, the rows too (CodeAnt on #284)
+rehearse rollback_rows
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_log: second run of the rollback changed the rows" && has "public.zrrfx_log|2" && has "public.zrrfx_log|3"; then
+  ok "rows: a rollback whose second run adds a row fails, with the counts"
+else bad "rows: a rollback whose second run adds rows passed (exit $CODE)"; show rollback_rows; fi
+cleaned "rollback rows"
+
+# 16. a security suite that exits 0 without running any test is no result, never a pass (CodeAnt on #284)
+ZRR_SQL="$fx/migrations" ZRR_ORDER="$fx/order.txt" ZRR_BEFORE_BASELINE="$fx/before-baseline.txt" ZRR_BASE=empty ZRR_SECURITY=1 \
+  ZRR_SECURITY_SUITE="$HERE/fixtures/security_empty/suite.sh" "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL security suite on the base: no result (exit 0): the suite ran no test"; then
+  ok "security: a suite that exits 0 without running any test fails the rehearsal"
+else bad "security: a suite that ran no test passed (exit $CODE)"; show security_empty; fi
+cleaned "security empty"
+
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean
 if [ "$CODE" = 1 ] && has "REFUSED" && ! grep -q "^created database " "$OUT"; then ok "guard: a network host is refused, nothing created"
