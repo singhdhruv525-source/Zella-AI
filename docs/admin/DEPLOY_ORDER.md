@@ -189,7 +189,10 @@ file changes nothing for callers on its own. Each step needs the owner's approva
                                                                     (select c.version from public.pricing_catalog_versions c where c.is_current))
                                    and l.plan_code = 'plan_' || p.tier and l.limit_key = 'concurrent_calls' and not l.unlimited),
                                coalesce(b.voice_max_concurrent_calls, plat.v)) end as new_limit
-       from public.businesses b cross join plat cross join lateral public.zella_billing_plan_at(b.id, now()) p
+       from public.businesses b cross join plat
+       cross join lateral (select public.zella_billing_period_bounds(b.id, now()) as bnd) w
+       cross join lateral (select (case when w.bnd is not null then public.zella_billing_plan_at(b.id, (w.bnd ->> 'from')::timestamptz)
+                                        else public.zella_billing_plan_current(b.id) end).*) p
       where p.tier in ('core', 'nova', 'apex', 'custom'))
    select tier, old_limit, new_limit, count(*) from x where old_limit is distinct from new_limit
     group by tier, old_limit, new_limit order by tier, old_limit, new_limit;

@@ -11,8 +11,11 @@
 --       (20 in v11).
 --     any other tier (production's base and pro today), no plan, or a price list that isn't installed: today's rule,
 --       unchanged: businesses.voice_max_concurrent_calls, else the platform setting, else 10.
---     The plan is the one in force now (zella_billing_plan_at). Extra call lines (the add-on) are not counted: they are
---     not sold until this limit acts (owner decision, 4 Dec 2026).
+--     The plan is the one in force, read as zella_plan_limits reads it: the version the current billing period started
+--     with (zella_billing_period_bounds, zella_billing_plan_at), so a change saved during a paid period applies from
+--     the next one; before any period, the latest saved version (zella_billing_plan_current). The setter's Custom check
+--     reads the same plan. Extra call lines (the add-on) are not counted: they are not sold until this limit acts
+--     (owner decision, 4 Dec 2026).
 --   zella_assistant_for_call  reads that function instead of its own expression (exact text replacement, md5 guarded,
 --     archived in zella_function_archive). Everything else, the per business lock and the closed message included,
 --     is unchanged. It applies whatever the usage switch, as before.
@@ -58,13 +61,14 @@ declare d text; n text;
   new_text constant text := $n$  v_cap := public.zella_concurrent_call_limit(v_biz);   /* zella_calls_at_same_time: from the plan (D-105) */$n$;
 begin
   if to_regclass('public.zella_function_archive') is null or to_regprocedure('public.zella_billing_plan_at(uuid,timestamptz)') is null
+     or to_regprocedure('public.zella_billing_period_bounds(uuid,timestamptz)') is null or to_regprocedure('public.zella_billing_plan_current(uuid)') is null
      or to_regprocedure('public.zella_mfa_satisfied()') is null or to_regprocedure('public.zella_admin_role()') is null then
     raise exception 'VERSION_MISMATCH: something this file needs is missing';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_concurrent_call_limit(uuid)'))) <> '51018a3fbfd66026dd8d16ba0bd304d0' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_concurrent_call_limit(uuid)'))) <> '570a103e34e8e3a30c4a11aa3b2de12d' then
     raise exception 'VERSION_MISMATCH: a different zella_concurrent_call_limit already exists';
   end if;
-  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)'))) <> '1a58ba096e82bc43017692338fdd3a5a' then
+  if md5(pg_get_functiondef(to_regprocedure('public.zella_admin_set_concurrent_calls(uuid,integer,text)'))) <> '6aa174e6af1e3ccf58acd7688fb0b7cb' then
     raise exception 'VERSION_MISMATCH: a different zella_admin_set_concurrent_calls already exists';
   end if;
   d := pg_get_functiondef(sig::regprocedure);
@@ -81,10 +85,14 @@ end $$;
 
 create or replace function public.zella_concurrent_call_limit(p_business_id uuid) returns integer
 language plpgsql stable security definer set search_path = public as $$
-declare p public.business_plans; v_cv text; v_lim bigint; v_own integer; v_platform integer;
+declare p public.business_plans; bnd jsonb; v_cv text; v_lim bigint; v_own integer; v_platform integer;
 begin
   select b.voice_max_concurrent_calls into v_own from public.businesses b where b.id = p_business_id;
-  p := public.zella_billing_plan_at(p_business_id, now());
+  -- the plan in force: the version the current billing period started with (a change saved during a paid period applies
+  -- from the next one), before any period the latest saved version, as zella_plan_limits reads it (CodeAnt on #287)
+  bnd := public.zella_billing_period_bounds(p_business_id, now());
+  p := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz)
+            else public.zella_billing_plan_current(p_business_id) end;
   if p.tier in ('core', 'nova', 'apex', 'custom') and to_regclass('public.pricing_plan_limits') is not null then
     if p.tier = 'custom' and v_own is not null then return v_own; end if;   -- set by a Zella Voice owner
     -- the plan's own price list version when it records one (a later file adds the column), else the current one
@@ -158,7 +166,7 @@ comment on table public.concurrent_call_limit_reasons is
 
 create or replace function public.zella_admin_set_concurrent_calls(p_business_id uuid, p_limit integer, p_reason text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_uid uuid := auth.uid(); v_owner boolean; v_old integer; p public.business_plans; v_reason text := btrim(coalesce(p_reason, '')); v_audit uuid;
+declare v_uid uuid := auth.uid(); v_owner boolean; v_old integer; p public.business_plans; bnd jsonb; v_reason text := btrim(coalesce(p_reason, '')); v_audit uuid;
 begin
   if v_uid is null then raise exception 'NOT_ALLOWED'; end if;
   -- either of the two Zella Voice owners (D-80) once sql/zella_platform_approvers.sql is applied, else role zella_owner
@@ -173,7 +181,11 @@ begin
   if length(v_reason) < 3 or length(v_reason) > 500 then raise exception 'REASON_REQUIRED'; end if;
   select b.voice_max_concurrent_calls into v_old from public.businesses b where b.id = p_business_id for update;
   if not found then raise exception 'NOT_FOUND'; end if;
-  p := public.zella_billing_plan_at(p_business_id, now());
+  -- the plan in force: the version the current billing period started with (a change saved during a paid period applies
+  -- from the next one), before any period the latest saved version, as zella_plan_limits reads it (CodeAnt on #287)
+  bnd := public.zella_billing_period_bounds(p_business_id, now());
+  p := case when bnd is not null then public.zella_billing_plan_at(p_business_id, (bnd ->> 'from')::timestamptz)
+            else public.zella_billing_plan_current(p_business_id) end;
   if p.tier is distinct from 'custom' then raise exception 'NOT_CUSTOM'; end if;   -- standard plans take the price list's value
   update public.businesses set voice_max_concurrent_calls = p_limit, updated_at = now() where id = p_business_id;
   -- every member of the business reads its audit rows (viewers too): the row says what changed and that a reason was

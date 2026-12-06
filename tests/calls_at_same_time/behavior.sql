@@ -58,6 +58,33 @@ end $$;
 update public.businesses set voice_max_concurrent_calls = null where id in ('cc000000-0000-0000-0000-0000000000c1', 'cc000000-0000-0000-0000-0000000000b0');
 select 'PASS Core 2, Nova 5, Apex 10, Custom 20 unless set; other tiers and no plan keep today''s rule';
 
+-- 1b. the plan in force is the one the current billing period started with, as zella_plan_limits reads it: a change
+--     saved during a paid period applies from the next one (CodeAnt P2 on #287). Apex, then Core saved an hour ago in
+--     a period that began 5 days ago: still Apex's 10. Custom, then Core saved mid-period: still Custom for the setter
+--     (checked in section 3). Before any period, the latest saved version, as zella_plan_limits.
+insert into public.plans (id, name, slug, is_active) values ('cc000000-0000-0000-0000-0000000000e1', 'Shared', 'cc-shared', true);
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('cc000000-0000-0000-0000-0000000000d2', 'Downgrade shop', 'UTC', true, 'active'),
+  ('cc000000-0000-0000-0000-0000000000d3', 'Custom then core shop', 'UTC', true, 'active'),
+  ('cc000000-0000-0000-0000-0000000000d4', 'No period yet shop', 'UTC', true, 'active');
+insert into public.business_plans (business_id, version, tier, billing_interval, price_cents, minutes, texts, emails, team_seats,
+                                   phone_numbers, locations, languages, idempotency_key, values_hash, effective_from)
+select b, v, t, 'monthly', 10000, 200, 400, 1000, 2, 1, 1, array['en'], 'plan-key-' || b || '-' || v, md5(b::text || v), e
+  from (values ('cc000000-0000-0000-0000-0000000000d2'::uuid, 1, 'apex', now() - interval '10 days'),
+               ('cc000000-0000-0000-0000-0000000000d2', 2, 'core', now() - interval '1 hour'),
+               ('cc000000-0000-0000-0000-0000000000d3', 1, 'custom', now() - interval '10 days'),
+               ('cc000000-0000-0000-0000-0000000000d3', 2, 'core', now() - interval '1 hour'),
+               ('cc000000-0000-0000-0000-0000000000d4', 1, 'apex', now() - interval '10 days'),
+               ('cc000000-0000-0000-0000-0000000000d4', 2, 'core', now() - interval '1 hour')) x(b, v, t, e);
+insert into public.subscriptions (business_id, plan_id, status, billing_interval, current_period_start, current_period_end)
+select b, 'cc000000-0000-0000-0000-0000000000e1', 'active', 'monthly', now() - interval '5 days', now() + interval '25 days'
+  from (values ('cc000000-0000-0000-0000-0000000000d2'::uuid), ('cc000000-0000-0000-0000-0000000000d3')) x(b);
+do $$ begin
+  assert public.zella_concurrent_call_limit('cc000000-0000-0000-0000-0000000000d2') = 10, 'a downgrade saved mid-period: the period''s Apex 10 until the next period';
+  assert public.zella_concurrent_call_limit('cc000000-0000-0000-0000-0000000000d4') = 2, 'no period yet: the latest saved version (Core 2), as zella_plan_limits';
+end $$;
+select 'PASS the plan in force is the one the current period started with; before any period, the latest saved version';
+
 -- 2. the receptionist answers at most the plan's calls at once (a Core business: the third waiting call is refused)
 create or replace function public.zella_call_entitlement_check(p_business_id uuid) returns jsonb language sql stable as $f$ select '{"status":"active"}'::jsonb $f$;
 create or replace function public.zella_business_for_number(p_called_number text, p_vapi_phone_number_id text default null, p_fallback uuid default null)
@@ -91,6 +118,8 @@ end $$;
 select set_config('request.jwt.claims', '{"sub":"cc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 do $$ begin
   assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000c1', 7, 'contract')$q$, 'NOT_CUSTOM'), 'a Core business takes its plan''s value';
+  assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000d4', 7, 'contract')$q$, 'NOT_CUSTOM'), 'Core saved before any period: not Custom';
+  assert (public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000d3', 9, 'Contract until renewal') ->> 'limit')::int = 9, 'Custom for this period, though Core is saved for the next: an owner sets it';
   assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 7, ' ')$q$, 'REASON_REQUIRED'), 'a reason is required';
   assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 0, 'contract')$q$, 'BAD_INPUT'), 'at least 1';
   assert pg_temp.refused($q$select public.zella_admin_set_concurrent_calls('cc000000-0000-0000-0000-0000000000cc', 101, 'contract')$q$, 'BAD_INPUT'), 'at most 100';
