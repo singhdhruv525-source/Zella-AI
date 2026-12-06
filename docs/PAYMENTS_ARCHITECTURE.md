@@ -1307,7 +1307,7 @@ stateDiagram-v2
   past_due --> active: paid
   past_due --> paused_nonpayment: retired, nothing moves here since sql/zella_billing_stop_words.sql, older rows keep it
   paused_nonpayment --> active: balance paid
-  paused_nonpayment --> cancelled: 30 days unpaid
+  paused_nonpayment --> cancelled: retired, 30 days unpaid only alerts a person, nothing is cancelled (A8, G-20)
   active --> cancel_scheduled: owner cancels (cancel_at_period_end = true)
   cancel_scheduled --> active: "continue my plan" (cancel_at_period_end = false)
   cancel_scheduled --> cancelled: period ends (customer.subscription.deleted)
