@@ -337,11 +337,11 @@ flowchart TD
   n -- no --> x
   n -- yes --> ok
   p --> au["Audit record"] --> ok
-  mq -- "no: unmapped or ambiguous" --> q["Quarantined and alerted (TEN-12); nothing else happens.<br/>For calls: built, not applied<br/>(sql/zella_call_routing_conflict.sql, F-08)"]
+  mq -. "no: unmapped or ambiguous" .-> q["Required: quarantined and alerted (TEN-12).<br/>Today there is no quarantine: unmapped email is dropped<br/>and unknown numbers are refused (F-11); the call<br/>conflict fix is built, not applied (F-08)"]
   k -. "public API caller: not planned (23.1a)" .-> api["Hashed per business key<br/>and its scopes (36)"]
 ```
 
-Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and call quarantine are built but not applied or still open (findings F-06, F-07 and F-08 in the tenant isolation audit). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
+Dashed parts are not live today: the public API is not planned; the worker envelope, provider-identifier binding for events and texts, and quarantine are built but not applied or still open (findings F-06, F-07, F-08 and F-11 in `docs/TENANT_ISOLATION_AUDIT.md`). The rule stays: a business ID sent by a browser, a request body or an AI tool argument must never pick the business (`TEN-4`).
 
 Every access is checked **in the database**, against the business that owns the data:
 1. the authenticated identity;
@@ -544,14 +544,16 @@ flowchart TD
   cap -- "shared (capacity above 1)" --> g2["Units in use stay within capacity<br/>(zella_resource_free; restaurant tables:<br/>zella_tables_free)"]
   g1 -- overlap --> taken(["SLOT_TAKEN, with alternatives"])
   g2 -- "over capacity" --> taken
-  g1 -- free --> ins["Insert the appointment"]
+  g1 -- free --> ins["Insert the appointment<br/>(inside the same transaction)"]
   g2 -- free --> ins
-  ins --> done(["Booked"])
-  ins -. "built, not applied" .-> res["resource_reservations with exclusion<br/>constraints per business and staff member<br/>or exclusive resource"]
-  res -. overlap .-> taken
+  ins -. "built, not applied" .-> res["Reservation rows with exclusion constraints<br/>per business and staff member or exclusive<br/>resource, written by zella_reservation_sync"]
+  res -. "overlap: the whole booking rolls back" .-> taken
+  res -. "no overlap" .-> commit
+  ins -- "today, without reservations" --> commit["Commit"]
+  commit --> done(["Booked"])
 ```
 
-Every check is scoped to `business_id`, so different businesses never conflict. Gap: the linked IDs in the uuid[] columns these checks read are not yet checked to be the business's own (F-10). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied.
+Every check is scoped to `business_id`, so different businesses never conflict. Gap: the linked IDs in the uuid[] columns these checks read are not yet checked to be the business's own (F-10). The exclusion constraints (`sql/zella_location_reservations.sql`) add a database guarantee underneath the live triggers once applied: the reservation rows are written in the same transaction as the appointment, before it commits, so an overlap returns `SLOT_TAKEN` and nothing is booked (REQ-APT-ISO-03).
 
 **Rule A: different businesses never conflict.** Business A, B and C may each book 10:00 AM. There is no global
 appointment uniqueness anywhere in Zella Voice.
@@ -613,7 +615,7 @@ sequenceDiagram
   end
 ```
 
-Built only for appointment reminders (`sql/zella_envelope_reminders.sql`), not applied; a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The 12 scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709).
+Built only for appointment reminders (`sql/zella_envelope_reminders.sql`), not applied; a TENANT_MISMATCH is not yet written to the shared refusal log (F-13). Every other queue still uses its old claim and completes by item ID alone (F-06 open). The scenario diagrams of the tenant isolation audit are in `docs/TENANT_ISOLATION_AUDIT.md`.
 
 n8n never runs an automation without a verified tenant context. Every execution carries a **work envelope**:
 
@@ -756,7 +758,7 @@ flowchart LR
   gate -- no --> no(["Not accepted: fix and run again"])
 ```
 
-Isolation is not accepted today: the suite has 3 test files, and the audit's proof file (in #709) records 19 known failures. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md` (coming in #709), not repeated here.
+Isolation is not accepted today: the suite has 4 test files, and the audit's proof file (`tests/tenant_isolation/proof_test.sql`) still records known failures for the open findings. The scenario diagrams for each automation are in `docs/TENANT_ISOLATION_AUDIT.md`, not repeated here.
 
 Three isolated test businesses (A, B, C), each with an owner, admin, manager, staff and viewer:
 
@@ -1751,15 +1753,18 @@ timeline (customer messages) or in notifications (internal messages), with an ad
 ```mermaid
 flowchart TD
   in(["Customer text or email arrives"]) --> v["Verify the provider and map the receiving<br/>number or address"]
-  v --> mq{"Mapped to exactly one business?"}
-  mq -- "no: unmapped or ambiguous" --> q["Quarantined and alerted; nothing else happens"]
+  v --> shared{"A text to the shared<br/>Zella Voice number?"}
+  shared -- "yes, STOP" --> all["Opted out of texts from every business that texted<br/>them from it in the last 90 days, with an alert<br/>(D-178, REQ-COM-ISO-07; built, not applied)"]
+  shared -- "yes, anything else" --> q
+  shared -- no --> mq{"Mapped to exactly one business?<br/>(texts: built, not applied, F-07)"}
+  mq -. "no: unmapped or ambiguous" .-> q["Quarantined with a platform alert: for texts built,<br/>not applied (zella_texting_inbound.sql);<br/>today unmapped email is dropped (F-11)"]
   mq -- yes --> ch{"Channel"}
   ch -- text --> kw{"STOP, START or HELP?"}
   kw -- STOP --> o["Opted out of this business's texts at once"]
   kw -- START --> st["Opted back in"]
   kw -- HELP --> h["Help text sent<br/>(dry run while texting is off)"]
   kw -- "anything else" --> inbox["CRM inbox; related sequences pause"]
-  ch -- email --> from{"From is exactly one<br/>readable mailbox?"}
+  ch -- email --> from{"From is exactly one readable<br/>mailbox? (built, not applied)"}
   from -- no --> ign["Ignored"]
   from -- yes --> inbox
   inbox --> staff["Staff reply: a service message, sent at once<br/>(dry run while that channel is off)"]
@@ -2772,20 +2777,20 @@ stateDiagram-v2
   state "Cancelling (to the end of the paid period)" as cancelling
   [*] --> on: plan paid
   on --> stopped: plan payment fails
-  stopped --> on: the current period's invoice is paid
+  stopped --> on: automatic payment turned back on and the card charged for the current plan (D-153)
+  stopped --> on: Pay to resume checkout paid (D-217)
   on --> cancelling: owner cancels
   cancelling --> Cancelled: end of the paid period
   note right of stopped
     The AI receptionist, automations, texts, emails
-    and add-ons stop. What callers hear is still open
-    (D-76): forwarded to the business's own number,
-    or unanswered.
-    Stripe retries on days 2, 3 and 4, with an email
-    and an in-app notice each time.
+    and add-ons stop. Calls go to the fallback number
+    (D-76). Paying to resume cancels the earlier failed
+    charge (D-219). An uncollectible bill comes back
+    through the same checkout (D-220).
   end note
 ```
 
-As this section describes today (REQ-BIL-33). Payments are not live yet, and the payments architecture v2 (#689) is still for the owner's approval.
+As decided by the owner on 5 and 6 Dec 2026 (D-76, D-153, D-217, D-219, D-220; `docs/DECISIONS.md`). REQ-BIL-33 below still describes the earlier rule until the decision log (#723) and the payments architecture v2 (#689) update it. Payments are not live yet.
 
 | ID | Requirement |
 |---|---|
@@ -3430,7 +3435,7 @@ flowchart LR
   pcall --> outc["One shared module maps the result<br/>to a Zella Voice outcome"] --> db
   hook["Provider webhook"] --> sig["Signature over raw bytes,<br/>timestamp and replay check"] --> mp{"Mapped to exactly<br/>one business?"}
   mp -- yes --> db
-  mp -- "no: unmapped or ambiguous" --> qr["Quarantined and alerted (TEN-12)"]
+  mp -. "no: unmapped or ambiguous" .-> qr["Required: quarantined and alerted (TEN-12);<br/>no quarantine exists yet (F-11)"]
   hc["Health check per provider"] -.- ad
 ```
 
