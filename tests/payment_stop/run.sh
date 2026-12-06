@@ -152,6 +152,21 @@ srv "select public.zella_live_switch_off('${U}1', 'payment_stop_live', null, 'OF
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(mds)" = "$M1" ] && [ "$(setting)" = false ] && [ "$(q "select count(*) from public.payment_stop_events")" = 2 ] \
   && ok "applies again after the rollback, the records kept" || bad "reapply"
 q "delete from public.payment_stop_events" > /dev/null
+# CodeAnt on #671 (P2, 6 Dec, f25e8503): a record written while the rollback runs (not yet committed when it looks) is
+# never dropped with the table: the rollback locks the table before deciding it is empty, waits, and then keeps it
+( "${P[@]}" -c "begin" -c "insert into public.payment_stop_events (business_id, reason, stop_since, mode) values ('$A', 'past_due', now(), 'dry_run')" \
+    -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
+HOLD=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and query like '%pg_sleep(3)%' and pid <> pg_backend_pid()")" = 1 ] && break
+  sleep 0.2
+done
+"${P[@]}" -f "$RB" > /dev/null 2>&1
+wait $HOLD
+[ "$(fns)" = 0 ] && [ "$(q "select count(*) from public.payment_stop_events" 2>&1)" = 1 ] \
+  && ok "a record written while the rollback runs is kept: the rollback locks the table before deciding it is empty" || bad "record dropped with the table: $(q "select to_regclass('public.payment_stop_events')")"
+"${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(fns)" = 2 ] || bad "reapply after the race"
+q "delete from public.payment_stop_events" > /dev/null
 # CodeAnt on #671 (P2, 6 Dec): an empty table that is no longer this file's definition is kept, never dropped
 q "alter table public.payment_stop_events add column zpl2_extra text" > /dev/null
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fns)" = 0 ] && [ "$(q "select to_regclass('public.payment_stop_events') is not null")" = t ] \

@@ -1,7 +1,7 @@
 -- Zella Voice: undo sql/zella_payment_stop.sql exactly (#169 rebuild R12a): drops zella_payment_stop and
 -- zella_payment_stop_note, and removes the live switch payment_stop_live (its catalog row and its setting, both made by
 -- that file: on a first install it refuses a catalog row or a setting that was already there, SWITCH_PRESET). The
--- record payment_stop_events is dropped only when it is empty and still exactly the table that file makes; a record
+-- record payment_stop_events is locked, then dropped only when it is empty and still exactly the table that file makes; a record
 -- with rows, or a table changed since, is kept, with a notice (DB-4: nothing recorded is deleted, nothing it didn't
 -- make). Refuses while the switch is on (ROLLBACK_SWITCH_ON: an owner turns it off first), while a request to turn it
 -- on waits (ROLLBACK_REQUEST_WAITING) and when a function isn't this file's version (ROLLBACK_DRIFT), and while another
@@ -58,6 +58,9 @@ begin
   end if;
   delete from public.platform_settings where key = 'payment_stop_live';
   if t is not null then
+    -- the table's own lock first, held to the commit: a record being written finishes before the check below and is
+    -- seen by it, and none can be written after it, so a record is never dropped with the table (CodeAnt on #671)
+    lock table public.payment_stop_events in access exclusive mode;
     -- dropped only while empty and still exactly the table sql/zella_payment_stop.sql makes (the same one md5 over its
     -- columns, constraints, indexes and triggers); otherwise kept, with a notice: never dropped when it is not this
     -- file's (CodeAnt on #671)
