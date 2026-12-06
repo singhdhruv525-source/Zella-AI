@@ -57,11 +57,11 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.zella_payment_stop_guard()') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '5bad8dafefec0ce0a47db58a49d62f37' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_payment_stop_guard()'))) <> '33e468cdca4f107ce88ec5d4a61a73f7' then
     raise exception 'VERSION_MISMATCH: public.zella_payment_stop_guard() exists and is not this file''s version';
   end if;
   if to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)') is not null
-     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '146dab13d15c1817fb0d263c7e7e7366' then
+     and md5(pg_get_functiondef(to_regprocedure('public.zella_owner_set_fallback_number(uuid,text)'))) <> '43c46bce82c5fe24ff3e3ede5572114b' then
     raise exception 'VERSION_MISMATCH: public.zella_owner_set_fallback_number(uuid,text) exists and is not this file''s version';
   end if;
   -- the invitation email gate (sql/zella_invite_email_gate.sql) is changed below: its version, or this file's
@@ -296,6 +296,7 @@ begin
   if tg_table_name = 'business_invitations' and tg_op <> 'DELETE' then
     get diagnostics v_ctx = pg_context;
     if v_ctx ~ 'function (public\.)?(zella_staff_invite_resend|zella_staff_invite_finalize)\(' then
+      perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
       v := public.zella_payment_stop_note(new.business_id, 'writes');
       if (v ->> 'enforced')::boolean then
         raise exception 'PAYMENT_REQUIRED' using detail = 'The plan payment failed; nothing can be added or changed until it is paid.';
@@ -317,8 +318,16 @@ begin
   -- TEN-3, NN-1, SEC-14). Before an insert, row security's check runs after this trigger.
   if not public.zella_is_member(v_business) then return coalesce(new, old); end if;
   if tg_op = 'UPDATE' then
-    -- an opt-out stays allowed (NN-8)
-    if tg_table_name = 'customers' and v_new - v_optout = v_old - v_optout then return new; end if;
+    -- an opt-out stays allowed (NN-8), and only an opt-out: no opt-out field is cleared and no suppression lifted or
+    -- reworded here, since an opt-in needs the consent flow (COM-1, PRV-6; CodeAnt on #676)
+    if tg_table_name = 'customers' and v_new - v_optout = v_old - v_optout
+       and not exists (select 1 from unnest(array['do_not_call', 'do_not_sms', 'do_not_email', 'do_not_contact']) c
+                        where coalesce((v_old ->> c)::boolean, false) and not coalesce((v_new ->> c)::boolean, false))
+       and (v_old ->> 'email_suppressed_at' is null
+            or (v_new ->> 'email_suppressed_at' is not distinct from v_old ->> 'email_suppressed_at'
+                and v_new ->> 'email_suppressed_reason' is not distinct from v_old ->> 'email_suppressed_reason')) then
+      return new;
+    end if;
     if tg_table_name = 'business_members' then
       -- taking someone off the team (security), and a person's own availability (their own profile)
       if v_new - 'status' = v_old - 'status' and v_old ->> 'status' = 'active' and v_new ->> 'status' <> 'active' then return new; end if;
@@ -335,6 +344,10 @@ begin
   if v_ctx ~ 'function (public\.)?(zella_consent_record|zella_consent_revoke|zella_record_consent|zella_unsubscribe_email|zella_log_data_rights_request|zella_fulfil_data_rights_request|zella_reject_data_rights_request|zella_erase_customer|zella_offboard_member|zella_cancel_invitation|zella_calendar_disconnect|zella_store_disconnect|zella_business_email_disconnect|zella_accept_my_invitations|zella_accept_staff_invitations|zella_accept_staff_invitations_v2|zella_owner_set_fallback_number)\(' then
     return coalesce(new, old);
   end if;
+  -- the stop switch's own lock, taken shared and held to the commit (as the invitation email gate does): a switch
+  -- change (zella_live_switch_lock, exclusive) waits for this write, and a write after it sees the new state (CodeAnt
+  -- on #676)
+  perform pg_advisory_xact_lock_shared(hashtextextended('zella_live_switch:payment_stop_live:', 0));
   -- counted for a dry run; a refused write rolls back with its count, so while enforced writes are refused, not counted
   -- (calls and automations, never refused by an error, are; CodeAnt on #676)
   v := public.zella_payment_stop_note(v_business, 'writes');
@@ -358,14 +371,14 @@ end $$;
 revoke all on function public.zella_payment_stop_guard() from public, anon, authenticated, service_role;
 
 -- the fallback number on its own (owner, 5 Dec 2026): during a payment stop it is what keeps calls reaching a person
--- (D-76), so the business's owners and admins can change it, and only it, at any time. A phone number only, never one
+-- (D-76), so the business's owner can change it, and only it, at any time (D-213: the owner only, not an admin). A phone number only, never one
 -- that rings back into Zella Voice (the call would loop, as the call gate checks). Audited without the number (DB-13).
 create or replace function public.zella_owner_set_fallback_number(p_business_id uuid, p_number text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_cfg uuid; v_new text;
 begin
   if auth.uid() is null or not exists (select 1 from public.business_members m where m.business_id = p_business_id
-       and m.user_id = auth.uid() and m.status = 'active' and m.role in ('owner', 'admin')) then
+       and m.user_id = auth.uid() and m.status = 'active' and m.role = 'owner') then
     raise exception 'NOT_ALLOWED';
   end if;
   v_new := public.zella_normalize_e164(nullif(btrim(coalesce(p_number, '')), ''));

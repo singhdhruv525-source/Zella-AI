@@ -107,7 +107,15 @@ switch false
 q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_calls'" > /dev/null
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT*archived* ]] && [ "$(fp)" = "$M1" ] && ok "rollback refuses when the archived functions are missing, changing nothing" || bad "rb archive missing: $(fp)"
 q "update public.zella_function_archive set migration = 'zella_payment_stop_calls' where migration = 'zpl2_hidden'" > /dev/null
+# CodeAnt on #679 (P2): one archived copy missing while that function has drifted: the rollback refuses before it
+# restores the other function or deletes anything
+q "update public.zella_function_archive set migration = 'zpl2_hidden' where migration = 'zella_payment_stop_calls' and signature = 'public.zella_call_gate(uuid)'" > /dev/null
 q "do \$\$ begin execute replace(pg_get_functiondef('public.zella_call_gate(uuid)'::regprocedure), 'begin', 'begin  '); end \$\$" > /dev/null
+AFC=$(q "select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))")
+[[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "select md5(pg_get_functiondef('public.zella_assistant_for_call(text,text,text)'::regprocedure))")" = "$AFC" ] \
+  && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 1 ] \
+  && ok "rollback refuses when one archived copy is missing and that function drifted, changing nothing" || bad "rb one archive missing, drifted"
+q "update public.zella_function_archive set migration = 'zella_payment_stop_calls' where migration = 'zpl2_hidden'" > /dev/null
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH* ]] && ok "apply refuses a changed gate" || bad "drift apply"
 [[ "$("${P[@]}" -f "$RB" 2>&1)" == *ROLLBACK_DRIFT* ]] && [ "$(q "select count(*) from public.zella_function_archive where migration = 'zella_payment_stop_calls'")" = 2 ] && ok "rollback refuses a changed gate, changing nothing" || bad "drift rb"
 finish
