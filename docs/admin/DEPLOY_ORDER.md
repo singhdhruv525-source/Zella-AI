@@ -683,7 +683,10 @@ turns the stop on.
    key = 'payment_stop_live';` gives `false`. Before it, check that `payment_stop_live` has no row in
    `platform_settings` or `live_switch_catalog`: on a first install the file refuses with `SWITCH_PRESET` over either,
    so its rollback only removes what it created. A `payment_stop_events` table already there is refused
-   (`VERSION_MISMATCH`) unless it is exactly the table this file makes.
+   (`VERSION_MISMATCH`) unless it is exactly the table this file makes. **The payment stop depends on one subscription
+   row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
+   (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
+   that key while any payment stop part is applied.
 2. The later parts (R12b to R12e) come after step 1, each with its own approval.
 3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
    part is applied and its dry run records have been checked.

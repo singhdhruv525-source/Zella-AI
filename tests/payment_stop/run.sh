@@ -44,6 +44,11 @@ q "alter table public.subscriptions drop constraint subscriptions_business_id_ke
 [[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*subscriptions* ]] && [ "$(fns)" = 0 ] && [ "$(setting)" = none ] \
   && ok "the file refuses to install where subscriptions no longer has one row per business, changing nothing" || bad "installed without the unique key: $(fns)"
 q "alter table public.subscriptions add constraint subscriptions_business_id_key unique (business_id)" > /dev/null || bad "unique put back"
+# tenant pass on #671: an invalid unique index (as a failed concurrent build leaves) enforces nothing and is refused too
+q "update pg_index set indisvalid = false where indexrelid = 'public.subscriptions_business_id_key'::regclass" > /dev/null || bad "invalid seed"
+[[ "$("${P[@]}" -f "$F" 2>&1)" == *VERSION_MISMATCH*subscriptions* ]] && [ "$(fns)" = 0 ] \
+  && ok "an invalid unique index on subscriptions is refused too" || bad "installed over an invalid unique index: $(fns)"
+q "update pg_index set indisvalid = true where indexrelid = 'public.subscriptions_business_id_key'::regclass" > /dev/null || bad "valid put back"
 # CodeAnt on #671 (P1): a payment_stop_live already set true before the switch exists (never approved by two owners)
 # stops the first install, changing nothing, instead of becoming an enforced stop
 q "insert into public.platform_settings (key, value) values ('payment_stop_live', 'true'::jsonb)" > /dev/null || bad "preset seed"
