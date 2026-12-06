@@ -186,7 +186,7 @@ cleaned "reapply rows"
 rehearse tx_failures --keep-going
 if [ "$CODE" = 1 ] && has "FAIL zrrfx_no_tx: apply: not one transaction" && ! has "PASS zrrfx_no_tx: apply" \
    && has "FAIL zrrfx_hidden_commit: apply: not one transaction" && ! has "PASS zrrfx_hidden_commit: apply" \
-   && has "FAIL zrrfx_err_after: apply: line 5: ERROR:  division by zero" && ! has "left changes behind" \
+   && has "FAIL zrrfx_err_after: apply: line 10: ERROR:  division by zero" && ! has "left changes behind" \
    && has "PASS zrrfx_body: apply" && has "PASS zrrfx_last: apply"; then
   ok "one transaction: a file without its own, or with a commit on a shared line, is refused unapplied; one failing after an earlier statement is reported; quoted text never counts"
 else bad "one transaction: not reported as expected (exit $CODE)"; show tx_failures; fi
@@ -198,7 +198,7 @@ cleaned "transaction failures"
 # left: reported with the items, and the rehearsal stops applying even with --keep-going (the state is no longer
 # production's plus the files); the files before it are still rolled back, and not blamed for what it left
 rehearse partial_commit --keep-going
-if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 9: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_half: apply: line 14: ERROR:  division by zero" && has "FAIL zrrfx_half: the failed apply left changes behind" \
    && has "r|public.zrrfx_half" && has "NOT RUN zrrfx_last: apply" && has "PASS zrrfx_first: rollback exact"; then
   ok "partial commit: what a failed file left is reported, the rest is not applied, the earlier file is rolled back exactly"
 else bad "partial commit: not reported (exit $CODE)"; show partial_commit; fi
@@ -334,6 +334,24 @@ if [ "$CODE" = 1 ] && has ", 1 failed, 2 lock findings (1 apply, 1 rollback)" &&
 else bad "lock: lock findings and failures not kept apart (exit $CODE)"; show lock_and_fail; fi
 cleaned "lock and fail"
 cleaned "clean, lock"
+
+# 28. CodeAnt P2 on #284: before the lock, only the read committed check in its exact form (one that also reads the catalog
+# is flagged), and the lock always after it (a lock with no read committed check before it is flagged: under
+# repeatable read the snapshot would predate the lock wait)
+rehearse lock_iso
+if [ "$CODE" = 1 ] && has "LOCK zrrfx_isocat: apply: no shared schema lock first" && has "LOCK zrrfx_noiso: apply: no shared schema lock first" \
+   && ! has "LOCK zrrfx_isocat: rollback" && ! has "LOCK zrrfx_noiso: rollback"; then
+  ok "lock: a read committed check that also reads the catalog, and a lock with no check before it, are flagged; the exact form passes"
+else bad "lock: the read committed check was not held to its exact form (exit $CODE)"; show lock_iso; fi
+cleaned "lock iso"
+
+# 29. CodeAnt P2 on #284: a sequence's state is compared too: a file that takes a sequence value on every run is not safe to
+# run twice (DB-2)
+rehearse seq_burn
+if [ "$CODE" = 1 ] && has "FAIL zrrfx_burn: second run (DB-2) changed the rows" && has "seq:public.zrrfx_burn"; then
+  ok "rows: a second run that takes a sequence value is reported, naming the sequence"
+else bad "rows: a sequence moved by a second run passed (exit $CODE)"; show seq_burn; fi
+cleaned "sequence burn"
 
 # 6. the guard: a network host is refused before anything is created
 ZPG_HOST=127.0.0.1 rehearse clean

@@ -3,11 +3,16 @@
 validate.py <file>               a rollback (sql/rollback/run.sh): named *_rollback.sql, one outer BEGIN; ... COMMIT;
 validate.py --migration <file>   a migration (the release rehearsal, CodeAnt on #284): the same single transaction,
                                  without the rollback's file name
-validate.py --lock <file>        a migration or a rollback (the release rehearsal, CodeAnt on #288): right after its
-                                 BEGIN (and only a SET or the read committed check before it), its first statement takes
-                                 a shared schema lock: select pg_advisory_xact_lock(hashtextextended('<name>', 0)) (or a
-                                 DO block whose first statement performs it), <name> one of LOCKS below. Nothing that
-                                 reads or changes the schema may come first.
+validate.py --lock <file>        a migration or a rollback (the release rehearsal, CodeAnt on #288 and #284): right
+                                 after its BEGIN (a SET aside) comes the read committed check, in exactly this form:
+                                   do $$ begin
+                                     if current_setting('transaction_isolation') <> 'read committed' then
+                                       raise exception '<message>'[, current_setting('transaction_isolation')];
+                                     end if;
+                                   end $$;
+                                 (so a snapshot is never taken before the lock wait), and then the shared schema lock:
+                                 select pg_advisory_xact_lock(hashtextextended('<name>', 0)) (or a DO block whose first
+                                 statement performs it), <name> one of LOCKS below. Nothing else may come before them.
 """
 import re
 import sys
@@ -92,16 +97,27 @@ if mode == '--lock':
     lock = r"select\s+(pg_catalog\.)?pg_advisory_xact_lock\(\s*(pg_catalog\.)?hashtextextended\(\s*'(" + '|'.join(LOCKS) + r")'\s*,\s*0\s*\)\s*\)"
     k = next((n for n, f in enumerate(full) if re.fullmatch(r'(?is)begin', f)), None)
     if k is None: sys.exit('refused: no BEGIN')
-    for f in full[k + 1:]:
-        low = f.lower()
-        if re.match(r'(?is)set\s', f): continue
-        # the read committed check (a DO block that only reads transaction_isolation and raises)
-        if re.match(r'(?is)do\s', f) and 'transaction_isolation' in low and not re.search(r'\b(create|alter|drop|insert|update|delete|grant|revoke|truncate|comment|pg_get_|to_reg|perform|execute)\b', low):
-            continue
-        if re.fullmatch(r'(?is)' + lock, f): sys.exit(0)
+    # the read committed check, exactly: its body, comments taken out and spaces made single, is this and nothing else
+    iso = (r"begin if current_setting\('transaction_isolation'\) <> 'read committed' then "
+           r"raise exception '(?:[^']|'')*'(?:, current_setting\('transaction_isolation'\))?; end if; end")
+    def is_iso(f):
+        m = re.fullmatch(r"(?is)do\s+(\$[A-Za-z_0-9]*\$)(.*)\1", f.strip())
+        if not m: return False
+        body = re.sub(r'\s+', ' ', re.sub(r'--[^\n]*', ' ', m.group(2))).strip().lower()
+        return re.fullmatch(iso, body) is not None
+    def is_lock(f):
+        if re.fullmatch(r'(?is)' + lock, f): return True
         if re.match(r'(?is)do\s', f):
             body = re.search(r'(?s)\$[A-Za-z_0-9]*\$(.*)\$[A-Za-z_0-9]*\$', f)
             first = re.sub(r'(?is)^\s*(declare\b.*?\bbegin\b|begin\b)\s*', '', body.group(1)) if body else ''
-            if re.match(r'(?is)perform\s+' + lock[len('select\\s+'):] + r'\s*;', first): sys.exit(0)
-        sys.exit('refused: its first statement after BEGIN is not a shared schema lock (' + ', '.join(LOCKS) + '): ' + re.sub(r'\s+', ' ', f)[:80])
+            return re.match(r'(?is)perform\s+' + lock[len('select\\s+'):] + r'\s*;', first) is not None
+        return False
+    seen_iso = False
+    for f in full[k + 1:]:
+        if re.match(r'(?is)set\s', f): continue
+        if not seen_iso:
+            if is_iso(f): seen_iso = True; continue
+            sys.exit('refused: the read committed check (exactly its documented form) does not come first after BEGIN: ' + re.sub(r'\s+', ' ', f)[:80])
+        if is_lock(f): sys.exit(0)
+        sys.exit('refused: the statement after the read committed check is not a shared schema lock (' + ', '.join(LOCKS) + '): ' + re.sub(r'\s+', ' ', f)[:80])
     sys.exit('refused: no statement after BEGIN')

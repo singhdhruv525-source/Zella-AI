@@ -221,6 +221,12 @@ rows() {
        where c.relkind in ('r', 'p') and n.nspname !~ '^pg_' and n.nspname <> 'information_schema')
     select nspname || '.' || relname || '|' || (xpath('/row/c/text()', x))[1]::text || '|' || (xpath('/row/m/text()', x))[1]::text
       from t, lateral query_to_xml(format('select count(*) as c, md5(coalesce(string_agg(r::text, chr(10) order by r::text), '''')) as m from (select %s from %I.%I) r', cols, nspname, relname), false, true, '') x
+    union all
+    -- each sequence's state (CodeAnt P2 on #284): its last value, null until first used. A run that takes a value moves
+    -- it, so a file that uses up a sequence value on every run is not safe to run twice (DB-2). The same line form as a
+    -- table's: seq:<name>|<last value>|<md5 of it>
+    select 'seq:' || schemaname || '.' || sequencename || '|' || coalesce(last_value::text, 'unused') || '|' || md5(coalesce(last_value::text, 'unused'))
+      from pg_sequences where schemaname !~ '^pg_' and schemaname <> 'information_schema'
      order by 1" > "$1" 2> "$1.err" \
     || { fail "row counts: the query failed, nothing can be compared: $(head -1 "$1.err")"; result; exit 1; }
 }
