@@ -1,0 +1,168 @@
+{
+  "rules": [
+    {
+      "id": "tenant-isolation",
+      "description": "Zella Voice is a multi-tenant SaaS (NN-1, TEN-1 to TEN-5). Flag any path that could read or change another business's data: a business id taken from a request body, URL or AI tool argument instead of the session, verified number, signed link, signature or key (TEN-4, TEN-11); a link between rows of different businesses; a cache key, export, log or AI prompt that mixes businesses (TEN-8).",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "no-secrets",
+      "description": "Flag any secret, API key, token or password in code, tests, fixtures, docs or logs (NN-2, SEC-1). Tests and examples use obviously fake values such as test-secret, +15555550100, owner@example.com (SEC-4). Flag real-looking customer data in fixtures or docs.",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "no-real-world-actions",
+      "description": "No code may make real calls, texts or emails, switch on a live flag (sms_live, email_live, calls_live, n8n dispatch) or change a live voice assistant (NN-3, ARC-8). One owner-approved exception (5 Dec 2026, PR #237): a test under tests/ may switch a live flag on only inside an isolated, throwaway database that the same test creates and drops itself, after tests/lib/isolated_guard.sh accepts it (QA-1). Never production, a shared or template database, or code outside tests/; flag anything else.",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "no-card-data",
+      "description": "No card number, security code or bank details are collected, stored, logged or spoken on a call (NN-9). The only stored card fields are the brand and last 4 digits Stripe returns. During a payment the screen may also show Stripe's preview expiry, the cardholder name typed, and the issuing bank's name from Stripe, never stored (owner, 27 Nov 2026).",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "brand-and-words",
+      "description": "The brand is always \"Zella Voice\" in full in product copy, emails, texts, the AI's speech, docs and comments; never \"Zella\" alone or \"Zella AI\" (NN-12, BRD-1). zella_* identifiers are not brand text. No AI model names or model IDs in code, comments, docs, commits or pull request text (REL-11). Plain American English, no long dashes, no \"guaranteed\" and no claims of legal or regulatory compliance (BRD-2, BRD-3, BRD-5, BIZ-6).",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "docs-kept-true",
+      "description": "The source-of-truth docs are listed in CLAUDE.md. Flag a change that adds or changes a feature or page without updating docs/PRODUCT.md; changes the design (new table, function, workflow, job, switch or integration) without updating docs/ARCHITECTURE.md (ARC-11); or changes what is live, a decision or a known problem without updating docs/MEMORY.md. A new migration must be listed in docs/SCHEMA_STATUS.md as built, not applied.",
+      "files": [
+        "**/*"
+      ]
+    },
+    {
+      "id": "backend-schema-only-live",
+      "description": "docs/BACKEND_SCHEMA.md is generated and shows only what is live in production (owner, 4 Dec 2026). It is regenerated only in the pull request that records a migration as applied (a change to sql/MANIFEST). Flag a sql/MANIFEST change without a regenerated docs/BACKEND_SCHEMA.md. Never ask to regenerate it for a built but unapplied migration, and do not review its generated content.",
+      "files": [
+        "sql/MANIFEST",
+        "docs/BACKEND_SCHEMA.md",
+        "sql/**/*.sql"
+      ]
+    },
+    {
+      "id": "sql-migration-safety",
+      "description": "Supabase Postgres migrations (DB-1 to DB-15). Each must: be safe to run twice (DB-2); refuse unless transaction_isolation is 'read committed'; take the schema lock pg_advisory_xact_lock(hashtextextended( 'zella_schema_change', 0)), or 'zella_billing_chain' for the billing chain in docs/admin/DEPLOY_ORDER.md; guard every function or view it replaces with an md5 of the live definition it was written against and stop on a mismatch (DB-3); have a header with purpose, dependencies, who can do what, how to verify and how to roll back (DB-1). Flag: dropping or recreating a table with data, bulk rewrites of customer data, removing a column in use (DB-5); money as floating point (DB-11); time not stored as timestamptz (DB-10).",
+      "files": [
+        "sql/**/*.sql"
+      ]
+    },
+    {
+      "id": "sql-never-edit-applied",
+      "description": "Never edit a migration listed in sql/MANIFEST (applied to production) or under sql/baseline/ to change behaviour (DB-7). A change to applied logic is a new, version-guarded migration with its own rollback.",
+      "files": [
+        "sql/**/*.sql",
+        "sql/MANIFEST"
+      ]
+    },
+    {
+      "id": "sql-rls-and-functions",
+      "description": "Every tenant table has row-level security on, with membership- and role-based policies (TEN-2); never disable RLS, add an allow-everything policy or grant table writes to anon or PUBLIC (SEC-8). Every SECURITY DEFINER function pins search_path and starts with an authorization check against the business that owns the row, not a business id the caller passed (SEC-5, TEN-3). EXECUTE is revoked by default; grants to anon or PUBLIC need a stated public purpose (SEC-6); queue claims, completions, provider callbacks and schedulers are never callable by signed-in users (SEC-7). Authorization fails closed (SEC-9). Composite foreign keys include business_id (TEN-5); uniqueness on business data includes business_id (TEN-10). Queues claim with SKIP LOCKED and a batch limit (ARC-4, SCL-2). Privileged changes write an audit record without copying sensitive values (DB-13).",
+      "files": [
+        "sql/**/*.sql"
+      ]
+    },
+    {
+      "id": "sql-rollback-exact",
+      "description": "Rollbacks restore the previous definitions exactly, run in one transaction, are idempotent, carry the same lock and version checks, and never delete customer data (NN-10, DB-4). Exact rollbacks stay exact (owner, 4 Dec 2026).",
+      "files": [
+        "sql/rollback/**/*.sql"
+      ]
+    },
+    {
+      "id": "legal-hold-guarantees",
+      "description": "Legal hold and provider deletion (owner, 4 and 5 Dec 2026; PRV-4, DB-7, NN-11). A legal hold always wins: it stops queued recording deletions at once, and a deletion already in flight at the provider raises a team alert that it may have been sent. D-111: no lock is held across the call to Vapi; that window is accepted; nothing a hold cancelled is ever retried after release; an unclear answer from Vapi never blocks a hold. Held rows stay held after a release. D-118: only the two Zella Voice owners (D-80) may put a stuck Vapi call deletion (a dead letter after 10 requests, or one a hold left in flight) back in the queue, with a fresh two-step code, refused while the business is on hold, and audited (zella_provider_deletion_retry). Flag any change that weakens these, lets an admin or member retry, or retries without the hold check.",
+      "files": [
+        "sql/*hold*.sql",
+        "sql/**/*hold*.sql",
+        "sql/*deletion*.sql",
+        "sql/**/*deletion*.sql",
+        "sql/*purge*.sql",
+        "sql/**/*purge*.sql",
+        "sql/*retention*.sql",
+        "sql/**/*retention*.sql",
+        "sql/rollback/*.sql",
+        "web/supabase/functions/**",
+        "n8n/src/**",
+        "tests/security_fixes/customer_erasure_hold.sh",
+        "tests/security_fixes/account_deletion.sh",
+        "tests/security_fixes/privacy_retention.sh",
+        "tests/*hold*/**",
+        "tests/**/*hold*",
+        "tests/*deletion*/**",
+        "tests/**/*deletion*",
+        "tests/*retention*/**",
+        "tests/*purge*/**",
+        "tests/erased_notes_cleanup/**",
+        "tests/partner_equal_owner/**"
+      ]
+    },
+    {
+      "id": "edge-functions",
+      "description": "Deno edge functions (BE-1 to BE-8, SEC-11 to SEC-14). Order: size limit, rate limit, then authenticate first (session, permission, signed link, or provider signature over raw bytes with timestamp and replay check), validate input against an allow-list, call the rule in the database, translate the answer. Flag: identity or business id trusted from the body; a business rule decided in the function instead of the database (ARC-2, NN-6); secrets or personal data in responses or logs (PRV-7); errors exposing SQL, stack traces, internal ids or provider responses; an outbound call without a timeout (BE-3); a request to a real provider (Vapi, Telnyx, email, Stripe, Shopify, calendars) not behind an explicit switch that defaults off.",
+      "files": [
+        "web/supabase/functions/**/*.ts",
+        "web/supabase/functions/**/*.js"
+      ]
+    },
+    {
+      "id": "n8n-generated",
+      "description": "n8n/workflows/*.json is generated by node n8n/src/build.mjs from n8n/src. Flag a change to n8n/workflows/*.json without the matching n8n/src change, or anything in the diff that is not an intended change (AUT-6, AUT-8). Workers only claim, ask the database to prepare, send or dry-run, and report; they never decide or retry on their own (AUT-2, ARC-3). Every workflow has an error handler and a timeout on each external step (AUT-9).",
+      "files": [
+        "n8n/**"
+      ]
+    },
+    {
+      "id": "ui-truthful-and-tokens",
+      "description": "React app (Part 13). The UI never lies: loading, empty, error, stale, saving, refused and success are distinct; a failed or missing response is never shown as 0, an empty list or \"all good\" (UX-1); success only after the server confirms (UX-2). Hiding a button is not authorization; the server must refuse too (UX-3). Admin permissions fail closed. Buttons disable while working, no double submission (UX-4). Only design tokens from web/src/styles/tokens.css: no raw colors, sizes, spacing, radius, shadow or motion (UX-13). Status always has a word (UX-14). Dialogs trap and return focus, controls have accessible names, touch targets at least 44px (UX-17 to UX-19). Works at 360px and 1280px without sideways scroll (UX-21).",
+      "files": [
+        "web/src/**/*.js",
+        "web/src/**/*.jsx",
+        "web/src/**/*.css"
+      ]
+    },
+    {
+      "id": "tests-isolated",
+      "description": "Tests run only on isolated databases created by the test and accepted by tests/lib/isolated_guard.sh, or on stubbed providers; never production (QA-1). A database test drops only the exact names it created. Flag weakened, skipped or deleted assertions (QA-2), and missing cross-tenant or wrong-role cases for a new table, function or endpoint (TEN-7, QA-3).",
+      "files": [
+        "tests/**",
+        "web/tests/**",
+        "web/src/**/*.test.mjs",
+        "web/supabase/functions/**/*_test.ts"
+      ]
+    },
+    {
+      "id": "docs-match-evidence",
+      "description": "Reports and docs must match the evidence: exact test counts, mocks versus a real backend, and what was or wasn't deployed or applied (NN-11). Flag claims of legal or regulatory compliance (BIZ-6) and AI model names.",
+      "files": [
+        "docs/**/*.md",
+        "*.md"
+      ]
+    },
+    {
+      "id": "legal-drafts",
+      "description": "Unpublished legal drafts for counsel. By the owner's decision the public documents (Terms and schedules, Privacy Policy, DPA, Messaging Terms, Order Form, Consent and Carrier Registration Pack, Trust and Security Overview) are written as final versions with no build-status wording. Do not ask for \"not yet\" or \"planned\" wording. Flag instead a promise missing from the launch blockers in the counsel memo (section 4) and Owner Action Pack (section 7), a wrong blocker, a wrong cross reference, a contradiction between documents, or a drafting error.",
+      "files": [
+        "legal-drafts/**/*.md"
+      ]
+    },
+    {
+      "id": "rulebook-owner-only",
+      "description": "ZELLA_VOICE_RULES.md is changed only by the owner. Flag any edit to it in a pull request that the description does not say the owner asked for.",
+      "files": [
+        "ZELLA_VOICE_RULES.md"
+      ]
+    }
+  ]
+}
