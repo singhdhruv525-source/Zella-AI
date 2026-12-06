@@ -43,6 +43,10 @@ begin
   insert into public.callbacks (business_id, customer_id, call_id, reason, status, outcome)
     values (biz, cust, call_id, 'requested', 'completed', m || ' said stop') returning id into x;
   perform pg_temp.reg('callbacks', 'id', x::text, who);
+  -- a finished callback whose free text outcome looks like a code (lower case words joined by underscores)
+  insert into public.callbacks (business_id, customer_id, call_id, reason, status, outcome)
+    values (biz, cust, call_id, 'requested', 'completed', lower(m) || '_moved_to_maple_street') returning id into x;
+  perform pg_temp.reg('callbacks', 'id', x::text, who);
   -- a second callback whose outcome is a code: kept (statuses and codes stay, D-139)
   insert into public.callbacks (business_id, customer_id, call_id, reason, status, outcome)
     values (biz, cust, call_id, 'requested', 'cancelled', 'do_not_contact') returning id into x;
@@ -316,6 +320,9 @@ begin
   if not exists (select 1 from public.callbacks where customer_id = target and outcome = 'do_not_contact' and status = 'cancelled')
      or not exists (select 1 from public.callbacks where customer_id = target and outcome = '[removed]') then
     raise exception 'TEST_FAIL: a callback outcome code was not kept, or a free text outcome was not removed';
+  end if;
+  if exists (select 1 from public.callbacks where customer_id = target and lower(outcome) like '%targetsecret%') then
+    raise exception 'TEST_FAIL: a free text callback outcome shaped like a code was kept';
   end if;
   if not exists (select 1 from public.calls where customer_id = target and failure_reason = '[removed]') then
     raise exception 'TEST_FAIL: the failed call lost its failure marker';
