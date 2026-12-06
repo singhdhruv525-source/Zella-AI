@@ -190,6 +190,28 @@ q "$DB" "drop index public.callbacks_one_live_customer_idx; create unique index 
   where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review')" > /dev/null
 [ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift checks"
 
+# the rollback checks every object it restores, recreates or drops (CodeAnt P2 on #725): a drifted, missing or mixed
+# state refuses (ROLLBACK_DRIFT) and changes nothing; each case is undone after
+rb_drift() {   # $1 a change to make, $2 its undo, $3 the case
+  q "$DB" "$1" > /dev/null; local d; d=$(fp "$DB")
+  [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses $3 (ROLLBACK_DRIFT), changing nothing" || bad "rollback with $3: $(err "$DB" "$R")"
+  q "$DB" "$2" > /dev/null; [ "$(fp "$DB")" = "$after" ] || bad "could not undo $3"
+}
+NEWIDX="create unique index callbacks_one_live_customer_idx on public.callbacks (business_id, (public.zella_digits(contact_number)), reason, customer_id, (case when contact_unverified then id end)) nulls not distinct
+  where contact_number is not null and public.zella_digits(contact_number) is not null and status not in ('completed', 'cancelled', 'needs_review')"
+rb_drift "drop index public.callbacks_one_live_customer_idx; create unique index callbacks_one_live_customer_idx on public.callbacks (business_id, reason) where contact_number is not null" \
+         "drop index public.callbacks_one_live_customer_idx; $NEWIDX" "a drifted new index"
+rb_drift "drop index public.callbacks_one_live_customer_idx" "$NEWIDX" "a missing new index"
+rb_drift "create unique index callbacks_one_live_idx on public.callbacks (business_id, reason, id)" "drop index public.callbacks_one_live_idx" "an altered index under the old name"
+rb_drift "drop trigger zella_callback_combine on public.callbacks" \
+         "create trigger zella_callback_combine before update of customer_id on public.callbacks for each row execute function public.zella_callback_combine_trg()" "a missing combine trigger"
+rb_drift "alter table public.callbacks disable trigger zella_callback_combine" "alter table public.callbacks enable trigger zella_callback_combine" "a disabled combine trigger"
+rb_drift "grant execute on function public.zella_callback_key_lock(uuid, text, text, uuid) to authenticated" \
+         "revoke execute on function public.zella_callback_key_lock(uuid, text, text, uuid) from authenticated" "a key-lock function granted to members"
+rb_drift "create table public.zz_cbc_archive as select * from public.zella_function_archive where migration = 'zella_callback_customer';
+          delete from public.zella_function_archive where migration = 'zella_callback_customer' and signature like 'public.zella_ai_voice%'" \
+         "insert into public.zella_function_archive select * from public.zz_cbc_archive where signature like 'public.zella_ai_voice%'; drop table public.zz_cbc_archive" "a missing archived original"
+
 # a pre-baseline bootstrap file run again (sql/zella_run_all.sql, sql/zella_workflows.sql) brings the old index back; this
 # file run again drops it and the behavior holds (senior backend review)
 q "$DB" "create unique index if not exists callbacks_one_live_idx on public.callbacks (business_id, public.zella_digits(contact_number), reason)
@@ -251,6 +273,19 @@ q "$DB" "$owner_call" > /dev/null
   && [ "$(q "$DB" "select summary from public.callbacks where id = '${X}f1'")" = "A stranger said this number" ] \
   && ok "after it, the real owner's call gets its own callback and the stranger's is untouched" || bad "after backfill"
 [ "$(err "$DB" "$R")" = "ROLLBACK_BLOCKED" ] && ok "the main rollback refuses while the backfill is in place (ROLLBACK_BLOCKED)" || bad "main rollback not blocked: $(err "$DB" "$R")"
+# the backfill rollback checks its objects too (CodeAnt P2 on #725): each drift refuses, changing nothing, and is undone
+bf_drift() {   # $1 change, $2 undo, $3 case
+  local b; b=$(fp "$DB"); q "$DB" "$1" > /dev/null; local d; d=$(fp "$DB"); local f0; f0=$(q "$DB" "$flags")
+  [ "$(err "$DB" "$BR")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && [ "$(q "$DB" "$flags")" = "$f0" ] \
+    && ok "the backfill rollback refuses $3 (ROLLBACK_DRIFT), changing nothing" || bad "backfill rollback with $3: $(err "$DB" "$BR")"
+  q "$DB" "$2" > /dev/null; [ "$(fp "$DB")" = "$b" ] || bad "could not undo $3"
+}
+bf_drift "alter table public.zella_callback_unverified_backfill add column note text" "alter table public.zella_callback_unverified_backfill drop column note" "a changed record table"
+bf_drift "grant select on public.zella_callback_unverified_backfill to authenticated" "revoke select on public.zella_callback_unverified_backfill from authenticated" "a record table granted to members"
+bf_drift "update public.payment_stop_tables set why = 'changed' where table_name = 'zella_callback_unverified_backfill'" \
+         "update public.payment_stop_tables set why = 'written by the server, or a record of another write' where table_name = 'zella_callback_unverified_backfill'" "a changed payment stop row"
+bf_drift "delete from public.payment_stop_tables where table_name = 'zella_callback_unverified_backfill'" \
+         "insert into public.payment_stop_tables values ('zella_callback_unverified_backfill', false, 'written by the server, or a record of another write')" "a missing payment stop row"
 [ "$(err "$DB" "$BR")" = "BACKFILL_CONFLICT" ] && [ "$(q "$DB" "$flags")" != "$before_flags" ] \
   && ok "the backfill rollback refuses while a marked callback would share its number with another live one (BACKFILL_CONFLICT), changing nothing" || bad "backfill conflict: $(err "$DB" "$BR")"
 q "$DB" "update public.callbacks set status = 'cancelled' where business_id = '${X}a1' and summary = 'The number''s real owner'" > /dev/null
