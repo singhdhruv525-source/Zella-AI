@@ -17,6 +17,7 @@ OTHER=zbltest_${RUN}_other; MINE=zbltest_${RUN}_tpl; COPY=zbltest_${RUN}_copy; U
 OWN=zbltest_${RUN}_own; THEIRS=zbltest_${RUN}_theirs; FLAGONLY=zbltest_${RUN}_flagonly
 zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" $OTHER $MINE $COPY $UNUSED $OWN $THEIRS $FLAGONLY || exit 1
 trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' EXIT
+export ZPG_RUN_ID="zbltest-$RUN"   # this run's owner id: the templates it builds are recorded as its own
 H=("$ZPG_HOST" "$ZPG_PORT")
 # another run's database under this run's name survives (CodeAnt P2 on #288): a second run given this run's id refuses
 # to start, and nothing of this run's is dropped or changed
@@ -106,8 +107,9 @@ out=$("${P[@]}" -c "drop database $FLAGONLY" 2>&1); rc=$?
 # a run drops its own template on purpose with zella_drop_own_template (conduct 39): only the template this process
 # names as its own (ZPG_TEMPLATE), never zlive, never one another run is using or building (its lock or a connection)
 . "$REPO/tests/lib/isolated_guard.sh"
-mktpl() { zella_own_db_create "${H[@]}" $1 "comment on database $1 is '$inputs'" "alter database $1 is_template true"; }
-mktpl $OWN; mktpl $THEIRS
+mktpl() { # name owner: a template, recorded as that owner's (as build_live.sh records the templates it builds)
+  zella_own_db_create "${H[@]}" $1 "comment on database $1 is '$inputs'" "alter database $1 is_template true" && zella_template_owner_record "${H[@]}" $1 "$2"; }
+mktpl $OWN "$ZPG_RUN_ID"; mktpl $THEIRS "zbltest-other-$RUN"
 out=$(ZPG_TEMPLATE=$OWN zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $OWN 2>&1); rc=$?
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OWN'")" = 0 ] \
   && echo "PASS zella_drop_own_template: a run drops its own template" || { echo "FAIL own template not dropped (exit $rc: $out)"; fails=$((fails + 1)); }
@@ -118,6 +120,12 @@ out=$(ZPG_TEMPLATE=zlive zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zlive 2
 out=$(ZPG_TEMPLATE=$OWN zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?
 [ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$THEIRS'")" = 1 ] \
   && echo "PASS zella_drop_own_template: another run's template (not this process's ZPG_TEMPLATE) is refused" || { echo "FAIL another run's template was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
+# CodeAnt P2 on #288: naming another run's idle template as this run's ZPG_TEMPLATE proves nothing; ownership is the
+# record made when the template was built (its OID and the run that built it). Refused, and the template survives
+out=$(ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q "REFUSED: '$THEIRS' is not recorded as this run's template" <<< "$out" && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$THEIRS'")" = t ] \
+  && echo "PASS zella_drop_own_template: another run's idle template named as this run's ZPG_TEMPLATE is refused; it survives, still marked" \
+  || { echo "FAIL another run's idle template was dropped or unmarked (exit $rc: $out)"; fails=$((fails + 1)); }
 LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/$THEIRS.lock" & bg=$!; sleep 0.5
 out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
 [ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$THEIRS'")" = 1 ] \

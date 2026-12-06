@@ -112,6 +112,10 @@ time can destroy each other's database (conduct 19, QA-1). The pattern that fixe
 names, refuse to start if a name exists, drop only the databases whose recorded OID still matches). Only
 `tests/lib/build_live_template_test.sh` uses it so far; a follow-up pull request moves every other script onto it.
 Until then, don't run two copies of one suite at the same time.
+A template is dropped on purpose only with `zella_drop_own_template`, and only by the run that built it:
+`tests/lib/build_live.sh` records each template it builds (name, OID and the building run's `ZPG_RUN_ID`) in
+`zella_test_template_owners` in the isolated server's `postgres` database, and the drop checks both (CodeAnt on #288);
+naming another run's template as `ZPG_TEMPLATE` is refused.
 
 ## `zella_run_all.sql`
 
