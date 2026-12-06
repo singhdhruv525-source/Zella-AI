@@ -165,7 +165,8 @@ credit → no C1 and no C3, whether the early bill is paid or not. Auto-debit on
 ### SMS copies of the urgent ones
 
 D1 (payment failed / overdue), D4 (final notice), A5 (trial ended without payment) and E8 (data deletion warning) are
-also sent as a short SMS (D5 is retired, D-63, and sends none) to the owner's
+also sent as a short SMS (D5 is retired, D-63, and sends none; C10, the auto pay off stop, has no separate SMS: the
+payment stop's urgent alert, R12e, already texts every owner and admin who turned on text alerts, owner, 6 Dec 2026) to the owner's
 mobile number (Settings › Billing), from the platform's own sender number, never the business's receptionist number.
 The SMS has the amount, the date and a link to the billing page; no invoice details. Once per email (key
 `sms:<kind>:<object id>:<occurrence>`, the same object as the email: the invoice when there is one, otherwise
