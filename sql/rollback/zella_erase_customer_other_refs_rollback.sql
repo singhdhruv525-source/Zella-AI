@@ -16,18 +16,23 @@ begin
   -- check public.zella_erase_customer_records(uuid,uuid)
   if to_regprocedure('public.zella_erase_customer_records(uuid,uuid)') is null then raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is missing'; end if;
   v := md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure));
-  if not (jsonb_build_object('31c6aa8066d5192a34467b1429d6d097', '5abcb8f485460cf3b5e5f069ba494750') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('31c6aa8066d5192a34467b1429d6d097', '5abcb8f485460cf3b5e5f069ba494750')) k where k.value = v)) then
+  if not (jsonb_build_object('beb63cb450dee39f68278a700bd619bc', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v or exists (select 1 from jsonb_each_text(jsonb_build_object('beb63cb450dee39f68278a700bd619bc', '8e40f6ad219c38b95b8e9fe1f0adb072')) k where k.value = v)) then
     raise exception 'ROLLBACK_DRIFT: public.zella_erase_customer_records(uuid,uuid) is not a version this file was written for';
   end if;
   -- change public.zella_erase_customer_records(uuid,uuid) (skipped when it is already this file's version)
   d := pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure); v := md5(d);
-  if jsonb_build_object('31c6aa8066d5192a34467b1429d6d097', '5abcb8f485460cf3b5e5f069ba494750') ? v then
+  if jsonb_build_object('beb63cb450dee39f68278a700bd619bc', '8e40f6ad219c38b95b8e9fe1f0adb072') ? v then
     if (length(d) - length(replace(d, $o$
   -- other customers' rows that point to this customer or their records (D-139 follow up 4): the link ends; the other
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
   -- points at the erased, empty customer row); a consent this customer gave for someone else is left as it is (see
   -- docs/admin/DEPLOY_ORDER.md).
-  update public.record_approvals set approver_customer_id = null where business_id = p_business_id and approver_customer_id = p_customer_id;
+  -- an approval the customer gave, directly or through a relationship naming them: both references end
+  update public.record_approvals set approver_customer_id = null, approver_relationship_id = null
+   where business_id = p_business_id
+     and (approver_customer_id = p_customer_id
+          or approver_relationship_id in (select r.id from public.customer_relationships r
+                                           where r.business_id = p_business_id and r.related_customer_id = p_customer_id));
   update public.appointments set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.appointments set record_suggested_id = null
@@ -45,7 +50,12 @@ $function$$o$, ''))) / length($o$
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
   -- points at the erased, empty customer row); a consent this customer gave for someone else is left as it is (see
   -- docs/admin/DEPLOY_ORDER.md).
-  update public.record_approvals set approver_customer_id = null where business_id = p_business_id and approver_customer_id = p_customer_id;
+  -- an approval the customer gave, directly or through a relationship naming them: both references end
+  update public.record_approvals set approver_customer_id = null, approver_relationship_id = null
+   where business_id = p_business_id
+     and (approver_customer_id = p_customer_id
+          or approver_relationship_id in (select r.id from public.customer_relationships r
+                                           where r.business_id = p_business_id and r.related_customer_id = p_customer_id));
   update public.appointments set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.appointments set record_suggested_id = null
@@ -64,7 +74,12 @@ $function$$o$) <> 1 then raise exception 'ROLLBACK_DRIFT: public.zella_erase_cus
   -- customer's own data stays. related_customer_id is NOT NULL, so a relationship naming this customer is revoked (it then
   -- points at the erased, empty customer row); a consent this customer gave for someone else is left as it is (see
   -- docs/admin/DEPLOY_ORDER.md).
-  update public.record_approvals set approver_customer_id = null where business_id = p_business_id and approver_customer_id = p_customer_id;
+  -- an approval the customer gave, directly or through a relationship naming them: both references end
+  update public.record_approvals set approver_customer_id = null, approver_relationship_id = null
+   where business_id = p_business_id
+     and (approver_customer_id = p_customer_id
+          or approver_relationship_id in (select r.id from public.customer_relationships r
+                                           where r.business_id = p_business_id and r.related_customer_id = p_customer_id));
   update public.appointments set record_id = null
    where business_id = p_business_id and record_id = any (v_records) and customer_id is distinct from p_customer_id;
   update public.appointments set record_suggested_id = null
@@ -80,9 +95,9 @@ end
 $function$$o$, $n$
 end
 $function$$n$);
-    if md5(d) <> jsonb_build_object('31c6aa8066d5192a34467b1429d6d097', '5abcb8f485460cf3b5e5f069ba494750') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
+    if md5(d) <> jsonb_build_object('beb63cb450dee39f68278a700bd619bc', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'ROLLBACK_DRIFT: unexpected new public.zella_erase_customer_records(uuid,uuid) definition'; end if;
     execute d;
-    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('31c6aa8066d5192a34467b1429d6d097', '5abcb8f485460cf3b5e5f069ba494750') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
+    if md5(pg_get_functiondef('public.zella_erase_customer_records(uuid,uuid)'::regprocedure)) <> jsonb_build_object('beb63cb450dee39f68278a700bd619bc', '8e40f6ad219c38b95b8e9fe1f0adb072') ->> v then raise exception 'ROLLBACK_DRIFT: stored public.zella_erase_customer_records(uuid,uuid) differs'; end if;
   end if;
 end $zdo$;
 commit;

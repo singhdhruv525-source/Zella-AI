@@ -547,7 +547,7 @@ customer erasure, and every erasure request, fails with a not-null violation and
    Alerts and events not yet sent or processed are stopped. Adds `zella_erase_redact_json` (no grants).
 
 9. `sql/zella_erase_customer_other_refs.sql` (D-139 follow-up 4), right after step 8: other customers' links to the
-   erased customer end, without changing their own data. An approval loses its approver. An appointment, charge or
+   erased customer end, without changing their own data. An approval loses its approver, also one given through a relationship naming them. An appointment, charge or
    plan loses its link to the erased customer's record. A relationship naming the erased customer is revoked
    (`related_customer_id` is NOT NULL, so it can't be emptied).
 

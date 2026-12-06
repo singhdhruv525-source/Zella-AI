@@ -10,6 +10,10 @@ export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-
 DB=${ZER_DB:-zer_erase_or_$$}
 . "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
 P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+# this run drops its database at the end: never one that exists already (another test's template such as zlive, or
+# anyone's data), so a ZER_DB naming an existing database is refused before anything is built or dropped
+[ -z "$("${P[@]}" -d postgres -c "select 1 from pg_database where datname = '$DB'")" ] \
+  || { echo "REFUSED: database $DB already exists; set ZER_DB to a new name (this run drops its database at the end)" >&2; exit 1; }
 trap '"${P[@]}" -d postgres -c "drop database if exists \"$DB\"" > /dev/null 2>&1' EXIT
 MIG="$REPO/sql/zella_erase_customer_other_refs.sql"
 RB="$REPO/sql/rollback/zella_erase_customer_other_refs_rollback.sql"
@@ -25,10 +29,10 @@ md5s() { q -c "select string_agg(md5(pg_get_functiondef(p.oid)), ' ' order by p.
 
 # label | files of main's pending versions | md5 of zella_erase_customer and zella_erase_customer_records after this file
 cases=(
-  "production||704a152750ececb04364918742c95251 31c6aa8066d5192a34467b1429d6d097"
-  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 31c6aa8066d5192a34467b1429d6d097"
-  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b 31c6aa8066d5192a34467b1429d6d097"
-  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 31c6aa8066d5192a34467b1429d6d097"
+  "production||704a152750ececb04364918742c95251 beb63cb450dee39f68278a700bd619bc"
+  "with #215|sql/zella_erase_customer_resolution_note.sql|811c8de1ef96c7b01077a48a82045509 beb63cb450dee39f68278a700bd619bc"
+  "with #223|sql/zella_customer_erasure_hold.sql|9e8a9bd6c1bb548f0859724a1db4df6b beb63cb450dee39f68278a700bd619bc"
+  "with #215 and #223|sql/zella_erase_customer_resolution_note.sql sql/zella_customer_erasure_hold.sql|41ab209f4af6abee44c36c3f4004ff95 beb63cb450dee39f68278a700bd619bc"
 )
 for c in "${cases[@]}"; do
   IFS='|' read -r label pre want <<< "$c"; want=$(echo $want)
