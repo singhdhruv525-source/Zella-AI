@@ -7,13 +7,29 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
 . "$REPO/tests/lib/isolated_guard.sh"
 P=(psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres)
-OTHER=zbltest_other_tpl; MINE=zbltest_my_tpl
-for d in $OTHER $MINE; do zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" $d || exit 1; done
-cleanup() { for d in $OTHER $MINE zbltest_copy zbltest_unused zbltest_own zbltest_theirs zbltest_flagonly; do   # this test's own databases; a template one is unflagged first
-  [ -n "$("${P[@]}" -c "select 1 from pg_database where datname = '$d'")" ] && "${P[@]}" -c "alter database $d is_template false" > /dev/null 2>&1
-  "${P[@]}" -c "drop database if exists $d" > /dev/null 2>&1; done; }
-trap cleanup EXIT; cleanup
-"${P[@]}" -c "create database $OTHER" > /dev/null && "${P[@]}" -c "comment on database $OTHER is '0123456789ab'" > /dev/null || { echo "FAIL setup"; exit 1; }
+# run-unique names (CodeAnt P2 on #288; conduct 19, QA-1): another run of this test may be going on at the same time, so
+# this run never cleans up by name. It refuses to start if one of its names exists, records the OID of every database
+# it makes, and drops only those (tests/lib/isolated_guard.sh zella_own_db_*). ZBLT_RUN sets the run id (this test's
+# own check that another run's database survives)
+RUN=${ZBLT_RUN:-$(zella_run_id)}
+[[ "$RUN" =~ ^[0-9a-f]{8}$ ]] || { echo "REFUSED: ZBLT_RUN must be 8 hex characters"; exit 1; }
+OTHER=zbltest_${RUN}_other; MINE=zbltest_${RUN}_tpl; COPY=zbltest_${RUN}_copy; UNUSED=zbltest_${RUN}_unused
+OWN=zbltest_${RUN}_own; THEIRS=zbltest_${RUN}_theirs; FLAGONLY=zbltest_${RUN}_flagonly
+zella_own_db_absent "$ZPG_HOST" "$ZPG_PORT" $OTHER $MINE $COPY $UNUSED $OWN $THEIRS $FLAGONLY || exit 1
+trap 'zella_own_db_cleanup "$ZPG_HOST" "$ZPG_PORT"' EXIT
+H=("$ZPG_HOST" "$ZPG_PORT")
+# another run's database under this run's name survives (CodeAnt P2 on #288): a second run given this run's id refuses
+# to start, and nothing of this run's is dropped or changed
+if [ -z "${ZBLT_RUN:-}" ]; then
+  zella_own_db_create "${H[@]}" $OTHER || { echo "FAIL setup"; exit 1; }
+  before=$("${P[@]}" -c "select oid from pg_database where datname = '$OTHER'")
+  out=$(ZBLT_RUN=$RUN bash "$0" 2>&1); rc=$?
+  [ $rc -ne 0 ] && grep -q "REFUSED: database '$OTHER' already exists" <<< "$out" && [ "$("${P[@]}" -c "select oid from pg_database where datname = '$OTHER'")" = "$before" ] \
+    && echo "PASS a second run with the same names refuses to start; the first run's database survives (same OID)" \
+    || { echo "FAIL another run's database was touched (exit $rc: $(head -2 <<< "$out"))"; exit 1; }
+  "${P[@]}" -c "drop database $OTHER" > /dev/null; sed -i "/^$OTHER /d" "$ZELLA_OWN_DBS"
+fi
+zella_own_db_create "${H[@]}" $OTHER "comment on database $OTHER is '0123456789ab'" || { echo "FAIL setup"; exit 1; }
 fails=0
 out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $OTHER 2>&1); rc=$?
 [ $rc -ne 0 ] && echo "$out" | grep -q 'is a template' && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OTHER'")" = 1 ] \
@@ -60,8 +76,8 @@ out=$(ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $O
 mapfile -t F < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REPO/sql/MANIFEST" | grep -v '^$')
 IN=("$REPO"/sql/baseline/*.sql "$REPO/sql/MANIFEST"); for f in "${F[@]}"; do IN+=("$REPO/sql/$f.sql"); done
 inputs=$(cat "${IN[@]}" | md5sum | cut -c1-12)
-"${P[@]}" -c "drop database if exists zbltest_copy" -c "create database $MINE" -c "comment on database $MINE is '$inputs'" > /dev/null
-out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" zbltest_copy 2>&1); rc=$?
+zella_own_db_create "${H[@]}" $MINE "comment on database $MINE is '$inputs'" || { echo "FAIL setup"; exit 1; }
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $COPY
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate from pg_database where datname = '$MINE'")" = t ] \
   && echo "PASS build_live: its template is marked as a database template" \
   || { echo "FAIL build_live: template not marked (exit $rc: $out)"; fails=$((fails + 1)); }
@@ -71,50 +87,52 @@ out=$("${P[@]}" -c "drop database $MINE" 2>&1); rc=$?
   || { echo "FAIL a direct drop removed the template (exit $rc: $out)"; fails=$((fails + 1)); }
 # the runner CodeAnt named: tests/no_card_details/run.sh drops its target before build_live.sh; with MINE as its target
 # (its own ZPG_TEMPLATE is another name) it stops, and MINE is still there
-out=$(DB=$MINE ZPG_TEMPLATE=zbltest_unused bash "$REPO/tests/no_card_details/run.sh" 2>&1); rc=$?
+out=$(DB=$MINE ZPG_TEMPLATE=$UNUSED bash "$REPO/tests/no_card_details/run.sh" 2>&1); rc=$?
 [ $rc -ne 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$MINE'")" = 1 ] && ! grep -q '^PASS' <<< "$out" \
   && echo "PASS no_card_details: a target that is another run's template is refused, never dropped" \
   || { echo "FAIL no_card_details dropped or used another run's template (exit $rc: $(head -2 <<< "$out"))"; fails=$((fails + 1)); }
 # CodeAnt P1 on #288: zella_drop_test_db refuses a database marked as a template by the flag alone (no build_live stamp,
 # not this process's ZPG_TEMPLATE), and the server refuses a direct DROP of it ("cannot drop a template database")
-"${P[@]}" -c "create database zbltest_flagonly" -c "alter database zbltest_flagonly is_template true" > /dev/null
+zella_own_db_create "${H[@]}" $FLAGONLY "alter database $FLAGONLY is_template true" || { echo "FAIL setup"; exit 1; }
 . "$REPO/tests/lib/isolated_guard.sh"
-out=$(ZPG_TEMPLATE=zbltest_unused zella_drop_test_db "$ZPG_HOST" "$ZPG_PORT" zbltest_flagonly 2>&1); rc=$?
-[ $rc -ne 0 ] && grep -q "REFUSED: 'zbltest_flagonly' is a template" <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_flagonly'")" = 1 ] \
+out=$(ZPG_TEMPLATE=$UNUSED zella_drop_test_db "$ZPG_HOST" "$ZPG_PORT" $FLAGONLY 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q "REFUSED: '$FLAGONLY' is a template" <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$FLAGONLY'")" = 1 ] \
   && echo "PASS zella_drop_test_db: a database marked as a template (flag only) is refused" || { echo "FAIL zella_drop_test_db did not refuse a flag-only template (exit $rc: $out)"; fails=$((fails + 1)); }
-out=$("${P[@]}" -c "drop database zbltest_flagonly" 2>&1); rc=$?
+out=$("${P[@]}" -c "drop database $FLAGONLY" 2>&1); rc=$?
 [ $rc -ne 0 ] && grep -q "cannot drop a template database" <<< "$out" && echo "PASS the server refuses DROP DATABASE on a template database: $out" \
   || { echo "FAIL the server dropped a template database (exit $rc: $out)"; fails=$((fails + 1)); }
-"${P[@]}" -c "alter database zbltest_flagonly is_template false" -c "drop database zbltest_flagonly" > /dev/null
+"${P[@]}" -c "alter database $FLAGONLY is_template false" -c "drop database $FLAGONLY" > /dev/null
 
 # a run drops its own template on purpose with zella_drop_own_template (conduct 39): only the template this process
 # names as its own (ZPG_TEMPLATE), never zlive, never one another run is using or building (its lock or a connection)
 . "$REPO/tests/lib/isolated_guard.sh"
-mktpl() { "${P[@]}" -c "create database $1" -c "comment on database $1 is '$inputs'" -c "alter database $1 is_template true" > /dev/null; }
-mktpl zbltest_own; mktpl zbltest_theirs
-out=$(ZPG_TEMPLATE=zbltest_own zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_own 2>&1); rc=$?
-[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_own'")" = 0 ] \
+mktpl() { zella_own_db_create "${H[@]}" $1 "comment on database $1 is '$inputs'" "alter database $1 is_template true"; }
+mktpl $OWN; mktpl $THEIRS
+out=$(ZPG_TEMPLATE=$OWN zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $OWN 2>&1); rc=$?
+[ $rc -eq 0 ] && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$OWN'")" = 0 ] \
   && echo "PASS zella_drop_own_template: a run drops its own template" || { echo "FAIL own template not dropped (exit $rc: $out)"; fails=$((fails + 1)); }
 zl=$("${P[@]}" -c "select coalesce(max(oid::text), 'none') from pg_database where datname = 'zlive'")
 out=$(ZPG_TEMPLATE=zlive zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zlive 2>&1); rc=$?
 [ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select coalesce(max(oid::text), 'none') from pg_database where datname = 'zlive'")" = "$zl" ] \
   && echo "PASS zella_drop_own_template: zlive is always refused" || { echo "FAIL zlive was not refused (exit $rc: $out)"; fails=$((fails + 1)); }
-out=$(ZPG_TEMPLATE=zbltest_own zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_theirs 2>&1); rc=$?
-[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_theirs'")" = 1 ] \
+out=$(ZPG_TEMPLATE=$OWN zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$THEIRS'")" = 1 ] \
   && echo "PASS zella_drop_own_template: another run's template (not this process's ZPG_TEMPLATE) is refused" || { echo "FAIL another run's template was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
-LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/zbltest_theirs.lock" & bg=$!; sleep 0.5
-out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=zbltest_theirs zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" zbltest_theirs 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
-[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = 'zbltest_theirs'")" = 1 ] \
+LOCKS2=$(mktemp -d); ( flock 9; sleep 3 ) 9> "$LOCKS2/$THEIRS.lock" & bg=$!; sleep 0.5
+out=$(ZPG_LOCK_DIR=$LOCKS2 ZPG_TEMPLATE=$THEIRS zella_drop_own_template "$ZPG_HOST" "$ZPG_PORT" $THEIRS 2>&1); rc=$?; wait $bg; rm -rf "$LOCKS2"
+[ $rc -ne 0 ] && grep -q REFUSED <<< "$out" && [ "$("${P[@]}" -c "select count(*) from pg_database where datname = '$THEIRS'")" = 1 ] \
   && echo "PASS zella_drop_own_template: a template another run is building or copying (its lock held) is refused" || { echo "FAIL a template in use was dropped (exit $rc: $out)"; fails=$((fails + 1)); }
 # CodeAnt P2 on #288: while build_live.sh rebuilds a stale template, a runner's direct DROP DATABASE of the live name
 # (which never takes build_live's lock) can't remove it at any moment: the new one is built under another name and
 # swapped in by rename, and the old one keeps its mark until it no longer has the live name. Here MINE is stale (a stamp
 # that matches no inputs), so it is rebuilt (a full build), while another session keeps trying to drop it.
-"${P[@]}" -c "create database $MINE" -c "comment on database $MINE is 'stale0000000'" -c "alter database $MINE is_template true" > /dev/null
+# MINE was dropped above (the server refused, then the stale stand-in replaces it under the same run-unique name)
+"${P[@]}" -c "alter database $MINE is_template false" -c "drop database if exists $MINE" > /dev/null 2>&1
+zella_own_db_create "${H[@]}" $MINE "comment on database $MINE is 'stale0000000'" "alter database $MINE is_template true" || { echo "FAIL setup"; exit 1; }
 LOCKS3=$(mktemp -d)
 ( for i in $(seq 1 3000); do "${P[@]}" -c "drop database if exists $MINE" > /dev/null 2>&1; [ -f "$LOCKS3/done" ] && exit 0; sleep 0.2; done ) &
 dropper=$!
-out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" zbltest_copy 2>&1); rc=$?; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
+out=$(ZPG_TEMPLATE=$MINE "$REPO/tests/lib/build_live.sh" $COPY 2>&1); rc=$?; zella_own_db_track "${H[@]}" $MINE; zella_own_db_track "${H[@]}" $COPY; touch "$LOCKS3/done"; kill $dropper 2>/dev/null; wait $dropper 2>/dev/null; rm -rf "$LOCKS3"
 [ $rc -eq 0 ] && [ "$("${P[@]}" -c "select datistemplate::text || shobj_description(oid, 'pg_database') from pg_database where datname = '$MINE'")" = "true$inputs" ] \
   && [ -z "$("${P[@]}" -c "select datname from pg_database where datname ~ '^zb[0-9a-f]{8}_[no][0-9]+$'")" ] \
   && echo "PASS build_live: a rebuild keeps the live template marked; a concurrent direct drop never removes it, and no working copy is left" \

@@ -69,3 +69,46 @@ zella_drop_own_template() { # host port name
     -c "alter database \"$db\" is_template false" -c "drop database \"$db\"" > /dev/null; local rc=$?
   exec {fd}>&-; return $rc
 }
+
+# A run's OWN databases (conduct 19, QA-1; CodeAnt P2 on #288): a run never cleans up by name alone, because another run
+# may use the same name at the same time. It gives its databases run-unique names (zella_run_id), refuses to start if
+# one already exists, records the OID of every database it makes (zella_own_db_create, or zella_own_db_track for one a
+# tool made for it), and at the end drops only a database that still has a recorded OID under that name
+# (zella_own_db_cleanup). A database of the same name that is not the one it made survives.
+zella_run_id() { printf '%s' "$$:$RANDOM:$(date +%s%N)" | md5sum | cut -c1-8; }
+ZELLA_OWN_DBS=${ZELLA_OWN_DBS:-}
+zella_own_db_absent() { # host port name...: refuses if any of the names already exists (never dropped to make room)
+  local host=$1 port=$2 d; shift 2
+  for d in "$@"; do
+    zella_require_isolated "$host" "$port" "$d" || return 1
+    if [ -n "$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select 1 from pg_database where datname = '$d'")" ]; then
+      echo "REFUSED: database '$d' already exists; it may be another run's, so this run neither uses nor drops it" >&2; return 1
+    fi
+  done
+}
+zella_own_db_track() { # host port name: records the OID the database has now as this run's own
+  local host=$1 port=$2 d=$3 oid
+  [ -n "$ZELLA_OWN_DBS" ] || ZELLA_OWN_DBS=$(mktemp)
+  oid=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid from pg_database where datname = '$d'") || return 1
+  [ -n "$oid" ] && echo "$d $oid" >> "$ZELLA_OWN_DBS"
+}
+zella_own_db_create() { # host port name [psql -c commands run on postgres after the create]...
+  local host=$1 port=$2 d=$3; shift 3
+  zella_own_db_absent "$host" "$port" "$d" || return 1
+  psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "create database \"$d\"" > /dev/null || return 1
+  zella_own_db_track "$host" "$port" "$d" || return 1
+  local c; for c in "$@"; do psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -v ON_ERROR_STOP=1 -c "$c" > /dev/null || return 1; done
+}
+zella_own_db_cleanup() { # host port: drops each recorded database whose name still has a recorded OID; nothing else
+  local host=$1 port=$2 d oid rc=0
+  [ -n "$ZELLA_OWN_DBS" ] && [ -f "$ZELLA_OWN_DBS" ] || return 0
+  while read -r d; do
+    oid=$(psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "select oid from pg_database where datname = '$d'")
+    [ -n "$oid" ] || continue
+    grep -qx "$d $oid" "$ZELLA_OWN_DBS" || { echo "NOTE cleanup: '$d' is not the database this run made (OID $oid); left as it is" >&2; continue; }
+    psql -h "$host" -p "$port" -U postgres -d postgres -qtAX -c "set client_min_messages = warning" \
+      -c "alter database \"$d\" is_template false" -c "drop database \"$d\" with (force)" > /dev/null 2>&1 \
+      || { echo "FAIL cleanup: '$d' could not be dropped; drop it by this exact name" >&2; rc=1; }
+  done < <(cut -d' ' -f1 "$ZELLA_OWN_DBS" | sort -u)
+  rm -f "$ZELLA_OWN_DBS"; return $rc
+}
