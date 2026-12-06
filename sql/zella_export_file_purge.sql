@@ -9,7 +9,9 @@
 --   1. export_file_purges: one queue row per export whose files are to go (business_id, status queued, sending, done
 --      or failed, attempts, failures, next_attempt_at, claim token, dispatched_at, last_error). business_id becomes null
 --      when the business is deleted (on delete set null): the row stays and the files are still deleted; an export
---      whose business was deleted before it was queued is queued too (found by review). Server only: row security on, no policies, no
+--      whose business was deleted before it was queued is queued too (found by review). This null business_id, here
+--      and on business_export_jobs, is a written exception to TEN-10 (owner decision D-229, 6 Dec 2026; PRV-4): both
+--      tables are server only. Server only: row security on, no policies, no
 --      grants to anon or authenticated.
 --   2. platform setting export_file_purge_live, added false (the owner's switch, ARC-8). While it is off nothing is
 --      queued or handed out; the claim only says how many exports are due.
