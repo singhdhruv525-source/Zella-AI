@@ -2592,6 +2592,28 @@ test('finish check counts a paced reminder as paced, not unknown', () => {
   assert.deepEqual(fcheck([[200, { ok: true, requeued: 'reminder', due_at: 'x' }], [200, { ok: false, requeued: null }]])[0].json.counts, { paced: 1, not_paced: 1 });
 });
 
+// ---------------- shared Code-node parts (ARC-7): one copy each, inlined into every worker that uses it
+const part = (f) => readFileSync(new URL('./src/' + f, import.meta.url), 'utf8');
+test('the follow-up kinds come from one list, inlined into the text and the email follow-up workers', () => {
+  const kinds = part('followup-kinds.js');
+  assert.match(kinds, /cross_sell: \{ key: 'cross_sell', purpose: 'marketing' \}/);
+  for (const f of ['sms-task-plan.js', 'email-task-plan.js']) {
+    assert.ok(part(f).includes('__FOLLOWUP_KINDS__'), f + ' uses the shared list');
+    assert.ok(loadCode(f).includes('const kinds = {\n' + kinds), f + ' ships the shared list');
+    assert.ok(!loadCode(f).includes('__FOLLOWUP_KINDS__'), f + ' has no placeholder left');
+  }
+});
+test('the appointment date and time come from one place, inlined into the reminder text and email workers', () => {
+  const when = part('appointment-when.js');
+  assert.match(when, /timeZone: tz/);
+  for (const f of ['sms-plan.js', 'email-plan.js']) {
+    assert.ok(part(f).includes('__APPOINTMENT_WHEN__'), f + ' uses the shared part');
+    assert.ok(loadCode(f).includes(when), f + ' ships the shared part');
+    assert.ok(!loadCode(f).includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
+  }
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.time, eplan({ ...R, channel: 'email' }).prepare.p_vars.time);
+  assert.equal(plan({ ...R, channel: 'sms' }).prepare.p_vars.date, eplan({ ...R, channel: 'email' }).prepare.p_vars.date);
+});
 // a Windows checkout ends each line in \r\n: the Decide result's placeholder is still replaced (CodeAnt, PR #673)
 const { mkdtempSync, writeFileSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
@@ -2604,6 +2626,16 @@ test('a Decide worker checked out with Windows line endings still gets the share
     writeFileSync(join(dir, f), readFileSync(join(src, f), 'utf8').replace(/\n/g, '\r\n'));
     const code = loadCode(relative(src, join(dir, f)));
     assert.ok(!code.includes('__SMS_DECIDE_RESULT__') && !code.includes('__EMAIL_DECIDE_RESULT__'), f + ' has no placeholder left');
+  }
+});
+
+test('a worker checked out with Windows line endings still gets every shared part (CodeAnt, PR #608)', () => {
+  const src = fileURLToPath(new URL('./src/', import.meta.url));   // a native path on every system (as on #673)
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['sms-task-plan.js', 'sms-plan.js']) {
+    writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__FOLLOWUP_KINDS__') && !code.includes('__APPOINTMENT_WHEN__'), f + ' has no placeholder left');
   }
 });
 
