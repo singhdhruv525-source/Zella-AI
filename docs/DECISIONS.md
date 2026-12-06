@@ -241,6 +241,7 @@ Not found (no record anywhere).
 | [D-220](#d-220) | 6 Dec 2026 | Decided | An uncollectible bill comes back through Pay to resume | not built; payments PR |
 | [D-221](#d-221) | 6 Dec 2026 | Decided | No sidebar; all navigation on top | TopTabs shell built for admin pages (REQ-ADM-23); CRM after the admin dashboard (D-148) |
 | [D-222](#d-222) | 6 Dec 2026 | Decided | Settings: one row of category tabs, pages in a dropdown | DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet |
+| [D-223](#d-223) | 6 Dec 2026 | Decided | No separate text for the C10 email | [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there) |
 
 ## Each decision
 
@@ -1131,6 +1132,10 @@ This number was never given to a decision. _(Not used; none)_
 ### D-222
 
 **Settings: one row of category tabs, pages in a dropdown.** In Settings (the CRM, and the admin unless the owner says otherwise), the category tabs stay in one top row, and a category's pages open in a dropdown under the selected tab, instead of a second row of tabs. Goes with D-221. Follow-up: the line "The business CRM is out of scope." under MA6 in `docs/DESIGN_SYSTEM.md` must change to match D-221 and D-222; that change ships in #683. _(6 Dec 2026; Decided; rules: UX-7, UX-15; DESIGN_SYSTEM follow-up in [#683](https://github.com/singhdhruv525-source/Zella-AI/pull/683) (open); not built yet)_ Owner's words: "the second top panel we can also go for dropdown option under that setiing a drop down box apper that will be simple and looks more clean" (6 Dec 2026).
+
+### D-223
+
+**No separate text for the C10 email.** C10, the "service stopped, plan bill unpaid" email for automatic payment off, gets no separate text message. REQ-BIL-28's "service paused" text is met by the payment stop's urgent alert (R12e, `sql/zella_payment_stop_notice.sql`), which already texts every owner and admin who turned on text alerts. The owner chose option (b) of three: (a) add C10 to the text copies; (b) no C10 text, the R12e alert covers it; (c) no text for a paused service. Relayed by the main session through payments lead 2; raised by CodeAnt on #689. _(6 Dec 2026; Decided; rules: BIL-6, COM-4, NN-11; [#689](https://github.com/singhdhruv525-source/Zella-AI/pull/689) (open) at 6e951236 (REQ-BIL-28 and the BILLING_EMAILS text section reworded there))_
 
 ## Needs a number or conflicts
 

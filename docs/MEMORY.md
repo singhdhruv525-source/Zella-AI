@@ -542,7 +542,7 @@ Recommended fix: a new version-guarded SQL file adding the `businesses.manage` c
 The owner's decisions of 9 Nov 2026 are in `docs/ARCHITECTURE.md` §23.1, and the open ones are in §23.2. The ones
 most often needed:
 
-- **5 to 6 Dec 2026, D-164 to D-222 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
+- **5 to 6 Dec 2026, D-164 to D-223 (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md` §23.1g):** the design rule is the current
   `docs/DESIGN_SYSTEM.md` and mock-ups use the app's real components and shell; the CRM is designed per industry,
   approved as 28 mock-ups, after the admin dashboard; callbacks can't link to another business's call (composite
   key plus a writer check, built in #710, not applied); tenant isolation in every request, automation, job and webhook, tested
@@ -586,7 +586,8 @@ most often needed:
   D-220); no sidebar, all navigation on top, the CRM too (D-221); two ways back from a pause: turning automatic
   payment back on (the card is charged for the current plan straight away, D-153 confirmed 6 Dec) or the Pay to
   resume checkout (D-217); in Settings the category tabs stay in one row and a category's pages open in a dropdown
-  under the selected tab (D-222; the DESIGN_SYSTEM MA6 line changes in #683).
+  under the selected tab (D-222; the DESIGN_SYSTEM MA6 line changes in #683); the C10 email gets no separate text,
+  the payment stop's urgent alert covers it (D-223).
 - **One rule stops a Stripe-billed plan (D-63, D-123, D-137; G-02, G-24; built, not applied):**
   `sql/zella_check_renewals_stripe.sql` takes Stripe subscriptions out of the old daily `zella_check_renewals`; from then
   on their status changes only through Stripe's events, and service stops only through `zella_payment_stop`. Except:
