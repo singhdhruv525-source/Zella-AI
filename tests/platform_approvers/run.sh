@@ -432,4 +432,18 @@ out=$("${P[@]}" -f "$RB" 2>&1); wait
   || bad "approver race: up=$UP role=$(q "select role from public.platform_admins where user_id = '${U}6'") state=$(state) $(echo "$out" | grep -m1 ERROR) $(cat "$TMPD/dem")"
 rm -rf "$TMPD"
 
+# the approvals file's own rollback while only the six replaced functions are left as this file made them (its own
+# functions, triggers and archive rows gone): still part of this file, so the approval mechanism stays (CodeAnt, PR #358)
+q "drop trigger if exists zella_platform_partner_guard on public.platform_admins; drop trigger if exists zella_live_switch_direct_off on public.platform_settings;
+   drop function if exists public.zella_live_switch_direct_off_trg(); drop function if exists public.zella_platform_partner_guard();
+   drop function if exists public.zella_live_switch_stop_dismiss(uuid, uuid, text); drop function if exists public.zella_live_switch_ask_stop(uuid, text, uuid, text);
+   drop function if exists public.zella_platform_approvers(uuid); drop function if exists public.zella_platform_partner_named();
+   drop function if exists public.zella_platform_vote_counts(uuid, text, timestamptz); drop function if exists public.zella_platform_partner_set(uuid, uuid, text);
+   drop function if exists public.zella_platform_is_approver(uuid); drop function if exists public.zella_platform_approver_kind(uuid);
+   delete from public.zella_function_archive where migration = 'zella_platform_approvers'" > /dev/null
+out=$("${P[@]}" -f "$REPO/sql/rollback/zella_rollback_approvals_rollback.sql" 2>&1)
+[ "$(state)" = "0/true/6" ] && [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(q "select to_regprocedure('public.zella_rollback_approval_use(text)') is not null")" = t ] \
+  && ok "the approvals file's rollback refuses while a replaced function is still this file's version (ROLLBACK_BLOCKED), keeping the approval check" \
+  || bad "replaced functions only: state=$(state) $(echo "$out" | grep -m1 ERROR)"
+
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]
