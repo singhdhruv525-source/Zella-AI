@@ -88,6 +88,9 @@ begin
   -- D-92/D-84: the outbox copy holds only the placeholder; a body with no placeholder is refused
   assert pg_temp.try(format($q$select public.zella_export_mail_owner(%L, 'Your data export is ready', '<a href="https://app.example.com/export?t=abc">x</a>', 'x')::text$q$, j)) = 'LINK_PLACEHOLDER_REQUIRED',
     'a body without the placeholder was queued';
+  -- a real link, in the fragment form the sender now makes (#j=&t=), next to the placeholder: refused too
+  assert pg_temp.try(format($q$select public.zella_export_mail_owner(%L, 'Your data export is ready', '<a href="https://export-link.zella-voice.invalid/">x</a> https://app.example.com/export#j=x&t=abc', 'https://export-link.zella-voice.invalid/')::text$q$, j)) = 'LINK_PLACEHOLDER_REQUIRED',
+    'a body with a real fragment link was queued';
   e1 := public.zella_export_mail_owner(j, 'Your data export is ready', '<a href="https://export-link.zella-voice.invalid/">Download your export</a>', 'Download your export: https://export-link.zella-voice.invalid/');
   e2 := public.zella_export_mail_owner(j, 'Your data export is ready', '<a href="https://export-link.zella-voice.invalid/">Download your export</a>', 'Download your export: https://export-link.zella-voice.invalid/');
   assert e1 = e2, 'a second email for the same export';

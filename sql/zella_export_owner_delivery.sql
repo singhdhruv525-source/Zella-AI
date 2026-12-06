@@ -67,7 +67,7 @@ begin
   for f in select * from (values
     ('public.zella_export_link_mint(uuid,text)', '4ebe9d3adb81869c533c8c16a1c980ab'),
     ('public.zella_export_link_open(uuid,text)', '8c0ebad4e9603b5d02967dffe0c86570'),
-    ('public.zella_export_mail_owner(uuid,text,text,text)', '276f1c85c5cee3f9a09bca51c0081697'),
+    ('public.zella_export_mail_owner(uuid,text,text,text)', '955e71fda7d42dffba686af8a8b72681'),
     ('public.zella_export_may_open(uuid)', '4d18e96082fa136c7390bc495fc0baea'),
     ('public.zella_export_object_ok(text)', '9675303ebf8f0f40f6429707b015ba89'),
     ('public.zella_export_unmailed(integer)', '5884ea490a06288073460ea22c5b92aa'),
@@ -255,7 +255,7 @@ begin
   if coalesce(btrim(p_subject), '') = '' or coalesce(btrim(p_html), '') = '' or coalesce(btrim(p_text), '') = '' then raise exception 'INVALID_INPUT'; end if;
   -- D-92/D-84: the stored copy holds only the placeholder; the sender puts the real link in when it sends
   if position('https://export-link.zella-voice.invalid/' in p_html) = 0 or position('https://export-link.zella-voice.invalid/' in p_text) = 0
-     or p_html ~ '/export\?' or p_text ~ '/export\?' then
+     or p_html ~ '/export[?#]' or p_text ~ '/export[?#]' then
     raise exception 'LINK_PLACEHOLDER_REQUIRED';
   end if;
   select lower(btrim(email)) into v_to from auth.users where id = j.requested_by;
