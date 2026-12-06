@@ -363,6 +363,28 @@ if [ "$CODE" = 1 ] && has "LOCK zrrfx_isocat: apply: no shared schema lock first
   ok "lock: a read committed check that also reads the catalog, and a lock with no check before it, are flagged; the exact form passes"
 else bad "lock: the read committed check was not held to its exact form (exit $CODE)"; show lock_iso; fi
 cleaned "lock iso"
+# CodeAnt P2 on #284: a DO block whose first statement is the lock may declare variables, but none with an initializer
+# (:=, = or DEFAULT): an initializer runs before the lock. The finding's example is refused; plain declarations pass
+VT=$(mktemp -d)
+hdr="begin;
+do \$\$ begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'ISOLATION_REQUIRED';
+  end if;
+end \$\$;"
+printf '%s\n%s\n' "$hdr" "do \$\$ declare seen boolean := to_regclass('public.zz') is not null; begin perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); end \$\$;
+commit;" > "$VT/init.sql"
+printf '%s\n%s\n' "$hdr" "do \$\$ declare n int default (select count(*) from pg_class); begin perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); end \$\$;
+commit;" > "$VT/default.sql"
+printf '%s\n%s\n' "$hdr" "do \$\$ declare seen boolean; d text; begin perform pg_advisory_xact_lock(hashtextextended('zella_schema_change', 0)); seen := true; end \$\$;
+commit;" > "$VT/plain.sql"
+r1=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/init.sql" 2>&1); c1=$?
+r2=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/default.sql" 2>&1); c2=$?
+r3=$(python3 "$REPO/sql/rollback/validate.py" --lock "$VT/plain.sql" 2>&1); c3=$?
+[ $c1 -ne 0 ] && [ $c2 -ne 0 ] && [ $c3 -eq 0 ] \
+  && ok "lock: a declaration with an initializer (:= or DEFAULT) before the lock is refused; plain declarations pass" \
+  || bad "lock: initializers before the lock (exit $c1 $c2 $c3: $r1 | $r2 | $r3)"
+rm -rf "$VT"
 
 # 29. CodeAnt P2 on #284: a sequence's state is compared too: a file that takes a sequence value on every run is not safe to
 # run twice (DB-2)
@@ -399,7 +421,7 @@ cleaned "partition left"
 REALP=$(command -v psql); CNT=$(mktemp)
 oidrun() { echo 0 > "$CNT"; PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CNT ZRR_OID_FAIL_FROM=$1 rehearse clean; }
 leftover() { local rid; rid=$(sed -n 's/^run id: \(zrr[a-z0-9]*\)$/\1/p' "$OUT" | head -1)
-  [ -n "$rid" ] && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "drop database if exists \"${rid}_w\" with (force)" > /dev/null 2>&1; }
+  [ -n "$rid" ] && psql -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -d postgres -c "alter database \"${rid}_w\" is_template false" -c "drop database if exists \"${rid}_w\" with (force)" > /dev/null 2>&1; }
 oidrun 2
 if [ "$CODE" = 1 ] && has "FAIL cleanup: database" && has "its OID could not be read" && has "RESULT: FAILED"; then
   ok "cleanup: a database whose OID can't be read when it is made fails the run, never recorded as this run's"
@@ -410,6 +432,15 @@ oidrun $((total - 1))
 if [ "$CODE" = 1 ] && has "FAIL cleanup: database" && has "could not be checked" && has "RESULT: FAILED"; then
   ok "cleanup: a database that can't be checked at cleanup fails the run, never taken as already gone"
 else bad "cleanup: an unverifiable database at cleanup passed (exit $CODE)"; show oid_at_cleanup; fi
+leftover
+# and on the production build path (CodeAnt P2 on #284): the base is built, then the lookup of its OID fails; that is
+# a cleanup failure that stops the run, never a silent skip that leaves the base unrecorded
+fxc="$HERE/fixtures/clean"; echo 0 > "$CNT"
+PATH="$HERE/fixtures/psql_oid_fail:$PATH" ZRR_REAL_PSQL=$REALP ZRR_OID_COUNT=$CNT ZRR_OID_FAIL_FROM=2 \
+  ZRR_SQL="$fxc/migrations" ZRR_ORDER="$fxc/order.txt" ZRR_BEFORE_BASELINE="$fxc/before-baseline.txt" ZRR_SECURITY=0 "$HERE/run.sh" > "$OUT" 2>&1; CODE=$?
+if [ "$CODE" = 1 ] && has "FAIL cleanup: after the base build, whether database" && ! has "RESULT: PASSED"; then
+  ok "cleanup: on the production build path, a failed OID lookup after the build stops the run as a cleanup failure"
+else bad "cleanup: a failed OID lookup after the production build was skipped (exit $CODE)"; show oid_after_build; fi
 leftover
 # the same in the security suite itself (tests/security/run.sh): a copy whose OID can't be read when it is made is a
 # cleanup failure that stops the suite, never recorded as its own. Run-unique names (conduct 19); this test drops the

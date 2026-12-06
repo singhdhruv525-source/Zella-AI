@@ -143,6 +143,10 @@ SPREFIX="zs$(printf '%s' "$RID" | md5sum | cut -c1-8)_"
 zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$WORK" || exit 1
 CREATED=(); declare -A OIDS=(); CLEANUP_BAD=0
 dboid() { "${P[@]}" -d postgres -c "select oid from pg_database where datname = '$1'"; }
+ours() { # 0: $WORK is the very database this run made; 1: it isn't; 2: its OID could not be read (reported as a failure)
+  local o; if ! o=$(dboid "$WORK" 2> "$TMP/oid.err"); then fail "could not read the OID of $WORK ($(head -1 "$TMP/oid.err"))"; return 2; fi
+  [ -n "$o" ] && [ "$o" = "${OIDS[$WORK]:-x}" ]
+}
 # a database this run made is recorded with its OID; one whose OID can't be read is never recorded as this run's or
 # taken as gone (CodeAnt P2 on #284): it is a cleanup failure, the run stops, and the database is left for a person
 made() {
@@ -191,7 +195,13 @@ w_oid=$(dboid "$WORK") || { echo "REFUSED: could not check whether database $WOR
 if [ "$BASE" = production ]; then
   # build_live.sh builds a template of the given name; with the target equal to it, it builds just that one database
   ZPG_BUILD_TEMPLATE=1 ZPG_TEMPLATE="$WORK" "$REPO/tests/lib/build_live.sh" "$WORK" > "$TMP/base.log" 2>&1; code=$?
-  [ -n "$(dboid "$WORK")" ] && made "$WORK"
+  # whether the build made $WORK, read explicitly (CodeAnt P2 on #284): a lookup that fails is a cleanup failure that
+  # stops the run (the database may be there, unrecorded), never a silent skip of made
+  if ! w_oid=$(dboid "$WORK" 2> "$TMP/oid.err"); then
+    echo "FAIL cleanup: after the base build, whether database $WORK exists could not be read ($(head -1 "$TMP/oid.err")); if it is there, drop it by this exact name"
+    CLEANUP_BAD=1; exit 1
+  fi
+  [ -n "$w_oid" ] && made "$WORK"
   [ $code = 0 ] || { fail "base: the baseline plus MANIFEST does not build: $(grep -m1 -E 'ERROR|failed' "$TMP/base.log")"; result; exit 1; }
   mine=$("${P[@]}" -d "$WORK" -f "$REPO/sql/live/fingerprint.sql" | awk -F'|' '{print $1 " " substr($2, 1, 8)}')
   if [ "$mine" = "$(grep -v '^#' "$REPO/sql/live/production.fingerprint")" ]; then pass "base: production's structure (fingerprint matches sql/live/production.fingerprint)"
@@ -405,7 +415,9 @@ fi
 # adds one admin with obviously fake values (SEC-4) to $WORK, the database this run created (checked by its oid), and
 # never anywhere else. It says so every run. Data only: the schema snapshots don't see it.
 OWNER_ID=00000000-0000-4000-8000-00000000f00d; OWNER_EMAIL=rehearsal-owner@example.com
-if [ "$(dboid "$WORK")" != "${OIDS[$WORK]:-x}" ]; then fail "owner admin: $WORK is not the database this run created; nothing added"
+ours; own=$?
+if [ $own = 2 ]; then echo "NOTE owner admin: nothing added (the OID of $WORK could not be read)"
+elif [ $own = 1 ]; then fail "owner admin: $WORK is not the database this run created; nothing added"
 else
   seeded=$("${P[@]}" -d "$WORK" -c "do \$\$ begin
       if to_regclass('public.platform_admins') is null then raise notice 'ZRR_SEED none'; return; end if;
@@ -455,7 +467,7 @@ for (( i = ${#APPLIED[@]} - 1; i >= 0; i-- )); do
   n=${APPLIED[$i]}; rb="$SQL/rollback/${n}_rollback.sql"
   # a rollback guarded by sql/zella_rollback_approvals.sql needs an owner's approval first: the fake owner admin above
   # approves it in this run's own copy, through that file's own function (data only; printed as SEED)
-  if [ "$(dboid "$WORK")" = "${OIDS[$WORK]:-x}" ] && [ -n "$("${P[@]}" -d "$WORK" -c "select 1 where to_regprocedure('public.zella_rollback_approve(uuid,text,text)') is not null
+  if ours && [ -n "$("${P[@]}" -d "$WORK" -c "select 1 where to_regprocedure('public.zella_rollback_approve(uuid,text,text)') is not null
        and '$n' in ('zella_admin_mfa_enrollment', 'zella_platform_approvers')")" ]; then
     if "${P[@]}" -d "$WORK" -c "select public.zella_rollback_approve('$OWNER_ID', '$n', 'release rehearsal: approved in this run''s own copy')" > /dev/null 2> "$TMP/ap.$n"; then
       echo "SEED the fake owner admin approves the rollback of $n in this run's own copy (sql/zella_rollback_approvals.sql)"
