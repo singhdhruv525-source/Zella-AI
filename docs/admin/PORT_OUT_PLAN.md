@@ -468,7 +468,8 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
   `rejecting`, `authorizing`, `authorized`, `auto_approved`, `rejected_pending`, `unknown` and `rejected` (in its 7
   days), so an unrequested carrier order still being rejected holds the number too. It stays reachable on the business's number until the port ends:
   - `completed`: nothing to release (the number is no longer ours); the record says "ported out";
-  - `withdrawn`, `refused` or `carrier_cancelled`: released at once;
+  - `withdrawn`, `refused`, `expired` or `carrier_cancelled`: released at once (a request that expires after 7 days
+    with no call and no click, section 4.1a, releases a held number the same way);
   - `rejected`: the number is kept **7 days** so the business can fix the details (for example a PIN typo), then it is
     released (confirmed by the owner, 5 Dec 2026). **A corrected carrier request in those 7 days holds the number
     again until that port finishes** (owner decision, 5 Dec 2026): the same row goes back to `received` (section
@@ -502,7 +503,12 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
   and completing the move is refused. A number never moves inside Zella Voice while it is leaving.
 - **#266 released numbers:** a released number still on our Telnyx account belongs to no business, so no CRM request
   can exist for it. A carrier request for it is shown in the admin with an alert, quarantined (`TEN-12`), and rejected
-  under D-97 before the window ends.
+  under D-97 before the window ends, through the platform-owned path: `zella_port_out_ingest` records the order and
+  its deadline in `port_out_unowned_orders` and queues its reject at once; the port-out worker claims it with
+  `zella_claim_port_out_unowned(limit)` and reports with `zella_finish_port_out_unowned(id, token, result)` (token
+  checked, `CLAIM_LOST` otherwise); `unknown` is reconciled with Telnyx before any retry (`ARC-4`); the reconcile job
+  raises an urgent alert for any still open 4 hours before the deadline. While `port_out_live` is off, a person
+  rejects it in the Telnyx portal from the admin task and records the result, the same as a tenant request.
 - **Closed locations (`location_number_holds`):** a held number can be ported out. Its "release" choice waits while a
   port is open, the same as the release at cancellation.
 
@@ -560,7 +566,7 @@ withdrawn. This replaces "released 30 days after cancellation" in REQ-BIL-50.
 | `port_out_pins` | tenant-owned, server only | per number: salted hash, set time, set by, Telnyx confirmation state, and a reference to the short-lived encrypted copy in the database vault while one exists (section 5.1). Never the PIN |
 | `port_out_actions` | tenant-owned work items (`ARC-4`, `TEN-13`) | authorize, reject, set PIN, fetch status, remove from Vapi: `business_id not null`, composite foreign key `(business_id, request_id)` to `port_out_requests`, and for "set PIN" `(business_id, pin_id)` to `port_out_pins` (`TEN-5`); status, due, attempts, idempotency key, `claim_token_hash` (sha256, never the token), claim expiry, `unknown` with reconcile |
 | `number_releases` | tenant-owned record, kept as an audit record (`PRV-4`) | one row per released number: number, business, reason (`cancelled`, `admin`), released time, state (`queued`, `held_port_out`, `dry_run`, `released`, `ported_out`, `failed`), Telnyx outcome; the work item for the Telnyx call is a linked tenant-owned queue with `business_id not null` and a composite foreign key `(business_id, release_id)` to this row (`ARC-4`, `TEN-5`, `TEN-13`), carrying the same envelope fields as `port_out_actions` |
-| Unmapped port-out events | existing quarantine pattern, platform-owned | events for numbers no business owns (`TEN-12`) |
+| `port_out_unowned_orders` | platform-owned (`TEN-10`: no `business_id`, a number no business owns), server only, row security on, no grants; the admin reads it through an audited function (`telephony.view`) | a carrier order for a number on our Telnyx account that no business owns (a released number, #266): Telnyx order id (unique), number (masked when shown), Telnyx's deadline, state (`quarantined`, `rejecting`, `rejected_pending`, `rejected`, `unknown`), and its own reject work item fields (status, due, attempts, idempotency key, `claim_token_hash`, claim expiry). The event itself is quarantined as well (`TEN-12`). It is never turned into a tenant row and never approved (D-97) |
 
 Functions (every privileged one pins `search_path` and checks the caller first, `SEC-5`; stable codes, `DB-12`):
 
@@ -580,7 +586,7 @@ Functions (every privileged one pins `search_path` and checks the caller first, 
 | `zella_port_out_withdraw(request)` | business owner | until a carrier request arrives |
 | `zella_port_out_not_me(request)` | owners and admins of that business | fraud flag, urgent platform alert |
 | `zella_port_out_status(business)` | members of that business (never the PIN or amounts); admins with `telephony.view` | a page at a time (`SCL-1`) |
-| `zella_port_out_ingest(event)` | server only (`SEC-7`) | stores the raw event once in `port_out_raw_events` (a duplicate stops here), then maps the number to its business; matches an accepted request, else `received_unrequested` and a reject action (D-97); quarantines unmapped; alerts the dashboard; stops an open number move (#275); holds a release |
+| `zella_port_out_ingest(event)` | server only (`SEC-7`) | stores the raw event once in `port_out_raw_events` (a duplicate stops here), then maps the number to its business; matches an accepted request, else `received_unrequested` and a reject action (D-97); quarantines unmapped and, for a carrier order on a number no business owns, records it in `port_out_unowned_orders` and queues its reject (section 6.4, #266 released numbers); alerts the dashboard; stops an open number move (#275); holds a release |
 | `zella_admin_port_out_record_carrier_request(number, telnyx_order, foc, reason)` | `telephony.manage` | while `telnyx_events_live` is off, a person records a request seen in Telnyx's email notice; same path as ingest |
 | `zella_admin_port_out_decide(request, authorize or reject, code, words)` | `telephony.manage`; a reject of a matched request needs a second person | the approver's view includes the unpaid balance as information only (D-100) |
 | `zella_claim_port_out_actions(limit)` / `zella_finish_port_out_action(business, id, token, result)` | server only (worker) | `SKIP LOCKED`, batch limit (`SCL-2`), claim timeout. The claim returns an envelope per item (`TEN-13`): business, item, request, number, idempotency key, claim token and expiry. For "set PIN" it hands out digits only from the vault copy of the item's own `port_out_pins` row, and only when that row's business and number match the item's; otherwise it refuses that item with `TENANT_MISMATCH` and hands out no digits. The finisher checks the business first (`TENANT_MISMATCH`, nothing changes), then the token (`CLAIM_LOST`) |
@@ -704,7 +710,9 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
 
 - **Cross-business:** business B can't read, request, withdraw, press "This wasn't me" or see the PIN state of A's
   number; a request body naming B for A's number is ignored; a Telnyx event for A's number never reaches B or matches
-  B's accepted request; an event for a number no business owns is quarantined.
+  B's accepted request; an event for a number no business owns is quarantined, its order is recorded in
+  `port_out_unowned_orders` with no business and rejected before the deadline (never approved, never a tenant row).
+- **D-102 and expiry:** a cancelled business's number held by a request that then expires is released at once.
 - **D-97:** a carrier request with no accepted CRM request is rejected 4 hours before the deadline, never approved;
   one waiting on acceptance alerts, and is approved once accepted; the admin who created a request for an owner can't
   accept it; no request is accepted without a verified call or a Confirm press; the call list never holds the request's
@@ -730,7 +738,7 @@ On the isolated Postgres only, stubbed Telnyx (`QA-1`):
   `authorized`.
 - **Idempotency:** the same Telnyx event twice changes nothing; a retried authorize is never sent twice.
 - **D-102:** a cancellation taking effect releases every number without an open port in the same transaction; a
-  number with an open port is held, released at once when the port is withdrawn, refused or cancelled, and 7 days after a rejection unless a corrected carrier request arrives, which holds it until that port finishes (the same row back in `received` with `attempt` 2, released only at `rejected_closed` or when that port ends, never a second open row); a ported
+  number with an open port is held, released at once when the port is withdrawn, refused, expired or cancelled, and 7 days after a rejection unless a corrected carrier request arrives, which holds it until that port finishes (the same row back in `received` with `attempt` 2, released only at `rejected_closed` or when that port ends, never a second open row); a ported
   number is not released; a cancellation without the "I understand" tick is refused; with `number_release_live` off,
   a dry run is recorded and Telnyx is never called; the admin button queues a Telnyx release; records survive the
   purge.
