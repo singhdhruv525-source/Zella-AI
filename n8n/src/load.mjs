@@ -21,7 +21,8 @@ export function loadCode(file, vars = {}) {
   }
   if (text.includes('__VAPI_BRAIN_TOOLS__')) text = text.replace('__VAPI_BRAIN_TOOLS__', () => shared('vapi-brain-tools.js'));
   // the email provider's answer read once for reminders and follow ups (ARC-7): the placeholder's line becomes the part
-  if (text.includes('__EMAIL_SEND_RESULT__')) text = text.replace('__EMAIL_SEND_RESULT__\n', () => readFileSync(join(here, 'email-send-result.js'), 'utf8'));
+  // (its end of line matched either way, as above: a Windows checkout ends it in \r\n)
+  if (text.includes('__EMAIL_SEND_RESULT__')) text = text.replace(/__EMAIL_SEND_RESULT__\r?\n/, () => readFileSync(join(here, 'email-send-result.js'), 'utf8'));
   for (const [k, v] of Object.entries(vars)) text = text.replaceAll('__' + k + '__', v);
   return text;
 }

@@ -2650,6 +2650,16 @@ test('a worker checked out with Windows line endings still gets every shared par
   }
 });
 
+test('a worker checked out with Windows line endings still gets the shared email result part (CodeAnt, PR #672)', () => {
+  const src = fileURLToPath(new URL('./src/', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'zella-crlf-'));
+  for (const f of ['email-after-send.js', 'email-task-after-send.js']) {
+    writeFileSync(join(dir, f), part(f).replace(/\n/g, '\r\n'));
+    const code = loadCode(relative(src, join(dir, f)));
+    assert.ok(!code.includes('__EMAIL_SEND_RESULT__'), f + ' has no placeholder left');
+  }
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log('  FAIL ' + f);
 process.exit(failures.length ? 1 : 0);
