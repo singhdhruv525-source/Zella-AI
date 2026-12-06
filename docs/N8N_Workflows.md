@@ -15,7 +15,7 @@ Use one Supabase credential in n8n (service role, stored in n8n credentials, nev
 | 5 | Knowledge updates | `zella_claim_knowledge_updates` | Push approved answers to the Vapi assistant | `zella_complete_knowledge_update` |
 | 6 | Knowledge drafts | `zella_claim_gaps_for_suggestion` | Ask the model to draft an answer | store the draft for the person to check and submit |
 | 7 | Agent config sync | `zella_claim_agent_syncs` | Update the business's Vapi assistant | `zella_complete_agent_sync(version, ok, error)` |
-| 8 | Platform alerts | `zella_claim_platform_alerts` | Email the Zella Voice owner | `zella_set_alert_status` |
+| 8 | Platform alerts (Admin Alerts) | `zella_claim_admin_alert_email(p_limit)` (hands out alerts only while `email_live` is on and a sender is set) | Email one digest to the Zella Voice admins | `zella_finish_admin_alert_email(ids, ok, error)`, so a failed send is recorded |
 
 Rules for every worker: claim first (rows are locked with SKIP LOCKED and the attempt counter goes up), never retry on your own, and always report success or failure — an unreported claim is retried by the database after its timeout.
 

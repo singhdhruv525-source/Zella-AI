@@ -141,7 +141,8 @@ The industry's own word replaces "appointment" (Booking, Reservation, Service ca
 - `business_members.status`: `invited`, `active`, `suspended`.
 - Roles: owner Owner, admin Admin, manager Manager, staff Staff, viewer Viewer.
 - A business whose service is stopped because its plan is unpaid (D-63, D-112): **Paused for payment**; a status
-  badge says "Paused". Never "Suspended", "Stopped" or "Read only". A business can't pause itself (D-25): "Paused"
+  badge says "Paused". Never "Suspended", "Stopped", "Locked" or "Read only", and "Past due" only in billing
+  records (the same list as the terms table in `docs/DESIGN_SYSTEM.md`). A business can't pause itself (D-25): "Paused"
   only ever means paused for payment.
 - `contact_consents.status`: `opted_in` Opted in, `opted_out` Opted out.
 
