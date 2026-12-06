@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# sql/zella_merge_keeps_opt_out.sql (owner decision D-247) on ISOLATED copies of production's database
+# (tests/lib/build_live.sh), never production (QA-1). Made up data (SEC-4). Checks: the behavior fails on production and
+# passes after the file; read committed only; applies twice; grants and owner unchanged; drift stops the file and the
+# rollback; the rollback refuses a missing archived original; the rollback is exact, twice; the finding is back; the
+# file applies again.
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"; HERE="$REPO/tests/merge_keeps_opt_out"
+export ZPG_HOST=${ZPG_HOST:-/var/lib/postgresql/zella-sec} ZPG_PORT=${ZPG_PORT:-55433}
+DB=${ZTEST_DB:-zmko_$$}
+. "$REPO/tests/lib/isolated_guard.sh"; zella_require_isolated "$ZPG_HOST" "$ZPG_PORT" "$DB" || exit 1
+P=(psql -X -h "$ZPG_HOST" -p "$ZPG_PORT" -U postgres -qtAX -v ON_ERROR_STOP=1)
+M="$REPO/sql/zella_merge_keeps_opt_out.sql"; R="$REPO/sql/rollback/zella_merge_keeps_opt_out_rollback.sql"
+fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+cleanup() { "${P[@]}" -d postgres -c "drop database if exists \"$DB\" with (force)" > /dev/null 2>&1; }
+trap cleanup EXIT
+err() { "${P[@]}" -d "$1" -f "$2" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p; t; s/^.*ERROR: .*/ERROR/p' | head -1; }
+q() { "${P[@]}" -d "$1" -c "$2" 2>&1 | tail -1; }
+fp() { "${P[@]}" -d "$1" -f "$REPO/sql/live/fingerprint.sql" | md5sum; }
+behavior() { "${P[@]}" -d "$1" -f "$HERE/behavior.sql" 2>&1 | grep -E '^ALL PASSED$|FAILED|ERROR' | head -1; }
+F="'public.zella_merge_customers(uuid,uuid,uuid)'::regprocedure"
+acl="select coalesce(proacl::text, '') || ':' || proowner::regrole::text from pg_proc where oid = $F"
+"$REPO/tests/lib/build_live.sh" "$DB" > /dev/null || { echo "FAIL build"; exit 1; }
+before=$(fp "$DB"); before_acl=$(q "$DB" "$acl")
+case "$(behavior "$DB")" in *FAILED*) ok "the behavior fails on production as it is (a merge undoes an opt-out)";; *) bad "the behavior didn't fail without the file";; esac
+[ "$("${P[@]}" -d "$DB" -c 'set default_transaction_isolation = serializable' -f "$M" 2>&1 | sed -nE 's/^.*ERROR: +([A-Z_]+):.*/\1/p' | head -1)" = "ISOLATION_REQUIRED" ] \
+  && [ "$(fp "$DB")" = "$before" ] && ok "refuses outside read committed, changing nothing" || bad "isolation guard"
+[ "$(err "$DB" "$M")" = "" ] && ok "applies on production's state" || bad "apply"
+after=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies twice; the second run changes nothing (DB-2)" || bad "second apply"
+[ "$(q "$DB" "$acl")" = "$before_acl" ] && ok "grants and owner of zella_merge_customers unchanged" || bad "grants changed"
+case "$(behavior "$DB")" in "ALL PASSED") ok "behavior: $("${P[@]}" -d "$DB" -f "$HERE/behavior.sql" 2>&1 | grep -c '^PASS ') checks pass";; *) bad "behavior: $(behavior "$DB")";; esac
+def=$("${P[@]}" -d "$DB" -c "select pg_get_functiondef($F)")
+q "$DB" "do \$\$ begin execute regexp_replace(pg_get_functiondef($F), 'begin', 'begin perform 1;'); end \$\$" > /dev/null
+drift=$(fp "$DB")
+[ "$(err "$DB" "$M")" = "VERSION_MISMATCH" ] && [ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$drift" ] \
+  && ok "a changed zella_merge_customers stops the file (VERSION_MISMATCH) and the rollback (ROLLBACK_DRIFT), changing nothing" || bad "drift"
+printf '%s;\n' "$def" | "${P[@]}" -d "$DB" -f - > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not restore after the drift check"
+q "$DB" "create table public.zz_mko as select * from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out'; delete from public.zella_function_archive where migration = 'zella_merge_keeps_opt_out'" > /dev/null
+d=$(fp "$DB")
+[ "$(err "$DB" "$R")" = "ROLLBACK_DRIFT" ] && [ "$(fp "$DB")" = "$d" ] && ok "the rollback refuses a missing archived original (ROLLBACK_DRIFT), changing nothing" || bad "missing archive"
+q "$DB" "insert into public.zella_function_archive select * from public.zz_mko; drop table public.zz_mko" > /dev/null
+[ "$(fp "$DB")" = "$after" ] || bad "could not undo the archive case"
+[ "$(err "$DB" "$R")" = "" ] && [ "$(err "$DB" "$R")" = "" ] && [ "$(fp "$DB")" = "$before" ] && [ "$(q "$DB" "$acl")" = "$before_acl" ] \
+  && ok "the rollback, run twice, restores production's structure exactly" || bad "rollback not exact"
+case "$(behavior "$DB")" in *FAILED*) ok "after the rollback the finding is back";; *) bad "after rollback: $(behavior "$DB")";; esac
+[ "$(err "$DB" "$M")" = "" ] && [ "$(fp "$DB")" = "$after" ] && ok "applies again after the rollback" || bad "reapply"
+echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

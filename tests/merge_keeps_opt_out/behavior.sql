@@ -1,0 +1,90 @@
+-- A merge never undoes an opt-out (owner decision D-247, 6 Dec 2026; NN-8): when two customers merge, any opt-out that is
+-- either record's latest state for a channel and purpose stays the kept record's latest state, and do-not-contact flags
+-- carry over. Run on an ISOLATED database only, through tests/merge_keeps_opt_out/run.sh. Made up data; rolled back.
+\set ON_ERROR_STOP on
+begin;
+create function pg_temp.check(p_ok boolean, p_name text) returns text language plpgsql as $$
+begin
+  if p_ok is not true then raise exception 'FAILED: %', p_name; end if;
+  return 'PASS ' || p_name;
+end $$;
+insert into public.businesses (id, name, timezone, is_active, onboarding_status) values
+  ('0e500000-0000-0000-0000-0000000000a1', 'Merge A', 'UTC', true, 'active'),
+  ('0e500000-0000-0000-0000-0000000000a2', 'Merge B', 'UTC', true, 'active');
+insert into auth.users (id, email, email_confirmed_at) values ('0e500000-0000-0000-0000-0000000000e1', 'owner@mergekeep.test', now());
+insert into public.profiles (id) values ('0e500000-0000-0000-0000-0000000000e1') on conflict do nothing;
+insert into public.business_members (business_id, user_id, role, status) values
+  ('0e500000-0000-0000-0000-0000000000a1', '0e500000-0000-0000-0000-0000000000e1', 'owner', 'active');
+create function pg_temp.merge(p_keep uuid, p_drop uuid) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '0e500000-0000-0000-0000-0000000000e1', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  execute 'set local role authenticated';
+  v := public.zella_merge_customers('0e500000-0000-0000-0000-0000000000a1', p_keep, p_drop);
+  execute 'reset role';
+  return v;
+end $$;
+create function pg_temp.can(p_cust uuid, p_channel text) returns boolean language sql as $$
+  select public.zella_can_contact('0e500000-0000-0000-0000-0000000000a1', p_cust, p_channel, 'transactional');
+$$;
+-- pairs: (k, d) per case; numbers differ so only the customer's own rows decide
+insert into public.customers (id, business_id, first_name, phone) values
+  ('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-0000000000a1', 'K1', '+15555550801'),
+  ('0e500000-0000-0000-0000-000000000102', '0e500000-0000-0000-0000-0000000000a1', 'D1', '+15555550802'),
+  ('0e500000-0000-0000-0000-000000000201', '0e500000-0000-0000-0000-0000000000a1', 'K2', '+15555550803'),
+  ('0e500000-0000-0000-0000-000000000202', '0e500000-0000-0000-0000-0000000000a1', 'D2', '+15555550804'),
+  ('0e500000-0000-0000-0000-000000000301', '0e500000-0000-0000-0000-0000000000a1', 'K3', '+15555550805'),
+  ('0e500000-0000-0000-0000-000000000302', '0e500000-0000-0000-0000-0000000000a1', 'D3', '+15555550806'),
+  ('0e500000-0000-0000-0000-000000000401', '0e500000-0000-0000-0000-0000000000a1', 'K4', '+15555550807'),
+  ('0e500000-0000-0000-0000-000000000402', '0e500000-0000-0000-0000-0000000000a1', 'D4', '+15555550808'),
+  ('0e500000-0000-0000-0000-000000000501', '0e500000-0000-0000-0000-0000000000a1', 'K5', '+15555550809'),
+  ('0e500000-0000-0000-0000-000000000502', '0e500000-0000-0000-0000-0000000000a1', 'D5', '+15555550810'),
+  ('0e500000-0000-0000-0000-000000000601', '0e500000-0000-0000-0000-0000000000a1', 'K6', '+15555550811'),
+  ('0e500000-0000-0000-0000-000000000602', '0e500000-0000-0000-0000-0000000000a1', 'D6', '+15555550812'),
+  ('0e500000-0000-0000-0000-000000000901', '0e500000-0000-0000-0000-0000000000a2', 'Other', '+15555550819');
+create function pg_temp.consent(p_cust uuid, p_channel text, p_status text, p_at timestamptz) returns void language sql as $$
+  insert into public.contact_consents (business_id, customer_id, channel, purpose, status, source, recorded_at)
+  values ('0e500000-0000-0000-0000-0000000000a1', p_cust, p_channel, 'transactional', p_status, 'staff', p_at);
+$$;
+-- 1. the dropped record opted out (earlier), the kept one opted in later
+select pg_temp.consent('0e500000-0000-0000-0000-000000000102', 'sms', 'opted_out', now() - interval '3 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000101', 'sms', 'opted_in', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000101', '0e500000-0000-0000-0000-000000000102');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000101', 'sms'),
+                     'the dropped record''s opt-out stays the kept record''s latest state, though the kept one opted in later');
+-- 2. the other order: the kept record opted out, the dropped one opted in later
+select pg_temp.consent('0e500000-0000-0000-0000-000000000201', 'sms', 'opted_out', now() - interval '3 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000202', 'sms', 'opted_in', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000201', '0e500000-0000-0000-0000-000000000202');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000201', 'sms'),
+                     'the kept record''s opt-out stays its latest state, though the dropped one opted in later');
+-- 3. a record that opted out and later opted back in is not opted out: nothing is carried
+select pg_temp.consent('0e500000-0000-0000-0000-000000000302', 'sms', 'opted_out', now() - interval '5 days'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000302', 'sms', 'opted_in', now() - interval '2 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000301', '0e500000-0000-0000-0000-000000000302');
+select pg_temp.check(pg_temp.can('0e500000-0000-0000-0000-000000000301', 'sms')
+                     and not exists (select 1 from public.contact_consents where customer_id = '0e500000-0000-0000-0000-000000000301' and evidence ? 'carried_by_merge'),
+                     'a record whose latest state is opted in again carries no opt-out');
+-- 4. the same moment: an opt-out and an opt-in recorded at the same time on the two records
+select pg_temp.consent('0e500000-0000-0000-0000-000000000401', 'sms', 'opted_in', '2026-12-01 10:00:00+00'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000402', 'sms', 'opted_out', '2026-12-01 10:00:00+00');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000401', '0e500000-0000-0000-0000-000000000402');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000401', 'sms'),
+                     'an opt-out and an opt-in at the same moment: the opt-out wins');
+-- 5. a future-dated opt-in (a clock or import error) can't outrank the carried opt-out
+select pg_temp.consent('0e500000-0000-0000-0000-000000000501', 'call', 'opted_out', now() - interval '1 day'),
+       pg_temp.consent('0e500000-0000-0000-0000-000000000502', 'call', 'opted_in', now() + interval '30 days');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000501', '0e500000-0000-0000-0000-000000000502');
+select pg_temp.check(not pg_temp.can('0e500000-0000-0000-0000-000000000501', 'call'),
+                     'a future-dated opt-in can''t outrank the carried opt-out');
+-- 6. do-not-contact flags carry over, and other channels are untouched
+update public.customers set do_not_call = true, do_not_email = true where id = '0e500000-0000-0000-0000-000000000602';
+select pg_temp.consent('0e500000-0000-0000-0000-000000000601', 'email', 'opted_in', now() - interval '1 day');
+select pg_temp.merge('0e500000-0000-0000-0000-000000000601', '0e500000-0000-0000-0000-000000000602');
+select pg_temp.check((select do_not_call and do_not_email and not do_not_sms from public.customers where id = '0e500000-0000-0000-0000-000000000601')
+                     and not pg_temp.can('0e500000-0000-0000-0000-000000000601', 'call') and pg_temp.can('0e500000-0000-0000-0000-000000000601', 'sms'),
+                     'do-not-contact flags carry over to the kept record; other channels are untouched');
+select pg_temp.check(not exists (select 1 from public.contact_consents where business_id = '0e500000-0000-0000-0000-0000000000a2'),
+                     'another business is untouched');
+select 'ALL PASSED';
+rollback;

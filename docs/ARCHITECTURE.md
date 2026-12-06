@@ -3779,6 +3779,7 @@ The full log, with every decision from D-1, is `docs/DECISIONS.md`.
 | D-176 | A cancelled business's final export is prepared automatically on cancelling and the link is emailed to the owner (no code, D-196). | §10.20 |
 | D-177 | The owner can open the export in the CRM when signed in; transcripts and recordings are left out, and the screens say so, until the plan setting exists; one file per table, not a ZIP; the owner sees each download, with a notice on the first. | §10.20, §20 |
 | D-178 | A STOP to the shared Zella Voice texting number stops texts from every business that texted that person; its own fix. | §9, `NN-8` |
+| D-247 | A customer merge never undoes an opt-out: an opt-out that is either record's latest state per channel and purpose stays the kept record's latest state; do-not-contact flags are kept (`sql/zella_merge_keeps_opt_out.sql`). | `NN-8`, `PRV-6` |
 | D-179 | The G4 work envelope is rolled out one queue at a time; once a queue has moved, a completion without a claim token is refused. | §6.9, `TEN-13` |
 | D-180 | A failed call report is never dropped: with a known number, the urgent callback task is created for that business and the unknown call ID recorded for investigation; with no number, a platform alert. | §11, `TEN-12` |
 | D-181 | A Zella Voice admin may not move an existing business Admin down; only the business owner changes an Admin's role. Adds to D-173. | REQ-LC-06 |
