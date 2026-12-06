@@ -23,7 +23,9 @@ F="$REPO/sql/zella_platform_approvers.sql"; RB="$REPO/sql/rollback/zella_platfor
 fails=0; passes=0; ok() { echo "PASS $*"; passes=$((passes + 1)); }; bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 q() { "${P[@]}" -c "set client_min_messages = warning" -c "$1"; }
 srv() { "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "$1" 2>&1 | sed -E 's/^ERROR: +([A-Z_]+).*/\1/' | head -1; }
-for f in zella_admin_access_safety zella_live_switches; do
+# zella_rollback_approvals: the rollback of this file undoes a security rule, so it needs a Zella Voice owner's approval
+# (owner decision D-119; replaces CodeRabbit PR #242)
+for f in zella_admin_access_safety zella_live_switches zella_rollback_approvals; do
   "${P[@]}" -f "$REPO/sql/$f.sql" > /dev/null 2>&1 || { bad "needs $f"; exit 1; }
 done
 U=c9000000-0000-0000-0000-00000000000
@@ -51,6 +53,8 @@ dec() { srv "select public.zella_live_switch_decide('$1', '$2', $3, ${4:-null}, 
 ask() { srv "select public.zella_live_switch_ask_stop('$1', '$2', ${3:-null}, ${4:-null})${5:-}"; }
 pset() { srv "select public.zella_platform_partner_set('$1', ${2:-null}, ${3:-null})${4:-}"; }
 val() { q "select value from public.platform_settings where key = '$1'"; }
+# an owner approves this rollback (D-119): one approval, used by the next rollback that has something to undo
+approve() { q "select public.zella_rollback_approve('${U}1', 'zella_platform_approvers', 'Test rollback')" > /dev/null; }
 
 # the gap
 [ "$(srv "select public.zella_actor_is_approver('${U}7')")" = "t" ] && ok "before: an admin marked can_approve is an approver (R1, the gap)" || bad "before: legacy approver"
@@ -68,6 +72,25 @@ orig=$(fp)
   || { bad "apply: $("${P[@]}" -f "$F" 2>&1 | grep -m1 ERROR) $(state)"; exit 1; }
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies again (idempotent)" || bad "second apply"
 [ "$(val sms_live)/$(val email_live)" = "true/false" ] && ok "applying changes no switch" || bad "apply changed a switch"
+# D-119: without a Zella Voice owner's approval the rollback refuses and changes nothing; an admin who isn't an owner
+# can't approve it
+out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(state)" = "8/true/6" ] \
+  && ok "without an owner's approval the rollback refuses (ROLLBACK_NOT_APPROVED) and changes nothing" || bad "rollback without approval: $(state) $(echo "$out" | grep -m1 ERROR)"
+[ "$(srv "select public.zella_rollback_approve('${U}3', 'zella_platform_approvers', 'Test rollback')")" = OWNER_REQUIRED ] \
+  && ok "an admin who isn't an owner can't approve this rollback (OWNER_REQUIRED)" || bad "non-owner approval"
+# any work left to undo needs the approval, not just one function: with zella_platform_approver_kind gone, the six
+# replaced functions and the rest are still there, so the rollback still refuses without an approval (CodeAnt, PR #491)
+q "drop function public.zella_platform_approver_kind(uuid)" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(state)" = "7/true/6" ] \
+  && ok "a partial install (one function gone) still needs an owner's approval (ROLLBACK_NOT_APPROVED), nothing changes" || bad "partial install without approval: $(state) $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -f "$F" > /dev/null 2>&1; [ "$(state)" = "8/true/6" ] || bad "re-apply after the partial install case: $(state)"
+# a replaced approval check (same name, does nothing) never lets the rollback run
+saved=$(q "select pg_get_functiondef('public.zella_rollback_approval_use(text)'::regprocedure)")
+q "create or replace function public.zella_rollback_approval_use(p_migration text) returns uuid language sql as \$\$ select null::uuid \$\$" > /dev/null
+out=$("${P[@]}" -f "$RB" 2>&1); [[ "$out" == *ROLLBACK_DRIFT* ]] && [ "$(state)" = "8/true/6" ] \
+  && ok "a replaced approval check stops the rollback (ROLLBACK_DRIFT), nothing changes" || bad "replaced approval check: $(state) $(echo "$out" | grep -m1 ERROR)"
+"${P[@]}" -c "$saved" > /dev/null
+approve
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] && ok "rollback restores the six functions exactly and keeps the tables" || bad "rollback: $(state)"
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(fp)" = "$orig" ] && ok "rollback runs twice" || bad "second rollback"
 "${P[@]}" -f "$F" > /dev/null 2>&1 && [ "$(state)" = "8/true/6" ] && ok "applies again after the rollback" || bad "re-apply"
@@ -361,6 +384,7 @@ q "drop function public.zella_live_switch_stop_dismiss(uuid, uuid, text)" > /dev
 TMPD=$(mktemp -d)
 ( PGAPPNAME=zoh1 "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode" -c "select pg_sleep(3)" -c "commit" > /dev/null 2>&1 ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zoh1' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+approve
 ( PGAPPNAME=zrb2 "${P[@]}" -f "$RB" > "$TMPD/rb" 2>&1 ) &
 RW=no; for i in $(seq 25); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrb2' and wait_event_type = 'Lock'")" = 1 ] && { RW=yes; break; }; sleep 0.1; done
 HELD=$(q "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.application_name = 'zrb2' and l.granted and l.relation = 'public.live_switch_requests'::regclass")
@@ -370,7 +394,7 @@ wait
 rm -rf "$TMPD"; "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the lock order check"
 # an ask to stop sent while the rollback runs never stays behind, hidden, once the rollback is done; the ask is seen
 # waiting on the rollback's lock (not just run after it), and both sessions' results are checked
-TMPD=$(mktemp -d)
+TMPD=$(mktemp -d); approve
 ( PGAPPNAME=zrbh "${P[@]}" -c "begin" -c "lock table public.live_switch_stop_asks in share row exclusive mode; select pg_sleep(2)" -f "$RB" > "$TMPD/rb" 2>&1; echo "exit $?" >> "$TMPD/rb" ) &
 UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zrbh' and query like '%pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
 ( PGAPPNAME=zask "${P[@]}" -c "set client_min_messages = warning" -c "set role service_role" -c "select public.zella_live_switch_ask_stop('${U}4', 'email_live', null, 'Asked during the rollback')" > "$TMPD/ask" 2>&1 ) &
@@ -384,11 +408,42 @@ rm -rf "$TMPD"
 q "update public.live_switch_stop_asks set status = 'dismissed', closed_at = now() where status = 'open'" > /dev/null
 "${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply after the rollback race"
 n=$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")
+approve
 "${P[@]}" -f "$RB" > /dev/null 2>&1 && [ "$(state)" = "0/true/0" ] && [ "$(fp)" = "$orig" ] \
   && [ "$(q "select (select count(*) from public.live_switch_approvals) || '/' || (select count(*) from public.live_switch_stop_asks) || '/' || (select count(*) from public.platform_partner)")" = "$n" ] \
   && ok "rollback restores the six functions exactly and keeps every row ($n)" || bad "final rollback: $(state)"
 [ "$(val sms_live)" = "true" ] && ok "rolling back changes no switch" || bad "rollback changed a switch"
 [ "$(q "select count(*) from pg_trigger where tgname = 'zella_platform_partner_guard'")/$(q "select to_regprocedure('public.zella_platform_partner_guard()') is null")" = "0/t" ] \
   && ok "rollback removes the partner guard" || bad "rollback partner guard"
+
+[ "$(q "select count(*) from public.audit_logs where action = 'platform.rollback_run' and new_data ->> 'migration' = 'zella_platform_approvers' and user_id = '${U}1'")" = 4 ] \
+  && ok "each approved rollback is audited (platform.rollback_run, with the approving owner)" || bad "rollback audit"
+
+# an approving owner who loses the role while the rollback runs (CodeAnt, PR #491): the rollback waits for that change
+# and then refuses, so it never runs on the approval of someone who is no longer an owner (D-119)
+"${P[@]}" -f "$F" > /dev/null 2>&1 || bad "re-apply before the approver race"
+q "select public.zella_rollback_approve('${U}6', 'zella_platform_approvers', 'Test rollback')" > /dev/null
+TMPD=$(mktemp -d)
+( PGAPPNAME=zdem "${P[@]}" -c "begin" -c "update public.platform_admins set role = 'security_admin' where user_id = '${U}6'" -c "select pg_sleep(2)" -c "commit" > "$TMPD/dem" 2>&1 ) &
+UP=no; for i in $(seq 100); do [ "$(q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'zdem' and query like 'select pg_sleep%'")" = 1 ] && { UP=yes; break; }; sleep 0.1; done
+out=$("${P[@]}" -f "$RB" 2>&1); wait
+[ "$UP" = yes ] && [ "$(q "select role from public.platform_admins where user_id = '${U}6'")" = security_admin ] && [[ "$out" == *ROLLBACK_NOT_APPROVED* ]] && [ "$(state)" = "8/true/6" ] \
+  && ok "an approving owner demoted while the rollback runs: it waits, then refuses (ROLLBACK_NOT_APPROVED) and changes nothing" \
+  || bad "approver race: up=$UP role=$(q "select role from public.platform_admins where user_id = '${U}6'") state=$(state) $(echo "$out" | grep -m1 ERROR) $(cat "$TMPD/dem")"
+rm -rf "$TMPD"
+
+# the approvals file's own rollback while only the six replaced functions are left as this file made them (its own
+# functions, triggers and archive rows gone): still part of this file, so the approval mechanism stays (CodeAnt, PR #358)
+q "drop trigger if exists zella_platform_partner_guard on public.platform_admins; drop trigger if exists zella_live_switch_direct_off on public.platform_settings;
+   drop function if exists public.zella_live_switch_direct_off_trg(); drop function if exists public.zella_platform_partner_guard();
+   drop function if exists public.zella_live_switch_stop_dismiss(uuid, uuid, text); drop function if exists public.zella_live_switch_ask_stop(uuid, text, uuid, text);
+   drop function if exists public.zella_platform_approvers(uuid); drop function if exists public.zella_platform_partner_named();
+   drop function if exists public.zella_platform_vote_counts(uuid, text, timestamptz); drop function if exists public.zella_platform_partner_set(uuid, uuid, text);
+   drop function if exists public.zella_platform_is_approver(uuid); drop function if exists public.zella_platform_approver_kind(uuid);
+   delete from public.zella_function_archive where migration = 'zella_platform_approvers'" > /dev/null
+out=$("${P[@]}" -f "$REPO/sql/rollback/zella_rollback_approvals_rollback.sql" 2>&1)
+[ "$(state)" = "0/true/6" ] && [[ "$out" == *ROLLBACK_BLOCKED* ]] && [ "$(q "select to_regprocedure('public.zella_rollback_approval_use(text)') is not null")" = t ] \
+  && ok "the approvals file's rollback refuses while a replaced function is still this file's version (ROLLBACK_BLOCKED), keeping the approval check" \
+  || bad "replaced functions only: state=$(state) $(echo "$out" | grep -m1 ERROR)"
 
 echo "$passes passed, $fails failed"; [ "$fails" = 0 ]

@@ -165,6 +165,48 @@ The AI and phone web build (branch `claude/aiphone-ui`) goes last, after step 3 
 area never runs ahead of its backend. Switching on the timed jobs stays a separate step (step 4). To undo it, redeploy
 the previous web build first.
 
+## Calls at the same time from the plan (owner decision PL3, 5 Dec 2026, D-105)
+
+`sql/zella_calls_at_same_time.sql` is built, not applied. It depends only on production (md5 checked) and works before
+or after `sql/zella_pricing_v11.sql`. Until the price list is applied, production's plans are `base` or `pro`, and
+those keep today's rule (the business's own value, else the platform setting `voice_max_concurrent_calls`, 10), so the
+file changes nothing for callers on its own. Each step needs the owner's approval (`NN-4`):
+
+1. Read only, before applying. It lists the businesses whose limit changes: today's limit (the business's own value,
+   else the platform setting) next to the one this file gives, counted by plan tier, old limit and new limit. A
+   business whose limit stays the same is not listed (CodeAnt on #287). First
+   `select to_regclass('public.pricing_plan_limits');`: when it is null, the price list isn't applied, no business is
+   on Core, Nova, Apex or Custom, and nothing changes; stop here. Otherwise:
+   ```sql
+   with plat as (
+     select case when (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}') ~ '^[0-9]{1,3}$'
+                 then greatest(1, (public.zella_setting('voice_max_concurrent_calls', '10'::jsonb) #>> '{}')::integer) else 10 end as v),
+   x as (
+     select p.tier, coalesce(b.voice_max_concurrent_calls, plat.v) as old_limit,
+            case when p.tier = 'custom' and b.voice_max_concurrent_calls is not null then b.voice_max_concurrent_calls
+                 else coalesce((select greatest(1, least(l.value, 100))::integer from public.pricing_plan_limits l
+                                 where l.catalog_version = coalesce(to_jsonb(p) ->> 'catalog_version',
+                                                                    (select c.version from public.pricing_catalog_versions c where c.is_current))
+                                   and l.plan_code = 'plan_' || p.tier and l.limit_key = 'concurrent_calls' and not l.unlimited),
+                               coalesce(b.voice_max_concurrent_calls, plat.v)) end as new_limit
+       from public.businesses b cross join plat
+       cross join lateral (select public.zella_billing_period_bounds(b.id, now()) as bnd) w
+       cross join lateral (select (case when w.bnd is not null then public.zella_billing_plan_at(b.id, (w.bnd ->> 'from')::timestamptz)
+                                        else public.zella_billing_plan_current(b.id) end).*) p
+      where p.tier in ('core', 'nova', 'apex', 'custom'))
+   select tier, old_limit, new_limit, count(*) from x where old_limit is distinct from new_limit
+    group by tier, old_limit, new_limit order by tier, old_limit, new_limit;
+   ```
+2. Apply `sql/zella_calls_at_same_time.sql`. Verify: the file's VERIFY line.
+3. For each Custom business, a Zella Voice owner sets its contract's number with `zella_admin_set_concurrent_calls`
+   (until then it gets the price list's 20). There is no admin screen for it yet. The business's audit row says a
+   reason was given; the reason itself is read only by a Zella Voice owner (`zella_admin_concurrent_call_reasons`).
+4. After step 2, the admin price list page can drop "Calls at the same time" from its not enforced list
+   (`web/src/admin/priceList.js`, `NOT_ENFORCED`), in its own web change.
+5. Rollback if needed: `sql/rollback/zella_calls_at_same_time_rollback.sql` (refuses on drift; it keeps
+   `concurrent_call_limit_reasons` once it holds a reason). While this file is
+   applied, `sql/rollback/zella_call_limits_rollback.sql` refuses (`ROLLBACK_DRIFT`): roll this one back first.
+
 ## Rollback
 
 In reverse order: redeploy the previous web build, then the previous edge function, then run each migration's file in
@@ -420,6 +462,28 @@ makes waits: nobody approves their own request (R1).
 Rollback: the web app first, then newest first (9a, 9, 8, ...), each file's `sql/rollback/` script. Each refuses rather than lose a record (approval requests,
 approver grants, Custom requests, catalog versions, price notices, a code turned off).
 
+## Industry record field privacy (CodeRabbit Deep Scan, high; branch `claude/industry-field-privacy`, replaces #225 and #250)
+
+Three parts, each with its own approval (`NN-4`), in this order:
+
+1. Read only, before applying: which private fields each industry preset has now. It changes nothing:
+   `select p.key, t ->> 'key' as type, f ->> 'key' as field from public.industry_crm_presets p, jsonb_array_elements(p.config -> 'types') t, jsonb_array_elements(t -> 'fields') f where f -> 'sensitive' = 'true'::jsonb order by 1, 2, 3;`
+   Compare it with `sql/zella_presets_v2.sql`. A field missing from the list lost its flag in an editor save before
+   this fix; putting it back is a separate data change for the owner to approve (the businesses' own fields kept
+   theirs).
+2. Apply `sql/zella_preset_field_privacy.sql`. Verify: `select tgname from pg_trigger where tgname = 'zella_preset_field_privacy';`
+   and `select md5(pg_get_functiondef('public.zella_industry_preset_copy(text,text[],jsonb,timestamptz)'::regprocedure));`
+   returns `c2a71db3c18dc61e3499a3a5b8500b49` (the server-only first copy of the general set).
+3. Deploy `owner-provision-business`, then the web app. Before step 3, a save from the current editor that would drop a
+   flag is refused with a general error and nothing is saved. The new `owner-provision-business` makes an industry's
+   first copy through `zella_industry_preset_copy`, so it must come after step 2: before it, a first copy fails with a
+   general error and nothing is saved.
+
+Rollback: the web app and `owner-provision-business` may stay; `sql/rollback/zella_preset_field_privacy_rollback.sql`
+drops the trigger and `zella_industry_preset_copy` (refuses if either function or the trigger changed since). Roll
+`owner-provision-business` back first if industries still need their first copy of the general set.
+
+
 ## Callbacks: at most 2 attempts (owner decision PL2, 5 Dec 2026, D-103)
 
 `sql/zella_call_attempts_cap.sql` is built, not applied. It depends only on production (md5 checked). Each step needs
@@ -543,6 +607,35 @@ Rollback, newest first:
    is not applied, skip this step.
 3. `sql/rollback/zella_erase_customer_resolution_note_rollback.sql` (#215), if needed.
 
+## Customer erasure completes (qualification answers; branch `claude/fix-erase-customer-qualification`, 5 Dec 2026)
+
+Built, not applied. On production `zella_erase_customer` sets `customers.qualification` (NOT NULL) to null, so every
+customer erasure, and every erasure request, fails with a not-null violation and changes nothing (PRV-5).
+`sql/zella_erase_customer_qualification.sql` sets the column's default `'{}'` instead. The owner approves applying it
+(`NN-4`), with a backup of the function's definition before and its md5 after (the header names it).
+
+1. Before applying, two read only checks on production, each needing the owner's approval. **Waiting for the owner;
+   not done yet (5 Dec 2026).**
+   - The nullability of `customers.qualification`: `select is_nullable from information_schema.columns where
+     table_schema = 'public' and table_name = 'customers' and column_name = 'qualification'` (`NO` expected).
+   - Erasure requests that failed and still wait: `select count(*), min(created_at) from public.data_rights_requests
+     where kind = 'erase' and status = 'open'`. A failed erasure rolls back, so it stays `open`; the owner retries
+     them once the file is applied.
+2. If `sql/zella_erase_customer_resolution_note.sql` (#215), `sql/zella_erased_notes_cleanup.sql` (#231) or
+   `sql/zella_customer_erasure_hold.sql` (#223) ship in the same deploy, apply them first, in the order of the section
+   above. Their guards accept only the versions without this fix and refuse (`VERSION_MISMATCH`, nothing changes) after it.
+3. `sql/zella_erase_customer_qualification.sql`, at read committed. It accepts production's version and each of
+   those versions.
+4. `sql/zella_erase_customer_lost_reason.sql` (owner decision D-135), right after step 3, at read committed: erasure
+   also clears `customers.lost_reason`, and `zella_set_lead_stage` refuses an erased customer (`CUSTOMER_ERASED`). It
+   accepts only step 3's versions and refuses (`VERSION_MISMATCH`) before it.
+
+Rollback: `sql/rollback/zella_erase_customer_lost_reason_rollback.sql` first (it restores step 3's version and
+production's `zella_set_lead_stage`), then
+`sql/rollback/zella_erase_customer_qualification_rollback.sql`, before any rollback of #223, #215 or
+`sql/zella_privacy_retention.sql`. It restores the function exactly, so erasures fail again; customers erased in
+between stay erased.
+
 ## One tool policy and emergencies always on (owner decisions, 4 Dec 2026; pull request #235)
 
 The migration and the web app change together what the receptionist does and what the CRM promises, so the order keeps
@@ -620,6 +713,48 @@ and refuses if that row is left over a function without the check.
 same window as these files. One person runs these changes, one at a time, from backup to verify. Its rollback,
 `sql/rollback/zella_invitation_limits_rollback.sql`, takes the lock (never applied, so it could change), so run with
 these files it waits and then refuses (`ROLLBACK_DRIFT`) rather than remove the check.
+
+## Failed payment stop (D-63, D-112, D-123, D-125; #169 rebuild R12)
+
+Each step needs the owner's approval on its own, with a backup before and proof after (`NN-4`, `DEC-1`). Nothing here
+turns the stop on.
+
+1. `sql/zella_payment_stop.sql` (R12a), after `sql/zella_live_switches.sql` and `sql/zella_platform_approvers.sql`
+   (it refuses with `VERSION_MISMATCH` before them). It adds the switch `payment_stop_live` switched off, the check
+   `zella_payment_stop` and the record `payment_stop_events`. Verify: `select value from public.platform_settings where
+   key = 'payment_stop_live';` gives `false`. Before it, check that `payment_stop_live` has no row in
+   `platform_settings` or `live_switch_catalog`: on a first install the file refuses with `SWITCH_PRESET` over either,
+   so its rollback only removes what it created. A `payment_stop_events` table already there is refused
+   (`VERSION_MISMATCH`) unless it is exactly the table this file makes. **The payment stop depends on one subscription
+   row per business:** the check reads that row, so the file refuses to install unless `subscriptions_business_id_key`
+   (`UNIQUE (business_id)`) is in place, valid and ready. It checks this only when it is applied: never drop or rebuild
+   that key while any payment stop part is applied.
+2. The later parts (R12b to R12e) come after step 1, each with its own approval.
+3. Turning `payment_stop_live` on is a separate approval by both owners (one asks, the other approves), only after every
+   part is applied and its dry run records have been checked.
+
+Rollback, newest part first; `sql/rollback/zella_payment_stop_rollback.sql` last (it refuses with `ROLLBACK_IN_USE` while a
+later part still asks the check). Every part's rollback refuses while the switch is on (`ROLLBACK_SWITCH_ON`) or a
+request to turn it on waits (`ROLLBACK_REQUEST_WAITING`), under the switch's own lock: an owner turns the switch off
+first. R12a's keeps `payment_stop_events` when it has rows.
+
+## Undoing a security rule needs an owner's approval (owner decision D-119, 5 Dec 2026)
+
+`sql/zella_rollback_approvals.sql` is built, not applied. Each step needs the owner's approval (`NN-4`).
+
+1. Apply `sql/zella_rollback_approvals.sql` (read committed; it takes the schema change lock), before
+   `sql/zella_admin_mfa_enrollment.sql` and `sql/zella_platform_approvers.sql`. Deploy `owner-provision-business` with
+   its `rollback_approve` action (it answers "This isn't installed on the database yet" until then).
+2. To run a guarded rollback (`sql/rollback/zella_admin_mfa_enrollment_rollback.sql` and
+   `sql/rollback/zella_platform_approvers_rollback.sql`): a Zella Voice owner (the owner or the partner) first approves
+   that rollback through owner-provision-business's `rollback_approve` action (a fresh code and a reason; there is no
+   screen for it yet). The approval lasts 24 hours (checked at the moment the rollback uses it, so one that expires
+   while the rollback waits for its locks doesn't count) and is used once. Then the rollback runs as usual; without an approval it refuses with ROLLBACK_NOT_APPROVED and changes
+   nothing. With nothing left to undo it needs no approval. Verify: `select migration, approved_by, used_at, used_by from
+   public.rollback_approvals order by approved_at desc limit 1;`, and the audit rows `platform.rollback_approved` and
+   `platform.rollback_run`.
+3. Rollback of this file: `sql/rollback/zella_rollback_approvals_rollback.sql`. It refuses while a guarded file, or any part
+   of one, is still installed (roll those back first, each with an owner's approval).
 
 ## Owner invitation acceptance (CodeRabbit finding, PR #218; 4 Dec 2026)
 
@@ -845,6 +980,33 @@ the owner's approval (`NN-4`, `DEC-1`); none of them turns a live switch on.
 
 `sql/zella_contact_window.sql` can be applied before or after this file: it replaces the inner claim, which the
 enveloped claim runs, and grants nothing on it (tested both ways in `tests/envelope_reminders/run.sh`).
+
+## Work envelope: follow-up texts (tenant isolation F-06, queue 2)
+
+`sql/zella_envelope_followup_texts.sql` is built, not applied. It comes after "Work envelope: reminders" (the rebuilt
+Follow-up Texts workflow uses the same Check finish box). The database change and the workflow import go together:
+after the file, the old Follow-up Texts workflow can no longer claim. Each step needs the owner's approval (`NN-4`,
+`DEC-1`); none of them turns a live switch on. Follow-up Emails and Follow-up Calls are not affected.
+
+1. Switch off (deactivate) the n8n workflow `Zella Voice - Follow-up Texts`, then wait 5 minutes.
+2. Read only, before applying: `select count(*) from public.followup_tasks where status = 'in_progress' and channel =
+   'sms';` returns 0 (otherwise stop: the reapers return them within 30 minutes, then check again).
+3. Apply `sql/zella_envelope_followup_texts.sql` (read committed; it takes the schema change lock). Verify:
+   `select to_regprocedure('public.zella_claim_followup_texts_enveloped(integer,text[])') is not null,
+   has_function_privilege('service_role', 'public.zella_claim_followup_texts(integer,text[])', 'execute'),
+   has_function_privilege('service_role', 'public.zella_claim_followup_texts_base(integer,text[])', 'execute'),
+   has_function_privilege('service_role', 'public.zella_claim_followup_tasks(integer,text[])', 'execute'),
+   exists (select 1 from pg_trigger where tgname = 'zella_followup_envelope_guard');` returns `t`, `f`, `f`, `f`, `t`.
+   No workflow calls the last two (the generic follow-up claim and the text claim's inner base).
+4. Import the rebuilt `n8n/workflows/zella-followup-texts.json`, keeping its credentials and webhook IDs (`AUT-7`), and
+   switch it on. Also import the rebuilt SMS Sender and Email Sender (their Check finish box only changed its wording).
+   Verify with one dry run (`sms_live` off): Check finish reports `outcome: ok`.
+5. Rollback, if needed: switch the workflow off, wait 5 minutes, run
+   `sql/rollback/zella_envelope_followup_texts_rollback.sql` (it refuses with `ROWS_CLAIMED` while a task holds a
+   claim), import the previous Follow-up Texts workflow, and switch it on.
+
+`sql/zella_contact_window.sql` can be applied before or after this file: it replaces the claim base and both old
+completions, which this file only wraps (tested both ways in `tests/envelope_followup_texts/run.sh`).
 
 ## Callback call links (tenant isolation finding F-01; owner approved the full fix, 5 Dec 2026)
 
