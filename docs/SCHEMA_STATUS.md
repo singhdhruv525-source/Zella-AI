@@ -8,6 +8,15 @@ and `zella_skip_reminder(uuid,uuid,text,text)`. The old `zella_complete_reminder
 longer granted to the service role. Rollback: `sql/rollback/zella_envelope_reminders_rollback.sql`. Not in
 `sql/MANIFEST` until it is applied.
 
+**Update 2026-12-05: the work envelope for follow-up texts (built, not applied).** `sql/zella_envelope_followup_texts.sql`
+adds `claim_token_hash` and `claim_expires_at` to `followup_tasks`, the claim
+`zella_claim_followup_texts_enveloped(integer,text[])`, the completions
+`zella_complete_followup_task(uuid,uuid,text,text,text,integer)` and `zella_skip_followup_task(uuid,uuid,text,text)`, and
+the trigger `zella_followup_envelope_guard` (BEFORE UPDATE OF status and the claim fields; a direct write can't clear or move a held claim, and a texting pause's hold is allowed only while the pause is open). No existing function body changes;
+`zella_claim_followup_texts(integer,text[])`, `zella_claim_followup_texts_base(integer,text[])` and
+`zella_claim_followup_tasks(integer,text[])` are no longer granted to the service role (no text is claimed without an envelope). Rollback:
+`sql/rollback/zella_envelope_followup_texts_rollback.sql`.
+
 **Update 2026-11-30: the repository rebuilds production exactly.** `sql/MANIFEST` lists, in production's order, every
 file applied after the baseline: production's migration log plus 9 files production got without a log entry
 (`zella_industries_seed`, `zella_arrival_windows`, `zella_tables`, `zella_relationships`, `zella_scheduling`,

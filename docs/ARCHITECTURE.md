@@ -577,11 +577,28 @@ dropped once every queue has moved. Queue status:
 | Queue | Claim | Completions | State |
 |---|---|---|---|
 | Appointment reminders (SMS Sender, Email Sender) | `zella_claim_reminders_enveloped` | `zella_complete_reminder(uuid,uuid,text,boolean,text)`, `zella_skip_reminder(uuid,uuid,text,text)` | built (`sql/zella_envelope_reminders.sql`), not applied |
-| Follow-up texts, callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
+| Follow-up texts (Follow-up Texts) | `zella_claim_followup_texts_enveloped` | `zella_complete_followup_task(uuid,uuid,text,text,text,integer)`, `zella_skip_followup_task(uuid,uuid,text,text)`, which check the envelope and then run the old completions; trigger `zella_followup_envelope_guard` | built (`sql/zella_envelope_followup_texts.sql`), not applied |
+| Follow-up emails and calls (same `followup_tasks` table), callbacks and call results, emails, internal queues | old claims | by item ID alone | not moved yet (F-06 open) |
+
+A shared table moves one worker at a time: `followup_tasks` also feeds the follow-up emails and calls, so the old
+completions stay granted. Every claim that could hand out a text without an envelope is closed to the service role: the
+old text claim, its inner base `zella_claim_followup_texts_base` and the generic `zella_claim_followup_tasks` (no worker
+calls the last two), and the trigger `zella_followup_envelope_guard` refuses a status change without the envelope
+only on a task that holds a claim hash. A move to `cancelled` is always allowed (an opt-out, an erasure or a booking
+change wins at once). So is a reaper's takeover, and nothing else: only once the claim is past the reapers' own
+threshold (`claimed_at` more than 30 minutes ago, the test `zella_check_engine_health` and `zella_recover_orphaned_work`
+use), only their own moves (back to `pending` with the result fields unchanged, or `failed` once the attempts are used
+up), or, only while the business's texting pause is open, the pause's hold at the dispatch boundary. An expired
+`claim_expires_at` alone never lets a finish by ID through, and the claim fields themselves (hash, expiry, claim time)
+change only through the claim's own functions: a direct write by the service role is refused. Both clear the hash, so the late worker gets
+`CLAIM_LOST`.
+Deleting a row is never blocked.
 
 Known gaps: a `TENANT_MISMATCH` is raised but not yet written to the shared refusal log (group REC, not merged); a
 reminder left in `sending` by a worker that stopped is never returned to the queue or marked unknown (`ARC-4`, its own
-item).
+item); a follow-up text that holds no claim (still pending, or after a reaper's takeover) can still be finished by the old
+completions by ID alone, which stay granted for the follow-up emails and calls until those queues move (the contract
+step revokes them).
 
 These must never happen:
 - Business A's reminder using Business B's customer phone number;

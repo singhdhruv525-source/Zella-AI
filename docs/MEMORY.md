@@ -269,6 +269,11 @@ inactive, except `zella_usage_thresholds` and `zella_billing_reconcile` (checked
   is finished only with its envelope (business and claim token); the old token-less calls are refused. The other queues
   still finish by item ID alone until their own steps. Not recorded yet: `TENANT_MISMATCH` refusals (waits for the
   shared refusal log). Not fixed: nothing returns a reminder stuck in `sending` to the queue.
+- **Work envelope, follow-up texts (F-06 queue 2):** `sql/zella_envelope_followup_texts.sql` is built, not applied
+  (DEPLOY_ORDER "Work envelope: follow-up texts"). Follow-up emails and calls share the table and move later; a trigger
+  refuses a token-less finish only on a text task claimed with an envelope. Found on the way, not fixed (reported):
+  `zella_erase_customer` sets `customers.qualification` to null, a NOT NULL column, so a customer erasure fails on
+  production's structure.
 - **AI model names left in the repository (5 Dec 2026, owner order "remove where the name exist, where ever";
   `REL-11`, `AI-19`):** the n8n steps, docs and test fixtures no longer name a model, and `.claude/settings.json` turns off
   the automatic attribution line. Still holding model ids: `sql/baseline/*` (production's snapshot, kept exact); the
